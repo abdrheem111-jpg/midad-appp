@@ -1418,6 +1418,12 @@ await check('K3.1: question board, big signs, marks, the library by voice, «و�
 
 await check('K3.2: live camera pick: the screen above Khalfoun, the faces, the pick, the zoom on the face', async () => {
   const K = (fn, a) => opage.evaluate(fn, a);
+  // (the page's CSP refuses waitForFunction's string eval, so poll with evaluate)
+  const liveState = async (want, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (await K(() => window.__khalfoun.livePick.state) === want) return; await opage.waitForTimeout(80); }
+    throw new Error(`live state never became ${want}`);
+  };
   await K(() => {
     const lp = window.__khalfoun.livePick;
     const cell = (st) => (640 / st) ** 2; const out = {};
@@ -1451,15 +1457,15 @@ await check('K3.2: live camera pick: the screen above Khalfoun, the faces, the p
   const keep = setInterval(() => { feed().catch(() => {}); }, 200);
   try {
     await K(() => window.__khalfoun.hear('اختار طالب'));
-    await opage.waitForFunction(() => window.__khalfoun.livePick.state === 'chosen', null, { timeout: 9000 });
+    await liveState('chosen', 9000);
     await opage.waitForTimeout(1400);
     const z = await K(() => ({ w: window.__khalfoun.livePick.view.w, chosen: Boolean(window.__khalfoun.livePick.chosenLive), again: !document.querySelector('.live-tv button:nth-child(2)').hidden }));
     assert(z.chosen && z.w < 960 / 2 && z.again, JSON.stringify(z));
     await opage.screenshot({ path: `${outDir}/k32-live-chosen.png` });
     // «غيره»: back out, and another
     await K(() => window.__khalfoun.hear('غيره'));
-    await opage.waitForFunction(() => window.__khalfoun.livePick.state === 'picking', null, { timeout: 2000 });
-    await opage.waitForFunction(() => window.__khalfoun.livePick.state === 'chosen', null, { timeout: 9000 });
+    await liveState('picking', 2000);
+    await liveState('chosen', 9000);
   } finally { clearInterval(keep); }
   await K(() => window.__khalfoun.hear('سكر البث'));
   assert(await opage.locator('.live-tv').count() === 0, 'screen stayed');
