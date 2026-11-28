@@ -152,9 +152,11 @@ let talking = false; let talkBuf = []; let talkLen = 0;
 let lock = null; let failures = 0; let lastOk = 0;
 
 function setState(text, cls) { const s = $('state'); s.textContent = text; s.className = cls || ''; }
+let lastTs = 0;
 async function post(path, body, type, extra = '') {
   const query = `${path === '/audio' ? `seq=${seq++}` : ''}${extra}`.replace(/^&/, '');
-  const ts = Date.now();
+  // every request gets its own moment (two taps in the same millisecond would look like a replay)
+  const ts = (lastTs = Math.max(Date.now(), lastTs + 1));
   const headers = { 'x-kh-ts': String(ts), 'x-kh-sig': await sign('POST', path, query, ts) };
   if (type) headers['content-type'] = type;
   const r = await fetch(`${path}${query ? `?${query}` : ''}`, { method: 'POST', body, headers, cache: 'no-store' });

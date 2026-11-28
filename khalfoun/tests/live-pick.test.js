@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import selfsigned from 'selfsigned';
 import { trackFaces, zoomView, fullView, blendView, followChosen, sourceRect } from '../src/core/live-track.js';
+let lastTs = 0;
 import { createPhoneMic, signPhone, PHONE_COMMANDS, MAX_FRAME } from '../src/main/phone-mic.js';
 import { ANIMATIONS } from '../src/renderer/animations.js';
 import { SENSITIVITY } from '../src/core/faces.js';
@@ -75,7 +76,7 @@ function call(url, { method = 'POST', body, sign = true } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url); const k = u.searchParams.get('k'); u.searchParams.delete('k');
     const headers = {};
-    if (sign && k) { const ts = Date.now(); headers['x-kh-ts'] = String(ts); headers['x-kh-sig'] = signPhone(k, method, u.pathname, u.searchParams, ts); }
+    if (sign && k) { const ts = (lastTs = Math.max(Date.now(), lastTs + 1)); headers['x-kh-ts'] = String(ts); headers['x-kh-sig'] = signPhone(k, method, u.pathname, u.searchParams, ts); }
     const req = request(u.toString(), { method, rejectUnauthorized: false, headers }, (res) => {
       const parts = []; res.on('data', (c) => parts.push(c));
       res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(parts).toString('utf8') }));

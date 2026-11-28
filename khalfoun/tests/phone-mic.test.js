@@ -5,6 +5,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import selfsigned from 'selfsigned';
+let lastTs = 0;
 import { createPhoneMic, lanAddresses, isPrivate, signPhone } from '../src/main/phone-mic.js';
 
 // Khalfoun 3: requests after the page are signed with the pairing key (as the phone page does)
@@ -12,7 +13,7 @@ function signed(url, method, headers) {
   const u = new URL(url); const k = u.searchParams.get('k');
   if (k === null || (method === 'GET' && u.pathname === '/')) return url;
   u.searchParams.delete('k');
-  const ts = Date.now();
+  const ts = (lastTs = Math.max(Date.now(), lastTs + 1)); // unique, as the phone page does
   headers['x-kh-ts'] = String(ts); headers['x-kh-sig'] = signPhone(k, method, u.pathname, u.searchParams, ts);
   return u.toString();
 }
@@ -139,4 +140,10 @@ test('Khalfoun 3: a phone request must be signed, fresh, and never replayed; the
     const key2 = new URL(again.url).searchParams.get('k');
     assert.notEqual(key2, key);
   } finally { mic.stop(); }
+});
+
+test('phone page: two requests in the same millisecond are not taken for a replay', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../src/phone/index.html', import.meta.url), 'utf8');
+  assert.match(html, /lastTs = Math\.max\(Date\.now\(\), lastTs \+ 1\)/);
 });
