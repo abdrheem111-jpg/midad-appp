@@ -1020,6 +1020,9 @@ function setupIpc(stores, executor) {
     onPhoto: (purpose, photo) => { if (win) win.showInactive(); send('phone-photo', { purpose, photo }); },
     getState: () => phoneUiState,
     getInbox: () => inbox.list(),
+    // the live camera pick: the phone's frames go straight to the page (never saved)
+    onLive: (kind) => { if (win) win.showInactive(); send('live', { kind }); },
+    onFrame: (jpg) => { if (win && !win.isDestroyed()) win.webContents.send('khalfoun:live-frame', jpg); },
     onInbox: (id, action) => {
       const it = inbox.act(id, action);
       if (!it) return false;
@@ -1032,7 +1035,7 @@ function setupIpc(stores, executor) {
   // What the phone's buttons show (voice muted, bubble hidden, which step): told by the page.
   ipcMain.on('phone:state', (event, st) => {
     if (!fromApp(event) || !st || typeof st !== 'object') return;
-    phoneUiState = { muted: st.muted === true, bubbleHidden: st.bubbleHidden === true, step: Number.isFinite(st.step) ? st.step : 0, steps: Number.isFinite(st.steps) ? st.steps : 0, halted, fxOff: st.fxOff === true };
+    phoneUiState = { muted: st.muted === true, bubbleHidden: st.bubbleHidden === true, step: Number.isFinite(st.step) ? st.step : 0, steps: Number.isFinite(st.steps) ? st.steps : 0, halted, fxOff: st.fxOff === true, live: ['live', 'picking', 'chosen'].includes(st.live) ? st.live : 'off' };
   });
   const phoneAnswer = async () => {
     const info = await phoneMic.info();

@@ -61,6 +61,21 @@ const escapeXml = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>
  * Azure text to speech: an Omani voice, a little lively. Returns MP3 bytes.
  * @returns {Promise<{ok: true, audio: Uint8Array, voice: string} | {ok: false, error: string}>}
  */
+/**
+ * The line as SSML text with short, natural pauses: a breath at a comma, a stop between
+ * sentences, a slightly longer one at a line break — so a long answer is not read in one rush.
+ * (Escaped first: nothing the line says can become SSML.)
+ */
+export function withPauses(line) {
+  // marks first (on the plain text, so «&amp;» is never taken for a «;»), then escape, then the breaks
+  const MARK = { '\u0001': '<break time="450ms"/>', '\u0002': '<break time="300ms"/>', '\u0003': '<break time="140ms"/>' };
+  const marked = String(line).replace(/[\u0001-\u0003]/g, '')
+    .replace(/\s*\n+\s*/g, ' \u0001 ')
+    .replace(/([.!?؟…])\s+(?=[^\s\u0001])/g, '$1 \u0002 ')
+    .replace(/([،,؛;:])\s+(?=[^\s\u0001])/g, '$1 \u0003 ');
+  return escapeXml(marked).replace(/[\u0001-\u0003]/g, (m) => MARK[m]).replace(/\s{2,}/g, ' ').trim();
+}
+
 export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, voices = AZURE_VOICES, rate = -5, pitch = 2 } = {}) {
   if (!cfg?.key || !AZURE_REGION_RE.test(cfg.region || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, 600).trim();
@@ -71,7 +86,7 @@ export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000,
     // A natural pace and only a little higher than the voice's own pitch (a big shift sounds robotic).
     // A calm, clear teacher's pace (a touch slower than the voice's own) and its own natural pitch.
     const r = Math.max(-25, Math.min(15, Math.round(Number(rate) || 0))); const p = Math.max(-10, Math.min(10, Math.round(Number(pitch) || 0)));
-    const ssml = `<speak version="1.0" xml:lang="${lang}"><voice name="${voice}"><prosody rate="${r >= 0 ? '+' : ''}${r}%" pitch="${p >= 0 ? '+' : ''}${p}%">${escapeXml(line)}</prosody></voice></speak>`;
+    const ssml = `<speak version="1.0" xml:lang="${lang}"><voice name="${voice}"><prosody rate="${r >= 0 ? '+' : ''}${r}%" pitch="${p >= 0 ? '+' : ''}${p}%">${withPauses(line)}</prosody></voice></speak>`;
     try {
       const res = await withTimeout(fetchFn, `https://${cfg.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
         method: 'POST',

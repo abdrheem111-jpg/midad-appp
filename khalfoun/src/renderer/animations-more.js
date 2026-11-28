@@ -70,5 +70,7 @@ export const MORE_ANIMATIONS = {
   strong: { ar: 'يرفع أثقال 🏋️', loop: false, dur: 2, pose: (t) => { const u = hop(clamp01(t / 2)); return { armL: 60 + 90 * u, armR: 60 + 90 * u, sy: 1 - 0.04 * u, mouth: 'teeth', fx: u > 0.8 ? 'sweat' : null }; } },
   sweep: { ar: 'ينظّف (يمسح)', loop: false, dur: 1.8, pose: (t) => ({ armL: -40 + S(t * 12) * 30, armR: -40 + S(t * 12) * 30, bodyRot: S(t * 12) * 6, headRot: 10, fx: 'dust' }) },
   jog: { ar: 'يركض في مكانه', loop: true, dur: 0.5, pose: (t) => { const p = (t / 0.5) * PI2; return { legL: S(p) * 26, legR: -S(p) * 26, armL: -S(p) * 26, armR: S(p) * 22, bodyY: -Math.abs(S(p)) * 5 }; } },
+  // holding the live camera's screen above his head (the arms up, a little sway)
+  hold_up: { ar: 'ماسك الشاشة فوق راسه', loop: true, dur: 2.4, pose: (t) => ({ armL: 168 + S(t * 2.6) * 3, armR: 168 - S(t * 2.6) * 3, cane: -10, headRot: -10, headY: -1, rot: S(t * 1.3) * 2, mouth: 'grin', sy: 1.02 }) },
   hop3: { ar: 'ثلاث قفزات', loop: false, dur: 1.5, pose: (t) => ({ y: -hop((t % 0.5) / 0.5) * 16, armL: 40, armR: 40, mouth: 'grin' }) },
 };

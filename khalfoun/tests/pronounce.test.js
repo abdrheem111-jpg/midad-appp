@@ -48,3 +48,42 @@ test('Azure gets a calm, clear pace (and the teacher\'s choice)', async () => {
   await speakAzure({ key: 'k', region: 'uaenorth' }, 'هلا', { fetchFn, voices: ['ar-SA-HamedNeural'], rate: -14 });
   assert.match(bodies[1], /rate="-14%"/);
 });
+
+// ---- 3.2: a stronger voice
+import { expandShortForms, wordAround, sayingOf } from '../src/core/pronounce.js';
+import { withPauses } from '../src/main/cloud.js';
+
+test('pronounce 3.2: students\' names and Omani places are said right', () => {
+  const v = forVoice('يا محمد ويا شيخة ويا ميثاء، من نزوى وصحار وصلالة؟', {});
+  for (const w of ['مُحَمَّد', 'شَيْخَة', 'مَيْثَاء', 'نِزْوَى', 'صُحَار', 'صَلَالَة']) assert.ok(v.includes(w), `${w} in ${v}`);
+  assert.ok(forVoice('عبدالله', {}).includes('عَبْدُ اللّٰه'));
+  // words spelt like another word are left alone (no wrong guess)
+  assert.equal(forVoice('على الطاولة كم', {}), 'على الطاولة كم');
+});
+
+test('pronounce 3.2: units and money are read as words', () => {
+  assert.equal(expandShortForms('٥ ر.ع'), '٥ رِيَال عُمَانِي');
+  assert.equal(expandShortForms('الطول 12 سم'), 'الطول 12 سَنْتِيمِتْر');
+  assert.equal(expandShortForms('20 سم²'), '20 سَنْتِيمِتْر مُرَبَّع');
+  assert.equal(expandShortForms('٣ كم و ٤ م'), '٣ كِيلُومِتْر و ٤ مِتْر');
+  assert.equal(expandShortForms('زاوية 90°'), 'زاوية 90 دَرَجَة');
+  assert.equal(expandShortForms('50%'), '50 بالمِئَة');
+  // a word that only starts with those letters is not touched
+  assert.equal(expandShortForms('سمير ومريم'), 'سمير ومريم');
+});
+
+test('pronounce 3.2: the Azure voice takes a breath at commas and stops between sentences, safely', () => {
+  const s = withPauses('هلا يا أحمد، كيفك؟ تمام.\nنبدأ <b>&');
+  assert.match(s, /، <break time="140ms"\/> كيفك/);
+  assert.match(s, /؟ <break time="300ms"\/> تمام/);
+  assert.equal((s.match(/<break/g) || []).length, 3, 'one pause per stop, never two');
+  assert.match(s, /&lt;b&gt;&amp;$/);
+});
+
+test('pronounce 3.2: right-click a word in the bubble to fix it', () => {
+  assert.equal(wordAround('يا أحمد تعال', 4), 'أحمد');
+  assert.equal(wordAround('يا أحمد', 7), 'أحمد');
+  assert.equal(wordAround('١ + ٢', 2), null);
+  assert.equal(sayingOf('الطابعة', { [wordKey('الطابعة')]: 'الطّابِعَة' }), 'الطّابِعَة');
+  assert.equal(sayingOf('المعادلة', {}), 'المُعَادَلَة');
+});

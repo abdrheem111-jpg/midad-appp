@@ -15,8 +15,10 @@ export const PHONE_PORTS = [47823, 47824, 47825, 47826];
 const MAX_CHUNK = 64000; // 2 s of 16 kHz 16-bit sound
 const MAX_SAY = 1_300_000; // a 40 s push-to-talk recording
 const MAX_PHOTO = 9_000_000; // a phone photo, already made smaller on the phone
+export const MAX_FRAME = 900 * 1024; // one live camera frame
+const LIVE_IDLE_MS = 15000; // the live session ends when no frame came for this long
 /** The phone's control buttons (anything else is refused). */
-export const PHONE_COMMANDS = ['step_next', 'step_back', 'mute', 'bubble', 'random_student', 'timer_1', 'timer_3', 'timer_5', 'celebrate', 'fireworks', 'clear', 'stop', 'emergency', 'undo', 'fx', 'hide', 'cancel'];
+export const PHONE_COMMANDS = ['step_next', 'step_back', 'mute', 'bubble', 'random_student', 'timer_1', 'timer_3', 'timer_5', 'celebrate', 'fireworks', 'clear', 'stop', 'emergency', 'undo', 'fx', 'hide', 'cancel', 'live_pick', 'live_again', 'live_back', 'live_stop'];
 export const PHOTO_PURPOSES = ['pick', 'doc', 'grade', 'key', 'problem', 'lesson'];
 const isJpegOrPng = (b) => (b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47);
 
@@ -110,6 +112,7 @@ export function createPhoneMic(deps) {
   }
 
   const seenSigs = new Map();
+  let live = null; // { token, last, frames } while the phone streams its camera
   function verified(req, url) {
     if (!key) return false;
     if (req.method === 'GET' && url.pathname === '/') return sameKey(url.searchParams.get('k'), key);
@@ -129,6 +132,18 @@ export function createPhoneMic(deps) {
     };
     if (!isPrivate(req.socket.remoteAddress)) return send(403, 'forbidden');
     const url = new URL(req.url, 'https://khalfoun');
+    // live camera frames: many a second, so they carry the live session's own secret (given by a
+    // signed /live/start), checked in constant time; only JPEG pictures, never stored
+    if (req.method === 'POST' && url.pathname === '/live/frame') {
+      if (!live || Date.now() - live.last > LIVE_IDLE_MS || !sameKey(url.searchParams.get('t'), live.token)) return send(403, 'forbidden');
+      try {
+        const jpg = await body(req, MAX_FRAME);
+        if (jpg.length < 100 || jpg[0] !== 0xff || jpg[1] !== 0xd8) return send(400, 'not a frame');
+        live.last = Date.now(); live.frames += 1; lastSeen = live.last;
+        deps.onFrame?.(jpg);
+        return send(204, '');
+      } catch { return send(413, 'too big'); }
+    }
     if (!verified(req, url)) return send(403, 'forbidden');
     lastSeen = Date.now();
     try {
@@ -153,6 +168,18 @@ export function createPhoneMic(deps) {
         if (!text) return send(400, 'empty');
         log('phone mic: a whispered command', `${text.length} chars`);
         deps.onWhisper?.(text);
+        return send(204, '');
+      }
+      if (req.method === 'POST' && url.pathname === '/live/start') {
+        live = { token: randomBytes(18).toString('base64url'), last: Date.now(), frames: 0 };
+        log('phone mic: live camera started');
+        deps.onLive?.('start');
+        return send(200, JSON.stringify({ ok: true, token: live.token, state: deps.getState?.() || {} }), 'application/json');
+      }
+      if (req.method === 'POST' && url.pathname === '/live/stop') {
+        if (live) log('phone mic: live camera stopped after', live.frames, 'frames');
+        live = null;
+        deps.onLive?.('stop');
         return send(204, '');
       }
       if (req.method === 'POST' && url.pathname === '/photo') {
@@ -225,7 +252,7 @@ export function createPhoneMic(deps) {
       if (timer) clearInterval(timer);
       timer = null;
       if (server) { server.close(); server.closeAllConnections?.(); log('phone mic: stopped'); }
-      server = null; key = null; port = null; lastSeen = 0; lastAudio = 0;
+      server = null; key = null; port = null; lastSeen = 0; lastAudio = 0; live = null;
       tell();
     },
     status,

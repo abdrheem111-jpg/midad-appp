@@ -19,7 +19,7 @@ function fakeSynth(voices) {
 class FakeUtterance { constructor(text) { this.text = text; } }
 
 test('spoken text drops hints, emoji and symbols', () => {
-  assert.equal(speakableText('طبول... 🥁 الدور على أحمد!\n(قول «اكتبها» وأكتبها لك.)'), 'طبول... الدور على أحمد!');
+  assert.equal(speakableText('طبول... 🥁 الدور على أحمد!\n(قول «اكتبها» وأكتبها لك.)'), 'طبول... الدور على أَحْمَد!'); // (3.2: students' names said right)
   assert.equal(speakableText('⏱ «مرحبا»'), 'مرحبا');
 });
 

@@ -9,6 +9,7 @@ const STRIDES = [8, 16, 32];
 
 /** Sensitivity levels in settings: how many tiles and how sure a face must be. */
 export const SENSITIVITY = {
+  live: { grid: 1, threshold: 0.6 }, // the live camera: the whole frame, several times a second
   normal: { grid: 2, threshold: 0.62 },
   high: { grid: 3, threshold: 0.55 },
   max: { grid: 4, threshold: 0.48 },

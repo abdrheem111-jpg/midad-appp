@@ -1416,6 +1416,69 @@ await check('K3.1: question board, big signs, marks, the library by voice, «و�
   assert(/ثاني نجمة لك اليوم/.test(said), said);
 });
 
+await check('K3.2: live camera pick: the screen above Khalfoun, the faces, the pick, the zoom on the face', async () => {
+  const K = (fn, a) => opage.evaluate(fn, a);
+  await K(() => {
+    const lp = window.__khalfoun.livePick;
+    const cell = (st) => (640 / st) ** 2; const out = {};
+    for (const st of [8, 16, 32]) { out[`cls_${st}`] = { data: new Float32Array(cell(st)) }; out[`obj_${st}`] = { data: new Float32Array(cell(st)) }; out[`bbox_${st}`] = { data: new Float32Array(cell(st) * 4) }; out[`kps_${st}`] = { data: new Float32Array(cell(st) * 10) }; }
+    for (const i of [124, 128, 132, 136, 204, 208, 212]) { out.cls_32.data[i] = 0.95; out.obj_32.data[i] = 0.95; }
+    lp.d.session = async () => ({ run: async () => out });
+    lp.d.Tensor = () => function Tensor() {};
+    lp.d.level = () => 'live'; // (the stub answers every tile the same, so one look)
+  });
+  // the teacher says it; the phone starts streaming
+  await K(() => window.__khalfoun.startLive('phone'));
+  assert(await opage.locator('.live-tv').count() === 1, 'no screen');
+  const feed = () => K(async () => {
+    const c = document.createElement('canvas'); c.width = 960; c.height = 540; const x = c.getContext('2d');
+    x.fillStyle = '#c9d6c2'; x.fillRect(0, 0, 960, 540);
+    x.fillStyle = '#6b8f71'; x.fillRect(0, 380, 960, 160);
+    const cx = (i) => (i % 20) * 32 * 1.5; const cy = (i) => Math.floor(i / 20) * 32 * 1.5; // where the stub's faces are
+    for (const i of [124, 128, 132, 136, 204, 208, 212]) { x.fillStyle = '#e0ac69'; x.beginPath(); x.arc(cx(i), cy(i), 22, 0, 7); x.fill(); x.fillStyle = '#1d3557'; x.fillRect(cx(i) - 30, cy(i) + 26, 60, 70); }
+    const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+    await window.__khalfoun.livePick.feed(new Uint8Array(await b.arrayBuffer()));
+  });
+  await feed(); await opage.waitForTimeout(150); await feed();
+  await opage.waitForTimeout(700);
+  const st = await K(() => ({ state: window.__khalfoun.livePick.state, faces: window.__khalfoun.livePick.tracked.length, anim: window.__khalfoun.animator?.playing }));
+  assert(st.state === 'live' && st.faces >= 3, JSON.stringify(st));
+  // the screen is above his head and on the screen
+  const pos = await K(() => { const t = document.querySelector('.live-tv').getBoundingClientRect(); const s = document.querySelector('#stage')?.getBoundingClientRect(); return { t: [t.left, t.top, t.right, t.bottom], s: s ? [s.left, s.top] : null, W: innerWidth, H: innerHeight }; });
+  assert(pos.t[0] >= 0 && pos.t[1] >= 0 && pos.t[2] <= pos.W && pos.t[3] <= pos.H, JSON.stringify(pos));
+  await opage.screenshot({ path: `${outDir}/k32-live.png` });
+  // «اختار طالب» while live: the camera pick, not the names list
+  const keep = setInterval(() => { feed().catch(() => {}); }, 200);
+  try {
+    await K(() => window.__khalfoun.hear('اختار طالب'));
+    await opage.waitForFunction(() => window.__khalfoun.livePick.state === 'chosen', null, { timeout: 9000 });
+    await opage.waitForTimeout(1400);
+    const z = await K(() => ({ w: window.__khalfoun.livePick.view.w, chosen: Boolean(window.__khalfoun.livePick.chosenLive), again: !document.querySelector('.live-tv button:nth-child(2)').hidden }));
+    assert(z.chosen && z.w < 960 / 2 && z.again, JSON.stringify(z));
+    await opage.screenshot({ path: `${outDir}/k32-live-chosen.png` });
+    // «غيره»: back out, and another
+    await K(() => window.__khalfoun.hear('غيره'));
+    await opage.waitForFunction(() => window.__khalfoun.livePick.state === 'picking', null, { timeout: 2000 });
+    await opage.waitForFunction(() => window.__khalfoun.livePick.state === 'chosen', null, { timeout: 9000 });
+  } finally { clearInterval(keep); }
+  await K(() => window.__khalfoun.hear('سكر البث'));
+  assert(await opage.locator('.live-tv').count() === 0, 'screen stayed');
+  assert(await K(() => window.__khalfoun.animator?.playing !== 'hold_up'), 'still holding');
+  // right-click a word in his bubble: fix how he says it
+  await K(() => window.__khalfoun.showBubble('ممتاز يا مهيب، جاوبت صح', 'happy'));
+  await opage.waitForTimeout(700);
+  const box = await opage.locator('#bubble-text').boundingBox();
+  await opage.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2, { button: 'right' });
+  await opage.waitForTimeout(200);
+  assert(await opage.locator('.pron-pop').count() === 1, 'no pronunciation box');
+  const word = await opage.locator('.pron-pop h4').textContent();
+  await opage.locator('.pron-pop input').fill('مُهِيب');
+  await opage.screenshot({ path: `${outDir}/k32-pron-fix.png` });
+  await opage.locator('.pron-pop button.go').click();
+  const saved = await K(() => window.__khalfoun.brain.memory.data.pronounce || {});
+  assert(Object.values(saved).includes('مُهِيب'), `${word} ${JSON.stringify(saved)}`);
+});
+
 await browser.close();
 server.close();
 if (problems.length) {

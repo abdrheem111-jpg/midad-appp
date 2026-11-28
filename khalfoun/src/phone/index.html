@@ -31,6 +31,12 @@
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
   .grid button, .wide { font: inherit; font-size: 17px; padding: 16px 8px; border-radius: 14px; border: none; background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,.07); }
   .grid button.on { background: #d5efe5; color: var(--accent); font-weight: 700; }
+  #live-box { margin: 8px 0 14px; }
+  #live-video { width: 100%; border-radius: 14px; background: #000; max-height: 46vh; object-fit: cover; }
+  .live-row { display: flex; gap: 8px; margin-top: 8px; }
+  .live-row button { flex: 1; padding: 14px 6px; border-radius: 12px; border: none; font: 700 16px inherit; background: #eef3f8; }
+  .live-row button.go { background: var(--accent); color: #fff; }
+  .live-row button.stop { background: #fdecea; }
   #inbox .card { background: #fffbe6; border-radius: 14px; padding: 12px; margin: 8px 0; text-align: start; }
   #inbox .card p { white-space: pre-wrap; margin: 6px 0; font-size: 15px; }
   #inbox .row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -99,6 +105,16 @@
       </form>
     </div>
     <div class="pane" data-pane="cam" hidden>
+      <button class="wide live-go" id="live-go">📹 بث مباشر: اختار طالب<br><small>وجّه الجوال على الصف، ويظهر مباشر في شاشة فوق خلفون</small></button>
+      <section id="live-box" hidden>
+        <video id="live-video" playsinline muted autoplay></video>
+        <div class="live-row">
+          <button id="live-pick" class="go">🎲 اختار طالب</button>
+          <button id="live-back">🔍 الصف كله</button>
+          <button id="live-stop" class="stop">⏹ وقف البث</button>
+        </div>
+        <p id="live-info" class="small"></p>
+      </section>
       <button class="wide" data-photo="pick">🎯 اختار طالب بالكاميرا<br><small>صوّر الصف، وخلفون يختار واحد</small></button>
       <button class="wide" data-photo="doc">📖 اعرض الدفتر على الشاشة<br><small>صوّر حل الطالب ويطلع كبير قدام الكل</small></button>
       <button class="wide" data-photo="grade">📝 صحّح ورقة<br><small>صوّر الورقة وخلفون يصحّحها</small></button>
@@ -275,6 +291,59 @@ for (const t of document.querySelectorAll('[role="tab"]')) {
     for (const p of document.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== t.dataset.tab;
   });
 }
+// ---------------------------------------------------------------- the live camera
+// Frames go to Khalfoun one after another (the next leaves when the last arrived, so a slow
+// network simply gets fewer frames). Nothing is saved, here or on the PC.
+let liveStream = null; let liveToken = null; let liveOn = false;
+async function liveStart() {
+  try {
+    liveStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch { setState('✗ ما قدرت أفتح الكاميرا (اسمح للمتصفح)', 'bad'); return; }
+  const v = $('live-video'); v.srcObject = liveStream; await v.play().catch(() => {});
+  $('live-box').hidden = false; $('live-go').hidden = true;
+  liveOn = true;
+  navigator.wakeLock?.request('screen').then((l) => { liveLock = l; }).catch(() => {});
+  liveLoop();
+}
+let liveLock = null;
+async function liveBegin() {
+  const r = await post('/live/start', '');
+  const j = await r.json();
+  liveToken = j.token;
+}
+async function liveLoop() {
+  const v = $('live-video');
+  const cv = document.createElement('canvas');
+  let sent = 0; let t0 = Date.now();
+  while (liveOn) {
+    const started = Date.now();
+    try {
+      if (!liveToken) await liveBegin();
+      if (v.videoWidth) {
+        const w = Math.min(960, v.videoWidth); const h = Math.round(w * v.videoHeight / v.videoWidth);
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(v, 0, 0, w, h);
+        const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.72));
+        const r = await fetch(`/live/frame?t=${encodeURIComponent(liveToken)}`, { method: 'POST', body: blob, cache: 'no-store' });
+        if (r.status === 403) liveToken = null; // the session ended: a new one
+        sent += 1;
+        if (Date.now() - t0 > 2000) { $('live-info').textContent = `🟢 البث شغال (${Math.round(sent * 1000 / (Date.now() - t0))} صورة في الثانية)`; sent = 0; t0 = Date.now(); }
+      }
+    } catch { $('live-info').textContent = '🟠 البث متقطع… تأكد إنك على نفس الشبكة'; await new Promise((r) => setTimeout(r, 600)); }
+    const wait = 75 - (Date.now() - started); // at most about 12 pictures a second
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  }
+}
+async function liveStop() {
+  liveOn = false;
+  liveStream?.getTracks().forEach((t) => t.stop()); liveStream = null;
+  liveLock?.release?.().catch?.(() => {}); liveLock = null;
+  $('live-box').hidden = true; $('live-go').hidden = false;
+  liveToken = null;
+  post('/live/stop', '').catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && liveOn) liveStop(); });
+
 function showState(st) {
   if (!st) return;
   $('b-mute').classList.toggle('on', Boolean(st.muted));
@@ -322,6 +391,10 @@ $('shot').addEventListener('change', async () => {
 });
 
 $('start').addEventListener('click', start);
+$('live-go').addEventListener('click', () => { navigator.vibrate?.(20); liveStart(); });
+$('live-pick').addEventListener('click', async () => { navigator.vibrate?.(15); try { await post('/cmd', '', null, '&name=live_pick'); } catch { setState('✗ ما وصل', 'bad'); } });
+$('live-back').addEventListener('click', () => post('/cmd', '', null, '&name=live_back').catch(() => {}));
+$('live-stop').addEventListener('click', liveStop);
 const t = $('talk');
 t.addEventListener('pointerdown', beginTalk);
 t.addEventListener('pointerup', endTalk);

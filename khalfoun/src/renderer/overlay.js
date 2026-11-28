@@ -28,6 +28,8 @@ import { GraphPanel } from './graph-panel.js';
 import { SafetyUi } from './safety-ui.js';
 import { QuizBoard } from './quiz-board.js';
 import { QuestionBoard } from './question-board.js';
+import { LivePick } from './live-pick.js';
+import { PronFix, wordAtPoint } from './pron-fix.js';
 import { Signs, SIGNS, signFromWords } from './signs.js';
 import { MORE_ANIMATIONS } from './animations-more.js';
 import { ANIMATIONS } from './animations.js';
@@ -153,6 +155,7 @@ let lastReply = null; // for automated checks
 const recentSituations = []; // for automated checks
 
 let lastPickAt = 0;
+let liveStateNow = 'off'; // the live camera pick's state, for the phone's buttons
 let conceptTimer = null;
 function handle(reply) {
   if (!reply) return;
@@ -612,7 +615,7 @@ async function restoreLesson() {
 const graphPanel = new GraphPanel(document.body);
 function pushPhoneState() {
   const st = stepsDeck?.state?.() || { step: 0, steps: 0 };
-  bridge.phone?.state?.({ muted: phoneMuted, bubbleHidden, step: st.step, steps: st.steps, fxOff: brain?.memory?.data?.fxEnabled === false });
+  bridge.phone?.state?.({ muted: phoneMuted, bubbleHidden, step: st.step, steps: st.steps, fxOff: brain?.memory?.data?.fxEnabled === false, live: liveStateNow });
 }
 function setMuted(on) {
   if (on === phoneMuted) return;
@@ -631,6 +634,9 @@ function onPhoneCommand(name) {
   bridge.note?.(`phone button: ${name}`);
   switch (name) {
     case 'undo': smartUndo(); break;
+    case 'live_pick': case 'live_again': if (livePick.open) livePick.pick(); break;
+    case 'live_back': livePick.zoomOut(); break;
+    case 'live_stop': livePick.close(); break;
     case 'fx': setFx(brain.memory.data.fxEnabled === false); break;
     case 'hide': handle(brain.hear('اختفي')); break;
     case 'cancel': safety.cancel(); break;
@@ -694,6 +700,28 @@ const cameraPick = new CameraPick({
   onClose: () => { if (!panelsOpen()) setInteractive(false); },
   note: (t) => bridge.note?.(t),
 });
+// the live camera pick: the class live on a screen Khalfoun holds above his head
+const livePick = new LivePick(document.body, {
+  session: () => cameraPick.d.session(),
+  Tensor: () => ortMod.Tensor,
+  level: () => brain.memory.data.pickLevel || 'high',
+  cue: (n) => { if (!phoneMuted) sounds.now(n === 'tick' ? 'tick' : 'yay'); },
+  celebrate: () => effects.play('confetti'),
+  say: (t) => { if (voiceOut.enabled) voiceOut.speak(t); showBubble(t, 'happy'); },
+  note: (t) => bridge.note?.(t),
+  stageRect: () => els.stage?.getBoundingClientRect() || null,
+  hold: (on) => { if (on) { if (!animator.playing || animator.playing === 'hold_up') animator.play('hold_up', 3600); } else if (animator.playing === 'hold_up') animator.stop(); },
+  onOpen: () => { closeCommand(); setInteractive(true); },
+  onClose: () => { if (!panelsOpen()) setInteractive(false); },
+  onState: (st) => { liveStateNow = st; pushPhoneState(); },
+});
+bridge.live?.onFrame?.((bytes) => livePick.feed(bytes));
+/** «اختار طالب بالكاميرا المباشرة»: the phone if it streams, else the PC's camera. */
+async function startLive(source) {
+  const src = source || (phoneLive() ? 'phone' : 'webcam');
+  await livePick.start(src);
+  showBubble(src === 'phone' ? 'افتح «📹 بث مباشر» في جوالك ووجّهه على الصف 📱' : 'هذا الصف مباشر 📺 قول «اختار طالب»', 'happy');
+}
 /** A photo from the computer's own camera (for the pick when there is no phone photo). */
 async function webcamPhoto() {
   let stream = null;
@@ -1087,6 +1115,13 @@ function hear(text, opts = {}) {
     const mv = /^(?:يا خلفون )?(?:سو|سوي|اعمل|ورني) (?:لي )?حركه (.{2,30})$/.exec(nt);
     if (mv) { const n = moveFromWords(mv[1]); if (n) { animator.play(n); return; } }
   }
+  // the live camera pick: «اختار طالب بالكاميرا المباشرة» / «بث مباشر» — and while it is on: «اختار طالب» / «غيره» / «سكر البث»
+  if (/^(يا خلفون )?((اختار|اختر) (طالب|واحد) (بالكاميرا المباشره|بالبث|بالبث المباشر|من البث|بالكاميرا مباشر)|(افتح |شغل )?(البث المباشر|الكاميرا المباشره|بث مباشر|كاميرا مباشره))$/.test(nt)) { startLive(); return; }
+  if (livePick.open) {
+    if (/^(يا خلفون )?((اختار|اختر|اختارلي|اختار لنا) (طالب|واحد|طالبه)( عشوائي)?|عشوائي|غيره|غيرها|واحد ثاني|اختار غيره)$/.test(nt)) { livePick.pick(); return; }
+    if (/^(رجع|ارجع للصف|الصف كله|بعد|ابعد)$/.test(nt)) { livePick.zoomOut(); return; }
+    if (/^(سكر|اقفل|وقف) (البث|الكاميرا|الشاشه)$/.test(nt)) { livePick.close(); return; }
+  }
   // the question board: «شل السؤال» / «اكتبه نظيف» / «سكر السبورة»
   if (/^(يا خلفون )?(شل|خذ|حط|طلع|انقل|كبر) (هذا |لي )?(ال)?سوال( (على|الى|في|لل)? ?(السبوره|سبوره|الصفحه|صفحه بيضا|صفحه بيضاء|البيضا))?$|^سبوره (ال)?سوال$|^(افتح )?سبوره الاسيله$/.test(nt)) { pickQuestion(); return; }
   if (questionBoard.open && /^(اكتبه|اكتبها|اكتب السوال) (نظيف|واضح|بخط واضح)$/.test(nt)) { if (questionBoard.image) questionBoard.d.retype(questionBoard.image); return; }
@@ -1338,6 +1373,24 @@ function onPhoneSay(wav) {
 
 els.mic.addEventListener('click', listen);
 els.bubble.addEventListener('click', (e) => { if (!e.target.closest('.bubble-choices')) hideBubble(); });
+// right-click a word in the bubble: fix how he says it
+const pronFix = new PronFix(document.body, {
+  mine: () => brain.memory.data.pronounce || {},
+  save: (key, say) => {
+    const all = { ...(brain.memory.data.pronounce || {}) };
+    if (say) all[key] = say; else delete all[key];
+    brain.memory.set({ pronounce: all });
+    bridge.note?.(`pronounce (bubble): ${key} → ${say ?? '(default)'}`);
+  },
+  speak: (t) => voiceOut.enabled && voiceOut.speak(t) !== false,
+  onOpen: () => setInteractive(true),
+  onClose: () => { if (!panelsOpen()) setInteractive(false); },
+});
+els.bubble.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const w = wordAtPoint(e.clientX, e.clientY);
+  if (w) { clearTimeout(bubbleTimer); pronFix.show(w, e.clientX, e.clientY); }
+});
 
 /** Buttons under his question (the Claude mind asks before anything risky). */
 function showChoices(labels, onPick) {
@@ -1794,7 +1847,7 @@ function setInteractive(on) {
   bridge.setInteractive(on);
 }
 
-const panelsOpen = () => !els.onboarding.hidden || !els.settings.hidden || !$('guide').hidden || cameraPanel.open || voiceTest.open || earTrainer.open || cameraPick.open || quizBoard.open || memoryPanel.open || safety.counting || questionBoard.picking;
+const panelsOpen = () => !els.onboarding.hidden || !els.settings.hidden || !$('guide').hidden || cameraPanel.open || voiceTest.open || earTrainer.open || cameraPick.open || quizBoard.open || memoryPanel.open || safety.counting || questionBoard.picking || livePick.open || pronFix.open;
 
 let lastMouseX = null;
 document.addEventListener('mousemove', (e) => {
@@ -1861,6 +1914,7 @@ document.addEventListener('keydown', (e) => {
     else if (earTrainer.open) earTrainer.close();
     else if (cameraPick.open) cameraPick.close();
     else if (safety.counting) safety.cancel();
+    else if (livePick.open) livePick.close();
     else if (questionBoard.picking) questionBoard.cancelPick();
     else if (questionBoard.open) questionBoard.close();
     else if (quizBoard.open) quizBoard.close();
@@ -2577,6 +2631,7 @@ async function start() {
       case 'steps-key': if (ev.dir === 'back') stepsDeck.back(); else stepsDeck.next(); break;
       case 'soft-confirm': safety.soft(ev); break;
       case 'inbox-act': onInboxAct(ev); break;
+      case 'live': if (ev.kind === 'start') startLive('phone'); else if (livePick.source === 'phone') livePick.close(); break;
       case 'stt-partial': if (streaming && ev.text) showHeard(String(ev.text)); break;
       case 'click-marker': safety.marker(ev.x, ev.y); break;
       case 'emergency': setHalted(Boolean(ev.on)); break;
@@ -2643,7 +2698,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, setHalted, get haltedUi() { return haltedUi; }, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 
