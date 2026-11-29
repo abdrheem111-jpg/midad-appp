@@ -30,6 +30,7 @@ import { QuizBoard } from './quiz-board.js';
 import { QuestionBoard } from './question-board.js';
 import { LivePick } from './live-pick.js';
 import { PronFix, wordAtPoint } from './pron-fix.js';
+import { blurFaces } from './face-blur.js';
 import { Signs, SIGNS, signFromWords } from './signs.js';
 import { MORE_ANIMATIONS } from './animations-more.js';
 import { ANIMATIONS } from './animations.js';
@@ -349,7 +350,15 @@ function walkTour() {
 }
 
 const cameraPanel = new CameraPanel({
-  solve: (image, mode) => (typeof bridge.camera === 'function' ? bridge.camera({ image, mode }) : Promise.resolve({ ok: false, error: 'no_cloud' })),
+  solve: async (image, mode) => {
+    if (typeof bridge.camera !== 'function') return { ok: false, error: 'no_cloud' };
+    // «شو تشوف»: a photo of the class — the faces are blurred here, before it goes to the brain
+    if (mode === 'look') {
+      try { image = (await blurFaces(image, { session: () => cameraPick.d.session(), Tensor: () => ortMod.Tensor })).image; }
+      catch (err) { bridge.note?.(`face blur failed: ${err?.message || err}`); return { ok: false, error: 'blur_failed' }; }
+    }
+    return bridge.camera({ image, mode });
+  },
   onResult: (res) => handle(brain.event('camera_result', res)),
   onOpen: () => setInteractive(true),
   onClose: () => {},
@@ -710,17 +719,26 @@ const livePick = new LivePick(document.body, {
   say: (t) => { if (voiceOut.enabled) voiceOut.speak(t); showBubble(t, 'happy'); },
   note: (t) => bridge.note?.(t),
   stageRect: () => els.stage?.getBoundingClientRect() || null,
-  hold: (on) => { if (on) { if (!animator.playing || animator.playing === 'hold_up') animator.play('hold_up', 3600); } else if (animator.playing === 'hold_up') animator.stop(); },
-  onOpen: () => { closeCommand(); setInteractive(true); },
-  onClose: () => { if (!panelsOpen()) setInteractive(false); },
+  // he keeps the screen up: a short move (a cheer) may pass, then his arms go back up
+  hold: (on) => {
+    if (on) { const p = animator.playing; if (!p || p === 'hold_up' || ANIMATIONS[p]?.loop) animator.play('hold_up', 3600); }
+    else if (animator.playing === 'hold_up') animator.stop();
+  },
+  stay: (on) => { if (on) { liveWasFocused = motion.focus; motion.stay(); } else if (!liveWasFocused) motion.free(); },
+  hiRes: (on) => bridge.live?.state?.({ open: livePick.open, hires: on }),
+  onOpen: () => { closeCommand(); setInteractive(true); bridge.live?.state?.({ open: true, hires: false }); },
+  onClose: () => { if (!panelsOpen()) setInteractive(false); bridge.live?.state?.({ open: false }); },
   onState: (st) => { liveStateNow = st; pushPhoneState(); },
 });
-bridge.live?.onFrame?.((bytes) => livePick.feed(bytes));
-/** «اختار طالب بالكاميرا المباشرة»: the phone if it streams, else the PC's camera. */
+let liveWasFocused = false;
+let phoneCamAt = 0; // when the last live frame came from the phone
+bridge.live?.onFrame?.((bytes) => { phoneCamAt = Date.now(); livePick.feed(bytes); });
+/** «اختار طالب بالكاميرا المباشرة»: the phone if its camera (or mic) is on, else the PC's camera. */
 async function startLive(source) {
-  const src = source || (phoneLive() ? 'phone' : 'webcam');
+  const src = source || (Date.now() - phoneCamAt < 5000 || phoneLive() || phoneState.connected ? 'phone' : 'webcam');
+  const already = livePick.open && livePick.source === src;
   await livePick.start(src);
-  showBubble(src === 'phone' ? 'افتح «📹 بث مباشر» في جوالك ووجّهه على الصف 📱' : 'هذا الصف مباشر 📺 قول «اختار طالب»', 'happy');
+  if (!already) showBubble(src === 'phone' ? (Date.now() - phoneCamAt < 5000 ? 'هذا الصف مباشر 📺 قول «اختار طالب»' : 'افتح «📹 بث مباشر» في جوالك ووجّهه على الصف 📱') : 'هذا الصف مباشر 📺 قول «اختار طالب»', 'happy');
 }
 /** A photo from the computer's own camera (for the pick when there is no phone photo). */
 async function webcamPhoto() {
@@ -1119,7 +1137,7 @@ function hear(text, opts = {}) {
   if (/^(يا خلفون )?((اختار|اختر) (طالب|واحد) (بالكاميرا المباشره|بالبث|بالبث المباشر|من البث|بالكاميرا مباشر)|(افتح |شغل )?(البث المباشر|الكاميرا المباشره|بث مباشر|كاميرا مباشره))$/.test(nt)) { startLive(); return; }
   if (livePick.open) {
     if (/^(يا خلفون )?((اختار|اختر|اختارلي|اختار لنا) (طالب|واحد|طالبه)( عشوائي)?|عشوائي|غيره|غيرها|واحد ثاني|اختار غيره)$/.test(nt)) { livePick.pick(); return; }
-    if (/^(رجع|ارجع للصف|الصف كله|بعد|ابعد)$/.test(nt)) { livePick.zoomOut(); return; }
+    if (/^(رجع|ارجع للصف|الصف كله|ابعد|بعد الكاميرا)$/.test(nt)) { livePick.zoomOut(); return; }
     if (/^(سكر|اقفل|وقف) (البث|الكاميرا|الشاشه)$/.test(nt)) { livePick.close(); return; }
   }
   // the question board: «شل السؤال» / «اكتبه نظيف» / «سكر السبورة»
@@ -1384,7 +1402,7 @@ const pronFix = new PronFix(document.body, {
   },
   speak: (t) => voiceOut.enabled && voiceOut.speak(t) !== false,
   onOpen: () => setInteractive(true),
-  onClose: () => { if (!panelsOpen()) setInteractive(false); },
+  onClose: () => { if (!panelsOpen()) setInteractive(false); clearTimeout(bubbleTimer); bubbleTimer = setTimeout(hideBubble, 4000); },
 });
 els.bubble.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -2631,6 +2649,8 @@ async function start() {
       case 'steps-key': if (ev.dir === 'back') stepsDeck.back(); else stepsDeck.next(); break;
       case 'soft-confirm': safety.soft(ev); break;
       case 'inbox-act': onInboxAct(ev); break;
+      case 'phone-moved': showBubble('الجوال اتصل من شبكة جديدة 📱 لو مب جوالك: فك الربط من الإعدادات.', 'happy'); break;
+      case 'phone-intruder': showBubble('جهاز ثاني حاول يتصل بخلفون من رمز الجوال، وما خليته 🛡️ (لو هو جوالك الجديد: فك الربط من الإعدادات وامسح الرمز من جديد)', 'happy'); break;
       case 'live': if (ev.kind === 'start') startLive('phone'); else if (livePick.source === 'phone') livePick.close(); break;
       case 'stt-partial': if (streaming && ev.text) showHeard(String(ev.text)); break;
       case 'click-marker': safety.marker(ev.x, ev.y); break;

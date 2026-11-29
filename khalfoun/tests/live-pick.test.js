@@ -13,9 +13,10 @@ import { SENSITIVITY } from '../src/core/faces.js';
 
 test('live track: a still face keeps its id and its ring does not jump', () => {
   let t = trackFaces([], [{ x: 100, y: 100, w: 40, h: 50 }, { x: 400, y: 120, w: 42, h: 52 }], { now: 0 });
-  assert.deepEqual(t.map((f) => f.id), [1, 2]);
+  const [id1, id2] = t.map((f) => f.id);
+  assert.notEqual(id1, id2);
   t = trackFaces(t, [{ x: 404, y: 118, w: 42, h: 52 }, { x: 104, y: 102, w: 40, h: 50 }], { now: 250 });
-  const a = t.find((f) => f.id === 1); const b = t.find((f) => f.id === 2);
+  const a = t.find((f) => f.id === id1); const b = t.find((f) => f.id === id2);
   assert.ok(a.x > 100 && a.x < 104, 'smoothed, not jumped');
   assert.ok(Math.abs(b.x - 402) < 3);
   // a turned head (missed once) is kept for a moment, then dropped
@@ -27,7 +28,8 @@ test('live track: a still face keeps its id and its ring does not jump', () => {
   t = trackFaces(t, [{ x: 104, y: 102, w: 40, h: 50 }, { x: 700, y: 300, w: 40, h: 50 }], { now: 2200 });
   assert.equal(t.length, 2);
   assert.equal(new Set(t.map((f) => f.id)).size, 2);
-  assert.ok(t.some((f) => f.id === 1 && f.x < 200));
+  assert.ok(t.some((f) => f.id === id1 && f.x < 200));
+  assert.ok(!t.some((f) => f.id === id2), 'a lost face\'s id is never given to a new face');
 });
 
 test('live track: the zoom keeps the face on the screen, the right shape, inside the picture', () => {
@@ -69,7 +71,7 @@ test('live pick: the hold-up move exists and the live face check is the quick on
   assert.ok(ANIMATIONS.hold_up, 'Khalfoun can hold the screen above his head');
   assert.equal(ANIMATIONS.hold_up.loop, true);
   assert.ok(SENSITIVITY.live.grid <= SENSITIVITY.normal.grid);
-  for (const c of ['live_pick', 'live_again', 'live_back', 'live_stop']) assert.ok(PHONE_COMMANDS.includes(c), c);
+  for (const c of ['live_pick', 'live_back']) assert.ok(PHONE_COMMANDS.includes(c), c);
 });
 
 function call(url, { method = 'POST', body, sign = true } = {}) {
@@ -90,6 +92,7 @@ const jpeg = (n = 2000) => { const b = Buffer.alloc(n, 7); b[0] = 0xff; b[1] = 0
 
 test('phone live camera: frames need the live session secret, only JPEG, and never more than one frame size', async () => {
   const got = { frames: [], live: [] };
+  let hires = false;
   const mic = createPhoneMic({
     dir: await mkdtemp(join(tmpdir(), 'kh-live-')),
     pagePath: new URL('../src/phone/index.html', import.meta.url),
@@ -97,6 +100,7 @@ test('phone live camera: frames need the live session secret, only JPEG, and nev
     toQr: async (u) => u,
     onFrame: (b) => got.frames.push(b.length),
     onLive: (k) => got.live.push(k),
+    liveHiRes: () => hires,
     addresses: () => [{ address: '127.0.0.1' }],
     ports: [0],
   });
@@ -120,13 +124,23 @@ test('phone live camera: frames need the live session secret, only JPEG, and nev
     // the right one: straight to Khalfoun
     assert.equal((await call(`${base}live/frame?t=${token}`, { body: jpeg(3000), sign: false })).status, 204);
     assert.equal((await call(`${base}live/frame?t=${token}`, { body: jpeg(4000), sign: false })).status, 204);
-    assert.deepEqual(got.frames, [3000, 4000]);
+    assert.deepEqual(got.frames.slice(0, 2), [3000, 4000]);
+    // sharper frames while zoomed in
+    hires = true;
+    const hr = await new Promise((resolve) => { const u = new URL(`${base}live/frame?t=${token}`); const q = request(u, { method: 'POST', rejectUnauthorized: false }, (r) => { r.resume(); resolve(r.headers['x-kh-hires']); }); q.end(jpeg()); });
+    assert.equal(hr, '1');
+    hires = false;
     // the phone's live buttons
     assert.ok([200, 204].includes((await call(`${base}cmd?k=${key}&name=live_pick`)).status));
     // stopped: the secret no longer works
     assert.equal((await call(`${base}live/stop?k=${key}`)).status, 204);
     assert.deepEqual(got.live, ['start', 'stop']);
     assert.equal((await call(`${base}live/frame?t=${token}`, { body: jpeg(), sign: false })).status, 403);
+    // closed on the PC: the phone's next frame is told «stop» (410) so it turns its camera off
+    const st2 = JSON.parse((await call(`${base}live/start?k=${key}`)).text);
+    mic.endLive();
+    assert.equal((await call(`${base}live/frame?t=${st2.token}`, { body: jpeg(), sign: false })).status, 410);
+    assert.equal((await call(`${base}live/frame?t=wrong`, { body: jpeg(), sign: false })).status, 403);
   } finally { mic.stop(); }
 });
 
@@ -137,4 +151,12 @@ test('phone page: the live camera button and its loop are there', async () => {
   assert.match(html, /facingMode/);
   assert.match(html, /\/live\/frame\?t=/);
   assert.match(html, /visibilitychange/);
+});
+
+test('face blur: each face is covered with a margin, inside the picture (class photos sent to the brain)', async () => {
+  const { coverBoxes } = await import('../src/renderer/face-blur.js');
+  const b = coverBoxes([{ x: 100, y: 50, w: 40, h: 50 }, { x: 0, y: 0, w: 30, h: 30 }, { x: 620, y: 460, w: 30, h: 30 }], 640, 480);
+  assert.deepEqual(b[0], { x: 86, y: 32, w: 68, h: 86 });
+  assert.equal(b[1].x, 0); assert.equal(b[1].y, 0);
+  assert.ok(b[2].x + b[2].w <= 640 && b[2].y + b[2].h <= 480);
 });

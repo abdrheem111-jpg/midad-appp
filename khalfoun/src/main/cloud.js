@@ -58,10 +58,6 @@ export async function transcribeAzure(cfg, wav, { fetchFn = fetch, timeoutMs = 8
 const escapeXml = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
 /**
- * Azure text to speech: an Omani voice, a little lively. Returns MP3 bytes.
- * @returns {Promise<{ok: true, audio: Uint8Array, voice: string} | {ok: false, error: string}>}
- */
-/**
  * The line as SSML text with short, natural pauses: a breath at a comma, a stop between
  * sentences, a slightly longer one at a line break — so a long answer is not read in one rush.
  * (Escaped first: nothing the line says can become SSML.)
@@ -76,6 +72,10 @@ export function withPauses(line) {
   return escapeXml(marked).replace(/[\u0001-\u0003]/g, (m) => MARK[m]).replace(/\s{2,}/g, ' ').trim();
 }
 
+/**
+ * Azure text to speech: an Omani voice, a little lively. Returns MP3 bytes.
+ * @returns {Promise<{ok: true, audio: Uint8Array, voice: string} | {ok: false, error: string}>}
+ */
 export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, voices = AZURE_VOICES, rate = -5, pitch = 2 } = {}) {
   if (!cfg?.key || !AZURE_REGION_RE.test(cfg.region || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, 600).trim();

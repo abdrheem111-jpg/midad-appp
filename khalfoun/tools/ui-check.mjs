@@ -1466,6 +1466,16 @@ await check('K3.2: live camera pick: the screen above Khalfoun, the faces, the p
     await K(() => window.__khalfoun.hear('غيره'));
     await liveState('picking', 2000);
     await liveState('chosen', 9000);
+    // «رجع» while the light jumps: that pick stops cleanly, and a new one works (no two picks at once)
+    await K(() => window.__khalfoun.hear('غيره'));
+    await liveState('picking', 2000);
+    await K(() => window.__khalfoun.hear('رجع'));
+    await liveState('live', 1500);
+    assert(await K(() => !document.querySelector('.live-tv .go').hidden), 'pick button did not come back');
+    await K(() => window.__khalfoun.hear('اختار طالب'));
+    await liveState('chosen', 9000);
+    await opage.waitForTimeout(1500);
+    assert(await K(() => window.__khalfoun.livePick.state === 'chosen'), 'an old pick undid the new one');
   } finally { clearInterval(keep); }
   await K(() => window.__khalfoun.hear('سكر البث'));
   assert(await opage.locator('.live-tv').count() === 0, 'screen stayed');

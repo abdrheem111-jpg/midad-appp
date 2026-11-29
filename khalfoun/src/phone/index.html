@@ -32,7 +32,7 @@
   .grid button, .wide { font: inherit; font-size: 17px; padding: 16px 8px; border-radius: 14px; border: none; background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,.07); }
   .grid button.on { background: #d5efe5; color: var(--accent); font-weight: 700; }
   #live-box { margin: 8px 0 14px; }
-  #live-video { width: 100%; border-radius: 14px; background: #000; max-height: 46vh; object-fit: cover; }
+  #live-video { width: 100%; border-radius: 14px; background: #000; max-height: 46vh; object-fit: contain; }
   .live-row { display: flex; gap: 8px; margin-top: 8px; }
   .live-row button { flex: 1; padding: 14px 6px; border-radius: 12px; border: none; font: 700 16px inherit; background: #eef3f8; }
   .live-row button.go { background: var(--accent); color: #fff; }
@@ -152,14 +152,19 @@ let talking = false; let talkBuf = []; let talkLen = 0;
 let lock = null; let failures = 0; let lastOk = 0;
 
 function setState(text, cls) { const s = $('state'); s.textContent = text; s.className = cls || ''; }
-let lastTs = 0;
-async function post(path, body, type, extra = '') {
+let lastTs = 0; let skew = 0; // skew: the PC's clock minus the phone's (a phone set a few minutes off still works)
+async function post(path, body, type, extra = '', again = true) {
   const query = `${path === '/audio' ? `seq=${seq++}` : ''}${extra}`.replace(/^&/, '');
   // every request gets its own moment (two taps in the same millisecond would look like a replay)
-  const ts = (lastTs = Math.max(Date.now(), lastTs + 1));
+  const ts = (lastTs = Math.max(Date.now() + skew, lastTs + 1));
   const headers = { 'x-kh-ts': String(ts), 'x-kh-sig': await sign('POST', path, query, ts) };
   if (type) headers['content-type'] = type;
   const r = await fetch(`${path}${query ? `?${query}` : ''}`, { method: 'POST', body, headers, cache: 'no-store' });
+  if (r.status === 403 && again && path !== '/audio') {
+    // refused: if the clocks disagree by more than half a minute, learn the PC's time and try once more
+    const pc = Date.parse(r.headers.get('date') || '');
+    if (Number.isFinite(pc) && Math.abs(pc - (Date.now() + skew)) > 30000) { skew = pc - Date.now(); lastTs = 0; return post(path, body, type, extra, false); }
+  }
   if (!r.ok && r.status !== 204) throw new Error(`http ${r.status}`);
   return r;
 }
@@ -296,55 +301,72 @@ for (const t of document.querySelectorAll('[role="tab"]')) {
 // ---------------------------------------------------------------- the live camera
 // Frames go to Khalfoun one after another (the next leaves when the last arrived, so a slow
 // network simply gets fewer frames). Nothing is saved, here or on the PC.
-let liveStream = null; let liveToken = null; let liveOn = false;
-async function liveStart() {
-  try {
-    liveStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch { setState('✗ ما قدرت أفتح الكاميرا (اسمح للمتصفح)', 'bad'); return; }
+let liveStream = null; let liveToken = null; let liveOn = false; let liveBusy = false; let livePaused = false;
+let liveLock = null; let liveRun = 0; let liveHi = false;
+async function openCamera() {
+  liveStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   const v = $('live-video'); v.srcObject = liveStream; await v.play().catch(() => {});
-  $('live-box').hidden = false; $('live-go').hidden = true;
-  liveOn = true;
   navigator.wakeLock?.request('screen').then((l) => { liveLock = l; }).catch(() => {});
-  liveLoop();
 }
-let liveLock = null;
+function closeCamera() {
+  liveStream?.getTracks().forEach((t) => t.stop()); liveStream = null;
+  liveLock?.release?.().catch?.(() => {}); liveLock = null;
+}
+async function liveStart() {
+  if (liveOn || liveBusy) return; // a double tap opens one camera, not two
+  liveBusy = true;
+  try { await openCamera(); } catch { setState('✗ ما قدرت أفتح الكاميرا (اسمح للمتصفح)', 'bad'); liveBusy = false; return; }
+  $('live-box').hidden = false; $('live-go').hidden = true;
+  liveOn = true; liveBusy = false; livePaused = false;
+  liveLoop(++liveRun);
+}
 async function liveBegin() {
   const r = await post('/live/start', '');
-  const j = await r.json();
-  liveToken = j.token;
+  if (!r.ok) throw new Error('start');
+  liveToken = (await r.json()).token;
 }
-async function liveLoop() {
+async function liveLoop(run) {
   const v = $('live-video');
   const cv = document.createElement('canvas');
   let sent = 0; let t0 = Date.now();
-  while (liveOn) {
+  while (liveOn && run === liveRun) {
     const started = Date.now();
+    if (livePaused) { await new Promise((r) => setTimeout(r, 300)); continue; }
     try {
       if (!liveToken) await liveBegin();
       if (v.videoWidth) {
-        const w = Math.min(960, v.videoWidth); const h = Math.round(w * v.videoHeight / v.videoWidth);
+        // sharper while Khalfoun zooms on a student (the back rows are small)
+        const max = liveHi ? 1600 : 960;
+        const w = Math.min(max, v.videoWidth); const h = Math.round(w * v.videoHeight / v.videoWidth);
         cv.width = w; cv.height = h;
         cv.getContext('2d').drawImage(v, 0, 0, w, h);
-        const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.72));
-        const r = await fetch(`/live/frame?t=${encodeURIComponent(liveToken)}`, { method: 'POST', body: blob, cache: 'no-store' });
-        if (r.status === 403) liveToken = null; // the session ended: a new one
+        const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', liveHi ? 0.85 : 0.72));
+        // never wait forever on a weak Wi-Fi: a frame that hangs is dropped, the next one goes
+        const r = await fetch(`/live/frame?t=${encodeURIComponent(liveToken)}`, { method: 'POST', body: blob, cache: 'no-store', signal: AbortSignal.timeout?.(2500) });
+        if (r.status === 410) { liveStop(false); setState('خلفون سكّر شاشة البث ✋ (الكاميرا انطفت)', 'ok'); return; }
+        if (r.status === 403) liveToken = null; // the session ran out: a new one
+        liveHi = r.headers.get('x-kh-hires') === '1';
         sent += 1;
-        if (Date.now() - t0 > 2000) { $('live-info').textContent = `🟢 البث شغال (${Math.round(sent * 1000 / (Date.now() - t0))} صورة في الثانية)`; sent = 0; t0 = Date.now(); }
+        if (Date.now() - t0 > 2000) { $('live-info').textContent = `🟢 البث شغال (${Math.round(sent * 1000 / (Date.now() - t0))} صورة في الثانية)${v.videoHeight > v.videoWidth ? ' — اقلب الجوال بالعرض' : ''}`; sent = 0; t0 = Date.now(); }
       }
     } catch { $('live-info').textContent = '🟠 البث متقطع… تأكد إنك على نفس الشبكة'; await new Promise((r) => setTimeout(r, 600)); }
-    const wait = 75 - (Date.now() - started); // at most about 12 pictures a second
+    const wait = (liveHi ? 110 : 75) - (Date.now() - started); // at most about 12 pictures a second
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   }
 }
-async function liveStop() {
-  liveOn = false;
-  liveStream?.getTracks().forEach((t) => t.stop()); liveStream = null;
-  liveLock?.release?.().catch?.(() => {}); liveLock = null;
+async function liveStop(tell = true) {
+  liveOn = false; liveRun += 1; livePaused = false;
+  closeCamera();
   $('live-box').hidden = true; $('live-go').hidden = false;
+  if (tell && liveToken) post('/live/stop', '').catch(() => {});
   liveToken = null;
-  post('/live/stop', '').catch(() => {});
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && liveOn) liveStop(); });
+// the phone locked or another app came up: pause (the camera goes off), and carry on when back
+document.addEventListener('visibilitychange', async () => {
+  if (!liveOn) return;
+  if (document.hidden) { livePaused = true; closeCamera(); return; }
+  try { await openCamera(); livePaused = false; } catch { liveStop(); }
+});
 
 function showState(st) {
   if (!st) return;

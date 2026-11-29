@@ -142,8 +142,75 @@ test('Khalfoun 3: a phone request must be signed, fresh, and never replayed; the
   } finally { mic.stop(); }
 });
 
-test('phone page: two requests in the same millisecond are not taken for a replay', async () => {
+test('phone page: two requests in the same millisecond are not taken for a replay; a phone clock off by minutes still works', async () => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../src/phone/index.html', import.meta.url), 'utf8');
-  assert.match(html, /lastTs = Math\.max\(Date\.now\(\), lastTs \+ 1\)/);
+  assert.ok(html.includes('lastTs = Math.max(Date.now() + skew, lastTs + 1)'));
+  assert.ok(html.includes("r.headers.get('date')"));
+});
+
+test('phone mic: a broken request is answered, not left hanging (security audit #5)', async () => {
+  const { connect } = await import('node:tls');
+  const mic = createPhoneMic({
+    dir: await mkdtemp(join(tmpdir(), 'kh-bad-')),
+    pagePath: new URL('../src/phone/index.html', import.meta.url),
+    makeCert: (a, o) => selfsigned.generate(a, o), toQr: async (u) => u,
+    addresses: () => [{ address: '127.0.0.1' }], ports: [0],
+  });
+  const info = await mic.start();
+  try {
+    const port = new URL(info.url).port;
+    const reply = await new Promise((resolve, reject) => {
+      const sock = connect({ host: '127.0.0.1', port: Number(port), rejectUnauthorized: false }, () => sock.write('GET // HTTP/1.1\r\nHost: x\r\n\r\n'));
+      let got = ''; sock.on('data', (d) => { got += d; sock.end(); resolve(got); });
+      sock.on('error', reject); setTimeout(() => resolve(got || 'TIMEOUT'), 3000);
+    });
+    assert.notEqual(reply, 'TIMEOUT');
+    assert.match(reply, /^HTTP\/1\.1 (400|403)/);
+  } finally { mic.stop(); }
+});
+
+test('phone mic: only the first phone that opened the page gets in (a photo of the QR does not)', { skip: process.platform !== 'linux' }, async () => {
+  const intruders = [];
+  const mic = createPhoneMic({
+    dir: await mkdtemp(join(tmpdir(), 'kh-pair-')),
+    pagePath: new URL('../src/phone/index.html', import.meta.url),
+    makeCert: (a, o) => selfsigned.generate(a, o), toQr: async (u) => u,
+    addresses: () => [{ address: '127.0.0.1' }], ports: [0],
+    onIntruder: (ip) => intruders.push(ip),
+  });
+  const info = await mic.start();
+  const get = (from) => new Promise((resolve, reject) => {
+    const q = request(info.url, { localAddress: from, rejectUnauthorized: false }, (r) => { r.resume(); resolve(r.statusCode); });
+    q.on('error', reject); q.end();
+  });
+  try {
+    assert.equal(await get('127.0.0.1'), 200);
+    assert.equal(await get('127.0.0.1'), 200, 'the same phone can reload');
+    assert.equal(await get('127.0.0.2'), 403, 'another device is refused');
+    assert.deepEqual(intruders, ['127.0.0.2']);
+  } finally { mic.stop(); }
+});
+
+test('phone mic: the teacher\'s phone on a new address takes over after a quiet moment, and he is told', { skip: process.platform !== 'linux' }, async () => {
+  const moved = [];
+  const mic = createPhoneMic({
+    dir: await mkdtemp(join(tmpdir(), 'kh-move-')),
+    pagePath: new URL('../src/phone/index.html', import.meta.url),
+    makeCert: (a, o) => selfsigned.generate(a, o), toQr: async (u) => u,
+    addresses: () => [{ address: '127.0.0.1' }], ports: [0],
+    pairQuietMs: 50, onNewPhone: (ip) => moved.push(ip),
+  });
+  const info = await mic.start();
+  const get = (from) => new Promise((resolve, reject) => {
+    const q = request(info.url, { localAddress: from, rejectUnauthorized: false }, (r) => { r.resume(); resolve(r.statusCode); });
+    q.on('error', reject); q.end();
+  });
+  try {
+    assert.equal(await get('127.0.0.1'), 200);
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(await get('127.0.0.3'), 200, 'reopening the page from the new address works');
+    assert.deepEqual(moved, ['127.0.0.3']);
+    assert.equal(await get('127.0.0.1'), 403, 'the old address is no longer the phone');
+  } finally { mic.stop(); }
 });

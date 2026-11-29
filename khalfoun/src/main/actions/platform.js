@@ -3,6 +3,7 @@
 // to a shell. The OS hooks (launching, shell, clipboard, screen capture) are
 // injected so the logic can be tested without touching the real system.
 
+import { BLOCKED_PROGRAM } from '../../core/shell-guard.js';
 import { spawn, execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -208,6 +209,8 @@ export function createPlatform(deps) {
   async function openInstalled(name) {
     const app = matchInstalled(name, await listInstalled());
     if (!app) return { ok: false, error: 'not_installed' };
+    // a near match must not land on a command line either («power…» → PowerShell)
+    if (BLOCKED_PROGRAM.test(app.name) || BLOCKED_PROGRAM.test(String(app.id))) return { ok: false, error: 'blocked_program' };
     if (platform === 'win32') {
       // The id comes from Windows' own Start menu list; no shell is involved.
       const started = await launch('explorer.exe', [`shell:AppsFolder\\${app.id}`]);

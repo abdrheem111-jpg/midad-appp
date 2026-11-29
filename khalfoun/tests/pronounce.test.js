@@ -50,7 +50,7 @@ test('Azure gets a calm, clear pace (and the teacher\'s choice)', async () => {
 });
 
 // ---- 3.2: a stronger voice
-import { expandShortForms, wordAround, sayingOf } from '../src/core/pronounce.js';
+import { expandShortForms, wordAround } from '../src/core/pronounce.js';
 import { withPauses } from '../src/main/cloud.js';
 
 test('pronounce 3.2: students\' names and Omani places are said right', () => {
@@ -84,6 +84,38 @@ test('pronounce 3.2: right-click a word in the bubble to fix it', () => {
   assert.equal(wordAround('يا أحمد تعال', 4), 'أحمد');
   assert.equal(wordAround('يا أحمد', 7), 'أحمد');
   assert.equal(wordAround('١ + ٢', 2), null);
-  assert.equal(sayingOf('الطابعة', { [wordKey('الطابعة')]: 'الطّابِعَة' }), 'الطّابِعَة');
-  assert.equal(sayingOf('المعادلة', {}), 'المُعَادَلَة');
+  assert.equal(applyLexicon('الطابعة', { [wordKey('الطابعة')]: 'الطّابِعَة' }), 'الطّابِعَة');
+  assert.equal(applyLexicon('المعادلة', {}), 'المُعَادَلَة');
+});
+
+test('pronounce 3.2.1: times, years and other currencies are not taken for metres or Omani riyals (review findings)', () => {
+  assert.equal(expandShortForms('عام 2024م'), 'عام 2024 مِيلَادِي');
+  assert.equal(expandShortForms('عام ١٤٤٦هـ'), 'عام ١٤٤٦ هِجْرِي');
+  assert.equal(expandShortForms('الساعة 10 م'), 'الساعة 10 مَسَاءً');
+  assert.equal(expandShortForms('الساعة ٧:٣٠ ص'), 'الساعة ٧:٣٠ صَبَاحًا');
+  assert.equal(expandShortForms('المسافة 5 م'), 'المسافة 5 مِتْر');
+  assert.equal(expandShortForms('5 ريال سعودي'), '5 ريال سعودي');
+  assert.equal(expandShortForms('5 ريالات'), '5 ريالات');
+  assert.equal(expandShortForms('5ر.ع'), '5 رِيَال عُمَانِي');
+  assert.equal(expandShortForms('3 كم²'), '3 كِيلُومِتْر مُرَبَّع');
+  assert.equal(expandShortForms('50٪'), '50 بالمِئَة');
+});
+
+test('pronounce 3.2.1: short names never eat the ends of other words (review findings)', () => {
+  for (const w of ['بجيب لك', 'وجود حل', 'بقيس', 'بحمد الله', 'المعامل']) assert.equal(applyLexicon(w, {}), w, w);
+  assert.equal(applyLexicon('ومحمد وشيخة', {}), 'ومُحَمَّد وشَيْخَة');
+  // the teacher's own words still work with any prefix
+  assert.equal(applyLexicon('بقيس', { [wordKey('قيس')]: 'قِيس' }), 'بقِيس');
+});
+
+test('pronounce 3.2.1: distances and decimals stay metres; ordinary words keep their prefixes (second review)', () => {
+  assert.equal(expandShortForms('المسافة 1500 م'), 'المسافة 1500 مِتْر');
+  assert.equal(expandShortForms('طول الضلع 2.50 م'), 'طول الضلع 2.50 مِتْر');
+  assert.equal(expandShortForms('عام 2024 م'), 'عام 2024 مِيلَادِي');
+  assert.equal(expandShortForms('٢٠٢٤م'), '٢٠٢٤ مِيلَادِي');
+  assert.equal(expandShortForms('10:15 م'), '10:15 مَسَاءً');
+  assert.equal(applyLexicon('ونصف', {}), 'ونِصْف');
+  assert.equal(applyLexicon('بدرجة', {}), 'بدَرَجَة');
+  assert.equal(applyLexicon('بجيب', {}), 'بجيب');
+  assert.equal(applyLexicon('جيب', {}), 'جَيْب');
 });

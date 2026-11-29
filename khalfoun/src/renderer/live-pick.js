@@ -8,9 +8,28 @@
 import { YUNET_SIZE, findFaces, sureFaces, chooseFace } from '../core/faces.js';
 import { trackFaces, zoomView, fullView, blendView, followChosen, sourceRect } from '../core/live-track.js';
 
+/**
+ * A picture region as the face model wants it (640×640, letterboxed, BGR planes).
+ * Shared by the live pick and the face blur.
+ */
+export function yunetPixels(img, cv) {
+  cv.width = YUNET_SIZE; cv.height = YUNET_SIZE;
+  const x = cv.getContext('2d', { willReadFrequently: true });
+  return (vw) => {
+    const s = YUNET_SIZE / Math.max(vw.w, vw.h);
+    x.fillStyle = '#000'; x.fillRect(0, 0, YUNET_SIZE, YUNET_SIZE);
+    x.drawImage(img, vw.x, vw.y, vw.w, vw.h, 0, 0, Math.round(vw.w * s), Math.round(vw.h * s));
+    const d = x.getImageData(0, 0, YUNET_SIZE, YUNET_SIZE).data;
+    const P = YUNET_SIZE * YUNET_SIZE;
+    const out = new Float32Array(3 * P);
+    for (let i = 0, j = 0; i < P; i += 1, j += 4) { out[i] = d[j + 2]; out[P + i] = d[j + 1]; out[2 * P + i] = d[j]; }
+    return { data: out, scale: s };
+  };
+}
+
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const LESSON_MS = 60 * 60000;
+const LESSON_MS = 15 * 60000; // fair for a while; a hand-held phone moves, so seats are not remembered long
 const ar = (n) => Number(n).toLocaleString('ar-EG');
 
 export class LivePick {
@@ -33,11 +52,13 @@ export class LivePick {
   async start(source = 'phone') {
     if (this.open && this.source === source) return true;
     this.close(false);
+    this.gen = (this.gen || 0) + 1; // every loop belongs to one opening of the screen
     this.source = source;
     this.build();
     this.status(source === 'phone' ? '📱 أنتظر بث جوالك…' : '📷 أفتح كاميرا الجهاز…');
     this.d.onOpen?.();
     this.d.hold?.(true);
+    this.d.stay?.(true); // he stands still under the screen
     if (source === 'webcam' && !(await this.openWebcam())) { this.status('ما قدرت أفتح كاميرا الجهاز.'); return false; }
     this.loop();
     this.detectLoop();
@@ -104,11 +125,17 @@ export class LivePick {
     if (!this.open || this.source !== 'phone' || this.decoding) return;
     this.decoding = true;
     try {
+      const gen = this.gen;
       const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+      if (!this.open || gen !== this.gen) { bmp.close?.(); return; } // closed while decoding
+      // the phone was turned (portrait ↔ landscape): the old boxes no longer fit
+      if (this.frame && (this.frame.width !== bmp.width || this.frame.height !== bmp.height)) this.resized(this.frame, bmp);
       this.frame?.close?.();
+      this.dirty = true;
       this.frame = bmp;
       this.lastFrameAt = performance.now();
       if (this.state === 'off') { this.state = 'live'; this.status('👀 أدوّر الوجوه…'); this.d.onState?.(this.state); }
+      if (bmp.height > bmp.width * 1.15 && !this.portraitHint) { this.portraitHint = true; this.status('📱 اقلب الجوال بالعرض عشان يبان الصف كله'); }
     } catch { /* a broken frame: the next one comes */ } finally { this.decoding = false; }
   }
 
@@ -120,6 +147,8 @@ export class LivePick {
       v.muted = true; v.playsInline = true; v.srcObject = this.stream;
       await v.play();
       this.video = v;
+      v.requestVideoFrameCallback?.(function again() { if (v.srcObject) { this.dirty = true; v.requestVideoFrameCallback(again.bind(this)); } }.bind(this));
+      if (!v.requestVideoFrameCallback) this.alwaysDraw = true;
       this.state = 'live';
       return true;
     } catch (err) { this.d.note?.(`live pick: webcam failed ${err?.message || err}`); return false; }
@@ -135,9 +164,15 @@ export class LivePick {
   // ---------------------------------------------------------------- drawing
 
   loop() {
+    const gen = this.gen;
     const tick = () => {
-      if (!this.open) return;
-      this.draw();
+      if (!this.open || gen !== this.gen) return;
+      // follow Khalfoun if he moved (cheap: only when his stage rect changed)
+      const s = this.d.stageRect?.();
+      const key = s ? `${Math.round(s.left)},${Math.round(s.top)}` : '';
+      if (key !== this.placedFor) { this.placedFor = key; this.place(); this.dirty = true; }
+      // only draw when there is something new (a frame, a moving view, the light jumping)
+      if (this.dirty || this.alwaysDraw || this.viewTo || this.state === 'picking') { this.dirty = false; this.draw(); }
       // he keeps holding the screen up
       if (performance.now() - (this.holdAt || 0) > 2000) { this.holdAt = performance.now(); this.d.hold?.(true); }
       if (this.source === 'phone' && this.state !== 'off' && performance.now() - this.lastFrameAt > 4000) this.status('📱 البث وقف… تأكد إن الجوال مفتوح على صفحة خلفون.');
@@ -168,8 +203,10 @@ export class LivePick {
     const dpr = devicePixelRatio || 1;
     // the rings round the faces
     if (this.ringsOn && this.state !== 'chosen') {
+      // the pick's faces were found on a frame of width pickW (the frames may have got sharper since)
+      const fs = this.faces ? cur.w / (this.pickW || cur.w) : 1;
       for (const f of this.faces || this.tracked) {
-        const r = toCanvas(f);
+        const r = toCanvas(fs === 1 ? f : { x: f.x * fs, y: f.y * fs, w: f.w * fs, h: f.h * fs });
         const lit = this.lit === f;
         c.lineWidth = (lit ? 6 : 2.5) * dpr;
         c.strokeStyle = lit ? '#ffd166' : f.done ? 'rgba(160,160,160,.75)' : 'rgba(255,255,255,.85)';
@@ -188,21 +225,8 @@ export class LivePick {
 
   // ---------------------------------------------------------------- finding faces
 
-  pixelsOf(img, iw, ih) {
-    const cv = this.pcv || (this.pcv = Object.assign(document.createElement('canvas'), { width: YUNET_SIZE, height: YUNET_SIZE }));
-    const x = cv.getContext('2d', { willReadFrequently: true });
-    void iw; void ih;
-    return (vw) => {
-      const s = YUNET_SIZE / Math.max(vw.w, vw.h);
-      x.fillStyle = '#000'; x.fillRect(0, 0, YUNET_SIZE, YUNET_SIZE);
-      x.drawImage(img, vw.x, vw.y, vw.w, vw.h, 0, 0, Math.round(vw.w * s), Math.round(vw.h * s));
-      const d = x.getImageData(0, 0, YUNET_SIZE, YUNET_SIZE).data;
-      const P = YUNET_SIZE * YUNET_SIZE;
-      const out = new Float32Array(3 * P);
-      for (let i = 0, j = 0; i < P; i += 1, j += 4) { out[i] = d[j + 2]; out[P + i] = d[j + 1]; out[2 * P + i] = d[j]; }
-      return { data: out, scale: s };
-    };
-  }
+  pixelsOf(img) { return yunetPixels(img, this.pcv || (this.pcv = document.createElement('canvas'))); }
+
 
   /** Faces in the current picture. level 'live' is quick (several times a second); 'high' looks harder. */
   detect(level = 'live') {
@@ -219,20 +243,21 @@ export class LivePick {
     const snap = await createImageBitmap(cur.img);
     try {
       const session = await this.d.session();
-      const faces = await findFaces(session, { width: snap.width, height: snap.height, pixels: this.pixelsOf(snap, snap.width, snap.height) }, { level, Tensor: this.d.Tensor() });
+      const faces = await findFaces(session, { width: snap.width, height: snap.height, pixels: this.pixelsOf(snap) }, { level, Tensor: this.d.Tensor() });
       return { faces, w: snap.width, h: snap.height };
     } finally { snap.close?.(); }
   }
 
   async detectLoop() {
-    while (this.open) {
+    const gen = this.gen;
+    while (this.open && gen === this.gen) {
       const t0 = performance.now();
       if (!this.busy && this.current()) {
         try {
           const r = await this.detect('live');
-          if (r && this.open) {
+          if (r && this.open && gen === this.gen) {
             this.tracked = trackFaces(this.tracked, sureFaces(r.faces), { now: Date.now() });
-            if (this.state === 'chosen') this.chosenLive = followChosen(this.tracked, this.chosenLive) || this.chosenLive;
+            if (this.state === 'chosen') this.follow();
             if (this.state === 'live') {
               const n = this.tracked.length;
               this.status(n ? `👀 شايف ${ar(n)} ${n === 1 ? 'وجه' : n === 2 ? 'وجهين' : n <= 10 ? 'وجوه' : 'وجه'} — قول «اختار طالب»` : '👀 ما شايف وجوه بعد… وجّه الكاميرا على الصف');
@@ -240,15 +265,17 @@ export class LivePick {
           }
         } catch (err) { this.d.note?.(`live detect: ${err?.message || err}`); await wait(1000); }
       }
-      // a few times a second is enough, and leaves the PC free
-      await wait(Math.max(120, 260 - (performance.now() - t0)));
+      // a few times a second is enough; on a slow laptop it looks less often, so the picture stays smooth
+      const took = performance.now() - t0;
+      this.lookMs = this.lookMs ? this.lookMs * 0.7 + took * 0.3 : took;
+      await wait(Math.max(120, 260 - took, this.lookMs * 2.5));
     }
   }
 
   // ---------------------------------------------------------------- the pick
 
   async pick() {
-    if (!this.open || this.busy) return null;
+    if (!this.open || this.busy || this.state === 'picking') return null;
     if (!this.current()) { this.status('📱 ما وصلتني صورة بعد.'); return null; }
     this.busy = true;
     const token = (this.token = (this.token || 0) + 1);
@@ -259,9 +286,11 @@ export class LivePick {
       this.status('🥁 أدوّر بين الوجوه…');
       // a careful look at this moment (the live rings are quick; the pick looks harder)
       const r = await this.detect(this.d.level?.() || 'high');
+      this.busy = false; // the quick look goes on while the light jumps (the picture keeps moving)
       if (!r || token !== this.token || !this.open) return null;
       const faces = sureFaces(r.faces);
-      if (!faces.length) { this.status('ما شفت وجوه واضحة 🤔 قرّب الجوال أو زيد الإضاءة.'); this.state = 'live'; return null; }
+      this.pickW = r.w;
+      if (!faces.length) { this.status('ما شفت وجوه واضحة 🤔 قرّب الجوال أو زيد الإضاءة.'); return null; }
       this.picked = this.picked.filter((p) => Date.now() - p.at < LESSON_MS);
       const near = (f) => this.picked.some((q) => Math.hypot((f.x + f.w / 2) / r.w - q.x, (f.y + f.h / 2) / r.h - q.y) < 0.06);
       for (const f of faces) f.done = near(f);
@@ -282,9 +311,18 @@ export class LivePick {
       }
       // in on the chosen student's face — and follow it while he moves
       this.picked.push({ x: (chosen.x + chosen.w / 2) / r.w, y: (chosen.y + chosen.h / 2) / r.h, at: Date.now() });
-      this.chosenLive = { ...chosen };
-      this.tracked = trackFaces([], faces, { now: Date.now() });
-      this.chosenLive = followChosen(this.tracked, chosen) || this.chosenLive;
+      // in the size of the frame now (it may have got sharper while the light jumped)
+      const now = this.current();
+      const k = now ? now.w / r.w : 1;
+      const sc = (f) => ({ ...f, x: f.x * k, y: f.y * k, w: f.w * k, h: f.h * k });
+      const chosenNow = sc(chosen);
+      this.chosenLive = { ...chosenNow };
+      // start following him from the careful look (and keep his id from now on)
+      this.tracked = trackFaces([], faces.map(sc), { now: Date.now() });
+      const first = followChosen(this.tracked, chosenNow);
+      this.chosenId = first?.id ?? null;
+      if (first) this.chosenLive = { x: first.x, y: first.y, w: first.w, h: first.h };
+      this.d.hiRes?.(true); // the phone sends sharper pictures while we look closely
       this.state = 'chosen'; this.d.onState?.(this.state);
       this.lit = null; this.faces = null;
       const cur = this.current();
@@ -301,19 +339,65 @@ export class LivePick {
       clearTimeout(this.idle);
       this.idle = setTimeout(() => this.zoomOut(), 25000);
       return chosen;
+    } catch (err) {
+      this.d.note?.(`live pick failed: ${err?.message || err}`);
+      this.status('ما زبط الاختيار، جرّب مرة ثانية 🙏');
+      return null;
     } finally {
       if (token === this.token) this.busy = false;
-      if (this.state === 'picking') { this.state = 'live'; this.pickBtn.hidden = false; }
+      // whatever happened (no faces, an error), the buttons and the phone are put right —
+      // by this pick only if it is still the current one (a cancelled pick leaves that to who cancelled it)
+      if (token === this.token && this.open && this.state !== 'chosen') {
+        this.state = 'live'; this.lit = null; this.faces = null;
+        this.pickBtn.hidden = false; this.againBtn.hidden = true; this.backBtn.hidden = true;
+        this.d.onState?.(this.state);
+      }
     }
+  }
+
+  /**
+   * The frame size changed. Sharper pictures (same shape): everything is scaled, the zoom stays on
+   * the student. The phone turned (another shape): the old boxes mean nothing, start again.
+   */
+  resized(from, to) {
+    const k = to.width / from.width;
+    if (Math.abs(to.height / from.height - k) < 0.02) {
+      const sc = (r) => (r ? { ...r, x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k } : r);
+      // (the faces of a pick in progress keep the size they were found at: see pickW)
+      this.tracked = this.tracked.map(sc);
+      this.chosenLive = sc(this.chosenLive); this.view = sc(this.view); this.viewFrom = sc(this.viewFrom); this.viewTo = sc(this.viewTo);
+      return;
+    }
+    this.tracked = []; this.view = null; this.viewTo = null;
+    if (this.state === 'chosen') this.zoomOut();
+    if (this.state === 'picking') this.cancelPick(); // the found faces no longer fit: that pick ends
+  }
+
+  /** Keep the zoom on the chosen student: by his track id, else a very near face; otherwise stay put. */
+  follow() {
+    const byId = this.chosenId != null && this.tracked.find((f) => f.id === this.chosenId);
+    const near = byId || followChosen(this.tracked, this.chosenLive, 0.6);
+    if (near) { this.chosenId = near.id; this.chosenLive = { x: near.x, y: near.y, w: near.w, h: near.h }; this.dirty = true; }
+  }
+
+  /** Stops a pick in progress («رجع» while the light jumps, the phone turned): back to the live class. */
+  cancelPick() {
+    this.token = (this.token || 0) + 1; this.busy = false;
+    this.state = 'live'; this.lit = null; this.faces = null;
+    this.pickBtn.hidden = false; this.againBtn.hidden = true; this.backBtn.hidden = true;
+    this.status('👀 رجعنا للصف كله');
+    this.d.onState?.(this.state);
   }
 
   /** Back to the whole class. */
   zoomOut(quiet = false) {
     if (!this.open) return;
+    if (this.state === 'picking' && !quiet) { this.cancelPick(); return; }
     clearTimeout(this.idle);
     const cur = this.current();
     if (cur && this.state === 'chosen') { this.viewFrom = this.view; this.viewTo = fullView(cur.w, cur.h, this.aspect); this.viewT = 0; }
-    this.chosenLive = null;
+    this.chosenLive = null; this.chosenId = null;
+    this.d.hiRes?.(false);
     if (!quiet) { this.state = 'live'; this.pickBtn.hidden = false; this.againBtn.hidden = true; this.backBtn.hidden = true; this.d.onState?.(this.state); }
     setTimeout(() => { if (this.state !== 'chosen') this.viewTo = null; }, 1100);
   }
@@ -330,6 +414,9 @@ export class LivePick {
     this.tracked = []; this.faces = null; this.chosenLive = null; this.viewTo = null; this.view = null;
     this.state = 'off'; this.busy = false; this.source = null;
     this.d.hold?.(false);
+    this.d.stay?.(false);
+    this.d.hiRes?.(false);
+    this.portraitHint = false; this.chosenId = null; this.alwaysDraw = false;
     if (tell) { this.d.onClose?.(); this.d.onState?.('off'); }
   }
 }

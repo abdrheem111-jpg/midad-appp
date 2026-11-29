@@ -7,7 +7,8 @@ import { execFile } from 'node:child_process';
 
 /** PowerShell (Windows PowerShell 5.1, which can reach WinRT) that prints one line of text per OCR line. */
 export function ocrScript(imagePath, { words = false } = {}) {
-  const path = String(imagePath).replace(/'/g, "''");
+  // PowerShell takes the curly quotes ‘ ’ ‚ ‛ as quotes too: each one is doubled, like '
+  const path = String(imagePath).replace(/['\u2018\u2019\u201A\u201B]/g, (q) => q + q);
   return `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

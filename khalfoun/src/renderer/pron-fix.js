@@ -1,7 +1,7 @@
 // «Fix how you say this word»: right-click a word in Khalfoun's bubble, hear how he says it,
 // write it the way it should sound (with the vowels that matter), try it, and keep it.
 
-import { wordAround, wordKey, sayingOf } from '../core/pronounce.js';
+import { wordAround, wordKey, applyLexicon } from '../core/pronounce.js';
 
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
@@ -19,10 +19,11 @@ export class PronFix {
   get open() { return Boolean(this.root); }
 
   show(word, x, y) {
+    clearTimeout(this.doneTimer); // a «saved» message of an earlier box must not close this one
     this.close();
     if (!word) return;
     const key = wordKey(word);
-    const now = sayingOf(word, this.d.mine());
+    const now = applyLexicon(word, this.d.mine()); // how he says it now
     const box = el('section', 'pron-pop fx-ui');
     box.setAttribute('role', 'dialog');
     box.append(el('h4', '', `كيف أنطق «${word}»؟`));
@@ -45,7 +46,12 @@ export class PronFix {
     setTimeout(() => { input.focus(); input.select(); }, 0);
   }
 
-  done(msg) { if (this.hint) this.hint.textContent = msg; setTimeout(() => this.close(), 1300); }
+  done(msg) {
+    if (this.hint) this.hint.textContent = msg;
+    const box = this.root;
+    clearTimeout(this.doneTimer);
+    this.doneTimer = setTimeout(() => { if (this.root === box) this.close(); }, 1300);
+  }
 
   close() { if (!this.root) return; this.root.remove(); this.root = null; this.d.onClose?.(); }
 }

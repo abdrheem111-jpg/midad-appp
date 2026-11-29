@@ -873,6 +873,8 @@ export const TEMPLATES = [
   { id: 'oci1', s: 'office_circled', t: 'حطيت دائرة حمرا حوله.', a: 'point' },
   { id: 'ono1', s: 'office_none', t: 'ما لقيت وورد أو بوربوينت مفتوح. افتح البرنامج، أو قول «في ملف جديد».', a: 'shrug' },
   { id: 'ons1', s: 'office_need_selection', t: 'حدد الشي أول (ظلله بالماوس)، وبعدين قول «دور عليه». أو قول «قلم» وارسم بنفسك.', a: 'point' },
+  { id: 'safeb1', s: 'safety_blocked', t: 'هذا ممنوع للأمان: خلفون ما يفتح موجه الأوامر ولا يكتب فيه 🛡️', a: 'sad' },
+  { id: 'safeb2', s: 'safety_blocked', t: 'لا، هذي من الأشياء اللي ما ألمسها عشان سلامة جهازك 🛡️', a: 'sad' },
   { id: 'oni1', s: 'office_not_installed', t: 'ما لقيت برامج أوفيس في الجهاز. سويت لك الملف، تقدر تفتحه بأي برنامج.', a: 'sad' },
   { id: 'scw1', s: 'screen_written', t: 'كتبتها على الشاشة. قول «امسح الشاشة» لما تخلص.', a: 'point' },
   { id: 'scw2', s: 'screen_written', t: 'تفضل!', a: 'proud' },

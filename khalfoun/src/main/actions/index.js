@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { organizeFolder, undoMoves } from './organize.js';
 import { KEY_IDS } from '../../core/keys.js';
 import { findFiles, insideRoots, OPENABLE } from './files.js';
+import { BLOCKED_PROGRAM, blockedKeys, isShellWindow } from '../../core/shell-guard.js';
 import { extname, isAbsolute } from 'node:path';
 
 const APP_IDS = new Set(APPS.filter((a) => a.kind === 'app').map((a) => a.id));
@@ -36,14 +37,14 @@ export function validateAction(action) {
   switch (action.type) {
     case 'open_app': return APP_IDS.has(p.app) ? null : 'bad_app';
     case 'close_app': return CLOSABLE.has(p.app) ? null : 'bad_app';
-    case 'open_installed': return str(p.name, 60) ? null : 'bad_app';
+    case 'open_installed': if (!str(p.name, 60)) return 'bad_app'; return BLOCKED_PROGRAM.test(p.name) ? 'blocked_program' : null;
     case 'press_key': return KEY_IDS.has(p.key) ? null : 'bad_key';
     case 'open_url': return URLS.has(p.url) ? null : 'bad_url';
     case 'open_folder': return FOLDERS.has(p.folder) ? null : 'bad_folder';
     case 'search': return str(p.query, 300) && ['google', 'youtube', 'translate', 'meaning'].includes(p.engine) ? null : 'bad_search';
     case 'read_selection': case 'read_screen': case 'active_window': return null;
     case 'find_on_screen': return str(p.text, 60) ? null : 'bad_text';
-    case 'open_download': return str(p.name, 255) && !/[\\/]|^\.\.?$/.test(p.name) ? null : 'bad_file';
+    case 'open_download': return str(p.name, 255) && !/[\\/]|^\.\.?$/.test(p.name) && OPENABLE.has(extname(p.name).toLowerCase()) ? null : 'bad_file';
     case 'volume': return ['up', 'down', 'mute'].includes(p.direction) ? null : 'bad_volume';
     case 'screenshot': return null;
     case 'type_text': return str(p.text, 2000) && (p.here === undefined || typeof p.here === 'boolean') ? null : 'bad_text';
@@ -58,6 +59,7 @@ export function validateAction(action) {
       return coord(p.x) && coord(p.y) && ['up', 'down', 'left', 'right'].includes(p.direction) && Number.isInteger(p.amount) && p.amount >= 1 && p.amount <= 30 ? null : 'bad_point';
     case 'key_combo':
       if (typeof p.keys !== 'string' || !KEY_COMBO.test(p.keys)) return 'bad_key';
+      if (blockedKeys(p.keys)) return 'blocked_keys';
       return p.times === undefined || (Number.isInteger(p.times) && p.times >= 1 && p.times <= 50) ? null : 'bad_key';
     case 'find_files':
       return str(p.query, 120) && (p.kind === undefined || ['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video'].includes(p.kind)) ? null : 'bad_text';
@@ -128,6 +130,13 @@ export function createExecutor(deps) {
     if (deps.isHalted?.() && !['active_window', 'window_list', 'find_files'].includes(action.type)) return { ok: false, error: 'halted' };
     const verdict = decide(action, deps.getSettings());
     if (!verdict.allowed) return { ok: false, error: verdict.reason };
+    // destructive actions need the teacher's own yes, whoever asked for them (the second check of «confirm»)
+    if (verdict.confirm && verdict.reason === 'destructive' && action.confirmed !== true) return { ok: false, error: 'needs_yes' };
+    // keys and typing never go into a command line, the Run box or the Start search
+    if (['type_text', 'key_combo', 'press_key'].includes(action.type) && deps.activeWindow) {
+      const w = await deps.activeWindow().catch(() => null);
+      if (w?.ok && isShellWindow(w.data)) return { ok: false, error: 'blocked_window' };
+    }
     // yellow: shown for three seconds, the teacher can cancel
     if (deps.softConfirm && deps.getSettings().yellowCountdown === true && colorOf(action, deps.getSettings()) === 'yellow') {
       if (!(await deps.softConfirm(action))) return { ok: false, error: 'cancelled' };

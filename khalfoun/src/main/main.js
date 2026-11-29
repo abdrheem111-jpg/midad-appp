@@ -386,6 +386,7 @@ function registerShortcuts() {
 }
 
 // The teacher's presenter remote: one learned button makes Khalfoun listen, from anywhere.
+let liveHiRes = false; // the live camera screen is zoomed on a student: ask the phone for sharper frames
 let phoneMic = null;
 let phoneUiState = {};
 let meter = new LatencyMeter();
@@ -863,6 +864,12 @@ function setupIpc(stores, executor) {
     return r;
   });
   ipcMain.on('stt:stream-cancel', (event) => { if (fromApp(event)) { stream?.cancel(); stream = null; } });
+  // the live camera screen: closed on the PC → the phone is told to stop; zoomed in → sharper frames
+  ipcMain.on('live:state', (event, st) => {
+    if (!fromApp(event) || !st || typeof st !== 'object') return;
+    liveHiRes = st.hires === true;
+    if (st.open === false) phoneMic?.endLive?.();
+  });
   // ----- the weekly participation report (Excel, in Documents\خلفون)
   // the question board: the rectangle the teacher drew, taken sharp from the screen (Khalfoun hidden, cameras covered)
   ipcMain.handle('screen:region', async (event, r) => {
@@ -1023,6 +1030,10 @@ function setupIpc(stores, executor) {
     // the live camera pick: the phone's frames go straight to the page (never saved)
     onLive: (kind) => { if (win) win.showInactive(); send('live', { kind }); },
     onFrame: (jpg) => { if (win && !win.isDestroyed()) win.webContents.send('khalfoun:live-frame', jpg); },
+    liveHiRes: () => liveHiRes,
+    // someone else's device used the QR code: tell the teacher (only his own phone is let in)
+    onIntruder: () => send('phone-intruder', {}),
+    onNewPhone: () => send('phone-moved', {}),
     onInbox: (id, action) => {
       const it = inbox.act(id, action);
       if (!it) return false;
@@ -1790,6 +1801,8 @@ async function start() {
   try { meter = new LatencyMeter(JSON.parse(await readFile(metricsFile, 'utf8'))); } catch { /* first run */ }
   setInterval(() => { if (metricsDirty) { metricsDirty = false; writeFile(metricsFile, JSON.stringify(meter)).catch(() => {}); } }, 60000).unref?.();
   // The app itself comes back after a crash (once every two minutes at most, never in a loop).
+  // a promise that failed with nobody listening: written down (so it can be found), never a restart
+  process.on('unhandledRejection', (err) => { diag.write('main: unhandled promise failure:', String(err?.stack || err).slice(0, 800)); });
   process.on('uncaughtException', (err) => {
     diag.write('main crashed:', String(err?.stack || err).slice(0, 800));
     if (SMOKE) return;

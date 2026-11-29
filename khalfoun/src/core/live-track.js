@@ -10,12 +10,13 @@ const center = (f) => ({ x: f.x + f.w / 2, y: f.y + f.h / 2 });
  * @param {{x: number, y: number, w: number, h: number, score?: number}[]} found
  * @param {{now?: number, smooth?: number, keepMs?: number, nextId?: () => number}} [o]
  */
+let lastId = 0;
 export function trackFaces(tracked, found, o = {}) {
   const now = o.now ?? Date.now();
   const smooth = o.smooth ?? 0.45;
   const keepMs = o.keepMs ?? 1200;
-  let seq = tracked.reduce((m, t) => Math.max(m, t.id), 0);
-  const nextId = o.nextId || (() => { seq += 1; return seq; });
+  // ids are never reused (a new face must not inherit a lost face's id: the zoom follows ids)
+  const nextId = o.nextId || (() => { lastId = Math.max(lastId, ...tracked.map((t) => t.id)) + 1; return lastId; });
   const free = new Set(tracked.map((t, i) => i));
   const out = [];
   for (const f of found) {
@@ -86,13 +87,13 @@ export function blendView(a, b, t) {
 }
 
 /** The tracked face nearest to where the chosen student was (or null if he left the picture). */
-export function followChosen(tracked, chosen) {
+export function followChosen(tracked, chosen, reach = 1.2) {
   if (!chosen) return null;
   const c = center(chosen);
   let best = null; let bestD = Infinity;
   for (const t of tracked) {
     const d = Math.hypot(center(t).x - c.x, center(t).y - c.y);
-    if (d < Math.max(chosen.w, t.w) * 1.2 && d < bestD) { best = t; bestD = d; }
+    if (d < Math.max(chosen.w, t.w) * reach && d < bestD) { best = t; bestD = d; }
   }
   return best;
 }

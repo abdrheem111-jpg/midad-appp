@@ -208,6 +208,7 @@ test('modify actions ask for a spoken yes at level 2', () => {
   const go = brain.hear('ايوه');
   assert.equal(go.action.type, 'type_text');
   assert.equal(go.action.params.text, 'السلام عليكم');
+  assert.equal(go.action.confirmed, true, 'the main process sees that the teacher said yes');
   const done = brain.actionResult(go.action.id, { ok: true });
   assert.equal(done.situation, 'type_ok');
 });

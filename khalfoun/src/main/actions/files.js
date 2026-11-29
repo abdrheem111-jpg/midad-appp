@@ -6,9 +6,8 @@ import { readdir, stat, realpath } from 'node:fs/promises';
 import { join, extname, basename, relative, isAbsolute, resolve } from 'node:path';
 import { normalize } from '../../core/arabic.js';
 
-/** What may be opened: documents, slides, sheets, pictures, sound and video. */
-export const OPENABLE = new Set(['.pdf', '.docx', '.doc', '.pptx', '.ppt', '.ppsx', '.xlsx', '.xls', '.csv', '.txt', '.rtf', '.odt', '.odp', '.ods',
-  '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.mp4', '.mp3', '.wav', '.m4a', '.wmv', '.avi', '.mkv', '.html', '.htm']);
+import { OPENABLE } from '../../core/openable.js';
+export { OPENABLE };
 
 const KINDS = {
   pdf: ['.pdf'], word: ['.docx', '.doc', '.rtf', '.odt'], powerpoint: ['.pptx', '.ppt', '.ppsx', '.odp'],

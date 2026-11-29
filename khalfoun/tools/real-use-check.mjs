@@ -130,8 +130,11 @@ try {
   step('«اقرأ الشاشة» reads words on the screen with Windows OCR', await until(async () => /action read_screen \{\} → ok text\([^)]*\): «[^»]*(Khalfoun|read this screen|Notepad|File Edit)/i.test(await readLog()), 45000));
 
   // Any installed program by its Arabic name, found in the Start menu.
+  typeCommand('افتح لوحة التحكم');
+  step('«افتح لوحة التحكم» finds and opens an installed program', await until(async () => /action open_installed .*→ ok/.test(await readLog()), 15000));
+  // …but never a command line (security: a hidden instruction must not reach one)
   typeCommand('افتح باورشيل');
-  step('«افتح باورشيل» finds and opens an installed program', await until(async () => /action open_installed .*→ ok/.test(await readLog()), 15000));
+  step('«افتح باورشيل» is refused for safety', await until(async () => /action open_installed .*→ failed: blocked_program/.test(await readLog()), 15000));
 
 } finally {
   console.log('\n----- khalfoun-log.txt -----');

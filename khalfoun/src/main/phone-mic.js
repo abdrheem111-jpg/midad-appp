@@ -17,8 +17,9 @@ const MAX_SAY = 1_300_000; // a 40 s push-to-talk recording
 const MAX_PHOTO = 9_000_000; // a phone photo, already made smaller on the phone
 export const MAX_FRAME = 900 * 1024; // one live camera frame
 const LIVE_IDLE_MS = 15000; // the live session ends when no frame came for this long
+const PAIR_QUIET_MS = 30000; // a new address may take over the pairing after this much silence
 /** The phone's control buttons (anything else is refused). */
-export const PHONE_COMMANDS = ['step_next', 'step_back', 'mute', 'bubble', 'random_student', 'timer_1', 'timer_3', 'timer_5', 'celebrate', 'fireworks', 'clear', 'stop', 'emergency', 'undo', 'fx', 'hide', 'cancel', 'live_pick', 'live_again', 'live_back', 'live_stop'];
+export const PHONE_COMMANDS = ['step_next', 'step_back', 'mute', 'bubble', 'random_student', 'timer_1', 'timer_3', 'timer_5', 'celebrate', 'fireworks', 'clear', 'stop', 'emergency', 'undo', 'fx', 'hide', 'cancel', 'live_pick', 'live_back'];
 export const PHOTO_PURPOSES = ['pick', 'doc', 'grade', 'key', 'problem', 'lesson'];
 const isJpegOrPng = (b) => (b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47);
 
@@ -113,16 +114,41 @@ export function createPhoneMic(deps) {
 
   const seenSigs = new Map();
   let live = null; // { token, last, frames } while the phone streams its camera
+  let liveClosed = null; // the token of a session Khalfoun closed (its frames get «stop»)
+  let pairedIp = null; // the teacher's phone (a photo of the QR on another device does not get in)
+  let lastIntruder = 0;
+  const ipOf = (req) => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  let pairedSeen = 0; // the paired phone's last request
+  function samePhone(req, opening = false) {
+    const ip = ipOf(req);
+    if (!pairedIp || pairedIp === ip) { pairedSeen = Date.now(); return true; }
+    // the teacher's phone may get a new address (another Wi-Fi, a new lease): reopening the page
+    // with the key takes over once the old address has been quiet for a while — and he is told
+    if (opening && Date.now() - pairedSeen > (deps.pairQuietMs ?? PAIR_QUIET_MS)) {
+      log('phone mic: the phone moved to', ip); pairedIp = ip; pairedSeen = Date.now();
+      deps.onNewPhone?.(ip);
+      return true;
+    }
+    if (Date.now() - lastIntruder > 30000) { lastIntruder = Date.now(); log('phone mic: another device tried the key:', ip); deps.onIntruder?.(ip); }
+    return false;
+  }
   function verified(req, url) {
     if (!key) return false;
-    if (req.method === 'GET' && url.pathname === '/') return sameKey(url.searchParams.get('k'), key);
+    if (req.method === 'GET' && url.pathname === '/') {
+      if (!sameKey(url.searchParams.get('k'), key)) return false;
+      if (!samePhone(req, true)) return false;
+      if (!pairedIp) { pairedIp = ipOf(req); pairedSeen = Date.now(); log('phone mic: paired with', pairedIp); }
+      return true;
+    }
     const ts = Number(req.headers['x-kh-ts']); const sig = String(req.headers['x-kh-sig'] || '');
     if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 60000 || !sig) return false;
     if (!sameKey(sig, signPhone(key, req.method, url.pathname, url.searchParams, ts))) return false;
     if (seenSigs.has(sig)) return false;
-    seenSigs.set(sig, Date.now());
-    if (seenSigs.size > 500) for (const [k2, at] of seenSigs) if (Date.now() - at > 90000) seenSigs.delete(k2);
-    return true;
+    // remembered until its moment can no longer be accepted (no replay window, however busy)
+    seenSigs.set(sig, ts + 61000);
+    if (seenSigs.size > 500) { const now = Date.now(); for (const [k2, until] of seenSigs) if (until < now) seenSigs.delete(k2); }
+    // one phone: the first one that opened the page with the key; any other device is refused (and Khalfoun says so)
+    return samePhone(req);
   }
 
   async function handle(req, res) {
@@ -135,12 +161,16 @@ export function createPhoneMic(deps) {
     // live camera frames: many a second, so they carry the live session's own secret (given by a
     // signed /live/start), checked in constant time; only JPEG pictures, never stored
     if (req.method === 'POST' && url.pathname === '/live/frame') {
+      // Khalfoun closed the screen: «stop» (410), so the phone turns its camera off
+      if (!live && liveClosed && sameKey(url.searchParams.get('t'), liveClosed)) return send(410, 'closed');
       if (!live || Date.now() - live.last > LIVE_IDLE_MS || !sameKey(url.searchParams.get('t'), live.token)) return send(403, 'forbidden');
       try {
         const jpg = await body(req, MAX_FRAME);
         if (jpg.length < 100 || jpg[0] !== 0xff || jpg[1] !== 0xd8) return send(400, 'not a frame');
         live.last = Date.now(); live.frames += 1; lastSeen = live.last;
         deps.onFrame?.(jpg);
+        // while the screen is zoomed on a student, the phone sends sharper pictures
+        res.setHeader('x-kh-hires', deps.liveHiRes?.() ? '1' : '0');
         return send(204, '');
       } catch { return send(413, 'too big'); }
     }
@@ -172,6 +202,7 @@ export function createPhoneMic(deps) {
       }
       if (req.method === 'POST' && url.pathname === '/live/start') {
         live = { token: randomBytes(18).toString('base64url'), last: Date.now(), frames: 0 };
+        liveClosed = null;
         log('phone mic: live camera started');
         deps.onLive?.('start');
         return send(200, JSON.stringify({ ok: true, token: live.token, state: deps.getState?.() || {} }), 'application/json');
@@ -222,6 +253,12 @@ export function createPhoneMic(deps) {
   }
 
   return {
+    /** Khalfoun closed the live screen: the phone's next frame is told to stop. */
+    endLive() {
+      if (!live) return;
+      log('phone mic: live camera closed on the PC after', live.frames, 'frames');
+      liveClosed = live.token; live = null;
+    },
     /** Starts serving; returns the address for the QR code. */
     async start() {
       if (server) return this.info();
@@ -230,7 +267,9 @@ export function createPhoneMic(deps) {
       const c = await certificate(deps.dir, ips, deps.makeCert);
       key = randomBytes(9).toString('base64url');
       for (const p of deps.ports || PHONE_PORTS) {
-        const s = createServer({ cert: c.cert, key: c.key }, (req, res) => { handle(req, res); });
+        // a broken request never leaves a hanging connection or an unhandled error behind
+        const s = createServer({ cert: c.cert, key: c.key }, (req, res) => { handle(req, res).catch((err) => { log('phone mic: bad request', err?.code || err?.message || err); try { if (!res.headersSent) { res.writeHead(400); res.end(); } else res.destroy(); } catch { /* gone */ } }); });
+        s.headersTimeout = 10000; s.requestTimeout = 30000; s.maxConnections = 32;
         const ok = await new Promise((resolve) => {
           s.once('error', () => resolve(false));
           s.listen(p, '0.0.0.0', () => resolve(true));
@@ -252,7 +291,7 @@ export function createPhoneMic(deps) {
       if (timer) clearInterval(timer);
       timer = null;
       if (server) { server.close(); server.closeAllConnections?.(); log('phone mic: stopped'); }
-      server = null; key = null; port = null; lastSeen = 0; lastAudio = 0; live = null;
+      server = null; key = null; port = null; lastSeen = 0; lastAudio = 0; live = null; pairedIp = null;
       tell();
     },
     status,

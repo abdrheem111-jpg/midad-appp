@@ -59,6 +59,10 @@ test('a new download: he offers to open it, and yes opens just that file', () =>
   assert.equal(validateAction({ type: 'open_download', params: { name: '..\\secret.txt' } }), 'bad_file');
   assert.equal(validateAction({ type: 'open_download', params: { name: 'a/b.pdf' } }), 'bad_file');
   assert.equal(validateAction({ type: 'open_download', params: { name: 'درس.pdf' } }), null);
+  // a program or a script is never offered (and would never be opened)
+  assert.equal(makeBrain().event('download_new', { name: 'setup.exe', kind: 'file' }), null);
+  assert.equal(makeBrain().event('download_new', { name: 'x.hta', kind: 'file' }), null);
+  assert.equal(validateAction({ type: 'open_download', params: { name: 'Photo.HEIC' } }), null);
 });
 
 test('main opens a download only if it is really in the Downloads folder', async () => {

@@ -2,6 +2,7 @@
 // permission, plans an action for the shell to run, updates emotions and picks
 // a reply. It never touches the OS itself, so it is fully testable.
 
+import { canOpen } from './openable.js';
 import { recognize, splitCommands, nearestApp, phraseKey, APPS } from './intents.js';
 import { EmotionEngine } from './emotions.js';
 import { ResponseEngine } from './responses.js';
@@ -276,7 +277,8 @@ export class Brain {
       }
       if (r.intent === 'yes' && !pending.kind) {
         this.pending = null;
-        return this.launch(pending.action, pending.spec, now, 'confirmed');
+        // the teacher said yes: the main process sees it (destructive actions need it)
+        return this.launch({ ...pending.action, confirmed: true }, pending.spec, now, 'confirmed');
       }
       if (r.intent === 'no' || r.intent === 'stop') {
         this.pending = null;
@@ -555,6 +557,7 @@ export class Brain {
         if (this.emotions.asleep || this.dictation) return null;
         this.emotions.feel('curious', now);
         const file = String(data.name || '');
+        if (!canOpen(file)) return null; // a program, a script or an archive: not offered (it would not be opened)
         this.pending = { kind: 'suggest', raw: file, intent: { intent: 'open_download', slots: { name: file }, confidence: 0.9, text: file } };
         return this.reply(data.kind === 'pdf' ? 'dl_pdf' : 'dl_file', { vars: { file: file.length > 40 ? `${file.slice(0, 37)}…` : file }, awaitingConfirm: true });
       }
@@ -628,6 +631,7 @@ export class Brain {
       if (result?.error === 'cannot_close') return this.reply('close_tab', { vars: spec.vars || {} });
       if (result?.error === 'level_too_low') return this.reply('need_level');
       if (result?.error === 'kids_mode') return this.reply('kids_blocked');
+      if (['blocked_program', 'blocked_keys', 'blocked_window'].includes(result?.error)) { this.emotions.feel('error', now); return this.reply('safety_blocked'); }
       if (result?.error === 'no_pdf') return this.reply('pdf_none');
       return this.reply('failed');
     }
