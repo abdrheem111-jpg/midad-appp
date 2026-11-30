@@ -98,10 +98,17 @@ test('memory learns preferences within bounds and survives bad data', () => {
   assert.equal(m.preference('joke:pun'), 0.25);
   for (let i = 0; i < 250; i += 1) m.log({ action: 'x' });
   assert.equal(m.data.log.length, 200);
-  m.set({ name: 'سالم' });
+  m.set({ name: 'سالم', classroom: { students: ['أحمد', 'مريم'] }, schedule: [{ day: 0, hour: 8, minute: 0, subject: 'عاشر ٢' }], claudeNotes: ['يحب الأمثلة'], lessons: { episodes: [{ topics: ['الكسور'] }] } });
   m.forget();
-  assert.equal(m.data.name, '');
+  // 3.3: «انسَ» forgets what he learned, and keeps the class (review R2)
+  assert.equal(m.data.name, 'سالم');
+  assert.deepEqual(m.data.classroom.students, ['أحمد', 'مريم']);
+  assert.equal(m.data.schedule.length, 1);
   assert.equal(m.data.level, 3);
+  assert.deepEqual(m.data.claudeNotes ?? [], []);
+  assert.equal(m.data.lessons, undefined);
+  assert.equal(m.data.log.length, 0);
+  assert.equal(m.preference('joke:pun'), 1);
 });
 
 // --------------------------------------------------------------- responses

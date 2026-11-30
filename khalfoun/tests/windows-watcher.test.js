@@ -61,6 +61,26 @@ test('the watcher asks, parses and reports only changes; failure means no window
   child.emit('exit', 1);
   assert.deepEqual(changes.at(-1), []);
   assert.equal(w.running, false);
+  w.stop(); // (no restart wanted any more)
+  await rm(dir, { recursive: true, force: true });
+});
+
+test('a helper that stops answering is ended and started again (review F3)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'khalfoun-ww2-'));
+  const kids = [];
+  const w = new WindowWatcher({
+    platform: 'win32', scriptDir: dir, selfPid: 1, intervalMs: 60_000,
+    toDip: (r) => r, getWorkArea: () => ({ x: 0, y: 0 }), onChange: () => {},
+    spawnFn: () => { const c = fakeChild(); kids.push(c); return c; },
+  });
+  await w.start();
+  w.askedAt = Date.now() - 5000; // the question went out 5 s ago and no answer came
+  w.ask();
+  assert.equal(w.running, false, 'the stuck helper is ended');
+  await new Promise((r) => setTimeout(r, 2200));
+  assert.equal(kids.length, 2, 'and a fresh one was started');
+  assert.equal(w.running, true);
+  w.stop();
   await rm(dir, { recursive: true, force: true });
 });
 

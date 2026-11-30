@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
     prefetch: () => ipcRenderer.send('mind:prefetch'),
     learned: () => ipcRenderer.invoke('mind:learned'),
     forget: (id) => ipcRenderer.invoke('mind:forget', id),
+    forgetAll: () => ipcRenderer.invoke('mind:forget-all'),
     reset: () => ipcRenderer.send('mind:reset'),
     model: (m) => ipcRenderer.send('mind:model', String(m)),
     reply: (id, result) => ipcRenderer.send('mind:ui-reply', { id: Number(id), result }),

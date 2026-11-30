@@ -29,6 +29,7 @@ import { SafetyUi } from './safety-ui.js';
 import { QuizBoard } from './quiz-board.js';
 import { QuestionBoard } from './question-board.js';
 import { LivePick } from './live-pick.js';
+import { frameInterval } from './frame-rate.js';
 import { PronFix, wordAtPoint } from './pron-fix.js';
 import { blurFaces } from './face-blur.js';
 import { Signs, SIGNS, signFromWords } from './signs.js';
@@ -2442,8 +2443,10 @@ $('st-session').addEventListener('change', () => {
 });
 $('st-forget').addEventListener('click', () => {
   // eslint-disable-next-line no-alert
-  if (window.confirm('أنسى كل اللي تعلمته عنك؟ (الإعدادات تبقى)')) {
+  if (window.confirm('أنسى كل اللي تعلمته عنك؟ (الطلاب والجدول والإعدادات تبقى)')) {
     brain.memory.forget();
+    lessons = null; // the cached lessons must not be written back
+    bridge.mind?.forgetAll?.(); // and the notes the mind keeps
     closeSettings();
     handle(brain.reply('cancelled'));
   }
@@ -2515,9 +2518,12 @@ let nextFidget = 25;
 let lastX = motion.x;
 
 function frame(now) {
+  const talking = performance.now() < bubbleUntil;
+  // rests between drawings when nothing moves (frame-rate.js): kinder to a laptop's graphics all day
+  const gap = frameInterval({ asleep: Boolean(brain?.emotions.asleep), mode: motion.mode, playing: Boolean(animator.playing), talking, busy: interactive || Boolean(effects.running) || recorder.active || !els.command.hidden });
+  if (gap && now - last < gap) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  const talking = performance.now() < bubbleUntil;
   motion.paused = talking || !els.command.hidden || panelsOpen() || recorder.active;
 
   const asleep = brain?.emotions.asleep;

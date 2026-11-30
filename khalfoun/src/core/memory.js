@@ -7,6 +7,9 @@ const DAY = 24 * 60 * 60 * 1000;
 export const MEMORY_VERSION = 1;
 const LOG_LIMIT = 200;
 
+// what «انسَ» forgets (learned about the teacher); everything else is the class and the settings
+export const LEARNED = ['likes', 'seen', 'commands', 'emotion', 'interactions', 'riddlesSeen', 'claudeNotes', 'lessons', 'log', 'cmdHistory', 'habits'];
+
 export function defaultMemory(now = Date.now()) {
   return {
     version: MEMORY_VERSION,
@@ -94,10 +97,16 @@ export class Memory {
     this.onChange(this.data);
   }
 
-  /** "انسَ كل شي": wipes learning and history but keeps the chosen settings. */
+  /**
+   * «انسَ اللي تعلمته عني»: forgets what he learned about the teacher (likes, habits, his notes,
+   * past lessons, history) — and keeps the class: name, students, stars, attendance, timetable,
+   * the words taught for pronunciation, and every setting.
+   */
   forget(now = Date.now()) {
-    const keep = { onboarded: this.data.onboarded, level: this.data.level, kidsMode: this.data.kidsMode };
-    this.data = { ...defaultMemory(now), ...keep };
+    const fresh = defaultMemory(now);
+    for (const k of LEARNED) this.data[k] = k in fresh ? fresh[k] : undefined;
+    for (const k of LEARNED) if (this.data[k] === undefined) delete this.data[k];
+    this.data.firstSeen = now;
     this.onChange(this.data);
   }
 

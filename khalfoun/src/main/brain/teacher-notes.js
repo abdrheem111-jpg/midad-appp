@@ -114,6 +114,14 @@ export class TeacherNotes {
   }
 
   /** «لا، مو كذا»: the habit was wrong, Claude does it properly next time. */
+  /** «انسَ اللي تعلمته»: every note and habit goes. */
+  async clear() {
+    this.data = { notes: [], habits: {} };
+    this.nextId = 1;
+    await this.save();
+    return true;
+  }
+
   async forgetHabit(said) {
     const key = habitKey(said);
     if (!this.data.habits[key]) return false;

@@ -298,6 +298,7 @@ export function createClaudeMind(deps) {
     // a piece of the screen at full sharpness (the question board), from overlay or picture pixels
     snap: (region, opts) => eyes.snap(region, opts),
     forget: async (id) => { await notesReady; return notes.remove(id); },
+    forgetAll: async () => { await notesReady; return notes.clear(); },
     stop: () => brain?.stop(),
     reset: () => brain?.reset(),
     setModel: (m) => brain?.setModel(m),

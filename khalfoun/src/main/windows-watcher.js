@@ -102,6 +102,8 @@ export function toOverlay(list, toDip, workArea) {
   });
 }
 
+const STUCK_MS = 4000; // no answer this long: the helper is restarted
+
 export class WindowWatcher {
   /**
    * @param {{onChange: (list: Array<object>) => void, toDip: Function, getWorkArea: () => {x: number, y: number},
@@ -121,7 +123,9 @@ export class WindowWatcher {
 
   async start() {
     if (this.child || this.opts.platform !== 'win32') return false;
-    const dir = this.opts.scriptDir || (await mkdtemp(join(tmpdir(), 'khalfoun-win-')));
+    this.wanted = true;
+    // one folder for the helper script for the whole run (not a new one at every restart)
+    const dir = this.opts.scriptDir || (this.dir ??= await mkdtemp(join(tmpdir(), 'khalfoun-win-')));
     const script = join(dir, 'windows.ps1');
     await writeFile(script, PS_SCRIPT, 'utf8');
     const child = this.opts.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -136,8 +140,15 @@ export class WindowWatcher {
   }
 
   ask() {
-    if (!this.child || this.waiting) return;
+    if (!this.child) return;
+    if (this.waiting) {
+      // an answer that never came: the helper is stuck — it is ended (and started again by whoever
+      // watches «running»), instead of Khalfoun not seeing windows for the rest of the day
+      if (Date.now() - this.askedAt > STUCK_MS) { const c = this.child; this.onExit(); try { c.kill(); } catch { /* gone */ } }
+      return;
+    }
     this.waiting = true;
+    this.askedAt = Date.now();
     try { this.child.stdin.write(`${this.opts.selfPid}\n`); } catch { this.onExit(); }
   }
 
@@ -169,9 +180,12 @@ export class WindowWatcher {
     this.last = '';
     this.opts.onChange([]);
     this.failures += 1;
+    // it died or got stuck while still wanted: started again (a few times, then it gives up for the day)
+    if (this.wanted && this.failures <= 5) setTimeout(() => { if (this.wanted && !this.child) this.start().catch(() => {}); }, 2000);
   }
 
   stop() {
+    this.wanted = false;
     const child = this.child;
     if (!child) return;
     clearInterval(this.timer);

@@ -5,6 +5,7 @@
 // the small API in preload.cjs. Every action is validated and permission-checked
 // again here.
 
+import { watchPage } from './page-trouble.js';
 import {
   app, BrowserWindow, ipcMain, protocol, screen, shell, clipboard, desktopCapturer, Tray, Menu,
   nativeImage, globalShortcut, dialog, Notification, session, net, powerMonitor, safeStorage,
@@ -103,7 +104,6 @@ if (process.env.KHALFOUN_USER_DATA) app.setPath('userData', process.env.KHALFOUN
 const migration = process.env.KHALFOUN_USER_DATA && !process.env.KHALFOUN_MIGRATE_TEST ? { done: false, reason: 'test_folder' } : (() => { try { return migrateFromV2(app.getPath('userData')); } catch (err) { return { done: false, reason: String(err?.message || err) }; } })();
 
 let win = null;
-let pageCrashes = [];
 let tray = null;
 let settings = { ...DEFAULT_SETTINGS };
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
@@ -335,14 +335,13 @@ function createWindow() {
     if (level === 'error' || level === 'warning' || level === 2 || level === 3) diag.write(`page ${level === 'error' || level === 3 ? 'error' : 'warning'}:`, String(message));
   });
   // A crashed page comes back by itself (the lesson's state is reloaded from lesson-state.json).
-  win.webContents.on('render-process-gone', (_e, details) => {
-    diag.write('page crashed:', details);
-    const now = Date.now();
-    pageCrashes = pageCrashes.filter((t) => now - t < 120000);
-    pageCrashes.push(now);
-    if (pageCrashes.length <= 3 && !SMOKE) setTimeout(() => { if (win && !win.isDestroyed()) { diag.write('page reloaded after the crash'); win.webContents.reload(); } }, 1000);
-  });
-  win.webContents.on('unresponsive', () => diag.write('page not responding'));
+  // a crashed or frozen page gives the mouse back at once, then comes back (main/page-trouble.js)
+  const trouble = watchPage({ win, log: (...a) => diag.write(...a), smoke: SMOKE, notify: (t) => { try { tray?.displayBalloon?.({ title: 'خلفون', content: t }); } catch { /* no tray */ } } });
+  win.webContents.on('render-process-gone', (_e, details) => trouble.crashed(details));
+  win.webContents.on('unresponsive', () => trouble.unresponsive());
+  win.webContents.on('responsive', () => trouble.responsive());
+  // the graphics process restarting can drop the window's mouse state: the desktop gets the mouse back
+  app.on('child-process-gone', (_e, det) => { if (det?.type === 'GPU') { diag.write('graphics process gone:', det.reason); if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(true, { forward: true }); } });
   win.webContents.on('did-fail-load', (_e, code, desc, url) => diag.write('page failed to load:', code, desc, url));
   win.webContents.on('preload-error', (_e, path, err) => diag.write('preload error:', path, String(err)));
   win.loadURL(START_URL);
@@ -1141,6 +1140,7 @@ function setupIpc(stores, executor) {
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });
   // «شو تعلّم خلفون عني»: the notes and habits, and forgetting one of them.
   ipcMain.handle('mind:learned', async (event) => (fromApp(event) && mind ? mind.learned() : null));
+  ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
   ipcMain.handle('mind:forget', async (event, id) => (fromApp(event) && mind && (typeof id === 'string' || typeof id === 'number') ? mind.forget(String(id).slice(0, 200)) : false));
   // A voice sentence just ended: take the screenshot while its words are recognised.
   ipcMain.on('mind:prefetch', (event) => { if (fromApp(event) && settings.mind === 'claude') mind?.prefetch(); });

@@ -80,7 +80,16 @@ export class OfficeHost {
     clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => this.stop(), IDLE_MS);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { this.waiting.delete(id); resolve({ ok: false, error: 'timeout' }); }, timeoutMs);
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        resolve({ ok: false, error: 'timeout' });
+        // a helper that does not answer is stuck: it is ended (with whatever it was holding up), and
+        // the next request starts a fresh one — instead of every later request waiting behind it
+        if (this.child === child) {
+          this.stop();
+          for (const [k, w] of this.waiting) { this.waiting.delete(k); w({ ok: false, error: 'host_restarted' }); }
+        }
+      }, timeoutMs);
       this.waiting.set(id, (res) => { clearTimeout(timer); resolve(res); });
       const line = Buffer.from(JSON.stringify({ id, op, args }), 'utf8').toString('base64');
       try { child.stdin.write(`${line}\n`); } catch { clearTimeout(timer); this.waiting.delete(id); resolve({ ok: false, error: 'host_write' }); }

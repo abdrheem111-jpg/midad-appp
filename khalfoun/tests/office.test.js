@@ -449,3 +449,30 @@ test('every writing/drawing situation has replies, and they follow the template 
     for (const t of list) if (t.a) assert.ok(ANIMATIONS[t.a], `${t.id}: ${t.a}`);
   }
 });
+
+test('a stuck PowerShell helper is ended on timeout and the next request gets a fresh one (review F3)', async () => {
+  const { OfficeHost: Host } = await import('../src/main/office/office-host.js');
+  const { EventEmitter } = await import('node:events');
+  const { mkdtemp: mk } = await import('node:fs/promises');
+  const { tmpdir: td } = await import('node:os');
+  const { join: j } = await import('node:path');
+  const spawned = [];
+  const spawnFn = () => {
+    const c = new EventEmitter();
+    c.stdout = new EventEmitter(); c.stderr = new EventEmitter();
+    c.stdout.setEncoding = () => {}; c.stderr.setEncoding = () => {};
+    c.killed = false; c.kill = () => { c.killed = true; };
+    const n = spawned.length;
+    // the first helper never answers; the second answers at once
+    c.stdin = { write: (line) => { if (n > 0) { const { id } = JSON.parse(Buffer.from(line.trim(), 'base64').toString()); setImmediate(() => c.stdout.emit('data', `${Buffer.from(JSON.stringify({ id, ok: true, data: 'hi' })).toString('base64')}\n`)); } }, end: () => {} };
+    spawned.push(c);
+    return c;
+  };
+  const h = new Host({ tempDir: await mk(j(td(), 'kh-host-')), platform: 'win32', spawnFn, timeoutMs: 50 });
+  assert.equal((await h.call('ping')).error, 'timeout');
+  assert.equal(spawned[0].killed, true, 'the stuck one is ended');
+  const r = await h.call('ping');
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(spawned.length, 2);
+  h.stop();
+});

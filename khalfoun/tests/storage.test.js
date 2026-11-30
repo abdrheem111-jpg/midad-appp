@@ -36,3 +36,14 @@ test('storage: daily backups are kept for a week, and a fresh install starts emp
   assert.equal(daily.length, 7);
   assert.equal(JSON.parse(await readFile(join(dir, 'memory.json'), 'utf8')).n, 12);
 });
+
+test('teacher notes: two notes at once both stay (atomic, one write at a time), and «انسَ» clears them (R2 R4)', async () => {
+  const { TeacherNotes } = await import('../src/main/brain/teacher-notes.js');
+  const dir = await mkdtemp(join(tmpdir(), 'kh-notes-'));
+  const n = await new TeacherNotes(join(dir, 'teacher-notes.json')).load();
+  await Promise.all([n.add('note', 'يحب الأمثلة من الحياة'), n.add('note', 'الحصة الثالثة يتعب الصف')]);
+  const again = await new TeacherNotes(join(dir, 'teacher-notes.json')).load();
+  assert.equal(again.data.notes.length, 2);
+  await again.clear();
+  assert.equal((await new TeacherNotes(join(dir, 'teacher-notes.json')).load()).data.notes.length, 0);
+});
