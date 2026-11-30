@@ -318,29 +318,75 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
     },
     {
       name: 'math',
-      description: `Khalfoun's maths engine (SymPy on this PC). ALWAYS use it for any calculation, equation, inequality, factorising, simplifying, system, derivative or check — never compute in your head. task: solve (equations; also inequalities and systems «2x+y=7, x-y=2»), inequality, factor, simplify (algebraic fractions), system, check («x=4 | 2x+3=11»: is a student's answer right?), evaluate, derivative, integral. expr: the maths (x y for س ص, ^ powers, Arabic digits fine). show: "steps" draws the verified solution step by step for the class (the teacher moves through it with «كمل»/remote/phone), "answer" writes only the result, "none" just tells you. explain: true writes the reason under each step («اشرح لي»). The result tells you the answer and each step's reason: explain from it in your own words.`,
+      description: `Khalfoun's maths engine (SymPy on this PC). ALWAYS use it for any calculation, equation, inequality, factorising, simplifying, system, derivative or check — never compute in your head. task: solve (equations; also inequalities and systems «2x+y=7, x-y=2»), inequality, factor, simplify (algebraic fractions), system, check («x=4 | 2x+3=11»: is a student's answer right?), evaluate, derivative, integral. expr: the maths (x y for س ص, ^ powers, Arabic digits fine). show: "steps" draws the verified solution step by step for the class (the teacher moves through it with «كمل»/remote/phone), "answer" writes only the result, "none" just tells you. explain: true writes the reason under each step («اشرح لي»). The result tells you the answer and each step's reason: explain from it in your own words. A shown answer is kept in the lesson's «سجل الحلول» as «سؤال N» (label: the question's number if the teacher said it); zone: where on the lesson board the steps go (default: the steps zone of his layout).`,
       schema: {
         task: z.enum(MATH_TASKS),
         expr: z.string().min(1).max(300),
         show: z.enum(['steps', 'answer', 'none']).optional(),
         explain: z.boolean().optional(),
         title: z.string().max(60).optional(),
+        label: z.union([z.number().int().min(1).max(99), z.string().max(20)]).optional(),
+        zone: z.enum(['steps', 'question', 'answer', 'graph']).optional(),
       },
-      handler: async ({ task, expr, show = 'steps', explain = false, title }) => {
+      handler: async ({ task, expr, show = 'steps', explain = false, title, label, zone }) => {
         if (!ctx.math) return fail('محرك الرياضيات مو موجود في هالنسخة.');
         const r = await ctx.math.solve(task, expr);
         if (!r?.ok) return fail(`ما قدرت أحلها: ${r?.error || ''}`);
         const summary = `الجواب: ${r.answer}\nالخطوات:\n${(r.steps || []).map((st, i) => `${i + 1}. ${st.expr}${st.why ? `  (${st.why})` : ''}`).join('\n')}${r.check ? `\n${r.check}` : ''}`;
         if (show === 'none') return text(summary);
-        const deck = mathDeck(r, { show, explain, size: ctx.screen.size(), digits: digitsNow() });
+        // the lesson board's zone (fractions of the screen) → a box in picture pixels
+        const size = ctx.screen.size();
+        const z = await ctx.ui('board', { op: 'zone', kind: zone || 'steps' }).catch(() => null);
+        const zr = z?.ok && z.rect && z.rect.w > 0 ? z.rect : null;
+        const box = zr ? { x: Math.round(zr.x * size.width), y: Math.round(zr.y * size.height), w: Math.round(zr.w * size.width), h: Math.round(zr.h * size.height) } : null;
+        const deck = mathDeck(r, { show, explain, size, digits: digitsNow(), ...(box ? { box } : {}) });
         const scale = ctx.screen.pictureScale();
         const steps = deck.map((st) => ({
           shapes: cleanSketch(st.items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() }),
           say: st.say ? mathText(st.say, { digits: digitsNow() }).replace(/[\uE000-\uE003]/g, '') : '',
         }));
-        const u = await ctx.ui('steps', { title: title || '', color: 'blue', steps });
+        const u = await ctx.ui('steps', { title: title || '', color: 'blue', steps, meta: { expr, task, answer: r.answer, ...(label !== undefined ? { label } : {}), laidOut: Boolean(box) } });
         if (!u?.ok) return fail('حليتها بس ما قدرت أعرضها.');
-        return text(`${summary}\n(${show === 'steps' ? `عرضت ${steps.length} خطوات، الأولى طالعة والمعلم يكمل` : 'كتبت الجواب على الشاشة'}.)`);
+        return text(`${summary}\n(${show === 'steps' ? `عرضت ${steps.length} خطوات، الأولى طالعة والمعلم يكمل` : 'كتبت الجواب على الشاشة'}.${u.label ? ` حفظته في سجل الحلول باسم «${u.label}».` : ''})`);
+      },
+    },
+    {
+      name: 'board_layout',
+      description: 'Arrange the lesson board on the class screen: free (things where they are drawn), full (question on top, the rest big under it), split (question right | steps left; mirrored: question left), three (question | steps | answer box), focus (question on top, steps under it, answer and graph beside). Remembered for this class unless remember is false. Use it when the teacher asks to divide the screen («قسم الشاشة نصين»، «ثلاث أعمدة») or when a lesson clearly needs it.',
+      schema: { layout: z.enum(['free', 'full', 'split', 'three', 'focus']), mirrored: z.boolean().optional(), remember: z.boolean().optional() },
+      handler: async ({ layout, mirrored, remember }) => {
+        const r = await ctx.ui('board', { op: 'layout', layout, mirrored: Boolean(mirrored), remember: remember !== false });
+        return r?.ok ? text('رتبت الشاشة.') : fail('ما قدرت أرتب الشاشة.');
+      },
+    },
+    {
+      name: 'board_move',
+      description: 'Move one thing on the lesson board: target question | steps | answer | graph | drawing (the last thing drawn) | rail (the results record) | recall (an answer brought from another question). dir: right/left/up/down (swaps places with what is there) or center; size: bigger/smaller; hide / pin: true or false. «حرّك الخطوات يمين»، «كبّر الجواب»، «خبّي الرسمة».',
+      schema: { target: z.enum(['question', 'steps', 'answer', 'graph', 'drawing', 'rail', 'recall']), dir: z.enum(['right', 'left', 'up', 'down', 'center']).optional(), size: z.enum(['bigger', 'smaller']).optional(), hide: z.boolean().optional(), pin: z.boolean().optional() },
+      handler: async (a) => {
+        const r = await ctx.ui('board', { op: 'move', ...a });
+        return r?.ok ? text('تم.') : fail(r?.error || 'ما لقيته على الشاشة.');
+      },
+    },
+    {
+      name: 'list_results',
+      description: 'The lesson\'s «سجل الحلول»: every question solved on the board this lesson with its label (سؤال ١، سؤال ٢…), the maths and its answer, and where it was used. Read it before connecting questions («كمل على السؤال السابق»).',
+      schema: {},
+      handler: async () => {
+        const r = await ctx.ui('board', { op: 'list' });
+        if (!r?.ok) return fail('ما قدرت أقرأ سجل الحلول.');
+        if (!r.items?.length) return text('سجل الحلول فاضي: ما انحل سؤال على السبورة في هالحصة.');
+        return text(r.items.map((it) => `${it.label}: ${it.expr || ''} ← ${it.answer}${it.uses?.length ? ` (استُخدم في ${it.uses.join('، ')})` : ''}`).join('\n'));
+      },
+    },
+    {
+      name: 'use_result',
+      description: 'Bring an answer from the «سجل الحلول» into the question being explained, visibly (it flies from the record into the question): «استخدم جواب سؤال ١»، «كمل على السؤال السابق»، «عوّض الناتج في السؤال الثاني». label: the question number (1, 2…) or "previous". mode: show (shows «من سؤال ١: س = ٤») or substitute (puts the value in place of the unknown of the target, in brackets). into: the target question number if it is in the record; expr: the target maths if you know it (e.g. "3x + 2"). Then tell the class the connection in one sentence («لاحظوا إن هذا نفس جواب سؤال ١»), and solve the new question with math.',
+      schema: { label: z.union([z.number().int().min(1).max(99), z.literal('previous')]), mode: z.enum(['show', 'substitute']).optional(), into: z.number().int().min(1).max(99).optional(), expr: z.string().max(200).optional() },
+      handler: async ({ label, mode = 'show', into, expr }) => {
+        const r = await ctx.ui('board', { op: 'use', ref: label, mode, into: into ?? null, ...(expr ? { expr } : {}) });
+        if (!r?.ok) return fail(r?.error || 'ما لقيت هالجواب في سجل الحلول.');
+        return text(`طلع جواب ${r.label} (${r.expr ? `${r.expr} ← ` : ''}${r.answer})${r.into ? ` في ${r.into}` : ''}${r.substituted ? `، وبعد التعويض: ${r.substituted}` : ''}. قل للطلاب العلاقة بجملة وحدة.`);
       },
     },
     {

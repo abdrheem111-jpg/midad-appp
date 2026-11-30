@@ -19,7 +19,7 @@ export const MAX_FRAME = 900 * 1024; // one live camera frame
 const LIVE_IDLE_MS = 15000; // the live session ends when no frame came for this long
 const PAIR_QUIET_MS = 30000; // a new address may take over the pairing after this much silence
 /** The phone's control buttons (anything else is refused). */
-export const PHONE_COMMANDS = ['step_next', 'step_back', 'mute', 'bubble', 'random_student', 'timer_1', 'timer_3', 'timer_5', 'celebrate', 'fireworks', 'clear', 'stop', 'emergency', 'undo', 'fx', 'hide', 'cancel', 'live_pick', 'live_back'];
+export const PHONE_COMMANDS = ['step_next', 'step_back', 'mute', 'bubble', 'random_student', 'timer_1', 'timer_3', 'timer_5', 'celebrate', 'fireworks', 'clear', 'stop', 'emergency', 'undo', 'fx', 'hide', 'cancel', 'live_pick', 'live_back', 'board_move', 'board_layout'];
 export const PHOTO_PURPOSES = ['pick', 'doc', 'grade', 'key', 'problem', 'lesson'];
 const isJpegOrPng = (b) => (b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47);
 

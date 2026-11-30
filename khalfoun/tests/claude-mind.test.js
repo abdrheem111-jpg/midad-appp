@@ -804,7 +804,7 @@ test('math and geometry tools: the engine computes, the steps are laid out for t
   assert.equal(deck.steps[1].shapes.length, 2); // «اشرح لي»: the reason is written under it
   assert.match(deck.steps[1].say, /نطرح ٣/);
   const none = await tools.math.handler({ task: 'solve', expr: 'x=1', show: 'none' });
-  assert.equal(ui.length, 1);
+  assert.equal(ui.filter(([kind]) => kind === 'steps').length, 1); // (the board is asked for its steps zone first)
   assert.match(none.content[0].text, /الخطوات/);
   const g = await tools.geometry.handler({ shape: 'triangle', given: { a: 3, b: 4, c: 5 } });
   assert.match(g.content[0].text, /area=6/);
