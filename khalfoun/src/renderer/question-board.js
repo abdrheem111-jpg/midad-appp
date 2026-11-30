@@ -7,6 +7,12 @@
 
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
+/** The question picture's size on the board for a zoom (1 = most of the page width). */
+export function qboardImageSize(zoom = 1) {
+  const z = Math.max(0.5, Math.min(2.2, Number(zoom) || 1));
+  return { width: `${Math.min(96, Math.round(78 * z))}vw`, height: 'auto', maxWidth: '96vw', maxHeight: `${Math.min(84, Math.round(56 * z))}vh` };
+}
+
 export class QuestionBoard {
   /**
    * @param {{grab: (r: {x: number, y: number, w: number, h: number}) => Promise<{ok: boolean, image?: string}>,
@@ -91,8 +97,9 @@ export class QuestionBoard {
     } else if (this.image) {
       const img = el('img', 'qboard-img');
       img.src = this.image; img.alt = 'السؤال';
-      img.style.maxHeight = `${Math.round(42 * this.zoom)}vh`;
-      img.style.maxWidth = `${Math.min(96, Math.round(78 * this.zoom))}vw`;
+      // the picture fills the page width (a small crop grows too, so ＋ / － really change it), and
+      // never taller than the page: object-fit keeps its shape (review E3)
+      Object.assign(img.style, qboardImageSize(this.zoom));
       q.append(img);
     }
     r.append(bar, q, el('div', 'qboard-space'));

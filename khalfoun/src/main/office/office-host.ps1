@@ -508,6 +508,116 @@ function Equation-Ppt($pp, [string]$shown) {
   $tr.ParagraphFormat.Alignment = 2
 }
 
+# ---------------------------------------------------------------- reading a slide, moving through a show
+# Read-only: the slide's own text with where each paragraph is (slide points), the speaker notes
+# (they go to Claude only, never onto the class screen) and where the slide sits on the screen.
+
+function Ppt-App {
+  $pp = Get-App 'PowerPoint.Application'
+  if ($null -eq $pp) { throw 'not_running' }
+  if ($pp.Presentations.Count -eq 0) { throw 'no_office' }
+  return $pp
+}
+
+function Ppt-ShowWindow($pp) {
+  try { if ($pp.SlideShowWindows.Count -gt 0) { return $pp.SlideShowWindows.Item(1) } } catch { }
+  return $null
+}
+
+function Ppt-ShapeText($sh) {
+  $out = @{ text = ''; paras = @() }
+  try {
+    if ($sh.HasTextFrame -and $sh.TextFrame.HasText) {
+      $tr = $sh.TextFrame.TextRange
+      $out.text = [string]$tr.Text
+      $count = 0
+      try { $count = [int]$tr.Paragraphs(-1, -1).Count } catch { try { $count = [int]$tr.Paragraphs().Count } catch { $count = 0 } }
+      $count = [Math]::Min(40, $count)
+      for ($i = 1; $i -le $count; $i++) {
+        $p = $tr.Paragraphs($i, 1)
+        $t = ([string]$p.Text).Trim()
+        if ($t) { $out.paras += @{ text = $t; left = [double]$p.BoundLeft; top = [double]$p.BoundTop; width = [double]$p.BoundWidth; height = [double]$p.BoundHeight } }
+      }
+    }
+  } catch { }
+  return $out
+}
+
+function Ppt-Read {
+  $pp = Ppt-App
+  $pres = $pp.ActivePresentation
+  $ssw = Ppt-ShowWindow $pp
+  $slide = $null
+  $data = @{ inShow = $false }
+  if ($ssw) {
+    $slide = $ssw.View.Slide
+    $pres = $ssw.Presentation
+    $data.inShow = $true
+    $data.window = @{ left = [double]$ssw.Left; top = [double]$ssw.Top; width = [double]$ssw.Width; height = [double]$ssw.Height }
+  } else {
+    $win = $pp.ActiveWindow
+    $slide = $win.View.Slide
+    $sw = $pres.PageSetup.SlideWidth; $sh = $pres.PageSetup.SlideHeight
+    try { $data.edit = @{ x0 = [int]$win.PointsToScreenPixelsX(0); y0 = [int]$win.PointsToScreenPixelsY(0); x1 = [int]$win.PointsToScreenPixelsX($sw); y1 = [int]$win.PointsToScreenPixelsY($sh) } } catch { }
+  }
+  if ($null -eq $slide) { throw 'no_slide' }
+  $data.slideW = [double]$pres.PageSetup.SlideWidth
+  $data.slideH = [double]$pres.PageSetup.SlideHeight
+  $data.index = [int]$slide.SlideIndex
+  $data.count = [int]$pres.Slides.Count
+  $data.title = ''
+  $titleId = -1
+  try { if ($slide.Shapes.HasTitle) { $data.title = [string]$slide.Shapes.Title.TextFrame.TextRange.Text; $titleId = [int]$slide.Shapes.Title.Id } } catch { }
+  $data.notes = ''
+  try { if ($slide.HasNotesPage) { $data.notes = [string]$slide.NotesPage.Shapes.Placeholders.Item(2).TextFrame.TextRange.Text } } catch { }
+  $shapes = @()
+  $k = 0
+  foreach ($s in $slide.Shapes) {
+    if ($k -ge 60) { break }
+    $k++
+    $t = Ppt-ShapeText $s
+    if (-not $t.text) { continue }
+    $shapes += @{ text = $t.text; title = ([int]$s.Id -eq $titleId); left = [double]$s.Left; top = [double]$s.Top; width = [double]$s.Width; height = [double]$s.Height; paras = $t.paras }
+  }
+  $data.shapes = $shapes
+  return $data
+}
+
+function Ppt-Show($a) {
+  $pp = Ppt-App
+  $act = [string]$a.action
+  $ssw = Ppt-ShowWindow $pp
+  if ($ssw) {
+    $v = $ssw.View
+    $count = [int]$ssw.Presentation.Slides.Count
+    switch ($act) {
+      'next' { $v.Next() }
+      'prev' { $v.Previous() }
+      'goto' { $n = [int]$a.n; if ($n -lt 1 -or $n -gt $count) { throw 'bad_slide' }; $v.GotoSlide($n) }
+      'start' { }
+      'end' { $v.Exit(); return @{ inShow = $false; index = 0; count = $count } }
+      default { throw 'bad_op' }
+    }
+    $idx = 0
+    try { $idx = [int]$v.Slide.SlideIndex } catch { }
+    return @{ inShow = $true; index = $idx; count = $count }
+  }
+  $pres = $pp.ActivePresentation
+  $count = [int]$pres.Slides.Count
+  $cur = Ppt-CurrentIndex $pp
+  $n = $cur
+  switch ($act) {
+    'start' { [void]$pres.SlideShowSettings.Run(); return @{ inShow = $true; index = 1; count = $count } }
+    'end' { return @{ inShow = $false; index = $cur; count = $count } }
+    'next' { $n = [Math]::Min($count, $cur + 1) }
+    'prev' { $n = [Math]::Max(1, $cur - 1) }
+    'goto' { $n = [int]$a.n; if ($n -lt 1 -or $n -gt $count) { throw 'bad_slide' } }
+    default { throw 'bad_op' }
+  }
+  if ($n -ge 1) { $pp.ActiveWindow.View.GotoSlide($n) }
+  return @{ inShow = $false; index = $n; count = $count }
+}
+
 # ---------------------------------------------------------------- the loop
 
 while ($true) {
@@ -569,6 +679,8 @@ while ($true) {
         else { $t.obj.ActiveCell.Value2 = [string]$a.text }
         $data = @{ app = $t.app }
       }
+      'ppt_read' { $data = Ppt-Read }
+      'ppt_show' { $data = Ppt-Show $a }
       'pdf' {
         $t = Resolve-Target $a
         $path = [string]$a.path
@@ -582,7 +694,7 @@ while ($true) {
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(no_office|not_running|no_selection|bad_op)$') { $msg = 'com: ' + $msg }
+    if ($msg -notmatch '^(no_office|not_running|no_selection|bad_op|no_slide|bad_slide)$') { $msg = 'com: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

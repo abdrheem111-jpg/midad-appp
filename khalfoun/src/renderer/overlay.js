@@ -43,6 +43,7 @@ import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
 import { mathCommand } from '../core/spoken-math.js';
+import { presentCommand } from '../core/present.js';
 import { mathDeck } from '../core/math-deck.js';
 import { cleanSketch, mathText } from '../core/math-sketch.js';
 import { GUIDE } from '../core/guide.js';
@@ -142,6 +143,30 @@ function showBubble(text, mood, long = false) {
     const cs = getComputedStyle(els.bubbleText);
     bridge.note?.(`bubble «${full.slice(0, 60)}» shows ${Array.from(els.bubbleText.textContent).length}/${chars.length} chars, visible=${!els.bubble.hidden}, page=${document.visibilityState}, frames/s=${framesThisSecond}, box=${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}, color=${cs.color}, font=${cs.fontFamily.split(',')[0]} ${cs.fontSize}`);
   }, 1500);
+}
+
+/** Presenting on the screen by voice: read the slide aloud, or mark a line where it is. */
+async function localPresent(pc, t) {
+  bridge.note?.(`heard «${t}» → present ${pc.op}${pc.style ? ` ${pc.style} «${pc.target}»` : ''}`);
+  const r = await bridge.screen.present(pc.op === 'mark' ? pc : { op: 'read' }).catch(() => null);
+  if (!r?.ok) {
+    // not found by the local reading: Claude looks at the picture when it is on
+    if (pc.op === 'mark' && mind?.on) { mind.ask(t, { via: 'voice' }); return; }
+    showBubble(r?.error === 'level_too_low' ? 'أحتاج صلاحية أعلى عشان أقرأ الشاشة (من الإعدادات).' : r?.error === 'not_found' ? 'ما لقيته في الشاشة 🤔' : 'ما قدرت أقرأ الشاشة الحين.', 'sorry', true);
+    return;
+  }
+  if (pc.op !== 'mark') {
+    const said = r.text || 'ما فيه كلام مكتوب في الشاشة.';
+    showBubble(said, 'calm', true);
+    if (voiceOut.enabled && r.text) voiceOut.speak(r.text);
+    return;
+  }
+  animator.play('point');
+  if (['highlight', 'underline', 'circle'].includes(pc.style)) ink.mark([r.rect], { mark: pc.style, color: pc.style === 'highlight' ? 'yellow' : 'red' });
+  else if (pc.style === 'zoom') {
+    const snap = await bridge.screen.region?.(r.rect).catch(() => null);
+    if (snap?.ok) screenFx.play({ op: 'region', effect: 'zoom', rect: snap.rect || r.rect, image: snap.image, hold: 7 }).catch(() => {});
+  } else signs.mark(pc.style, r.rect, { seconds: pc.style === 'spotlight' ? 8 : 4 });
 }
 
 function hideBubble() {
@@ -1165,6 +1190,10 @@ function hear(text, opts = {}) {
   // «حل ٢س + ٣ = ١١» / «حلل س تربيع ناقص تسعة»: SymPy on this PC solves it step by step, no Claude needed
   const mc = !opts.viaAgent && !opts.noMath ? mathCommand(t) : null;
   if (mc && bridge.math) { localMath(mc, t, opts); return; }
+  // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);
+  // «اشرح الشريحه» goes to Claude when it is on (it reads the slide itself)
+  const pres = !opts.viaAgent ? presentCommand(t) : null;
+  if (pres && bridge.screen?.present && !(pres.op === 'explain' && mind?.on)) { localPresent(pres, t); return; }
   // «تراجع»: the last thing Khalfoun did is taken back (else the drawing, else Ctrl+Z as before)
   if (/^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/.test(nt)) { smartUndo(); return; }
   if (!opts.viaAgent) heardSeq += 1;
@@ -2632,6 +2661,7 @@ async function start() {
   brain.setVisionAvailable((Boolean(chatInfo.vision) && chatOn()) || agentOn());
   bridge.onEvent((ev) => {
     switch (ev?.type) {
+      case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;
       case 'reminder': sounds.effect('chime'); handle(brain.event('reminder_fire', { note: ev.note })); motion.come(); break;
       case 'open-command': openCommand(); break;
       case 'ptt': listen(); break;

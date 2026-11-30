@@ -21,6 +21,10 @@ const CLOSABLE = new Set([...APP_IDS, ...FOLDERS]);
 export const TOOLS = new Set(['board', 'notebook', 'reading']);
 export const OFFICE_FORMATS = new Set(['bold', 'italic', 'underline', 'grow', 'shrink', 'size', 'color', 'center', 'right', 'left', 'heading', 'bullets', 'numbers', 'highlight']);
 const MAX_REMINDER_MIN = 7 * 24 * 60;
+/** A slide show: next, previous, go to a number, start, end (PowerPoint itself, else its keys). */
+export const SLIDE_STEPS = ['next', 'prev', 'goto', 'start', 'end'];
+const SLIDE_KEYS = { next: 'next_slide', prev: 'prev_slide', start: 'slideshow', end: 'end_show' };
+const KEY_SLIDES = { next_slide: 'next', prev_slide: 'prev', slideshow: 'start', end_show: 'end' };
 /** Screen pixels: whole numbers on any realistic screen (several monitors included). */
 const coord = (v) => Number.isInteger(v) && v >= -20000 && v <= 20000;
 const KEY_NAME = '(?:ctrl|alt|shift|win|enter|tab|esc|escape|space|backspace|delete|del|insert|home|end|pageup|pagedown|left|up|right|down|printscreen|capslock|menu|apps|plus|equal|minus|comma|period|dot|slash|semicolon|quote|bracketleft|bracketright|backslash|backquote|volumemute|volumedown|volumeup|medianext|mediaprev|mediaplay|[a-z0-9]|f(?:[1-9]|1[0-2]))';
@@ -105,6 +109,9 @@ export function validateAction(action) {
       if (p.app !== null && p.app !== undefined && !['word', 'powerpoint', 'excel'].includes(p.app)) return 'bad_office';
       return str(p.text, 300) ? null : 'bad_office';
     case 'office_circle': case 'office_pdf': return null;
+    case 'slide':
+      if (!SLIDE_STEPS.includes(p.action)) return 'bad_slide';
+      return p.action !== 'goto' || (Number.isInteger(p.n) && p.n >= 1 && p.n <= 999) ? null : 'bad_slide';
     case 'save_sheet':
       // A new spreadsheet in Documents\خلفون: a plain name (letters, digits, spaces, dashes) and CSV text.
       if (!str(p.name, 80) || !/^[\p{L}\p{N} _-]+$/u.test(p.name) || /^\.|\.$/.test(p.name)) return 'bad_sheet';
@@ -167,7 +174,25 @@ export function createExecutor(deps) {
         case 'open_app': return await platform.openApp(p.app);
         case 'close_app': return await platform.closeApp(p.app);
         case 'open_installed': return await platform.openInstalled(p.name.trim());
-        case 'press_key': return await platform.pressKey(p.key);
+        case 'press_key': {
+          // «الشريحة الجاية» with PowerPoint in front: PowerPoint itself moves (the keys could land
+          // in Khalfoun's own window or move the cursor in the normal view); else the key as before
+          if (KEY_SLIDES[p.key] && deps.office?.slideShow && deps.activeWindow) {
+            const w = await deps.activeWindow().catch(() => null);
+            if (w?.ok && /^powerpnt(\.exe)?$/i.test(String(w.data?.process || ''))) {
+              const r = await deps.office.slideShow({ action: KEY_SLIDES[p.key] }).catch(() => null);
+              if (r?.ok) return r;
+            }
+          }
+          return await platform.pressKey(p.key);
+        }
+        case 'slide': {
+          const r = deps.office?.slideShow ? await deps.office.slideShow({ action: p.action, n: p.n }).catch(() => null) : null;
+          if (r?.ok) return r;
+          // PowerPoint not reachable: its keys go to the window in front (a PDF, a show in a browser)
+          if (SLIDE_KEYS[p.action]) { const k = await platform.pressKey(SLIDE_KEYS[p.action]); return k?.ok ? { ...k, data: { ...(k.data || {}), by: 'keys' } } : k; }
+          return r || { ok: false, error: 'no_office' };
+        }
         case 'read_selection': return await platform.readSelection();
         case 'open_download': {
           // Only a plain file name inside the Downloads folder, and only if it is there.

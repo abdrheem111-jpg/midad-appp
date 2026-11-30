@@ -50,6 +50,18 @@ export function createClaudeMind(deps) {
   const pending = new Map(); // page round-trips
   let nextUi = 1;
   let warmed = false;
+  /** Loads the OCR engines once; tells the eyes (and main: the one-time Arabic warning) which languages there are. */
+  function ocrInit() {
+    if (warmed || !deps.hands || platform !== 'win32') return;
+    warmed = true;
+    Promise.resolve(deps.hands.call('ocr_init', {}, 30000)).then((r) => {
+      const info = r?.ok && r.data && typeof r.data === 'object' ? r.data : null;
+      if (!info) return;
+      eyes.setOcrInfo?.(info);
+      log('ocr languages', (info.langs || []).join(' + ') || 'none', info.max ? `max ${info.max}px` : '');
+      deps.onOcrInfo?.(info);
+    }).catch(() => {});
+  }
 
   const emit = (e) => deps.send('mind:event', e);
 
@@ -68,7 +80,7 @@ export function createClaudeMind(deps) {
     if (done) { pending.delete(id); done(result); }
   }
 
-  const eyes = deps.eyes || createEyes({ electron: deps.electron, ocrImage: deps.ocrImage, hands: deps.hands, hideWhile: deps.hideWhile, sensitiveRects: deps.sensitiveRects, log: deps.log, activeWindow: async () => {
+  const eyes = deps.eyes || createEyes({ electron: deps.electron, ocrImage: deps.ocrImage, hands: deps.hands, hideWhile: deps.hideWhile, sensitiveRects: deps.sensitiveRects, slideRead: deps.slideRead, log: deps.log, activeWindow: async () => {
     const r = await deps.activeWindow?.();
     return r?.ok ? r.data : null;
   }, platform, log });
@@ -79,8 +91,8 @@ export function createClaudeMind(deps) {
   const notesReady = notes.load().catch(() => notes);
   let turnSteps = null; // the tools Claude used in the current turn, to learn habits from
   const tools = khalfounTools({
-    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap,
-    ui: (k, p, ms) => { if (k === 'ink') eyes.changed(); return ui(k, p, ms); }, log,
+    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
+    ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
   }).map((t) => ({ ...t, handler: async (a) => { const r = await t.handler(a); turnSteps?.push({ name: t.name, input: a, ok: !r?.isError }); return r; } }));
   const toolByName = new Map(tools.map((t) => [t.name, t]));
@@ -247,7 +259,7 @@ export function createClaudeMind(deps) {
   }
 
   async function ask(text, ctx = {}, image = null) {
-    if (!warmed && deps.hands && platform === 'win32') { warmed = true; deps.hands.call('ocr_init', {}, 30000).catch(() => {}); }
+    ocrInit();
     const quick = await fromHabit(text, image);
     if (quick) return quick;
     if (!brain) {
@@ -289,7 +301,7 @@ export function createClaudeMind(deps) {
     await mkdir(join(deps.userData, 'claude-work'), { recursive: true }).catch(() => {});
     brain = makeBrain();
     brain.start();
-    if (deps.hands && platform === 'win32' && !warmed) { warmed = true; deps.hands.call('ocr_init', {}, 30000).catch(() => {}); }
+    ocrInit();
   }
 
   return {
@@ -297,6 +309,10 @@ export function createClaudeMind(deps) {
     learned: async () => { await notesReady; return notes.list(); },
     // a piece of the screen at full sharpness (the question board), from overlay or picture pixels
     snap: (region, opts) => eyes.snap(region, opts),
+    // the screen's text as numbered lines (PowerPoint itself, else OCR), and where a line is
+    read: (o) => eyes.read(o),
+    resolve: (spec) => eyes.resolve(spec),
+    toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },
     stop: () => brain?.stop(),

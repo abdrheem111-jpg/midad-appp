@@ -177,5 +177,29 @@ export function createOfficeActions(deps) {
     return { ok: true, data: { mode: 'inserted', file } };
   }
 
-  return { put, draw, format, slide, equation, circle, pdf, newFile };
+  /**
+   * The slide in front, read from PowerPoint itself (text, paragraph places, notes): quick or
+   * nothing (3 s), so the eyes fall back to reading the pixels.
+   */
+  async function slideRead() {
+    if (!deps.host.available) return { ok: false, error: 'unsupported' };
+    const res = await deps.host.call('ppt_read', {}, SLIDE_MS);
+    if (!res.ok) return { ok: false, error: res.error === 'not_running' ? 'no_office' : res.error };
+    return { ok: true, data: res.data };
+  }
+
+  /** Next / previous / go to n / start / end of the slide show, through PowerPoint itself. */
+  async function slideShow({ action, n }) {
+    if (!deps.host.available) return { ok: false, error: 'unsupported' };
+    if (!SLIDE_ACTIONS.includes(action)) return { ok: false, error: 'bad_slide' };
+    const res = await deps.host.call('ppt_show', { action, ...(action === 'goto' ? { n } : {}) }, SLIDE_MS);
+    if (!res.ok) return { ok: false, error: res.error === 'not_running' ? 'no_office' : res.error };
+    return { ok: true, data: { index: res.data?.index || 0, count: res.data?.count || 0, inShow: Boolean(res.data?.inShow) } };
+  }
+
+  return { put, draw, format, slide, equation, circle, pdf, newFile, slideRead, slideShow };
 }
+
+/** What a slide show can be told to do. */
+export const SLIDE_ACTIONS = ['next', 'prev', 'goto', 'start', 'end'];
+const SLIDE_MS = 3000;
