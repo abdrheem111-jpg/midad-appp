@@ -40,8 +40,8 @@ export function watchPage(d) {
       stuckTimer = null;
       if (!alive()) return;
       d.log('page still frozen: restarting it');
-      try { d.win.webContents.forcefullyCrashRenderer(); } catch { /* the crash handler reloads */ }
-      setT(reload, 500);
+      // the crash handler (crashed) then reloads it — once
+      try { d.win.webContents.forcefullyCrashRenderer(); } catch { setT(reload, 500); }
     }, STUCK_MS);
   }
   function responsive() { clearT(stuckTimer); stuckTimer = null; d.log('page responding again'); }

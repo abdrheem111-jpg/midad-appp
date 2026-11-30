@@ -119,3 +119,11 @@ test('3.3 signs: a countdown interrupted by another sign stops ticking (S1)', as
   s.clear();
   delete global.document;
 });
+
+test('3.3 lesson memory (re-review): a bare subject keeps its time, so different classes never merge', async () => {
+  const { classOf } = await import('../src/core/lesson-memory.js');
+  assert.equal(classOf('رياضيات ٨:٠٠ الصبح'), 'رياضيات ٨:٠٠ الصبح');
+  assert.equal(classOf('حصة ١٠:٠٠ الصبح'), 'حصة ١٠:٠٠ الصبح');
+  assert.equal(classOf('عاشر ٢ ٨:٠٠ الصبح'), 'عاشر ٢');
+  assert.equal(classOf('الصف السابع ٩:٠٠ الصبح'), 'الصف السابع');
+});

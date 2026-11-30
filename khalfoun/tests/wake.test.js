@@ -132,3 +132,17 @@ test('3.3 voice detector: a desk bang is short on voice; a steady noisy class do
   assert.ok(segs.length >= 1);
   assert.ok(segs.every((s) => s.ms < 12000), `no 12 s clip of noise: ${segs.map((s) => s.ms).join(',')}`);
 });
+
+test('3.3 wake: polite calls work wherever «يا خلفون» is (re-review)', () => {
+  assert.deepEqual(findWakeWord('لو سمحت يا خلفون افتح الحاسبة'), { found: true, rest: 'افتح الحاسبة' });
+  assert.deepEqual(findWakeWord('افتح الحاسبة يا خلفون لو سمحت'), { found: true, rest: 'افتح الحاسبة' });
+  assert.equal(findWakeWord('قلت لكم امس ان خلفون بيساعدنا في الدرس').found, false);
+});
+
+test('3.3 voice detector (re-review): short words like «كمل» and «لا» still count', () => {
+  for (const ms of [300, 400, 450]) {
+    const segs = feed(new VoiceActivityDetector({ sampleRate: RATE }), [silence(800), voice(ms), silence(1000)]).filter((e) => e.type === 'segment');
+    assert.equal(segs.length, 1);
+    assert.ok(segs[0].voicedMs >= 300, `${ms} ms word → voiced ${segs[0].voicedMs}`);
+  }
+});

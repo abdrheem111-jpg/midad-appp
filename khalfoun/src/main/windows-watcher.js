@@ -130,6 +130,7 @@ export class WindowWatcher {
     await writeFile(script, PS_SCRIPT, 'utf8');
     const child = this.opts.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child = child;
+    this.answered = false;
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => this.onData(chunk));
     child.on('error', () => this.onExit());
@@ -144,7 +145,8 @@ export class WindowWatcher {
     if (this.waiting) {
       // an answer that never came: the helper is stuck — it is ended (and started again by whoever
       // watches «running»), instead of Khalfoun not seeing windows for the rest of the day
-      if (Date.now() - this.askedAt > STUCK_MS) { const c = this.child; this.onExit(); try { c.kill(); } catch { /* gone */ } }
+      // (a cold start may take longer: only after a first answer)
+      if (this.answered && Date.now() - this.askedAt > STUCK_MS) { const c = this.child; this.onExit(); try { c.kill(); } catch { /* gone */ } }
       return;
     }
     this.waiting = true;
@@ -160,6 +162,7 @@ export class WindowWatcher {
       this.buffer = this.buffer.slice(nl + 1);
       if (!line.startsWith('[')) continue; // ignore anything else PowerShell prints
       this.waiting = false;
+      this.answered = true; this.failures = 0; // working again: the restart budget is full again
       const parsed = parseWindowList(line);
       if (!parsed) continue;
       const list = toOverlay(parsed, this.opts.toDip, this.opts.getWorkArea());

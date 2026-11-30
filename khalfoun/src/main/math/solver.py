@@ -55,8 +55,8 @@ def D(s):
     t = re.sub(r'(?<=[\w)])([-+])', r' \1 ', t)  # binary + and − get spaces; a leading minus stays
     t = re.sub(r'(\d)\*(?=[a-z(])', r'\1', t).replace('*', '×')
     t = re.sub(r'\^\((\d+)\)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
-    for a, b in (('sin(', 'جا('), ('cos(', 'جتا('), ('tan(', 'ظا('), ('log(', 'لو('), ('ln(', 'لن(')):
-        t = t.replace(a, b)
+    for a, b in (('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق')):
+        t = re.sub(rf'(?<![a-z]){a}', b, t)
     return t
 
 
@@ -74,7 +74,11 @@ def F(e):
     s = re.sub(r'\b(sin|cos|tan)\(pi\*([^()]+)/180\)', r'\1(\2°)', s)
     s = re.sub(r'log\(([^()]+)\)/log\(10\)', r'لو(\1)', s)  # log base 10 → لو
     s = s.replace('**', '^').replace('sqrt(', '√(').replace('log(', 'لن(')  # natural log → لن
-    s = s.replace('sin(', 'جا(').replace('cos(', 'جتا(').replace('tan(', 'ظا(')
+    s = re.sub(r'(?<![a-z])sin\(', 'جا(', s)
+    s = re.sub(r'(?<![a-z])cos\(', 'جتا(', s)
+    s = re.sub(r'(?<![a-z])tan\(', 'ظا(', s)
+    s = re.sub(r'Abs\(([^()]+)\)', r'|\1|', s)  # |x| as in the book (real unknowns give Abs)
+    s = re.sub(r'(?<![a-z])sign\(', 'إشارة(', s)
     s = re.sub(r'(\d)\*(?=[a-z(√])', r'\1', s)
     s = re.sub(r'([a-z)])\*(?=[a-z(√])', r'\1', s)
     s = s.replace('*', '×')
@@ -92,6 +96,8 @@ def step(expr, why=''):
 
 def num_answer(v):
     """An exact value, and its decimal when it is not a whole number."""
+    if v in (S.ComplexInfinity, S.NaN) or getattr(v, 'has', lambda *_: False)(S.ComplexInfinity, S.NaN):
+        return 'غير معرّفة'  # «ظا ٩٠»: no value
     v = nsimplify(v) if v.is_number else v
     s = F(v)
     if v.is_number and not v.is_integer and v.is_real:
@@ -150,11 +156,15 @@ def solve_eq(text, var=x):
         var = sorted((lhs - rhs).free_symbols, key=lambda s: s.name)[0]
     # letters besides the unknown (k x + 3 = 7), or trigonometry: solved directly, no sign tests on letters
     others = (lhs - rhs).free_symbols - {var}
-    if TRIG.search(text):
+    if any(a.has(var) for a in (lhs - rhs).atoms(sin, cos, tan)):
         sols = solveset(Eq(lhs, rhs), var, Interval(0, 360, False, True)) if MODE['deg'] else solveset(Eq(lhs, rhs), var)
         vals = sorted(sols, key=lambda v: float(v)) if sols.is_FiniteSet else []
         unit = '°' if MODE['deg'] else ''
-        ans = ' أو '.join(f'{F(var)} = {num_answer(v)}{unit}' for v in vals) or 'ما لها حل بين ٠° و ٣٦٠°'
+        def angle(v):
+            # 30°, 150° when exact; otherwise a rounded angle (no «asin(3/10)·180/π» on the board)
+            v = nsimplify(v) if v.is_number else v
+            return f'{F(v)}{unit}' if v.is_rational or not MODE['deg'] else f'{round(float(v), 1)}{unit}'
+        ans = ' أو '.join(f'{F(var)} = {angle(v)}' for v in vals) or 'ما لها حل بين ٠° و ٣٦٠°'
         steps.append(step(ans, 'الحل (الزوايا من ٠° إلى ٣٦٠°)' if MODE['deg'] else 'الحل'))
         return {'answer': ans, 'steps': steps, 'roots': [str(v) for v in vals]}
     if others:
@@ -497,7 +507,16 @@ def handle(req_json):
             out = TASKS[task](text)
         # the same line twice in a row says nothing new
         steps = out.get('steps') or []
-        out['steps'] = [st for i, st in enumerate(steps) if i == 0 or st['expr'] != steps[i - 1]['expr']]
+        kept = []
+        for st in steps:
+            if kept and st['expr'] == kept[-1]['expr']:
+                if len(kept) == 1:
+                    kept.append(st)  # the problem itself is already the answer («5», «x² + 1»): both lines say something
+                elif st.get('why'):
+                    kept[-1] = {**kept[-1], 'why': st['why']}  # one line, with the later (more useful) reason
+                continue
+            kept.append(st)
+        out['steps'] = kept
         return json.dumps({'ok': True, 'task': task, **out}, ensure_ascii=False)
     except Exception as err:  # every failure is a plain answer, never a crash
         msg = str(err) if isinstance(err, ValueError) and re.search('[؀-ۿ]', str(err)) else 'ما قدرت أحل هذي بالطريقة اللي انكتبت فيها'

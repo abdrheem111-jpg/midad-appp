@@ -366,12 +366,14 @@ function buildTray() {
     { label: 'الإعدادات', click: () => { if (win) { focusOverlay(); send('open-settings'); } } },
     { type: 'separator' },
     { label: 'سجل خلفون (لو في مشكلة)', click: () => { shell.openPath(diag.file || '').catch(() => {}); } },
-    { label: 'إخفاء / إظهار', click: () => { if (!win) return; if (win.isVisible()) win.hide(); else win.showInactive(); } },
+    { label: 'إخفاء / إظهار', click: () => { if (!win) return; if (win.isVisible()) win.hide(); else wake(); } },
     ...(canAutoStart ? [{ label: 'تشغيل مع بدء الجهاز', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) }] : []),
     { label: 'خروج', click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
-  tray.on('click', () => { if (win) { win.showInactive(); send('come'); } });
+  // (after resting from repeated crashes, the page comes back when he is opened from the tray)
+  const wake = () => { if (!win) return; if (win.webContents.isCrashed?.()) win.webContents.reload(); win.showInactive(); };
+  tray.on('click', () => { if (win) { wake(); send('come'); } });
 }
 
 function registerShortcuts() {

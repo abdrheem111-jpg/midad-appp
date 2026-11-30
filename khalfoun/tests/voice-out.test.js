@@ -110,3 +110,13 @@ test('3.3 voice: pages, times, titles, powers, fractions, dates and decimals are
   assert.match(say('√16'), /جذر 16/);
   assert.match(say('۳ + ۴'), /3 زَائِد 4/);
 });
+
+test('3.3 voice (re-review): a quiz answer «أ.» stays a choice; times with a dot stay times', () => {
+  const say = (t) => speakableText(t, {});
+  assert.doesNotMatch(say('الإجابة الصحيحة أ. أحسنتم'), /الأستاذ/);
+  assert.doesNotMatch(say('اخترت د. ممتاز'), /الدكتور/);
+  assert.match(say('شكرا أ. شاهر'), /الأستاذ/);
+  assert.match(say('الساعة ٨.١٥'), /8:15/);
+  assert.match(say('من ٩.٣٠ إلى ١٠.١٠'), /9:30 إلى 10:10/);
+  assert.match(say('العدد ٣.٥ مليون'), /3 فاصلة 5/);
+});

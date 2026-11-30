@@ -221,7 +221,7 @@ export function khalfounTools(ctx) {
     },
     {
       name: 'screen_write',
-      description: 'Write text ON the screen itself (a transparent board over everything, like a smart pen). x,y = the CENTRE of the text in picture pixels (e.g. top middle of a 1568-wide picture: x=784, y=80). Without x,y it goes near the middle top. size = letter height in picture pixels (default about 40). Use for writing on a PDF, a picture, a slide being shown, or anything not editable. No need to look first unless the place depends on what is on the screen.',
+      description: 'Write text ON the screen itself (a transparent board over everything, like a smart pen). x,y = the CENTRE of the text in picture pixels (e.g. top middle: x = half the picture width from look_screen, y=80). Without x,y it goes near the middle top. size = letter height in picture pixels (default about 40). Use for writing on a PDF, a picture, a slide being shown, or anything not editable. No need to look first unless the place depends on what is on the screen.',
       schema: { text: z.string().min(1).max(300), x: z.number().optional(), y: z.number().optional(), size: z.number().min(12).max(160).optional(), color: z.enum(COLOR_IDS).optional() },
       handler: async (a) => {
         const at = a.x !== undefined && a.y !== undefined ? ctx.screen.toOverlay(a.x, a.y) : null;

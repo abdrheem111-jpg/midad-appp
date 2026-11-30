@@ -476,3 +476,17 @@ test('a stuck PowerShell helper is ended on timeout and the next request gets a 
   assert.equal(spawned.length, 2);
   h.stop();
 });
+
+test('a quick request with its own short budget does not kill a busy helper (re-review)', async () => {
+  const { OfficeHost: Host } = await import('../src/main/office/office-host.js');
+  const { EventEmitter } = await import('node:events');
+  const { mkdtemp: mk } = await import('node:fs/promises');
+  const { tmpdir: td } = await import('node:os');
+  const { join: j } = await import('node:path');
+  const kids = [];
+  const spawnFn = () => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.stdout.setEncoding = () => {}; c.stderr.setEncoding = () => {}; c.killed = false; c.kill = () => { c.killed = true; }; c.stdin = { write: () => {}, end: () => {} }; kids.push(c); return c; };
+  const h = new Host({ tempDir: await mk(j(td(), 'kh-host2-')), platform: 'win32', spawnFn, timeoutMs: 5000 });
+  assert.equal((await h.call('win_list', {}, 30)).error, 'timeout');
+  assert.equal(kids[0].killed, false, 'the helper was only busy');
+  h.stop();
+});

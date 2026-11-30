@@ -84,13 +84,20 @@ export function findWakeWord(raw, opts = {}) {
       if (!isWake(part)) continue;
       // he is called at the start («يا خلفون افتح…», «ممكن يا خلفون…») or at the end («افتح الحاسبة يا خلفون»),
       // not in the middle of a sentence about him
+      // «يا خلفون» (or «ياخلفون») is a call wherever it is («لو سمحت يا خلفون افتح…»);
+      // the bare name counts only at the start or the end, not in a sentence about him
       const prevYa = i > 0 && normalize(tokens[i - 1]) === 'يا';
-      const atStart = i <= 1 || (i === 2 && prevYa);
+      const called = prevYa || part.startsWith('يا');
+      const atStart = i <= 1;
       const atEnd = i >= tokens.length - 2;
-      if (!atStart && !atEnd) continue;
+      if (!called && !atStart && !atEnd) continue;
       if (isKhalfan(part) && khalfanInClass && !opts.earHeard) continue; // the student خلفان, not him
       let rest = tokens.slice(i + 1).join(' ').replace(/^[\s،,.!؟?:]+/u, '').trim();
-      if (!rest && !atStart) rest = tokens.slice(0, prevYa ? i - 1 : i).join(' ').replace(/[\s،,]+$/u, '').trim();
+      const before = tokens.slice(0, prevYa ? i - 1 : i).join(' ').replace(/[\s،,]+$/u, '').trim();
+      // «افتح الحاسبة يا خلفون لو سمحت»: the order is before the name; «لو سمحت» is only politeness
+      const polite = /^(?:لو سمحت|من فضلك|الله يخليك|الله يعافيك|بليز)[\s.!؟?،]*$/u.test(normalize(rest) ? rest : '');
+      if ((!rest || polite) && before && !atStart) rest = before;
+      else if (!rest && before && i > 1) rest = before;
       return { found: true, rest };
     }
   }

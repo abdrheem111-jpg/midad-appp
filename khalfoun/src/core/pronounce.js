@@ -132,7 +132,11 @@ const ABBREVIATIONS = [
 export function expandShortForms(text) {
   let t = String(text || '');
   // titles: «أ. شاهر» الأستاذ, «د. مريم» الدكتورة/الدكتور — unless the line is a list of choices (أ. … ب. …)
-  if (!/(?:^|\s)ب[.)]\s/.test(t)) t = t.replace(/(^|[\s(])أ\.\s*(?=\p{L})/gu, '$1الأستاذ ').replace(/(^|[\s(])د\.\s*(?=\p{L})/gu, '$1الدكتور ');
+  // only where a title is said: at the start, or after «يا / مع / عند / من / للـ / شكراً» («الإجابة الصحيحة أ.» is a choice)
+  if (!/(?:^|\s)ب[.)]\s/.test(t)) {
+    const at = '(^|(?:يا|مع|عند|من|لل|ل|شكرا|شكراً|هلا)\\s+)';
+    t = t.replace(new RegExp(`${at}أ\\.\\s*(?=\\p{L})`, 'gu'), '$1الأستاذ ').replace(new RegExp(`${at}د\\.\\s*(?=\\p{L})`, 'gu'), '$1الدكتور ');
+  }
   for (const [re, to] of ABBREVIATIONS) t = t.replace(re, (...m) => to.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? ''));
   return t;
 }

@@ -37,8 +37,10 @@ test('a frozen page frees the mouse, and after 10 s it is restarted (unless it r
   assert.equal(win.ignored, true);
   c.run(5000); p.responsive(); c.run(10000);
   assert.equal(win.crashedHard, 0, 'it came back by itself: left alone');
-  p.unresponsive(); c.run(10000); c.run(500);
-  assert.equal(win.crashedHard, 1); assert.equal(win.reloads, 1);
+  p.unresponsive(); c.run(10000);
+  assert.equal(win.crashedHard, 1);
+  p.crashed({ reason: 'killed' }); c.run(1000); // the forced crash comes back through the crash handler: one reload
+  assert.equal(win.reloads, 1);
 });
 
 test('crashing again and again: it rests (hidden) and the teacher is told, instead of a crash loop', () => {

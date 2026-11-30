@@ -74,6 +74,7 @@ test('a helper that stops answering is ended and started again (review F3)', asy
     spawnFn: () => { const c = fakeChild(); kids.push(c); return c; },
   });
   await w.start();
+  w.answered = true; // it had worked before (a cold start is given more time)
   w.askedAt = Date.now() - 5000; // the question went out 5 s ago and no answer came
   w.ask();
   assert.equal(w.running, false, 'the stuck helper is ended');

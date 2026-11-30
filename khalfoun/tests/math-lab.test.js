@@ -121,3 +121,17 @@ test('3.3 maths engine: degrees, no crashes on common class problems, clean deci
     assert.ok(rep.every((s, i) => i === 0 || s !== rep[i - 1]), 'no line twice in a row');
   } finally { e.close(); }
 });
+
+test('3.3 maths engine (re-review): constants inside trig, any angle, undefined values, |x|, Arabic names on the board', { timeout: 180000 }, async () => {
+  const e = createMathEngine();
+  try {
+    assert.equal((await e.solve('solve', 'x + جا ٣٠ = -٥')).answer, 'x = -11/2 ≈ -5.5', 'a constant inside جا is just a number');
+    assert.equal((await e.solve('solve', 'x^2 = جا ٩٠')).answer, 'x = -1 أو x = 1');
+    assert.equal((await e.solve('solve', 'جا س = ٠٫٣')).answer, 'x = 17.5° أو x = 162.5°');
+    assert.equal((await e.solve('evaluate', 'ظا ٩٠')).answer, 'غير معرّفة');
+    assert.equal((await e.solve('simplify', 'sqrt(x^2)')).answer, '|x|');
+    assert.match((await e.solve('evaluate', 'جا ٣٠')).steps[0].expr, /^جا/);
+    const f = await e.solve('factor', 'x^2+1');
+    assert.ok(f.steps.some((s) => /ما تتحلّل/.test(s.why)), 'the reason is kept');
+  } finally { e.close(); }
+});

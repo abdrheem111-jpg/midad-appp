@@ -78,6 +78,7 @@ export class VoiceActivityDetector {
         this.segment = [...this.preRoll];
         this.segmentMs = this.segment.length * this.frameMs;
         this.silentMs = 0;
+        this.voicedMs = this.loudMs; // the loud start counts as voice («كمل», «لا» are short)
         events.push({ type: 'start' });
       }
       return;

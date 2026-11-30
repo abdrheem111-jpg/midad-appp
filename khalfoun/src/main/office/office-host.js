@@ -85,7 +85,8 @@ export class OfficeHost {
         resolve({ ok: false, error: 'timeout' });
         // a helper that does not answer is stuck: it is ended (with whatever it was holding up), and
         // the next request starts a fresh one — instead of every later request waiting behind it
-        if (this.child === child) {
+        // (a short budget chosen by the caller — e.g. a quick window list waiting behind OCR — is not «stuck»)
+        if (this.child === child && timeoutMs >= this.timeoutMs) {
           this.stop();
           for (const [k, w] of this.waiting) { this.waiting.delete(k); w({ ok: false, error: 'host_restarted' }); }
         }

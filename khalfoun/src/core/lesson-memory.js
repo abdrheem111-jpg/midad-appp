@@ -12,7 +12,12 @@ const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربع�
  * different times on different days; its lessons follow it, not the hour.
  */
 export function classOf(period) {
-  return String(period || '').replace(/\s+[\d٠-٩]{1,2}:[\d٠-٩]{2}(?:\s+(?:الصبح|الظهر|العصر))?\s*$/, '').trim();
+  const p = String(period || '').trim();
+  const name = p.replace(/\s+[\d٠-٩]{1,2}:[\d٠-٩]{2}(?:\s+(?:الصبح|الظهر|العصر))?\s*$/, '').trim();
+  // only a real class name («عاشر ٢», «٩/١», «الصف السابع») is shared across days; a bare subject
+  // («رياضيات», «حصة») is the same for every class, so then the period keeps its time
+  const isClass = /[\d٠-٩]|خامس|سادس|سابع|ثامن|تاسع|عاشر|حادي|ثاني عشر|الصف|صف|شعبه|شعبة/.test(name);
+  return isClass ? name : p;
 }
 
 export class LessonMemory {
