@@ -1730,6 +1730,11 @@ async function runSmokeTest(stores) {
     await hear('امسح الشاشة');
     const compose = await js("window.khalfoun.compose({ kind: 'text', topic: 'النخلة', raw: 'اكتب عن النخلة' })");
     step('composing without a cloud key says so (no crash, no hang)', compose && compose.ok === false, compose);
+    // voice 3.4: with no keys the voice is Windows', the blind voice test says so, nothing is sent
+    const vInfo = await js('window.khalfoun.voiceInfo()');
+    const vTest = await js('window.khalfoun.compareVoices()');
+    const vSpeak = await js("window.khalfoun.speak('هلا')");
+    step('the voice service with no keys: Windows voice, empty voice test, no cloud request', vInfo?.provider === 'windows' && vTest?.ok === false && vTest.list?.length === 0 && vSpeak?.ok === false, { vInfo, vTest, vSpeak });
     // The Claude mind: Claude's real program runs inside the app with Khalfoun's tools; with no
     // sign-in it must say «not signed in» cleanly (CI has no subscription).
     const mindStatus = await js('window.khalfoun.mind.status()');
