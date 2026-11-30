@@ -221,18 +221,18 @@ export function khalfounTools(ctx) {
     },
     {
       name: 'screen_write',
-      description: 'Write text ON the screen itself (a transparent board over everything, like a smart pen). x,y = the CENTRE of the text in picture pixels (e.g. top middle: x = half the picture width from look_screen, y=80). Without x,y it goes near the middle top. size = letter height in picture pixels (default about 40). Use for writing on a PDF, a picture, a slide being shown, or anything not editable. No need to look first unless the place depends on what is on the screen.',
+      description: 'Write text ON the screen itself (a transparent board over everything, like a smart pen). Maths («2x/3 + 1 = 5», «x^2», «sqrt(13)») is typeset like the Omani book: stacked fractions, raised powers, Arabic digits, right to left. x,y = the CENTRE of the text in picture pixels (e.g. top middle: x = half the picture width from look_screen, y=80). Without x,y it goes near the middle top. size = letter height in picture pixels (default about 40). Use for writing on a PDF, a picture, a slide being shown, or anything not editable. No need to look first unless the place depends on what is on the screen.',
       schema: { text: z.string().min(1).max(300), x: z.number().optional(), y: z.number().optional(), size: z.number().min(12).max(160).optional(), color: z.enum(COLOR_IDS).optional() },
       handler: async (a) => {
         const at = a.x !== undefined && a.y !== undefined ? ctx.screen.toOverlay(a.x, a.y) : null;
-        await ctx.ui('ink', { op: 'write', text: mathText(a.text, { digits: digitsNow() }), at, anchor: 'center', size: a.size ? Math.round(a.size * ctx.screen.pictureScale()) : null, color: a.color || 'blue' });
+        await ctx.ui('ink', { op: 'write', text: mathText(a.text, { digits: digitsNow() }), raw: a.text, at, anchor: 'center', size: a.size ? Math.round(a.size * ctx.screen.pictureScale()) : null, color: a.color || 'blue' });
         return text('كتبت على الشاشة.');
       },
     },
     {
       name: 'screen_draw',
       description: `Draw maths and diagrams ON the screen (over a PDF, a slide, anything) in ONE call, like a teacher at the board. items: a list, each {type, ...} in picture pixels:
-point {x,y,label?} · line {x1,y1,x2,y2,arrow?:'end'|'both'|'start',dashed?,label?} · circle {x,y,r,label?} · rect {x,y,w,h} · polygon {points:[[x,y],...],labels?:['أ','ب','ج']} (triangles, shapes) · angle {x,y (vertex),from,to (degrees, 0 = right, counter-clockwise),r?,right?:true for a right-angle square,label?} · text {x,y (centre),text,size?} · fraction {x,y (centre),top,bottom,size?} (stacked) · axes {x,y (origin),left,right,up,down,step} (coordinate plane with numbered ticks) · numberline {x1,x2,y,from,to,step?,marks?:[values]} · curve {points:[[x,y],...]} (a smooth graph) · check {x,y,size?} ✓ · cross {x,y,size?} ✗.
+point {x,y,label?} · line {x1,y1,x2,y2,arrow?:'end'|'both'|'start',dashed?,label?} · circle {x,y,r,label?} · rect {x,y,w,h} · polygon {points:[[x,y],...],labels?:['أ','ب','ج']} (triangles, shapes) · angle {x,y (vertex),from,to (degrees, 0 = right, counter-clockwise),r?,right?:true for a right-angle square,label?} · text {x,y (centre),text,size?} · math {x,y (centre),expr,size?} (a typeset maths line: write it plainly, e.g. "(x+1)/3 = 2", "x^2 - 9", "sqrt(13)": fractions come out stacked, powers raised) · fraction {x,y (centre),top,bottom,size?} (stacked) · axes {x,y (origin),left,right,up,down,step} (coordinate plane with numbered ticks) · numberline {x1,x2,y,from,to,step?,marks?:[values]} · curve {points:[[x,y],...]} (a smooth graph) · check {x,y,size?} ✓ · cross {x,y,size?} ✗.
 Any item may have color (${COLOR_IDS.join(', ')}) and width. Write maths the Omani way: Arabic digits ٠١٢٣٤٥٦٧٨٩ and the unknowns س ص ع. Powers as ^ (س^٢ shows a small raised ٢), sqrt → √, * → ×, >= → ≥. Western digits and x y z are converted automatically.`,
       schema: {
         items: z.array(z.object({ type: z.enum(SKETCH_TYPES) }).passthrough()).min(1).max(60),

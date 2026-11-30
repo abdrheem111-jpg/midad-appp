@@ -4,9 +4,21 @@
 
 import { SHAPES, COLORS } from '../core/office-plan.js';
 import { mathRuns, tickText, MARK } from '../core/math-sketch.js';
+import { mathBox, drawCanvas, looksTypesettable, mathPrefs } from './math-render.js';
 
 const HAS_MARK = new RegExp(`[${MARK.supOpen}${MARK.subOpen}]`);
 const SMALL = 0.62; // raised/lowered pieces (powers, indices) are this much of the text size
+
+// typeset maths, laid out once per line and per style (kept out of the items so they stay plain JSON)
+const BOXES = new WeakMap();
+function typeset(owner, src, size, prev = null) {
+  const key = `${src}|${size}|${prev || ''}|${JSON.stringify(mathPrefs())}`;
+  const c = BOXES.get(owner);
+  if (c && c.key === key) return c.box;
+  const box = mathBox(src, { size, prev }).box;
+  BOXES.set(owner, { key, box });
+  return box;
+}
 
 /** Width of a line of screen maths at the current font (powers drawn small). */
 export function mathWidth(ctx, text, size) {
@@ -99,10 +111,12 @@ export class InkLayer {
    * Writes on the screen. `at` {x, y}: the top-right corner of the text (Arabic starts on the
    * right), in overlay pixels — the Claude mind places writing exactly there.
    */
-  write(text, { color = '#1D70B8', size = 0, at = null, anchor = 'right' } = {}) {
+  write(text, { color = '#1D70B8', size = 0, at = null, anchor = 'right', raw = '' } = {}) {
     const t = String(text || '').trim().slice(0, 300);
     if (!t) return null;
     const hex = COLORS[color] ? `#${COLORS[color].hex}` : (/^#[0-9a-f]{6}$/i.test(color) ? color : '#1D70B8');
+    const src = String(raw || t).trim().slice(0, 300);
+    if (looksTypesettable(src)) return this.writeMath(src, { color: hex, size, at, anchor });
     const fontSize = size || Math.max(36, Math.min(72, Math.round(this.w / (Math.max(8, t.length) * 0.9))));
     let x = this.w / 2;
     let y;
@@ -123,6 +137,29 @@ export class InkLayer {
     this.items.push(item);
     this.show();
     this.animate(item);
+    return item;
+  }
+
+  /** A maths line typeset (stacked fractions, powers, roots), placed like written text. */
+  writeMath(src, { color = '#1D70B8', size = 0, at = null, anchor = 'right' } = {}) {
+    const fontSize = size || Math.max(40, Math.min(64, Math.round(this.w / 26)));
+    const item = { kind: 'math', src, size: fontSize, color, reveal: 0, x: 0, y: 0 };
+    const box = typeset(item, src, fontSize);
+    let left; let base;
+    if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) {
+      left = anchor === 'center' ? at.x - box.w / 2 : Math.min(this.w - 4, at.x) - box.w;
+      base = anchor === 'center' ? at.y + (box.asc - box.desc) / 2 : at.y + box.asc;
+    } else {
+      left = this.w / 2 - box.w / 2;
+      base = this.nextY * this.h + box.asc * 0.5;
+      this.nextY += (box.asc + box.desc + fontSize * 0.5) / this.h;
+      if (this.nextY > 0.8) this.nextY = 0.18;
+    }
+    item.x = Math.max(4, Math.min(this.w - box.w - 4, left));
+    item.y = Math.max(box.asc + 4, base);
+    this.items.push(item);
+    this.show();
+    this.animate(item, Math.min(1600, 300 + src.length * 50));
     return item;
   }
 
@@ -295,6 +332,7 @@ export class InkLayer {
       else if (it.kind === 'shape') this.drawShape(it);
       else if (it.kind === 'mark') this.drawMark(it);
       else if (it.kind === 'sketch') this.drawSketch(it);
+      else if (it.kind === 'math') drawCanvas(this.ctx, typeset(it, it.src, it.size), it.x, it.y, { color: it.color, reveal: it.reveal });
     }
   }
 
@@ -394,13 +432,18 @@ export class InkLayer {
           ctx.globalAlpha = part; label(sh.text, sh.x, sh.y, sh.size, color);
           break;
         case 'fraction': {
+          // a stacked fraction is typeset like any other maths (its parts may hold powers or roots)
           ctx.globalAlpha = part;
-          ctx.font = font(sh.size);
-          const wide = Math.max(mathWidth(ctx, sh.top, sh.size), mathWidth(ctx, sh.bottom, sh.size)) + 14;
-          label(sh.top, sh.x, sh.y - sh.size * 0.62, sh.size, color);
-          ctx.lineWidth = Math.max(3, sh.size / 12);
-          ctx.beginPath(); ctx.moveTo(sh.x - wide / 2, sh.y); ctx.lineTo(sh.x + wide / 2, sh.y); ctx.stroke();
-          label(sh.bottom, sh.x, sh.y + sh.size * 0.66, sh.size, color);
+          const box = typeset(sh, `(${sh.top})/(${sh.bottom})`, sh.size);
+          drawCanvas(ctx, box, sh.x - box.w / 2, sh.y + sh.size * 0.3, { color });
+          break;
+        }
+        case 'math': {
+          // a typeset line; in a deck of steps every «=» sits on sh.x and the changed part is coloured
+          const box = typeset(sh, sh.expr, sh.size, sh.prev);
+          let left = sh.align === 'eq' && box.anchor !== null ? sh.x - box.anchor : sh.x - box.w / 2;
+          left = Math.max(6, Math.min(this.w - box.w - 6, left));
+          drawCanvas(ctx, box, left, sh.y + sh.size * 0.3, { color, reveal: part });
           break;
         }
         case 'axes': {

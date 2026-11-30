@@ -5,6 +5,7 @@
 import { parse, evaluate, roots, autoRange, niceStep, paramsOf } from '../core/math-expr.js';
 import { mathText, tickText, arabicDigits } from '../core/math-sketch.js';
 import { paintMath } from './ink.js';
+import { mathBox, drawCanvas } from './math-render.js';
 
 const COLORS = ['#1D70B8', '#C0392B', '#1E8449', '#8E44AD', '#D35400'];
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -132,9 +133,11 @@ export class GraphPanel {
       ctx.font = '700 17px Tajawal, Tahoma, sans-serif'; ctx.direction = 'rtl'; ctx.textBaseline = 'middle';
       fns.forEach((f, i) => {
         ctx.fillStyle = f.color;
-        let t = mathText(/^\s*(ص|y)\s*=/.test(f.label) ? f.label : `ص = ${f.label}`, { digits });
-        if (digits === 'arabic') t = t.replace(/(?<![A-Za-z])([abcdkmn])(?![A-Za-z])/g, (m) => AR_PARAM[m] || m); // a → أ
-        paintMath(ctx, t, W - pad.r - 110, 20 + i * 22, 17, (tt, xx, yy) => ctx.fillText(tt, xx, yy));
+        // the function's name typeset like the book (ص = ٢س² − ٣س + ١, fractions stacked); a → أ
+        const src = /^\s*(ص|y)\s*=/.test(f.label) ? f.label : `ص = ${f.label}`;
+        const mb = mathBox(src, { size: 18, digits });
+        if (mb.ok) drawCanvas(ctx, mb.box, W - pad.r - 110 - mb.box.w / 2, 26 + i * 26, { color: f.color, halo: false });
+        else paintMath(ctx, mathText(src, { digits }), W - pad.r - 110, 20 + i * 22, 17, (tt, xx, yy) => ctx.fillText(tt, xx, yy));
       });
       if (anim) {
         const v = Math.round(p[anim.param] * 100) / 100;

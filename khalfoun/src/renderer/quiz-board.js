@@ -35,11 +35,12 @@ export class QuizBoard {
     head.append(el('b', '', this.title), el('span', 'qb-count', `سؤال ${ar(this.i + 1)} من ${ar(this.qs.length)}`));
     const close = el('button', 'qb-close', '✕'); close.type = 'button'; close.addEventListener('click', () => this.close());
     head.append(close);
-    const body = el('div', 'qb-q', w(q.q));
+    const body = el('div', 'qb-q'); body.append(w(q.q)); // text, or typeset maths from `write`
     const grid = el('div', 'qb-grid');
     q.choices.forEach((c, k) => {
       const tile = el('button', 'qb-choice'); tile.type = 'button';
-      tile.append(el('i', '', LETTERS[k]), el('span', '', w(c)));
+      const label = el('span'); label.append(w(c));
+      tile.append(el('i', '', LETTERS[k]), label);
       if (this.revealed) tile.classList.add(k === q.answer ? 'right' : 'dim');
       tile.addEventListener('click', () => this.reveal());
       grid.append(tile);

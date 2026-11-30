@@ -728,3 +728,11 @@ body:has(.ink-bar:not([hidden])) .qboard-bar { top: 78px; }
 body:has(.halt-banner:not([hidden])) .timer { top: 84px; }
 /* the timer moved below the palette: the question card makes room for it */
 body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-top: 170px; }
+
+/* typeset maths (renderer/math-render.js): inline SVG that follows the text size, isolated from the sentence */
+.km-math { display: inline-block; unicode-bidi: isolate; white-space: nowrap; line-height: 1; margin-inline: 0.12em; }
+.km-svg { display: inline-block; }
+.qb-choice .km-math { font-size: 1.05em; }
+.mt-sheet-wrap { margin-top: 8px; }
+.mt-sheet { background: #fff; border: 2px solid #e3e8ef; border-radius: 12px; padding: 10px 16px; font: 700 26px Tajawal, Tahoma, sans-serif; color: #1D70B8; direction: rtl; }
+.mt-sheet p { margin: 6px 0; line-height: 1.9; }

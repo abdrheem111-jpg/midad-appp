@@ -45,6 +45,7 @@ import { fastPlan, isFast } from '../core/fast-layer.js';
 import { mathCommand } from '../core/spoken-math.js';
 import { mathDeck } from '../core/math-deck.js';
 import { cleanSketch, mathText } from '../core/math-sketch.js';
+import { setMathPrefs, mathHTML } from './math-render.js';
 import { GUIDE } from '../core/guide.js';
 import { STAR_MILESTONES as STAR_STEPS } from '../core/classfun.js';
 import { InkLayer } from './ink.js';
@@ -93,6 +94,14 @@ const CLASS_SCALE = 1.9; // «وضع الصف»: big enough for the back row on 
 let classMode = false;
 // Writing and drawing on the screen (voice, or the teacher's own pen).
 const ink = new InkLayer({ onChange: (on) => { if (!on) setInteractive(false); } });
+/** The teacher's digits for maths on the screen (settings → كتابة الرياضيات). */
+const mathDigits = () => (brain?.memory?.data?.digits === 'latin' ? 'latin' : 'arabic');
+/** How maths is written (direction, the minus sign, digits), applied to every painter at once. */
+function applyMathPrefs() {
+  const d = brain?.memory?.data || {};
+  setMathPrefs({ dir: d.mathDir, minusSide: d.minusSide, digits: mathDigits() });
+  ink.redraw();
+}
 // The voice session: after «يا خلفون», every sentence is a command until «خلاص» or a quiet spell.
 let sessionUntil = 0;
 let waitingQueue = false; // a queued command waits for the step before it (a file, an answer) to finish
@@ -399,7 +408,7 @@ const safety = new SafetyUi(document.body, {
 const quizBoard = new QuizBoard(document.body, {
   celebrate: () => effects.play('confetti'),
   say: (t) => { if (voiceOut.enabled) voiceOut.speak(t); showBubble(t, 'happy'); },
-  write: (t) => (brain.memory.data.digits === 'latin' ? t : mathText(t, { digits: 'arabic' }).replace(/[\uE000-\uE003]/g, '')),
+  write: (t) => mathHTML(String(t ?? ''), { digits: mathDigits() }), // maths typeset as in the book (powers stay powers)
   onOpen: () => { closeCommand(); setInteractive(true); },
   onClose: () => { if (!panelsOpen()) setInteractive(false); },
 });
@@ -414,7 +423,7 @@ function moveFromWords(words) {
 // the question board: a question alone on a white page, big and clear, for explaining
 const questionBoard = new QuestionBoard(document.body, {
   grab: (r) => (bridge.screen?.region ? bridge.screen.region(r) : Promise.resolve({ ok: false })),
-  write: (t) => (brain.memory.data.digits === 'latin' ? t : mathText(t, { digits: 'arabic' }).replace(/[\uE000-\uE003]/g, '')),
+  write: (t) => mathHTML(String(t ?? ''), { digits: mathDigits() }), // maths typeset as in the book (powers stay powers)
   pen: (on) => { ink.setPen(on); if (on) setInteractive(true); else if (!panelsOpen()) setInteractive(false); },
   retype: (image) => {
     const m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(image || '');
@@ -558,7 +567,7 @@ async function localMath(mc, said, opts = {}) {
     return;
   }
   const digits = brain.memory.data.digits === 'latin' ? 'latin' : 'arabic';
-  const deck = mathDeck(r, { show: 'steps', explain: mc.explain, size: { width: innerWidth, height: innerHeight } });
+  const deck = mathDeck(r, { show: 'steps', explain: mc.explain, size: { width: innerWidth, height: innerHeight }, dir: brain.memory.data.mathDir, digits });
   const steps = deck.map((st) => ({
     shapes: cleanSketch(st.items, { pt: (x, y) => ({ x: Math.round(x), y: Math.round(y) }), len: (v) => Math.round(v), digits }),
     say: st.say ? mathText(st.say, { digits }).replace(/[\uE000-\uE003]/g, '') : '',
@@ -1490,6 +1499,7 @@ function renderK3() {
   $('k3-fx').checked = d.fxEnabled !== false;
   $('k3-suggest').checked = d.suggestions !== false;
   $('k3-every').value = String(d.suggestEvery || 10);
+  renderMathSettings();
   bridge.metrics?.report?.().then((r) => {
     const ul = $('k3-metrics'); ul.textContent = '';
     for (const line of r?.lines || []) { const li = document.createElement('li'); li.textContent = line; ul.append(li); }
@@ -1504,6 +1514,28 @@ async function setK3(patch) {
 for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
+// ----- how maths is written: digits, direction («كتب عُمان» right to left), the minus sign
+const MATH_SAMPLES = ['حل: ٢س + ٣ = ١١', 'س = (٥ ± √١٣) / ٢', '(س + ١)/٣ + س^٢ = ٧ − ١/٢س', 'س ≥ −٢٫٥ ، ]−∞ ، ٤]'];
+function renderMathSettings() {
+  const d = brain.memory.data;
+  if ($('mt-digits')) $('mt-digits').value = mathDigits();
+  if ($('mt-dir')) $('mt-dir').value = d.mathDir === 'ltr' ? 'ltr' : 'rtl';
+  if ($('mt-minus')) $('mt-minus').value = ['left', 'right'].includes(d.minusSide) ? d.minusSide : 'auto';
+  const sheet = $('mt-sheet');
+  if (!sheet) return;
+  sheet.textContent = '';
+  for (const line of MATH_SAMPLES) { const p = document.createElement('p'); p.append(mathHTML(line, { digits: mathDigits() })); sheet.append(p); }
+}
+async function setMathWriting(patch) {
+  if ('digits' in patch) await setK3({ digits: patch.digits }); // the digits are shared with Word and Claude
+  const rest = Object.fromEntries(Object.entries(patch).filter(([k]) => k !== 'digits'));
+  if (Object.keys(rest).length) brain.memory.set(rest);
+  applyMathPrefs();
+  renderMathSettings();
+}
+$('mt-digits')?.addEventListener('change', () => setMathWriting({ digits: $('mt-digits').value === 'latin' ? 'latin' : 'arabic' }));
+$('mt-dir')?.addEventListener('change', () => setMathWriting({ mathDir: $('mt-dir').value === 'ltr' ? 'ltr' : 'rtl' }));
+$('mt-minus')?.addEventListener('change', () => setMathWriting({ minusSide: $('mt-minus').value }));
 $('k3-memory')?.addEventListener('click', () => { closeSettings(); memoryPanel.show('memory'); });
 $('k3-log')?.addEventListener('click', () => { closeSettings(); memoryPanel.show('log'); });
 $('phone-unpair')?.addEventListener('click', async () => {
@@ -2593,6 +2625,7 @@ async function start() {
   });
 
   voiceOut.setEnabled(!!brain.memory.data.speak);
+  applyMathPrefs();
   mind = new MindClient({
     bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n),
     recorderActive: () => recorder.active,
