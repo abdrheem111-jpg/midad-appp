@@ -7,6 +7,14 @@ const KEEP = 80; // episodes kept (about a month of lessons)
 const GAP = 40 * 60000; // a quiet this long ends a lesson
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
+/**
+ * The class a period belongs to: «عاشر ٢ ٨:٠٠ الصبح» → «عاشر ٢». The same class meets at
+ * different times on different days; its lessons follow it, not the hour.
+ */
+export function classOf(period) {
+  return String(period || '').replace(/\s+[\d٠-٩]{1,2}:[\d٠-٩]{2}(?:\s+(?:الصبح|الظهر|العصر))?\s*$/, '').trim();
+}
+
 export class LessonMemory {
   /** @param {{episodes?: object[], open?: object|null}} data */
   constructor(data = {}, now = () => Date.now()) {
@@ -60,13 +68,20 @@ export class LessonMemory {
 
   /** The last lesson (not the one in progress), optionally for a given period/class. */
   last(period = '') {
-    for (let i = this.episodes.length - 1; i >= 0; i -= 1) if (!period || this.episodes[i].period === period) return this.episodes[i];
+    const want = classOf(period);
+    for (let i = this.episodes.length - 1; i >= 0; i -= 1) if (!want || classOf(this.episodes[i].period) === want) return this.episodes[i];
     return null;
   }
 
   /** «وين وقفنا؟» — an answer in Arabic, or null when nothing is remembered yet. */
   whereWeStopped(period = '') {
-    const e = this.last(period) || this.last();
+    const e = this.last(period);
+    // another class's lesson is never told as this class's (it is named, if anything)
+    if (!e && period) {
+      const other = this.last();
+      if (!other) return null;
+      return `ما عندي درس محفوظ لـ${classOf(period)}. آخر درس عندي كان مع ${classOf(other.period) || 'صف ثاني'} ${LessonMemory.when(other, this.now())}: ${other.topics.slice(-3).join('، ')}.`;
+    }
     if (!e) return null;
     const what = e.topics.slice(-3).join('، ');
     return `آخر مرة ${LessonMemory.when(e, this.now())} شرحنا: ${what}.${e.stop ? ` ووقفنا عند: ${e.stop}.` : ''}${e.students.length ? ` شارك: ${e.students.slice(-5).join('، ')}.` : ''}`;
@@ -75,7 +90,7 @@ export class LessonMemory {
   /** A few lines for Claude with every request (short: it costs from the plan). */
   forClaude(period = '') {
     const lines = [];
-    const prev = this.last(period) || this.last();
+    const prev = this.last(period) || (period ? null : this.last());
     if (prev) lines.push(`آخر حصة (${LessonMemory.when(prev, this.now())}): ${prev.topics.slice(-4).join('، ')}${prev.stop ? ` — وقفنا عند ${prev.stop}` : ''}`);
     if (this.open?.topics.length) lines.push(`هالحصة لين الحين: ${this.open.topics.slice(-5).join('، ')}${this.open.students.length ? ` — شارك ${this.open.students.slice(-6).join('، ')}` : ''}`);
     return lines.join(' | ').slice(0, 600);

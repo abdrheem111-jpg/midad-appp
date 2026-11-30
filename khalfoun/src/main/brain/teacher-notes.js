@@ -7,8 +7,8 @@
 //    Khalfoun does it at once next time, without waiting for Claude.
 // Kept in userData/teacher-notes.json on his computer.
 
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, basename } from 'node:path';
+import { JsonStore } from '../storage.js';
 import { normalize } from '../../core/arabic.js';
 
 export const NOTE_KINDS = { word: 'كلماته', like: 'طريقته المفضلة', fix: 'صحّحني فيها', fact: 'عن صفه وشغله' };
@@ -38,18 +38,18 @@ export class TeacherNotes {
     this.nextId = 1;
   }
 
+  // one write at a time, atomic, with a daily backup; a damaged file is kept aside, never wiped
+  get store() { return (this._store ??= new JsonStore(dirname(this.file), basename(this.file), { notes: [], habits: {} }, { log: this.log })); }
+
   async load() {
-    try {
-      const d = JSON.parse(await readFile(this.file, 'utf8'));
-      this.data = { notes: Array.isArray(d.notes) ? d.notes : [], habits: d.habits && typeof d.habits === 'object' ? d.habits : {} };
-    } catch { /* first time */ }
+    const d = await this.store.read();
+    this.data = { notes: Array.isArray(d.notes) ? d.notes : [], habits: d.habits && typeof d.habits === 'object' ? d.habits : {} };
     this.nextId = this.data.notes.reduce((m, n) => Math.max(m, Number(n.id) || 0), 0) + 1;
     return this;
   }
 
   async save() {
-    await mkdir(dirname(this.file), { recursive: true });
-    await writeFile(this.file, JSON.stringify(this.data, null, 1));
+    await this.store.write(this.data);
   }
 
   /** A new thing learned (or the same thing again: it gets stronger, not duplicated). */

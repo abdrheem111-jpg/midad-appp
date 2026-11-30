@@ -4,3 +4,4 @@ out/
 *.log
 .voice/
 ui-shots/
+__pycache__/

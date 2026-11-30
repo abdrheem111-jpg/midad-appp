@@ -15,7 +15,8 @@ from sympy.parsing.sympy_parser import parse_expr, standard_transformations, imp
 from sympy.solvers.inequalities import solve_univariate_inequality
 from sympy.core.parameters import distribute
 
-x, y, z = Symbol('x'), Symbol('y'), Symbol('z')
+# real unknowns: |x − 3| = 5 and the like are solvable, and complex roots are never shown in class
+x, y, z = Symbol('x', real=True), Symbol('y', real=True), Symbol('z', real=True)
 PARAMS = {n: Symbol(n) for n in 'abckmn'}
 SAFE = re.compile(r'^(?:\d+(?:\.\d+)?|[xyzabckmn]|sqrt|sin|cos|tan|log|ln|abs|pi|e|<=|>=|[-+*/^()=<>,|.\s])+$')
 T = standard_transformations + (implicit_multiplication_application, convert_xor)
@@ -28,6 +29,10 @@ def log10(v):
 GLOBALS = {'__builtins__': {}, 'Integer': Integer, 'Float': Float, 'Rational': Rational, 'Symbol': Symbol,
            'sqrt': sqrt, 'sin': sin, 'cos': cos, 'tan': tan, 'log': log10, 'ln': log, 'Abs': Abs, 'abs': Abs,
            'pi': pi, 'e': E, 'E': E}
+# School trigonometry is in degrees («جا ٣٠ = ½»); calculus (derivative, integral) stays in radians.
+GLOBALS_DEG = {**GLOBALS, 'sin': lambda v: sin(v * pi / 180), 'cos': lambda v: cos(v * pi / 180), 'tan': lambda v: tan(v * pi / 180)}
+MODE = {'deg': True}
+TRIG = re.compile(r'\b(?:sin|cos|tan)\b')
 LOCALS = {'x': x, 'y': y, 'z': z, **PARAMS}
 
 
@@ -36,7 +41,11 @@ def P(s, evaluate=True):
     if not s or not SAFE.match(s) or '__' in s:
         raise ValueError('ما فهمت المسألة')
     s = re.sub(r'\|([^|]+)\|', r'abs(\1)', s)
-    return parse_expr(s, local_dict=dict(LOCALS), global_dict=dict(GLOBALS), transformations=T, evaluate=evaluate)
+    e = parse_expr(s, local_dict=dict(LOCALS), global_dict=dict(GLOBALS_DEG if MODE['deg'] else GLOBALS), transformations=T, evaluate=evaluate)
+    # 0.5x + 1 = 3 is worked with ½ (no «1.00000000000000» on the board); decimals come back at the end
+    if evaluate and '.' in s and hasattr(e, 'has') and e.has(Float):
+        e = nsimplify(e, rational=True)
+    return e
 
 
 def D(s):
@@ -45,6 +54,9 @@ def D(s):
     t = re.sub(r'\s+', '', s).replace('**', '^').replace('sqrt(', '√(')
     t = re.sub(r'(?<=[\w)])([-+])', r' \1 ', t)  # binary + and − get spaces; a leading minus stays
     t = re.sub(r'(\d)\*(?=[a-z(])', r'\1', t).replace('*', '×')
+    t = re.sub(r'\^\((\d+)\)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
+    for a, b in (('sin(', 'جا('), ('cos(', 'جتا('), ('tan(', 'ظا('), ('log(', 'لو('), ('ln(', 'لن(')):
+        t = t.replace(a, b)
     return t
 
 
@@ -58,7 +70,11 @@ def F(e):
     if isinstance(e, bool):
         return 'صح' if e else 'خطأ'
     s = sstr(e)
-    s = s.replace('**', '^').replace('sqrt(', '√(').replace('log(', 'لو(')
+    # degrees shown as degrees: sin(pi*x/180) → جا(x°)
+    s = re.sub(r'\b(sin|cos|tan)\(pi\*([^()]+)/180\)', r'\1(\2°)', s)
+    s = re.sub(r'log\(([^()]+)\)/log\(10\)', r'لو(\1)', s)  # log base 10 → لو
+    s = s.replace('**', '^').replace('sqrt(', '√(').replace('log(', 'لن(')  # natural log → لن
+    s = s.replace('sin(', 'جا(').replace('cos(', 'جتا(').replace('tan(', 'ظا(')
     s = re.sub(r'(\d)\*(?=[a-z(√])', r'\1', s)
     s = re.sub(r'([a-z)])\*(?=[a-z(√])', r'\1', s)
     s = s.replace('*', '×')
@@ -132,6 +148,20 @@ def solve_eq(text, var=x):
         return {'answer': 'صحيحة' if ok else 'غير صحيحة', 'steps': steps + [step('صحيحة' if ok else 'غير صحيحة', 'ما فيها مجهول')]}
     if var not in (lhs - rhs).free_symbols:
         var = sorted((lhs - rhs).free_symbols, key=lambda s: s.name)[0]
+    # letters besides the unknown (k x + 3 = 7), or trigonometry: solved directly, no sign tests on letters
+    others = (lhs - rhs).free_symbols - {var}
+    if TRIG.search(text):
+        sols = solveset(Eq(lhs, rhs), var, Interval(0, 360, False, True)) if MODE['deg'] else solveset(Eq(lhs, rhs), var)
+        vals = sorted(sols, key=lambda v: float(v)) if sols.is_FiniteSet else []
+        unit = '°' if MODE['deg'] else ''
+        ans = ' أو '.join(f'{F(var)} = {num_answer(v)}{unit}' for v in vals) or 'ما لها حل بين ٠° و ٣٦٠°'
+        steps.append(step(ans, 'الحل (الزوايا من ٠° إلى ٣٦٠°)' if MODE['deg'] else 'الحل'))
+        return {'answer': ans, 'steps': steps, 'roots': [str(v) for v in vals]}
+    if others:
+        vals = solve(Eq(lhs, rhs), var)
+        ans = ' أو '.join(f'{F(var)} = {F(simplify(v))}' for v in vals) or 'ما لها حل'
+        steps.append(step(ans, f'نعزل {F(var)} (الحروف الثانية نعاملها مثل الأعداد)'))
+        return {'answer': ans, 'steps': steps, 'roots': [str(v) for v in vals]}
     # parentheses → expanded
     el, er = expand(lhs), expand(rhs)
     if f'{F(el)} = {F(er)}' != shown:
@@ -168,9 +198,11 @@ def solve_eq(text, var=x):
         steps.append(step(ans, 'الحل'))
     out = {'answer': ans, 'steps': steps, 'roots': [str(v) for v in vals]}
     if vals:
-        v = vals[0]
-        l, r = lhs.subs(var, v), rhs.subs(var, v)
-        out['check'] = f'نتحقق: نعوّض {F(var)} = {num_answer(v)} ← الطرف الأول {num_answer(simplify(l))}، والثاني {num_answer(simplify(r))}'
+        checks = []
+        for v in vals[:3]:
+            l, r = lhs.subs(var, v), rhs.subs(var, v)
+            checks.append(f'{F(var)} = {num_answer(v)} ← الطرف الأول {num_answer(simplify(l))}، والثاني {num_answer(simplify(r))}')
+        out['check'] = 'نتحقق: نعوّض ' + ' ؛ '.join(checks)
     return out
 
 
@@ -234,7 +266,25 @@ FLIP = {'<': '>', '>': '<', '<=': '>=', '>=': '<='}
 SHOW = {'<': '<', '>': '>', '<=': '≤', '>=': '≥'}
 
 
+def compound_ineq(text, var=x):
+    """«-2 < 2x+1 < 5»: two inequalities at once, solved together."""
+    parts = re.split(r'(<=|>=|<|>)', text)
+    a, op1, mid, op2, b = [p.strip() for p in parts]
+    A, M, B = P(a), P(mid), P(b)
+    rel = {'<': lambda l, r: l < r, '>': lambda l, r: l > r, '<=': lambda l, r: l <= r, '>=': lambda l, r: l >= r}
+    s1 = solve_univariate_inequality(rel[op1](A, M), var, relational=False)
+    s2 = solve_univariate_inequality(rel[op2](M, B), var, relational=False)
+    sol = s1.intersect(s2)
+    steps = [step(f'{D(a)} {SHOW[op1]} {D(mid)} {SHOW[op2]} {D(b)}', 'متباينة مركّبة'),
+             step(f'{D(a)} {SHOW[op1]} {D(mid)}  و  {D(mid)} {SHOW[op2]} {D(b)}', 'نفصلها لمتباينتين'),
+             step(f'{set_text(s1, var)}  و  {set_text(s2, var)}', 'نحل كل وحدة'),
+             step(set_text(sol, var), 'الحل: الأعداد اللي تحقق الثنتين')]
+    return {'answer': set_text(sol, var), 'steps': steps}
+
+
 def solve_ineq(text, var=x):
+    if len(re.findall(r'<=|>=|<|>', text)) == 2:
+        return compound_ineq(text, var)
     op = next(o for o in OPS if o in text)
     left, right = text.split(op, 1)
     lhs, rhs = P(left), P(right)
@@ -360,6 +410,13 @@ def solve_system(text):
     if exp_b:
         steps.append(step(f'{F(b)} = {F(exp_b[0])}', f'من المعادلة الأولى نكتب {F(b)} بدلالة {F(a)}'))
         sub = Eq(E2[0].subs(b, exp_b[0]), E2[1].subs(b, exp_b[0]))
+        if sub in (S.true, S.false) or isinstance(sub, bool):
+            # the unknown cancelled out: the same line twice, or two parallel lines
+            if sub == S.true or sub is True:
+                steps.append(step('المعادلتان نفس المستقيم', 'لما نعوّض يختفي المجهول ويطلع كلام صحيح دايماً'))
+                return {'answer': 'عدد لا نهائي من الحلول', 'steps': steps}
+            steps.append(step('ما له حل', 'لما نعوّض يختفي المجهول ويطلع كلام خطأ: المستقيمان متوازيان'))
+            return {'answer': 'ما له حل', 'steps': steps}
         steps.append(step(f'{F(expand(sub.lhs))} = {F(expand(sub.rhs))}', 'نعوّض في المعادلة الثانية'))
     sol = solve([e1, e2], [a, b], dict=True)
     if not sol:
@@ -389,10 +446,17 @@ def check_answer(text):
     return {'answer': 'صحيح' if ok else 'غلط', 'steps': steps, 'correct': ok}
 
 
+def decimal_text(v):
+    """4.60000000000000 → 4.6 (decimals in, decimals out)."""
+    t = f'{float(v):.10g}'
+    return t
+
+
 def evaluate(text):
     e = P(text)
     v = simplify(e)
-    return {'answer': num_answer(v), 'steps': [step(F(e), 'العبارة'), step(num_answer(v), 'الناتج')]}
+    ans = decimal_text(v) if '.' in text and v.is_number and v.is_real else num_answer(v)
+    return {'answer': ans, 'steps': [step(D(text), 'العبارة'), step(ans, 'الناتج')]}
 
 
 def derivative(text):
@@ -417,6 +481,7 @@ def handle(req_json):
     try:
         req = json.loads(req_json)
         task, text = str(req.get('task', '')), str(req.get('expr', ''))[:300]
+        MODE['deg'] = task not in ('derivative', 'integral') and req.get('angles') != 'rad'
         if task not in TASKS:
             raise ValueError('مهمة غير معروفة')
         if task == 'solve':
@@ -430,6 +495,9 @@ def handle(req_json):
                 task, out = 'factor', factor_expr(text)
         else:
             out = TASKS[task](text)
+        # the same line twice in a row says nothing new
+        steps = out.get('steps') or []
+        out['steps'] = [st for i, st in enumerate(steps) if i == 0 or st['expr'] != steps[i - 1]['expr']]
         return json.dumps({'ok': True, 'task': task, **out}, ensure_ascii=False)
     except Exception as err:  # every failure is a plain answer, never a crash
         msg = str(err) if isinstance(err, ValueError) and re.search('[؀-ۿ]', str(err)) else 'ما قدرت أحل هذي بالطريقة اللي انكتبت فيها'

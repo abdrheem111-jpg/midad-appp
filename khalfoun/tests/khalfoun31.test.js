@@ -66,3 +66,23 @@ test('the class going on now, from the timetable', () => {
   assert.match(currentClass(sched, new Date(2026, 10, 24, 9, 5).getTime()), /رياضيات ٨ب/);
   assert.equal(currentClass(sched, new Date(2026, 10, 24, 10, 30).getTime()), '');
 });
+
+test('3.3 lesson memory: «وين وقفنا» follows the class, never another class (review R1)', async () => {
+  const { LessonMemory: LM, classOf } = await import('../src/core/lesson-memory.js');
+  assert.equal(classOf('عاشر ٢ ٨:٠٠ الصبح'), 'عاشر ٢');
+  assert.equal(classOf('تاسع ١ ١٠:١٥ الظهر'), 'تاسع ١');
+  let t = Date.UTC(2026, 10, 1, 4, 0);
+  const m = new LM({}, () => t);
+  m.note('topic', 'الكسور', 'عاشر ٢ ٨:٠٠ الصبح'); m.close();
+  t += 3600000;
+  m.note('topic', 'المعادلات', 'تاسع ١ ٩:٠٠ الصبح'); m.close();
+  t += 2 * 86400000;
+  // عاشر ٢ again, at another hour on another day: its own lesson, not تاسع ١'s
+  assert.match(m.whereWeStopped('عاشر ٢ ١٠:٠٠ الصبح'), /الكسور/);
+  assert.doesNotMatch(m.whereWeStopped('عاشر ٢ ١٠:٠٠ الصبح'), /المعادلات/);
+  // a class with nothing saved: says so, and names the other class instead of pretending
+  const none = m.whereWeStopped('ثامن ٣ ١١:٠٠ الصبح');
+  assert.match(none, /ما عندي درس محفوظ لـثامن ٣/);
+  assert.match(none, /تاسع ١/);
+  assert.doesNotMatch(m.forClaude('ثامن ٣ ١١:٠٠ الصبح'), /المعادلات/);
+});

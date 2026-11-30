@@ -176,7 +176,10 @@ test('JSON store writes atomically and survives broken files', async () => {
   await Promise.all([s.write({ a: 2 }), s.write({ a: 3 })]);
   assert.deepEqual(await s.read(), { a: 3 });
   await writeFile(join(dir, 'x.json'), '{broken');
-  assert.deepEqual(await s.read(), { a: 1 });
+  // 3.3: a broken file is not replaced by the defaults — the last good copy (taken before the second save) comes back
+  assert.deepEqual(await s.read(), { a: 2 });
+  const fresh = new JsonStore(await tmp(), 'y.json', { a: 1 });
+  assert.deepEqual(await fresh.read(), { a: 1 }, 'a first start still gets the defaults');
   await rm(dir, { recursive: true, force: true });
 });
 

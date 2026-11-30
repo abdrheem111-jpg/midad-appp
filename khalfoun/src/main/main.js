@@ -9,7 +9,7 @@ import {
   app, BrowserWindow, ipcMain, protocol, screen, shell, clipboard, desktopCapturer, Tray, Menu,
   nativeImage, globalShortcut, dialog, Notification, session, net, powerMonitor, safeStorage,
 } from 'electron';
-import { readFile, readdir, mkdtemp, writeFile, mkdir, stat, rm } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, writeFile, mkdir, stat, rm, rename } from 'node:fs/promises';
 import { watch as watchFolder, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join, extname, normalize, relative, sep, basename } from 'node:path';
@@ -806,7 +806,7 @@ function setupIpc(stores, executor) {
   ipcMain.handle('memory:save', async (event, data) => {
     if (!fromApp(event) || !data || typeof data !== 'object') return false;
     const json = JSON.stringify(data);
-    if (json.length > 2 * 1024 * 1024) return false;
+    if (json.length > 2 * 1024 * 1024) { diag.write(`memory: not saved, too big (${json.length} bytes)`); return false; }
     const clean = JSON.parse(json);
     // Permission settings live in the main process only.
     delete clean.level; delete clean.kidsMode; delete clean.onboarded;
@@ -822,7 +822,8 @@ function setupIpc(stores, executor) {
     const json = JSON.stringify({ at: Date.now(), state: st });
     if (json.length > 2e6) return;
     lessonPending = json;
-    if (!lessonTimer) lessonTimer = setTimeout(() => { lessonTimer = null; writeFile(lessonFile, lessonPending).catch(() => {}); }, 1500);
+    // atomic (temp file, then rename): a crash mid-write never leaves half a lesson behind
+    if (!lessonTimer) lessonTimer = setTimeout(() => { lessonTimer = null; const tmp = `${lessonFile}.tmp`; writeFile(tmp, lessonPending).then(() => rename(tmp, lessonFile)).catch(() => {}); }, 1500);
   });
   ipcMain.handle('lesson:load', async (event) => {
     if (!fromApp(event)) return null;
@@ -1782,10 +1783,11 @@ async function start() {
   const userData = app.getPath('userData');
   diag = new DiagLog(userData);
   const stores = {
-    memory: new JsonStore(userData, 'memory.json', {}),
-    settings: new JsonStore(userData, 'settings.json', DEFAULT_SETTINGS),
+    // (a damaged file is kept aside and the last good daily backup is loaded; written to the log)
+    memory: new JsonStore(userData, 'memory.json', {}, { log: (...a) => diag.write(...a) }),
+    settings: new JsonStore(userData, 'settings.json', DEFAULT_SETTINGS, { log: (...a) => diag.write(...a) }),
     journal: new JsonStore(userData, 'organize-journal.json', { moves: [] }),
-    notebook: new JsonStore(userData, 'notebook.json', { version: 1, notes: [], cards: [] }),
+    notebook: new JsonStore(userData, 'notebook.json', { version: 1, notes: [], cards: [] }, { log: (...a) => diag.write(...a) }),
     cloud: new JsonStore(userData, 'cloud.json', DEFAULT_CLOUD),
   };
   secrets = await new CloudSecrets(stores.cloud, safeStorage).load();
