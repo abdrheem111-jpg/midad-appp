@@ -31,6 +31,8 @@ export class VoiceActivityDetector {
     this.silentMs = 0;
     this.segment = [];
     this.segmentMs = 0;
+    this.voicedMs = 0; // how much of the segment was actually loud (a desk bang is short, a sentence is not)
+    this.levels = []; // the last ~3 s of levels while talking (to notice a steady noisy room)
   }
 
   get threshold() {
@@ -82,14 +84,25 @@ export class VoiceActivityDetector {
     }
     this.segment.push(frame);
     this.segmentMs += this.frameMs;
-    this.silentMs = loud ? 0 : this.silentMs + this.frameMs;
+    if (loud) this.voicedMs += this.frameMs;
+    // a class chattering all the time: if for 3 s the quietest moment is still above the threshold,
+    // that level is the room, not a voice — the threshold rises above it, so the sentence can end
+    this.levels.push(level);
+    const win = Math.round(3000 / this.frameMs);
+    if (this.levels.length > win) this.levels.shift();
+    if (this.levels.length >= win) {
+      const floor = Math.min(...this.levels);
+      if (floor > this.threshold * 0.9) { this.noise = Math.min(0.08 / 3.5, floor / 3.0); this.levels = []; }
+    }
+    const isLoud = level > this.threshold;
+    this.silentMs = isLoud ? 0 : this.silentMs + this.frameMs;
     const cut = this.segmentMs >= this.maxMs;
     if (this.silentMs >= this.endSilence || cut) {
       const total = this.segment.reduce((n, f) => n + f.length, 0);
       const samples = new Float32Array(total);
       let off = 0;
       for (const f of this.segment) { samples.set(f, off); off += f.length; }
-      events.push({ type: 'segment', samples, ms: this.segmentMs, cut });
+      events.push({ type: 'segment', samples, ms: this.segmentMs, voicedMs: this.voicedMs, cut });
       this.reset();
     }
   }

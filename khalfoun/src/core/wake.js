@@ -64,20 +64,34 @@ function isWake(token) {
   return false;
 }
 
+const KHALFAN = normalize('خلفان');
+const isKhalfan = (n) => [n, ...['يا', 'و', 'ف'].filter((p) => n.startsWith(p)).map((p) => n.slice(p.length))].includes(KHALFAN);
+
 /**
  * @param {string} raw text from the recognizer
+ * @param {{students?: string[], earHeard?: boolean}} [opts]
+ *   students: the class list — if a student is called «خلفان», that word wakes him only when his
+ *   own ear also heard his name; earHeard: the on-device ear heard «يا خلفون»
  * @returns {{found: false} | {found: true, rest: string}}
  */
-export function findWakeWord(raw) {
+export function findWakeWord(raw, opts = {}) {
   const tokens = String(raw || '').trim().split(/\s+/).filter(Boolean);
+  const khalfanInClass = (opts.students || []).some((n) => normalize(String(n)).split(' ').includes(KHALFAN));
   for (let i = 0; i < tokens.length; i += 1) {
     const n = normalize(tokens[i]);
     if (!n) continue;
     for (const part of n.split(' ')) {
-      if (isWake(part)) {
-        const rest = tokens.slice(i + 1).join(' ').replace(/^[\s،,.!؟?:]+/u, '').trim();
-        return { found: true, rest };
-      }
+      if (!isWake(part)) continue;
+      // he is called at the start («يا خلفون افتح…», «ممكن يا خلفون…») or at the end («افتح الحاسبة يا خلفون»),
+      // not in the middle of a sentence about him
+      const prevYa = i > 0 && normalize(tokens[i - 1]) === 'يا';
+      const atStart = i <= 1 || (i === 2 && prevYa);
+      const atEnd = i >= tokens.length - 2;
+      if (!atStart && !atEnd) continue;
+      if (isKhalfan(part) && khalfanInClass && !opts.earHeard) continue; // the student خلفان, not him
+      let rest = tokens.slice(i + 1).join(' ').replace(/^[\s،,.!؟?:]+/u, '').trim();
+      if (!rest && !atStart) rest = tokens.slice(0, prevYa ? i - 1 : i).join(' ').replace(/[\s،,]+$/u, '').trim();
+      return { found: true, rest };
     }
   }
   return { found: false };

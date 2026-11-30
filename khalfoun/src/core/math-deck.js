@@ -18,7 +18,7 @@ export function mathDeck(r, o) {
   let y = Math.round(H * 0.14);
   const deck = rows.map((st, i) => {
     const items = [{ type: 'text', x, y, text: st.expr, size }];
-    if (o.explain && st.why) items.push({ type: 'text', x, y: y + Math.round(size * 0.95), text: `(${st.why})`, size: Math.round(size * 0.55), color: '#6b7280' });
+    if (o.explain && st.why) items.push({ type: 'text', x, y: y + Math.round(size * 0.95), text: `(${st.why})`, size: Math.round(size * 0.68), color: '#4b5563' }); // the reason under a step: readable from the back
     y += Math.round(line * gap);
     const last = i === rows.length - 1;
     const say = o.show === 'answer' ? r.answer : (st.why && st.why !== 'المسألة' ? `${st.why}${last && r.answer ? `. ${r.answer}` : ''}` : (i === 0 ? 'هذي المسألة' : ''));

@@ -6,7 +6,7 @@ import { VoiceActivityDetector } from './vad.js';
 import { downsample, encodeWav } from './wav.js';
 
 const TARGET_RATE = 16000;
-const MIN_SENTENCE_MS = 350;
+const MIN_SENTENCE_MS = 300; // of actual voice (not counting the lead-in and the silence after)
 /** «يا خلفون» comes at the start: only this much is sent to check for his name. */
 export const HEAD_MS = 2500;
 
@@ -65,7 +65,8 @@ export class WakeListener {
         for (const ev of this.vad.push(e.data)) {
           if (ev.type === 'start') this.speechStart();
           if (ev.type === 'segment') this.speaking = false;
-          if (ev.type === 'segment' && ev.ms >= MIN_SENTENCE_MS) this.sentence(downsample(ev.samples, this.ctx.sampleRate, TARGET_RATE), ev.ms);
+          // (counted on the loud part only: lead-in and the closing silence would let a desk bang through)
+          if (ev.type === 'segment' && (ev.voicedMs ?? ev.ms) >= MIN_SENTENCE_MS) this.sentence(downsample(ev.samples, this.ctx.sampleRate, TARGET_RATE), ev.ms);
         }
       };
       this.src.connect(this.node);
@@ -118,7 +119,7 @@ export class WakeListener {
     for (const ev of this.extVad.push(samples16k)) {
       if (ev.type === 'start') this.speechStart();
       if (ev.type === 'segment') this.speaking = false;
-      if (ev.type === 'segment' && ev.ms >= MIN_SENTENCE_MS) this.sentence(ev.samples, ev.ms);
+      if (ev.type === 'segment' && (ev.voicedMs ?? ev.ms) >= MIN_SENTENCE_MS) this.sentence(ev.samples, ev.ms);
     }
   }
 

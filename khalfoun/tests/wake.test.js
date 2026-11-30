@@ -108,3 +108,27 @@ test('an echoed prompt is thrown away', async () => {
   const r = await transcribe({ bin: 'x', model: 'y' }, encodeWav(new Float32Array(1600), 16000), { run });
   assert.deepEqual([r.ok, r.text], [true, '']);
 });
+
+test('3.3 wake: called at the start or the end, not in the middle; the student «خلفان» does not wake him (review V3)', () => {
+  assert.deepEqual(findWakeWord('افتح الحاسبة يا خلفون'), { found: true, rest: 'افتح الحاسبة' });
+  assert.equal(findWakeWord('قلت لكم امس ان خلفون بيساعدنا في الدرس').found, false);
+  const cls = { students: ['خلفان الحارثي', 'مريم'] };
+  assert.equal(findWakeWord('خلفان اجلس مكانك', cls).found, false, 'the teacher talks to the student خلفان');
+  assert.equal(findWakeWord('خلفان اجلس مكانك', { ...cls, earHeard: true }).found, true, 'his own ear heard his name');
+  assert.equal(findWakeWord('يا خلفون افتح الحاسبة', cls).found, true, 'his real name always works');
+  assert.equal(findWakeWord('خلفان شغل يوتيوب').found, true, 'no student called خلفان: still a mishearing of his name');
+});
+
+test('3.3 voice detector: a desk bang is short on voice; a steady noisy class does not make endless clips (review V1)', () => {
+  const vad = new VoiceActivityDetector({ sampleRate: RATE });
+  const bang = feed(vad, [silence(1000), voice(200, 0.5), silence(1200)]).filter((e) => e.type === 'segment');
+  assert.ok(bang.length <= 1);
+  if (bang.length) assert.ok(bang[0].voicedMs < 300, `bang voiced ${bang[0].voicedMs} ms`);
+  const sentence = feed(new VoiceActivityDetector({ sampleRate: RATE }), [silence(800), voice(1200), silence(1000)]).filter((e) => e.type === 'segment');
+  assert.ok(sentence[0].voicedMs >= 1000);
+  // 12 s of steady chatter (with a voice-level hum that never dips), then the teacher speaks louder
+  const v2 = new VoiceActivityDetector({ sampleRate: RATE, maxMs: 25000 });
+  const segs = feed(v2, [silence(500), silence(12000, 0.03), voice(1000, 0.3), silence(1500, 0.03)]).filter((e) => e.type === 'segment');
+  assert.ok(segs.length >= 1);
+  assert.ok(segs.every((s) => s.ms < 12000), `no 12 s clip of noise: ${segs.map((s) => s.ms).join(',')}`);
+});

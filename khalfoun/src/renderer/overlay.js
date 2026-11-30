@@ -1793,7 +1793,9 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     return;
   }
   if (!res?.ok || !res.text) return;
-  let hit = findWakeWord(res.text);
+  // (a student called «خلفان» wakes him only if his own ear heard his name too)
+  const wakeOpts = { students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(meta.earHit) };
+  let hit = findWakeWord(res.text, wakeOpts);
   if (meta.bargeCheck) {
     if (!hit.found) return; // his own voice, or the class: he carries on
     voiceOut.stop(); bridge.note?.('barge-in: his name while talking');
@@ -1802,7 +1804,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     // His name was there and he kept talking: read the whole sentence properly.
     if (mind?.on) bridge.mind?.prefetch?.();
     const full = await bridge.transcribe(wav, 'command');
-    if (full?.ok && full.text) { res = full; const again = findWakeWord(full.text); hit = again.found ? again : { found: true, rest: full.text }; }
+    if (full?.ok && full.text) { res = full; const again = findWakeWord(full.text, wakeOpts); hit = again.found ? again : { found: true, rest: full.text }; }
   }
   if (session) {
     const said = (hit.found ? hit.rest : res.text).trim();

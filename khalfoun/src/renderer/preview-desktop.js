@@ -20,7 +20,8 @@ export function createPreviewDesktop(parent, onChange) {
   };
 
   const restack = () => {
-    order.forEach((id, i) => { els.get(id).style.zIndex = String(3 - Math.min(i, 2)); });
+    // the pretend desktop stays under every panel, like real windows (it misled the screenshots before)
+    order.forEach((id) => { els.get(id).style.zIndex = '0'; });
   };
 
   for (const w of wins) {

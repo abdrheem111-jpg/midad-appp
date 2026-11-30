@@ -452,7 +452,7 @@ html.preview body {
 .noise-bar { position: relative; width: 34px; height: 170px; border-radius: 18px; background: linear-gradient(to top, #43aa8b 0 35%, #e9c46a 35% 65%, #e76f51 65% 100%); opacity: 0.25; overflow: hidden; }
 .noise-fill { position: absolute; bottom: 0; left: 0; right: 0; height: 0; background: linear-gradient(to top, #43aa8b, #e9c46a 60%, #e63946); transition: height 0.12s linear; }
 .noise-box .noise-bar { opacity: 1; background: #efe7d6; }
-.noise-label { font-size: 12px; text-align: center; line-height: 1.4; color: var(--ink-soft); font-weight: 700; }
+.noise-label { font-size: 15px; text-align: center; line-height: 1.4; color: var(--ink-soft); font-weight: 700; }
 .noise-quiet { width: 46px; height: 46px; border-radius: 50%; background: conic-gradient(var(--gold) calc(var(--p, 0) * 360deg), #efe7d6 0); position: relative; }
 .noise-quiet::after { content: '⭐'; position: absolute; inset: 6px; display: grid; place-items: center; border-radius: 50%; background: var(--paper); font-size: 18px; }
 .noise-box[data-state='loud'] { border-color: #e9a23b; }
@@ -572,7 +572,7 @@ html.preview body {
 .cp-btn.ghost { background: rgba(255,255,255,.15); }
 
 /* the steps of a solution */
-.steps-chip { position: fixed; z-index: 8; bottom: 14px; left: 50%; transform: translateX(-50%); background: rgba(31,111,92,.92); color: #fff; padding: 8px 18px; border-radius: 999px; font-size: 17px; font-weight: 700; box-shadow: 0 4px 14px rgba(0,0,0,.2); pointer-events: none; }
+.steps-chip { position: fixed; z-index: 8; bottom: 14px; left: 50%; transform: translateX(-50%); background: rgba(31,111,92,.92); color: #fff; padding: 8px 18px; border-radius: 999px; font-size: 22px; font-weight: 700; box-shadow: 0 4px 14px rgba(0,0,0,.2); pointer-events: none; }
 /* a student's notebook shown big (under the ink, so marks go on top) */
 .doc-view { position: fixed; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; background: rgba(20,20,20,.55); pointer-events: none; }
 .doc-photo { max-width: 92vw; max-height: 84vh; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.45); background: #fff; transition: transform .3s; }
@@ -581,7 +581,7 @@ html.preview body {
 .stage.muted::after { content: '🔇'; position: absolute; top: -6px; inset-inline-start: -6px; font-size: 16px; }
 
 /* live graphs */
-.graph-panel { position: fixed; z-index: 2; border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.25); pointer-events: none; animation: cp-in .3s ease; }
+.graph-panel { position: fixed; z-index: 3; /* above the question board when both are open */ border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.25); pointer-events: none; animation: cp-in .3s ease; }
 .graph-canvas { width: 100%; height: 100%; display: block; }
 .graph-close { position: absolute; top: 8px; inset-inline-start: 8px; width: 30px; height: 30px; border-radius: 50%; border: none; background: rgba(0,0,0,.08); font-size: 15px; cursor: pointer; pointer-events: auto; }
 
@@ -592,7 +592,7 @@ html.preview body {
 .soft-chip.cancelled { border-color: #b3261e; background: #fdecea; }
 .click-marker { position: fixed; z-index: 31; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 3px solid #1D70B8; border-radius: 50%; pointer-events: none; animation: click-ring .8s ease-out forwards; }
 @keyframes click-ring { from { transform: scale(1.6); opacity: 0; } 30% { opacity: 1; } to { transform: scale(.5); opacity: 0; } }
-.halt-banner { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 32; background: #b3261e; color: #fff; border-radius: 12px; padding: 10px 18px; font: 600 16px Tajawal, Tahoma, sans-serif; direction: rtl; box-shadow: 0 6px 20px rgba(0,0,0,.25); pointer-events: none; }
+.halt-banner { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 90; /* safety: above every effect */ background: #b3261e; color: #fff; border-radius: 12px; padding: 10px 18px; font: 600 16px Tajawal, Tahoma, sans-serif; direction: rtl; box-shadow: 0 6px 20px rgba(0,0,0,.25); pointer-events: none; }
 .status-dot { position: absolute; top: 4px; inset-inline-end: 4px; width: 12px; height: 12px; border-radius: 50%; background: #9aa5b1; box-shadow: 0 0 0 2px #fff; pointer-events: none; transition: background .2s; }
 .status-dot[data-s="listening"] { background: #1e8449; }
 .status-dot[data-s="thinking"] { background: #f2b705; }
@@ -607,17 +607,18 @@ html.preview body {
 .suggest-card .row { display: flex; gap: 8px; margin-top: 10px; }
 .suggest-card button { border: none; border-radius: 999px; padding: 6px 14px; font: inherit; cursor: pointer; background: #eef3f8; }
 .suggest-card button.go { background: #1D70B8; color: #fff; }
-.quiz-board { position: fixed; z-index: 25; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(1000px, 86vw); background: #fff; border-radius: 22px; box-shadow: 0 14px 44px rgba(0,0,0,.3); padding: 22px 26px; direction: rtl; font-family: Tajawal, Tahoma, sans-serif; pointer-events: auto; animation: cp-in .25s ease; }
-.qb-head { display: flex; align-items: center; gap: 14px; font-size: 20px; color: #1D70B8; }
-.qb-count { margin-inline-start: auto; color: #666; font-size: 17px; }
+.quiz-board { position: fixed; z-index: 25; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(1000px, 86vw); max-height: 92vh; overflow-y: auto; background: #fff; border-radius: 22px; box-shadow: 0 14px 44px rgba(0,0,0,.3); padding: 22px 26px; direction: rtl; font-family: Tajawal, Tahoma, sans-serif; pointer-events: auto; animation: cp-in .25s ease; }
+.qb-head { display: flex; align-items: center; gap: 14px; font-size: 24px; color: #1D70B8; }
+.qb-count { margin-inline-start: auto; color: #444; font-size: 20px; }
 .qb-close { border: none; background: #eee; border-radius: 50%; width: 34px; height: 34px; cursor: pointer; }
 .qb-q { font-size: 34px; font-weight: 700; margin: 18px 0 20px; color: #2a1a10; line-height: 1.5; }
 .qb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .qb-choice { display: flex; align-items: center; gap: 14px; text-align: start; font: 600 26px Tajawal, Tahoma, sans-serif; padding: 16px 18px; border-radius: 16px; border: 3px solid #e3e8ef; background: #f7f9fc; cursor: pointer; }
 .qb-choice i { font-style: normal; display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #1D70B8; color: #fff; flex: none; }
-.qb-choice.right { border-color: #1e8449; background: #e9f7ef; }
+.qb-choice.right { border-color: #1e8449; border-width: 4px; background: #e9f7ef; }
+.qb-choice.right i::after { content: ' ✔'; } /* the right answer is marked, not only coloured (colour-blind students, washed-out projectors) */
 .qb-choice.right i { background: #1e8449; }
-.qb-choice.dim { opacity: .45; }
+.qb-choice.dim { color: #4a4a4a; background: #f3f3f3; filter: saturate(.35); } /* readable, just quieter (opacity washed it out on a projector) */
 .qb-bar { display: flex; justify-content: center; gap: 12px; margin-top: 18px; }
 .qb-bar button { border: none; border-radius: 999px; padding: 10px 22px; font: 600 18px Tajawal, Tahoma, sans-serif; background: #eef3f8; cursor: pointer; }
 .qb-bar button.go { background: #1D70B8; color: #fff; }
@@ -640,9 +641,9 @@ html.preview body {
 .qboard-bar { position: absolute; top: 10px; inset-inline-start: 12px; display: flex; gap: 6px; pointer-events: auto; z-index: 8; }
 .qboard-bar button { border: none; border-radius: 999px; padding: 6px 12px; background: #eef3f8; font: 600 15px Tajawal, Tahoma, sans-serif; cursor: pointer; }
 .qboard-bar .qboard-x { background: #fdecea; }
-.qboard-q { margin-top: 104px; padding: 18px 26px; max-width: 92vw; background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,.08); border: 2px solid #e3e8ef; }
+.qboard-q { margin-top: 112px; padding: 18px 26px; max-width: 92vw; background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,.08); border: 2px solid #e3e8ef; }
 .qboard-title { font: 700 20px Tajawal, Tahoma, sans-serif; color: #1D70B8; margin-bottom: 8px; }
-.qboard-text { font-family: Tajawal, Tahoma, sans-serif; font-weight: 700; color: #1a1a1a; line-height: 1.6; max-width: 86vw; }
+.qboard-text { font-family: Tajawal, Tahoma, sans-serif; font-weight: 700; color: #1a1a1a; line-height: 1.6; max-width: 86vw; padding-inline: 28px; overflow-wrap: anywhere; } /* big Arabic glyphs at the line ends are not clipped */
 .qboard-text p { margin: 0 0 6px; }
 .qboard-img { display: block; object-fit: contain; image-rendering: auto; }
 .qboard-space { flex: 1; }
@@ -696,7 +697,7 @@ html.preview body {
 .ltv-canvas { display: block; width: 100%; border-radius: 12px; background: #10151d; }
 .ltv-badge { position: absolute; top: 20px; inset-inline-end: 22px; background: #e63946; color: #fff; font: 700 14px Tajawal, Tahoma, sans-serif; padding: 3px 10px; border-radius: 999px; animation: ltv-blink 1.4s ease-in-out infinite; }
 @keyframes ltv-blink { 50% { opacity: .55; } }
-.ltv-status { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: 90%; background: rgba(0,0,0,.6); color: #fff; font: 700 17px Tajawal, Tahoma, sans-serif; padding: 6px 16px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ltv-status { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: 90%; background: rgba(0,0,0,.6); color: #fff; font: 700 21px Tajawal, Tahoma, sans-serif; padding: 6px 16px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ltv-bar { display: flex; justify-content: center; gap: 8px; height: 38px; margin-bottom: 8px; }
 .ltv-bar button { border: none; border-radius: 999px; padding: 7px 16px; font: 700 15px Tajawal, Tahoma, sans-serif; background: #eef3f8; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.18); }
 .ltv-bar button.go { background: #1D70B8; color: #fff; }
@@ -719,3 +720,11 @@ html.preview body {
 }
 /* glowing marks pulse a few times, not for ever */
 .mark-glow { animation-iteration-count: 6; }
+
+/* one place for each thing at the top of the screen (3.3): when the pen palette is up,
+   the timer and the question board's buttons move below it instead of hiding under it */
+body:has(.ink-bar:not([hidden])) .timer { top: 84px; }
+body:has(.ink-bar:not([hidden])) .qboard-bar { top: 78px; }
+body:has(.halt-banner:not([hidden])) .timer { top: 84px; }
+/* the timer moved below the palette: the question card makes room for it */
+body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-top: 170px; }

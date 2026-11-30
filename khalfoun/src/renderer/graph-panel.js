@@ -101,7 +101,7 @@ export class GraphPanel {
       ctx.font = '700 16px Tajawal, Tahoma, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(digits === 'arabic' ? 'س' : 'x', W - pad.r + 4, ay + 16);
       ctx.fillText(digits === 'arabic' ? 'ص' : 'y', ax + 14, pad.t - 18);
-      ctx.font = '13px Tajawal, Tahoma, sans-serif'; ctx.fillStyle = '#555';
+      ctx.font = '700 18px Tajawal, Tahoma, sans-serif'; ctx.fillStyle = '#333'; // readable from the back of the class
       for (let x = Math.ceil(x0 / sx) * sx; x <= x1 + 1e-9; x += sx) if (Math.abs(x) > sx / 2) ctx.fillText(tickText(x, digits), px(x), ay + 14);
       ctx.textAlign = 'right';
       for (let y = Math.ceil(y0 / sy) * sy; y <= y1 + 1e-9; y += sy) if (Math.abs(y) > sy / 2) ctx.fillText(tickText(y, digits), ax - 6, py(y));
@@ -148,7 +148,7 @@ export class GraphPanel {
 
     const marks = (p) => {
       ctx.save();
-      ctx.font = '13px Tajawal, Tahoma, sans-serif'; ctx.textAlign = 'center';
+      ctx.font = '700 18px Tajawal, Tahoma, sans-serif'; ctx.textAlign = 'center';
       if (g.roots) {
         for (const f of fns) for (const r of roots(f.tree, x0, x1, p)) {
           ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(px(r), py(0), 6, 0, Math.PI * 2); ctx.fill();

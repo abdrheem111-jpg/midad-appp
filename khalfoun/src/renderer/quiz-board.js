@@ -45,9 +45,9 @@ export class QuizBoard {
       grid.append(tile);
     });
     const bar = el('div', 'qb-bar');
-    const back = el('button', '', '◀ السابق'); back.type = 'button'; back.addEventListener('click', () => this.back());
+    const back = el('button', '', '▶ السابق'); back.type = 'button'; back.addEventListener('click', () => this.back());
     const ans = el('button', 'go', 'الجواب'); ans.type = 'button'; ans.addEventListener('click', () => this.reveal());
-    const next = el('button', '', 'التالي ▶'); next.type = 'button'; next.addEventListener('click', () => this.next());
+    const next = el('button', '', 'التالي ◀'); next.type = 'button'; next.addEventListener('click', () => this.next());
     bar.append(back, ans, next);
     this.root.append(head, body, grid, bar);
   }
