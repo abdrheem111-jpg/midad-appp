@@ -11,21 +11,24 @@ import { parseOcrOutput } from '../ocr.js';
 import { maskBitmap } from '../../core/privacy.js';
 
 export const PICTURE_MAX = 1568;
+// Claude's own resize limit is on the area too (about 1.15 megapixels): a 1568×882 picture would be
+// made smaller again on the way, and every click would land off by several percent.
+export const PICTURE_AREA = 1_150_000;
 
 /** Picture pixels per physical pixel, for a screen of this physical size. */
-export function pictureScale(width, height, max = PICTURE_MAX) {
-  return Math.max(1, Math.max(width, height) / max);
+export function pictureScale(width, height, max = PICTURE_MAX, area = PICTURE_AREA) {
+  return Math.max(1, Math.max(width, height) / max, Math.sqrt((width * height) / area));
 }
 
 /**
  * Pure mapping between the picture, the physical screen and the overlay window.
  * @param {{bounds: {x:number,y:number,width:number,height:number}, workArea: {x:number,y:number}, scaleFactor: number}} display
  */
-export function screenMap(display, max = PICTURE_MAX) {
+export function screenMap(display, max = PICTURE_MAX, area = PICTURE_AREA) {
   const sf = display.scaleFactor || 1;
   const W = Math.round(display.bounds.width * sf);
   const H = Math.round(display.bounds.height * sf);
-  const s = pictureScale(W, H, max);
+  const s = pictureScale(W, H, max, area);
   const ox = Math.round(display.bounds.x * sf); const oy = Math.round(display.bounds.y * sf);
   const offX = display.workArea.x - display.bounds.x; const offY = display.workArea.y - display.bounds.y;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -66,14 +69,19 @@ export function createEyes(deps) {
       return source?.thumbnail || null;
     });
     if (!shot || shot.isEmpty?.()) return null;
-    return { shot: await masked(shot), map, display };
+    const safe = await masked(shot);
+    if (!safe) return null;
+    return { shot: safe, map, display };
   }
 
   /** Covers camera and video-call windows (students' faces) before the picture is used at all. */
   async function masked(shot) {
     if (!deps.sensitiveRects || !deps.electron.nativeImage) return shot;
     let rects = [];
-    try { rects = await deps.sensitiveRects(); } catch { return shot; }
+    // if the windows cannot be listed, the picture is not used at all (it could show the class): one more try, then no
+    try { rects = await deps.sensitiveRects(); } catch {
+      try { rects = await deps.sensitiveRects(); } catch { deps.log?.('privacy: windows could not be checked: the screen is not used'); return null; }
+    }
     if (!rects.length) return shot;
     const size = shot.getSize();
     const buf = Buffer.from(shot.toBitmap());

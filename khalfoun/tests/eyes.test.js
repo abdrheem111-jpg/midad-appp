@@ -200,3 +200,44 @@ test('AI eyes: vision model detection and the messages sent to it', async () => 
   assert.equal(sent.model, 'gemma3:4b');
   assert.deepEqual(await client.vision({ mode: 'describe', image: '', model: 'gemma3:4b' }), { ok: false, error: 'bad_image' });
 });
+
+test('3.3 eyes: the picture never exceeds what Claude reads without shrinking it again (review E1)', async () => {
+  const { screenMap: sm, PICTURE_AREA } = await import('../src/main/brain/eyes.js');
+  for (const [w, h, sf] of [[1920, 1080, 1], [1536, 864, 1.25], [2560, 1440, 1], [1440, 900, 2], [1366, 768, 1]]) {
+    const m = sm({ bounds: { x: 0, y: 0, width: w, height: h }, workArea: { x: 0, y: 0 }, scaleFactor: sf });
+    const pw = Math.round((w * sf) / m.scale); const ph = Math.round((h * sf) / m.scale);
+    assert.ok(pw <= 1568 && ph <= 1568, `${w}x${h}@${sf}`);
+    assert.ok(pw * ph <= PICTURE_AREA * 1.01, `${w}x${h}@${sf}: ${pw}x${ph}`);
+  }
+});
+
+test('3.3 privacy: Meet, Teams, picture-in-picture are covered; a failed window check means no screen (review E2)', async () => {
+  const { sensitiveRects: sr } = await import('../src/core/privacy.js');
+  const wins = [
+    { program: 'chrome', state: 'normal', rect: '0,0,800,600', title: 'Meet - abc-defg-hij - Google Chrome' },
+    { program: 'msedge', state: 'normal', rect: '0,0,800,600', title: 'Microsoft Teams - Microsoft Edge' },
+    { program: 'chrome', state: 'normal', rect: '0,0,300,200', title: 'Picture in picture' },
+    { program: 'msedgewebview2', state: 'normal', rect: '0,0,800,600', title: 'Microsoft Teams' },
+    { program: 'chrome', state: 'normal', rect: '0,0,800,600', title: 'Fractions worksheet - Google Docs' },
+  ];
+  const r = sr(wins);
+  assert.equal(r.length, 4);
+  assert.equal(r[0].x, -8, 'a small margin around each window');
+});
+
+test('3.3 eyes: when the windows cannot be checked for cameras, the screen is not used at all (fails closed)', async () => {
+  const { createEyes } = await import('../src/main/brain/eyes.js');
+  const display = { id: 1, bounds: { x: 0, y: 0, width: 800, height: 600 }, workArea: { x: 0, y: 0 }, scaleFactor: 1 };
+  const shot = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), toBitmap: () => new Uint8Array(800 * 600 * 4), toJPEG: () => Buffer.from([1]), toPNG: () => Buffer.from([1]), resize: () => shot };
+  let tries = 0;
+  const eyes = createEyes({
+    platform: 'linux',
+    electron: { screen: { getPrimaryDisplay: () => display }, desktopCapturer: { getSources: async () => [{ display_id: '1', thumbnail: shot }] }, nativeImage: { createFromBitmap: () => shot } },
+    hideWhile: (fn) => fn(),
+    sensitiveRects: async () => { tries += 1; throw new Error('win_list failed'); },
+    log: () => {},
+  });
+  const r = await eyes.look({});
+  assert.notEqual(r?.ok, true, 'nothing was looked at');
+  assert.equal(tries, 2, 'one more try first');
+});

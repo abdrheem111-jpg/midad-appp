@@ -1897,7 +1897,8 @@ async function start() {
     sensitiveRects: async () => {
       if (process.platform !== 'win32' || settings.privacyMask === false) return [];
       const r = await handsHost.call('win_list', {}, 4000).catch(() => null);
-      return r?.ok ? sensitiveRects(parseWindows(r.data), { photos: !!settings.maskPhotos }) : [];
+      if (!r?.ok) throw new Error('win_list failed'); // not «nothing to cover»: the eyes refuse instead
+      return sensitiveRects(parseWindows(r.data), { photos: !!settings.maskPhotos });
     },
     run: async (action) => {
       // Keys and typing must reach the teacher's program, never Khalfoun's own window.

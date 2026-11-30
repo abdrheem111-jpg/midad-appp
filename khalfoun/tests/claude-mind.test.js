@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { ClaudeBrain, brainError } from '../src/main/brain/claude-brain.js';
 import { khalfounTools } from '../src/main/brain/tools.js';
-import { screenMap, pictureScale } from '../src/main/brain/eyes.js';
+import { PICTURE_MAX, screenMap, pictureScale } from '../src/main/brain/eyes.js';
 import { extractFromTgz, installClaude } from '../src/main/brain/claude-setup.js';
 import { parseAuthStatus, childEnv, createClaudeMind } from '../src/main/brain/index.js';
 import { personaPrompt, userTurn, keysNeedConsent, speakable, FEELINGS, turnContext as turnContextOf } from '../src/core/claude-persona.js';
@@ -70,7 +70,7 @@ test('a sentence goes to Claude and its words come back, streamed as they are wr
   // the subscription pays: no API key reaches Claude's program, only Khalfoun's tools and web search
   const o = sdk.calls[0];
   assert.equal(o.env.ANTHROPIC_API_KEY, undefined);
-  assert.deepEqual(o.tools, ['WebSearch', 'WebFetch']);
+  assert.deepEqual(o.tools, ['WebSearch']); // 3.3: no fetching pages (a page could carry instructions)
   assert.deepEqual(o.settingSources, []);
   assert.equal(o.systemPrompt, 'أنت خلفون');
   assert.equal((await o.canUseTool('Bash', {})).behavior, 'deny');
@@ -147,7 +147,7 @@ function toolsWith(over = {}) {
     run: async (a) => { ran.push(a); return over.run ? over.run(a) : { ok: true, data: { mode: 'inserted' } }; },
     look: async () => ({ ok: true, data: 'AAAA', mime: 'image/jpeg', width: 1568, height: 882, full: { width: 1568, height: 882 }, cursor: { x: 10, y: 20 }, layout: '(10,20 100×20) السلام عليكم', window: 'مستند1 - Word — WINWORD' }),
     find: async () => ({ ok: true, boxes: [{ x: 700, y: 300, w: 80, h: 24, text: 'الماء' }] }),
-    screen: { ...screenMap({ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0 }, scaleFactor: 2 }) },
+    screen: { ...screenMap({ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0 }, scaleFactor: 2 }, PICTURE_MAX, Infinity) },
     ui: async (kind, payload) => { ui.push([kind, payload]); return over.ui ? over.ui(kind, payload) : { ok: true }; },
     sleep: async () => {},
     snap: async (r) => ({ ok: true, image: 'data:image/png;base64,AAAA', rect: { x: r.x / 2, y: r.y / 2, w: r.w / 2, h: r.h / 2 } }),
@@ -235,14 +235,14 @@ test('classroom features, memory and questions go through the page', async () =>
 
 test('picture, physical screen and overlay coordinates agree (scaled displays too)', () => {
   assert.equal(pictureScale(1366, 768), 1);
-  const m = screenMap({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0 }, scaleFactor: 1.25 });
+  const m = screenMap({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0 }, scaleFactor: 1.25 }, PICTURE_MAX, Infinity);
   assert.deepEqual(m.physical, { width: 2400, height: 1350 });
   assert.deepEqual(m.picture, { width: 1568, height: 882 });
   const p = m.toPhysical(1000, 500);
   const back = m.fromPhysical(p.x, p.y);
   assert.ok(Math.abs(back.x - 1000) <= 1 && Math.abs(back.y - 500) <= 1);
   // a taskbar on top shifts the overlay
-  const top = screenMap({ bounds: { x: 0, y: 0, width: 1366, height: 768 }, workArea: { x: 0, y: 40 }, scaleFactor: 1 });
+  const top = screenMap({ bounds: { x: 0, y: 0, width: 1366, height: 768 }, workArea: { x: 0, y: 40 }, scaleFactor: 1 }, PICTURE_MAX, Infinity);
   assert.deepEqual(top.toOverlay(100, 100), { x: 100, y: 60 });
   assert.deepEqual(m.toPhysical(99999, -5), { x: 2399, y: 0 });
 });
@@ -650,7 +650,7 @@ test('the screenshot taken when he stopped talking goes with a screen sentence (
   const eyes = {
     look: async () => { looks += 1; return { ok: true, data: 'AAAA', mime: 'image/jpeg', width: 1568, height: 882, layout: '(1,1 5×5) س', window: 'درس.pdf' }; },
     find: async () => ({ ok: true, boxes: [] }), changed() {},
-    screen: screenMap({ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0 }, scaleFactor: 1 }),
+    screen: screenMap({ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0 }, scaleFactor: 1 }, PICTURE_MAX, Infinity),
   };
   const sdk = fakeSdk(async (t) => { texts.push(t); return say('[happy] تم'); });
   const mind = createClaudeMind({ userData: '/tmp/kh', exePath: '/tmp/claude.exe', platform: 'linux', sdk, eyes,

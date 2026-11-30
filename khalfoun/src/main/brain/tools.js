@@ -78,7 +78,7 @@ export function khalfounTools(ctx) {
   const tools = [
     {
       name: 'feel',
-      description: 'Show Khalfoun\'s feeling on his face and body before speaking (once per reply, or when the feeling changes). He is a living character: be genuine.',
+      description: 'Change Khalfoun\'s feeling in the middle of a long piece of work. Normally do NOT call this: start your reply with the [feeling] tag instead (it is faster).',
       schema: { feeling: z.enum(FEELINGS) },
       handler: async ({ feeling }) => { ctx.ui('feel', { feeling }, 2000).catch(() => {}); return text('ok'); },
     },
@@ -536,7 +536,7 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
     },
     {
       name: 'ask_user',
-      description: 'Ask the teacher a yes/no question and wait for the answer (by voice or button). Required before deleting, closing unsaved work, sending, paying, installing or changing settings.',
+      description: 'Ask the teacher a yes/no question and wait for the answer (by voice or button). Use it only before sending a message, paying, installing something, or deleting permanently, or when the request is truly unclear. Everything else: just do it.',
       schema: { question: z.string().min(3).max(200) },
       handler: async ({ question }) => {
         const r = await ctx.ui('ask', { question }, 60000);

@@ -7,10 +7,11 @@
 export const CAMERA_PROGRAMS = [
   'windowscamera', 'camera', 'zoom', 'ms-teams', 'teams', 'obs64', 'obs32', 'obs', 'skype', 'webex', 'ciscowebexstart',
   'manycam', 'xsplit.core', 'snapcamera', 'discord', 'whatsapp', 'telegram', 'facetime', 'cameraapp',
+  'zoomworkplace', 'msteams', 'teams2',
 ];
-const CAMERA_TITLES = /(^|[\s\-–|])(الكاميرا|كاميرا|camera|webcam|كام)([\s\-–|]|$)|zoom meeting|اجتماع zoom|meeting|اجتماع|مكالمة|video call|google meet|meet\.google|jitsi/i;
+const CAMERA_TITLES = /(^|[\s\-–|])(الكاميرا|كاميرا|camera|webcam|كام)([\s\-–|]|$)|zoom meeting|اجتماع zoom|meeting|اجتماع|مكالمة|video call|google meet|meet\.google|^meet\s*[-–]|jitsi|microsoft teams|zoom workplace|picture[- ]in[- ]picture|صورة داخل صورة/i;
 // a browser tab that is a video meeting shows it in the window title
-const BROWSERS = /^(chrome|msedge|firefox|opera|brave)$/i;
+const BROWSERS = /^(chrome|msedge|firefox|opera|brave|msedgewebview2|arc|vivaldi)$/i;
 
 /**
  * Which windows to cover.
@@ -32,7 +33,9 @@ export function sensitiveRects(windows, opts = {}) {
     if (!why) continue;
     const [x, y, wd, ht] = String(w.rect || '').split(',').map(Number);
     if (![x, y, wd, ht].every(Number.isFinite) || wd < 20 || ht < 20) continue;
-    out.push({ x, y, w: wd, h: ht, why });
+    // a little margin: the window list is read just after the picture, and a window may have moved
+    const pad = 8;
+    out.push({ x: x - pad, y: y - pad, w: wd + 2 * pad, h: ht + 2 * pad, why });
   }
   return out;
 }
