@@ -50,11 +50,11 @@ export function spokenMath(text) {
 }
 
 /**
- * A reply cut into sentences for the voice: each at most `max` characters, short pieces kept
+ * A reply cut into sentences for the Windows voice: each at most `max` characters, short pieces kept
  * together so it does not pause after every word.
  */
 export function sentenceChunks(text, max = 240) {
-  const parts = String(text || '').split(/(?<=[.!?؟…]|\n)\s+|(?<=،)\s+(?=\S{2,})/).map((s) => s.trim()).filter(Boolean);
+  const parts = String(text || '').split(/(?<=[.!?؟…]|\n)\s+/).map((s) => s.trim()).filter(Boolean); // never at «،»: a comma is a breath
   const out = [];
   let cur = '';
   for (const p of parts) {

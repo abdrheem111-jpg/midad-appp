@@ -17,9 +17,9 @@ test('speech: maths is read as words, like a teacher reads the board', () => {
   assert.equal(spokenMath('هلا والله، شحالك؟ كلمة-كلمة'), 'هلا والله، شحالك؟ كلمة-كلمة');
 });
 
-test('speech: the bubble drops tashkeel; the voice keeps it', () => {
+test('speech: the bubble drops tashkeel; the voice drops partial tashkeel too (voice 3.4)', () => {
   assert.equal(stripTashkeel('هَلَا وَاللّٰه، رَسَمْتُ الْمُنْحَنَى'), 'هلا والله، رسمت المنحنى');
-  assert.match(speakableText('[happy] هَلَا وَاللّٰه'), /هَلَا/);
+  assert.equal(speakableText('[happy] هَلَا وَاللّٰه'), 'هلا والله');
   assert.doesNotMatch(speakableText('[happy] هلا'), /happy/);
 });
 
@@ -35,8 +35,8 @@ test('speech: a long reply becomes whole sentences (no pause after every word)',
 test('speech: Claude is asked for tashkeel only when the voice is on', () => {
   assert.match(turnContext({ voice: true }), /صوتك شغال/);
   assert.doesNotMatch(turnContext({}), /صوتك شغال/);
-  assert.match(personaPrompt({}), /شكّل بس الكلمات اللي ممكن تنقرأ غلط/); // Khalfoun 3.1: light tashkeel, no case endings
-  assert.match(personaPrompt({}), /بدون إعراب/);
+  assert.match(personaPrompt({}), /بدون تشكيل أبداً/); // voice 3.4: partial tashkeel made the tune uneven
+  assert.doesNotMatch(personaPrompt({}), /شكّل بس الكلمات/);
 });
 
 test('speech: the chosen voice is asked first, a natural pace, little pitch shift', async () => {

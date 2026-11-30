@@ -23,10 +23,10 @@ test('the natural stop: no case ending before a pause', () => {
   assert.equal(forVoice('هلا، تو نحل المعادلة.'), 'هَلَا، تُو نحل المُعَادَلَة.');
 });
 
-test('the voice text: maths as words, then the dictionary (the bubble keeps the words as written)', () => {
+test('the voice text: maths and numbers as words, no partial tashkeel (the bubble keeps the words as written)', () => {
   const s = speakableText('[happy] تو نحل: س² = ٩ 🎉');
-  assert.match(s, /تُو/);
-  assert.match(s, /سِين تَرْبِيع يُسَاوِي 9/);
+  assert.match(s, /تُو/); // a word a voice misreads keeps its vowels
+  assert.match(s, /سين تربيع يساوي تسعة/); // everything else plain, numbers in words
   assert.doesNotMatch(s, /🎉|\[happy\]/);
   assert.match(speakableText('افتح الطابعة', { [wordKey('الطابعة')]: 'الطّابِعَة' }), /الطّابِعَة/);
 });
@@ -72,11 +72,10 @@ test('pronounce 3.2: units and money are read as words', () => {
   assert.equal(expandShortForms('سمير ومريم'), 'سمير ومريم');
 });
 
-test('pronounce 3.2: the Azure voice takes a breath at commas and stops between sentences, safely', () => {
+test('pronounce 3.2 (voice 3.4): the Azure voice pauses only between paragraphs (the voice breathes at commas itself), safely', () => {
   const s = withPauses('هلا يا أحمد، كيفك؟ تمام.\nنبدأ <b>&');
-  assert.match(s, /، <break time="140ms"\/> كيفك/);
-  assert.match(s, /؟ <break time="300ms"\/> تمام/);
-  assert.equal((s.match(/<break/g) || []).length, 3, 'one pause per stop, never two');
+  assert.match(s, /هلا يا أحمد، كيفك؟ تمام\. <break time="450ms"\/> نبدأ/);
+  assert.equal((s.match(/<break/g) || []).length, 1, 'no fixed breaks at commas and full stops');
   assert.match(s, /&lt;b&gt;&amp;$/);
 });
 

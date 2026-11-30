@@ -9,6 +9,8 @@ export const DEFAULT_CLOUD = {
   gemini: '', // encrypted, base64 (Google AI Studio key, free tier)
   azureKey: '', // encrypted, base64
   azureRegion: '',
+  elevenKey: '', // encrypted, base64 (optional voice)
+  elevenVoice: '', // encrypted, base64 (the ElevenLabs voice id he chose)
   use: { hear: true, brain: true, voice: true },
   usage: { day: '', wakeSeconds: 0, seconds: 0 },
 };
@@ -61,6 +63,12 @@ export class CloudSecrets {
     return null;
   }
 
+  /** His ElevenLabs key and voice id, or null. */
+  get eleven() {
+    const key = this.decrypt(this.data.elevenKey); const voice = this.decrypt(this.data.elevenVoice);
+    return key && voice ? { key, voice } : null;
+  }
+
   get azure() {
     const key = this.decrypt(this.data.azureKey);
     return key && this.data.azureRegion ? { key, region: this.data.azureRegion } : null;
@@ -74,6 +82,7 @@ export class CloudSecrets {
       brain: this.brain,
       azure: Boolean(this.data.azureKey && this.data.azureRegion),
       azureRegion: this.data.azureRegion,
+      eleven: Boolean(this.data.elevenKey && this.data.elevenVoice),
       use: { ...this.data.use },
       encryption: this.safe.isEncryptionAvailable(),
     };
@@ -100,6 +109,16 @@ export class CloudSecrets {
       const k = String(p.azureKey).trim();
       if (k && !/^[A-Za-z0-9]{20,100}$/.test(k)) return 'bad_azure_key';
       this.data.azureKey = this.encrypt(k);
+    }
+    if (p.elevenKey !== undefined) {
+      const k = String(p.elevenKey).trim();
+      if (k && !/^(?:sk_)?[A-Za-z0-9]{24,80}$/.test(k)) return 'bad_eleven_key';
+      this.data.elevenKey = this.encrypt(k);
+    }
+    if (p.elevenVoice !== undefined) {
+      const v = String(p.elevenVoice).trim();
+      if (v && !/^[A-Za-z0-9]{10,40}$/.test(v)) return 'bad_eleven_voice';
+      this.data.elevenVoice = this.encrypt(v);
     }
     if (p.azureRegion !== undefined) {
       const r = String(p.azureRegion).trim().toLowerCase().replace(/\s+/g, '');

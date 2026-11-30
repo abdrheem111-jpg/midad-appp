@@ -53,6 +53,7 @@ import { normalize } from '../core/arabic.js';
 import { MindClient } from './mind-ui.js';
 import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
 import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js';
+import { VoiceLab } from './voice-lab.js';
 
 const CHAR_W = 170;
 const CHAR_H = 209;
@@ -297,6 +298,9 @@ voiceOut.lipSync = (audio) => {
     requestAnimationFrame(step);
   } catch { /* the sound plays without lip sync */ }
 };
+// the cloud voice plays through one analyser (voice-out.js): the mouth follows it
+voiceOut.onLevel = (v) => character.setTalk?.(v);
+voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
 voiceOut.onWord = () => { character.setTalk?.(0.6); setTimeout(() => character.setTalk?.(0.15), 110); setTimeout(() => character.setTalk?.(0), 220); };
 
 // -------------------------------------------------------- classroom joy
@@ -1994,6 +1998,12 @@ function radio(name, value) {
 /** Uses the cloud voice when the person set up Azure (falls back to Windows' voice). */
 function applyCloud() {
   voiceOut.remote = cloudInfo.azure && cloudInfo.use?.voice !== false && typeof bridge.speak === 'function' ? (line) => bridge.speak(line) : null;
+  // main decides the voice service (Azure, Gemini, ElevenLabs or none) and how much one request carries
+  bridge.voiceInfo?.().then((v) => {
+    if (!v) return;
+    voiceOut.remote = v.provider !== 'windows' && typeof bridge.speak === 'function' ? (line) => bridge.speak(line) : null;
+    voiceOut.maxChunk = v.max || 1500;
+  }).catch(() => {});
   if ((cloudInfo.azure || cloudInfo.gemini) && cloudInfo.use?.hear !== false) voiceAvailable = true;
 }
 
@@ -2004,6 +2014,7 @@ function renderCloud() {
   $('cl-gemini').value = '';
   $('cl-azure-state').textContent = s.azure ? `مضبوط ✓ (${s.azureRegion})` : 'ما فيه مفتاح';
   $('cl-region').value = s.azureRegion || '';
+  if ($('cl-eleven-state')) { $('cl-eleven-state').textContent = s.eleven ? 'مضبوط ✓' : 'ما فيه مفتاح'; $('cl-eleven').value = ''; $('cl-eleven-voice').value = ''; }
   $('cl-use-hear').checked = s.use?.hear !== false;
   $('cl-use-brain').checked = s.use?.brain !== false;
   $('cl-use-voice').checked = s.use?.voice !== false;
@@ -2013,7 +2024,7 @@ function renderCloud() {
 
 const CLOUD_ERRORS = {
   bad_claude_key: 'مفتاح Claude شكله غلط. لازم يبدأ بـ sk-ant-', bad_gemini_key: 'مفتاح Gemini شكله غلط. لازم يبدأ بـ AQ. أو AIza', bad_azure_key: 'مفتاح Azure شكله غلط (حروف وأرقام بس).',
-  bad_region: 'اسم المنطقة غلط. مثال: uaenorth', encryption_unavailable: 'ويندوز ما سمح بتشفير المفاتيح على هالجهاز.',
+  bad_region: 'اسم المنطقة غلط. مثال: uaenorth', bad_eleven_key: 'مفتاح ElevenLabs شكله غلط.', bad_eleven_voice: 'رقم صوت ElevenLabs غلط (حروف وأرقام بس).', encryption_unavailable: 'ويندوز ما سمح بتشفير المفاتيح على هالجهاز.',
 };
 
 async function saveCloud(patch) {
@@ -2261,6 +2272,8 @@ $('cl-save').addEventListener('click', async () => {
   if ($('cl-gemini').value.trim()) patch.geminiKey = $('cl-gemini').value.trim();
   if ($('cl-azure').value.trim()) patch.azureKey = $('cl-azure').value.trim();
   if ($('cl-region').value.trim() !== (cloudInfo.azureRegion || '')) patch.azureRegion = $('cl-region').value.trim();
+  if ($('cl-eleven')?.value.trim()) patch.elevenKey = $('cl-eleven').value.trim();
+  if ($('cl-eleven-voice')?.value.trim()) patch.elevenVoice = $('cl-eleven-voice').value.trim();
   if (!Object.keys(patch).length) { $('cl-result').textContent = 'ما فيه شي جديد.'; return; }
   if (await saveCloud(patch)) $('cl-test').click();
 });
@@ -2271,7 +2284,7 @@ $('cl-test').addEventListener('click', async () => {
   const say = (x, name) => (!x ? '' : x.ok ? `${name}: يشتغل ✓${x.ms ? ` (${(x.ms / 1000).toFixed(1)} ث)` : ''}` : `${name}: ${{ bad_key: 'المفتاح غلط', no_credit: 'ما فيه رصيد', offline: 'ما فيه نت', timeout: 'تأخر', quota: 'خلص الحد المجاني لليوم', key_type: 'جوجل رفضت نوع المفتاح (مشكلة من جوجل)', api_disabled: 'خدمة Gemini مب مفعّلة في المشروع', region_blocked: 'جوجل ما تسمح بالخدمة من منطقتك' }[x.error] || x.error}`);
   $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
 });
-$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '' }));
+$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '' }));
 for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-brain', 'brain'], ['cl-use-voice', 'voice']]) {
   $(id).addEventListener('change', () => saveCloud({ use: { [key]: $(id).checked } }));
 }
@@ -2308,7 +2321,35 @@ function renderVoiceChoice() {
   $('voice-row').hidden = !(cloudInfo?.azure && cloudInfo.use?.voice !== false);
   $('voice-rate').value = String(brain.memory.data.voiceRate ?? -5);
   $('pron-row').hidden = !brain.memory.data.speak;
+  renderVoiceService();
 }
+// ---- which service speaks (main/voice/providers.js) and the blind voice test (voice-lab.js)
+const GEMINI_VOICE_CHOICES = [['Achird', 'ودود ★'], ['Charon', 'واضح'], ['Iapetus', 'صافي'], ['Umbriel', 'هادي'], ['Puck', 'مرح'], ['Orus', 'ثابت']];
+let voiceSettings = {};
+function renderVoiceService() {
+  const gv = $('gemini-voice');
+  if (!gv) return;
+  if (!gv.options.length) gv.replaceChildren(...GEMINI_VOICE_CHOICES.map(([id, label]) => new Option(label, id)));
+  $('voice-provider').value = voiceSettings.voiceProvider || 'auto';
+  gv.value = voiceSettings.geminiVoice || 'Achird';
+  $('gemini-voice-wrap').hidden = $('voice-provider').value !== 'gemini';
+  $('voice-style-wrap').hidden = $('voice-provider').value !== 'gemini';
+  $('voice-style').value = voiceSettings.voiceStyle || '';
+  $('voice-style').placeholder = 'معلّم عُماني دافئ ومبتسم، لهجة خليجية خفيفة، سرعة ثابتة…';
+}
+async function saveVoiceSettings(patch) {
+  const r = await bridge.updateSettings?.(patch).catch(() => null);
+  voiceSettings = { ...voiceSettings, ...(r?.settings || patch) };
+  if (patch.voiceName) sysVoice = patch.voiceName;
+  voiceOut.stop();
+  applyCloud();
+  renderVoiceService();
+}
+$('voice-provider')?.addEventListener('change', () => saveVoiceSettings({ voiceProvider: $('voice-provider').value }));
+$('gemini-voice')?.addEventListener('change', () => saveVoiceSettings({ geminiVoice: $('gemini-voice').value }));
+$('voice-style')?.addEventListener('change', () => saveVoiceSettings({ voiceStyle: $('voice-style').value }));
+const voiceLab = new VoiceLab({ bridge, el: $('voice-lab'), before: () => voiceOut.stop(), onChoose: (patch) => patch && saveVoiceSettings(patch) });
+$('voice-lab-go')?.addEventListener('click', () => voiceLab.open());
 $('voice-rate')?.addEventListener('change', async () => {
   const v = Number($('voice-rate').value);
   await bridge.updateSettings?.({ voiceRate: v });
@@ -2330,7 +2371,7 @@ async function tryVoice() {
   voiceOut.stop();
   const r = await bridge.previewVoice?.($('voice-choice').value).catch(() => null);
   if (!r?.ok || !r.audio) { showBubble('ما قدرت أجرب الصوت الحين.', 'sorry'); return; }
-  const url = URL.createObjectURL(new Blob([r.audio], { type: 'audio/mpeg' }));
+  const url = URL.createObjectURL(new Blob([r.audio], { type: 'audio/wav' }));
   const a = new Audio(url);
   a.onended = () => URL.revokeObjectURL(url);
   a.play().catch(() => URL.revokeObjectURL(url));
@@ -2582,6 +2623,7 @@ async function start() {
   renderCloud();
   remoteKey = loaded?.settings?.remoteKey || null;
   sysVoice = loaded?.settings?.voiceName || null;
+  voiceSettings = { voiceProvider: loaded?.settings?.voiceProvider, geminiVoice: loaded?.settings?.geminiVoice, voiceStyle: loaded?.settings?.voiceStyle };
   const memoryData = { ...(loaded?.memory || {}), ...(loaded?.settings || {}) };
   let saveTimer = null;
   brain = new Brain({

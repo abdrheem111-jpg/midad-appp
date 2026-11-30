@@ -20,7 +20,7 @@ import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
 import { findWhisper, transcribe, wavSeconds } from './stt.js';
-import { transcribeAzure, speakAzure, sampleAzure, verifyAzure, AZURE_VOICES, ClaudeAgent, GeminiAgent, chainAgents, screenPrompt } from './cloud.js';
+import { transcribeAzure, sampleAzure, verifyAzure, ClaudeAgent, GeminiAgent, chainAgents, screenPrompt } from './cloud.js';
 import { CloudSecrets, DEFAULT_CLOUD } from './secrets.js';
 import { WindowWatcher } from './windows-watcher.js';
 import { ChatClient, findLocalModel, pickVisionModel } from './chat.js';
@@ -49,8 +49,10 @@ import { REMOTE_ACCEL } from '../core/remote-keys.js';
 import { EAR_KINDS, EAR_VOICES, earTtsPlan, earModeFor } from '../core/ear-plan.js';
 import { createPhoneMic } from './phone-mic.js';
 import { VOICE_IDS } from '../core/speech-text.js';
+import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } from './voice/providers.js';
+import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
+import { prepareForTTS } from '../core/voice-text.js';
 // The voice he chose first, then the others as fallbacks (a region may not offer one).
-const voiceOrder = (chosen) => [...new Set([VOICE_IDS.includes(chosen) ? chosen : VOICE_IDS[0], ...AZURE_VOICES])];
 import { request as httpsRequest } from 'node:https';
 import selfsigned from 'selfsigned';
 import QRCode from 'qrcode';
@@ -106,6 +108,7 @@ const migration = process.env.KHALFOUN_USER_DATA && !process.env.KHALFOUN_MIGRAT
 let win = null;
 let tray = null;
 let settings = { ...DEFAULT_SETTINGS };
+let voice = null; // the speaking-voice router (main/voice/providers.js)
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
 let watcher = null;
 let chat = null; // ChatClient when a local model is found
@@ -707,6 +710,9 @@ function sanitizeSettingsPatch(patch) {
   if ('mindModel' in patch && ['fast', 'smart', 'best'].includes(patch.mindModel)) out.mindModel = patch.mindModel;
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
   if ('voiceName' in patch && VOICE_IDS.includes(patch.voiceName)) out.voiceName = patch.voiceName;
+  if ('voiceProvider' in patch && VOICE_PROVIDERS.includes(patch.voiceProvider)) out.voiceProvider = patch.voiceProvider;
+  if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
+  if ('voiceStyle' in patch) out.voiceStyle = String(patch.voiceStyle || '').replace(/[\u0000-\u001f<>{}]/g, ' ').trim().slice(0, 300);
   if ('provider' in patch) out.provider = patch.provider === 'apikey' ? 'apikey' : 'subscription';
   for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst']) if (k in patch) out[k] = !!patch[k];
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
@@ -743,6 +749,7 @@ function setupIpc(stores, executor) {
     agent = null; // rebuilt with the new key on next use
     geminiEars = null;
     diag.write('cloud settings', { ...secrets.status(), error: err || undefined });
+    if (!err) setTimeout(() => voice?.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).catch(() => {}), 3000).unref?.();
     return err ? { ok: false, error: err, status: secrets.status() } : { ok: true, status: secrets.status() };
   });
   ipcMain.handle('cloud:test', async (event) => {
@@ -790,19 +797,44 @@ function setupIpc(stores, executor) {
     diag.write('compose', kind, `«${req.topic.slice(0, 40)}» →`, plan ? `ok (${res.service || 'local'}, ${((Date.now() - t0) / 1000).toFixed(1)} s)` : 'unusable answer');
     return plan ? { ok: true, plan } : { ok: false, error: 'unusable' };
   });
+  // ----- his speaking voice (main/voice/providers.js): the service and voice the teacher chose
+  const voiceCache = new VoiceCache(join(app.getPath('userData'), 'voice-cache'));
+  voice = createVoiceRouter({
+    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache,
+    log: (...a) => diag.write(...a),
+    saveVoice: (provider, name) => {
+      if (provider !== 'azure' || !VOICE_IDS.includes(name)) return;
+      settings = { ...settings, voiceName: name };
+      stores.settings.write(settings).catch(() => {});
+      diag.write('voice: kept the voice that works here', name);
+    },
+  });
   ipcMain.handle('voice:speak', async (event, text) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (!secrets.data.use.voice || !secrets.azure) return { ok: false, error: 'not_configured' };
-    const res = await speakAzure(secrets.azure, String(text || ''), { voices: voiceOrder(settings.voiceName), rate: settings.voiceRate ?? -5 });
-    if (!res.ok) diag.write('cloud voice failed', res.error);
-    return res;
+    if (voice.provider() === 'windows') return { ok: false, error: 'not_configured' };
+    return voice.speak(String(text || '').slice(0, 6000));
   });
-  // «جرّب الصوت» in settings: a sample line in the voice he is looking at.
-  ipcMain.handle('voice:preview', async (event, voice) => {
-    if (!fromApp(event) || !VOICE_IDS.includes(voice)) return { ok: false, error: 'forbidden' };
+  ipcMain.handle('voice:info', (event) => (fromApp(event) ? voice.info() : null));
+  // «جرّب الصوت» in settings: a sample line in the Azure voice he is looking at.
+  const SAMPLE = 'هلا والله يا أستاذ! أنا خلفون، وهذا صوتي. ثلاثة زائد أربعة يساوي سبعة.';
+  ipcMain.handle('voice:preview', async (event, name) => {
+    if (!fromApp(event) || !VOICE_IDS.includes(name)) return { ok: false, error: 'forbidden' };
     if (!secrets.azure) return { ok: false, error: 'not_configured' };
-    return speakAzure(secrets.azure, 'هَلَا وَاللّٰه يَا أُسْتَاذ! أَنَا خَلْفُون، وَهٰذَا صَوْتِي. ثَلَاثَةٌ زَائِد أَرْبَعَة يُسَاوِي سَبْعَة.', { voices: [voice] });
+    return voice.speak(prepareForTTS(SAMPLE), { provider: 'azure', voice: name });
   });
+  // «اختبار الأصوات»: the same Omani maths sentence in every voice he has a key for, shuffled.
+  const AB_SENTENCE = 'هلا يا شباب! اليوم بنحل المعادلة: س² + ٣ = ١٢. أول شي ننقل الثلاثة للطرف الثاني، فيصير س² = ٩. يعني س يساوي ثلاثة أو سالب ثلاثة. أحسنتم!';
+  ipcMain.handle('voice:compare', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const list = await voice.compare(prepareForTTS(AB_SENTENCE));
+    diag.write('voice test:', list.map((c) => `${c.label}=${c.provider}/${c.voice}${c.ok ? '' : ` (${c.error})`}`).join(' '));
+    return { ok: list.some((c) => c.ok), list };
+  });
+  const prerender = () => {
+    if (SMOKE || voice.provider() === 'windows') return;
+    voice.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).then((n) => { if (n) diag.write('voice: made common phrases ahead', n); }).catch(() => {});
+  };
+  setTimeout(prerender, 20000).unref?.();
 
   ipcMain.handle('memory:save', async (event, data) => {
     if (!fromApp(event) || !data || typeof data !== 'object') return false;
