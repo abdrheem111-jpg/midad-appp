@@ -91,3 +91,22 @@ test('the cloud voice reads a reply in whole sentences without gaps: the next is
   v.stop();
   assert.equal(v.lines.length, 0);
 });
+
+test('3.3 voice: pages, times, titles, powers, fractions, dates and decimals are read as people say them (review P1 P2 P3 P5)', () => {
+  const say = (t) => speakableText(t, {});
+  assert.doesNotMatch(say('الساعة ١٠:٣٠ ص'), /صاد|صَاد/);
+  assert.match(say('الساعة ١٠:٣٠ ص'), /صَبَاحًا/);
+  assert.match(say('افتحوا الكتاب ص ٢٣'), /صَفْحَة 23/);
+  assert.match(say('أ. شاهر'), /الأستاذ/);
+  assert.doesNotMatch(say('أ. ٣ ب. ٥'), /الأستاذ/, 'choices stay choices');
+  assert.match(say('٣س-٢=٧'), /نَاقِص/);
+  assert.doesNotMatch(say('س^(-٢)'), /\^/);
+  assert.match(say('½'), /نص/);
+  assert.match(say('٣ ١/٢'), /3 ونص/);
+  assert.match(say('س/٢'), /على 2/);
+  assert.match(say('١٥/٣/٢٠٢٦'), /15 شهر 3 سنة 2026/);
+  assert.match(say('٣٫٥'), /3 فاصلة 5/);
+  assert.match(say('1,000'), /1000/);
+  assert.match(say('√16'), /جذر 16/);
+  assert.match(say('۳ + ۴'), /3 زَائِد 4/);
+});

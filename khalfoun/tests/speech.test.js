@@ -9,10 +9,10 @@ test('speech: maths is read as words, like a teacher reads the board', () => {
   assert.equal(spokenMath('س² + ٣ = ١٢'), 'سين تربيع زائد 3 يساوي 12');
   assert.equal(spokenMath('٢س - ٤ = ٠'), '2 سين ناقص 4 يساوي 0');
   assert.equal(spokenMath('الجواب ٣/٤ يعني ٧٥%'), 'الجواب 3 على 4 يعني 75 بالمئة');
-  assert.equal(spokenMath('√١٦ = ٤ و ٣ × ٥ = ١٥'), 'الجذر التربيعي لـ 16 يساوي 4 و 3 ضرب 5 يساوي 15');
+  assert.equal(spokenMath('√١٦ = ٤ و ٣ × ٥ = ١٥'), 'جذر 16 يساوي 4 و 3 ضرب 5 يساوي 15');
   assert.equal(spokenMath('س = -٢'), 'سين يساوي سالب 2');
   assert.equal(spokenMath('٢س ≥ ٨'), '2 سين أكبر من أو يساوي 8');
-  assert.equal(spokenMath('الزاوية ٩٠° والعدد ٣٫٥'), 'الزاوية 90 درجة والعدد 3.5');
+  assert.equal(spokenMath('الزاوية ٩٠° والعدد ٣٫٥'), 'الزاوية 90 درجة والعدد 3 فاصلة 5');
   // ordinary words are left alone (a hyphen inside words is not «minus»)
   assert.equal(spokenMath('هلا والله، شحالك؟ كلمة-كلمة'), 'هلا والله، شحالك؟ كلمة-كلمة');
 });

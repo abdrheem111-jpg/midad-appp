@@ -1131,6 +1131,11 @@ function hear(text, opts = {}) {
     const name = sg ? (signFromWords(sg[1]) || (SIGNS[sg[1]] ? sg[1] : null)) : quick;
     if (name) { signs.show(name); const mv = { quiet: 'silence', attention: 'attention', time_up: 'alarm', drumroll: 'drumroll', hands_up: 'point_up', eyes: 'teacher_point' }[name]; if (mv) animator.play(mv); return; }
     if (/^(?:يا خلفون )?(?:عد|عدها) (?:للثلاثه|لثلاثه|ثلاثه اثنين واحد|٣ ٢ ١)$/.test(nt)) { signs.show('countdown'); return; }
+    // «وقت تفكير»، «وقت تفكير دقيقه»، «وقت تفكير ٣٠ ثانيه»: a visible thinking time (ticks only at the end)
+    const tt = /^(?:يا خلفون )?(?:عطهم |اعطهم |خل )?وقت (?:تفكير|للتفكير)(?: (دقيقه|نص دقيقه|دقيقتين|([\d٠-٩]+) ثانيه))?$/.exec(nt);
+    if (tt) { const sec = tt[1] === 'دقيقه' ? 60 : tt[1] === 'نص دقيقه' ? 30 : tt[1] === 'دقيقتين' ? 60 : tt[2] ? Number(String(tt[2]).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))) : 30; signs.show('think_time', { seconds: sec }); animator.play('think'); return; }
+    if (/^(?:يا خلفون )?(?:اقلام فوق|الاقلام فوق|نزلوا الاقلام)$/.test(nt)) { signs.show('pens_down'); return; }
+    if (/^(?:يا خلفون )?(?:ناقش زميلك|ناقشوا زملاءكم|ناقشوا مع زميلكم)$/.test(nt)) { signs.show('discuss'); return; }
     const mv = /^(?:يا خلفون )?(?:سو|سوي|اعمل|ورني) (?:لي )?حركه (.{2,30})$/.exec(nt);
     if (mv) { const n = moveFromWords(mv[1]); if (n) { animator.play(n); return; } }
   }

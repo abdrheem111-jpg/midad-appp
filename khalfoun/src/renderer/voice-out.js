@@ -3,7 +3,7 @@
 // the browser speech API. Off by default.
 
 import { spokenMath, sentenceChunks } from '../core/speech-text.js';
-import { forVoice } from '../core/pronounce.js';
+import { forVoice, expandShortForms } from '../core/pronounce.js';
 
 /**
  * Text as it should be spoken: no emoji, no «(قول ...)» hints, maths read as words, then the
@@ -11,7 +11,8 @@ import { forVoice } from '../core/pronounce.js';
  * @param {Record<string, string>} [lexicon] the teacher's own corrections
  */
 export function speakableText(text, lexicon) {
-  return forVoice(spokenMath(String(text || '')
+  // short forms first («ص ٢٣» صفحة, «١٠:٣٠ ص» صباحاً, «أ. شاهر» الأستاذ): the maths reading would take a lone ص as the letter
+  return forVoice(spokenMath(expandShortForms(String(text || ''))
     .replace(/\[[a-z]+\]\s*/gi, ' ')
     .replace(/\((?:قول|اكتب|مثلاً|مثلا)[^)]*\)/g, ' '))
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ' ')

@@ -102,6 +102,8 @@ const ABBREVIATIONS = [
   [new RegExp(`(${D})\\s*ر\\.\\s*ع\\.?(?![\\p{L}\\p{M}])`, 'gu'), '$1 رِيَال عُمَانِي'],
   [/(^|[\s(])ر\.ع\.?(?=\s|$)/gu, '$1رِيَال عُمَانِي'],
   [new RegExp(`(${D})\\s*بيسة(?![\\p{L}\\p{M}])`, 'gu'), '$1 بَيْسَة'],
+  // a page of the book: «ص ٢٣» / «ص.٢٣»
+  [new RegExp(`(^|[\\s(])ص\\.?\\s*(?=${D})`, 'gu'), '$1صَفْحَة '],
   // time and dates: «الساعة ١٠ م» is evening, «٢٠٢٤م» is the year — never metres
   [new RegExp(`((?:الساعة|الساعه|ساعة|ساعه)\\s*${D}{1,2}(?:[:.]${D}{2})?)\\s*م(?![\\p{L}\\p{M}\\d٠-٩²³])`, 'gu'), '$1 مَسَاءً'],
   [new RegExp(`((?:الساعة|الساعه|ساعة|ساعه)\\s*${D}{1,2}(?:[:.]${D}{2})?)\\s*ص(?![\\p{L}\\p{M}])`, 'gu'), '$1 صَبَاحًا'],
@@ -129,6 +131,8 @@ const ABBREVIATIONS = [
 ];
 export function expandShortForms(text) {
   let t = String(text || '');
+  // titles: «أ. شاهر» الأستاذ, «د. مريم» الدكتورة/الدكتور — unless the line is a list of choices (أ. … ب. …)
+  if (!/(?:^|\s)ب[.)]\s/.test(t)) t = t.replace(/(^|[\s(])أ\.\s*(?=\p{L})/gu, '$1الأستاذ ').replace(/(^|[\s(])د\.\s*(?=\p{L})/gu, '$1الدكتور ');
   for (const [re, to] of ABBREVIATIONS) t = t.replace(re, (...m) => to.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? ''));
   return t;
 }

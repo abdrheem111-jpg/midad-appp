@@ -86,3 +86,36 @@ test('3.3 lesson memory: «وين وقفنا» follows the class, never another 
   assert.match(none, /تاسع ١/);
   assert.doesNotMatch(m.forClaude('ثامن ٣ ١١:٠٠ الصبح'), /المعادلات/);
 });
+
+test('3.3 signs: «مو صح» is never ✔, every sign can be asked for by voice, readable colours, new maths signs (S2 S3 S4)', async () => {
+  const { SIGNS: S, signFromWords: sw, inkFor, contrast } = await import('../src/renderer/signs.js');
+  const { SIGN_NAMES } = await import('../src/core/sign-names.js');
+  assert.deepEqual(Object.keys(S), SIGN_NAMES);
+  assert.equal(sw('صح'), 'correct');
+  assert.equal(sw('مو صح'), 'wrong');
+  assert.equal(sw('جواب غلط'), 'wrong');
+  assert.equal(sw('مب ممتاز'), null);
+  assert.equal(sw('ممتاز'), 'excellent');
+  assert.equal(sw('فكروا'), 'think');
+  assert.equal(sw('وقت تفكير'), 'think_time');
+  assert.equal(sw('أقلام فوق'), 'pens_down');
+  assert.equal(sw('مصحح'), null, 'whole words only (no «صح» inside another word)');
+  for (const name of SIGN_NAMES.filter((n) => n !== 'countdown')) assert.equal(sw(S[name][1]), name, `«${S[name][1]}» → ${name}`);
+  for (const [name, v] of Object.entries(S)) assert.ok(contrast(inkFor(v[2]), v[2]) >= 4.5, `${name} words readable on a projector`);
+});
+
+test('3.3 signs: a countdown interrupted by another sign stops ticking (S1)', async () => {
+  const { Signs } = await import('../src/renderer/signs.js');
+  const sounds = [];
+  const fakeEl = () => ({ classList: { add() {}, remove() {} }, style: { setProperty() {} }, append() {}, remove() {}, set textContent(v) { this.t = v; }, offsetWidth: 1 });
+  global.document = { createElement: () => fakeEl() };
+  const parent = { append() {} };
+  const s = new Signs(parent, { sound: (n) => sounds.push(n) });
+  s.show('countdown', { from: 5 });
+  s.show('correct');
+  const n = sounds.length;
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal(sounds.length, n, 'no ticks after the new sign');
+  s.clear();
+  delete global.document;
+});

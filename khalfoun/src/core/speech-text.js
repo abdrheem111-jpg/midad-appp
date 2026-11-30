@@ -18,20 +18,28 @@ const LETTER_NAMES = { س: 'سين', ص: 'صاد', ع: 'عين' };
  */
 export function spokenMath(text) {
   let t = String(text || '');
-  t = t.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d))).replace(/(\d)٫(\d)/g, '$1.$2'); // the voice reads Western digits most reliably
-  t = t.replace(/(^|[\s(=])[−-](?=\d)/g, '$1سالب ');
+  t = t.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d))).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6F0)); // the voice reads Western digits most reliably (Persian digits too)
+  t = t.replace(/(\d)[٫](\d)/g, '$1.$2').replace(/(\d),(\d{3})(?!\d)/g, '$1$2'); // ٣٫٥ → 3.5; 1,000 → 1000
+  // powers first («س^(-٢)»: the minus inside belongs to the power)
   t = t.replace(/⁻¹/g, SUPER['⁻¹']).replace(/[²³¹⁴⁵]/g, (c) => SUPER[c]);
-  t = t.replace(/\^\(?\s*(-?\d+)\s*\)?/g, (_, n) => (n === '2' ? ' تربيع' : n === '3' ? ' تكعيب' : ` أس ${n.replace('-', 'سالب ')}`));
-  t = t.replace(/√\s*\(?/g, ' الجذر التربيعي لـ ').replace(/π/g, ' باي ').replace(/∞/g, ' ما لا نهاية ');
-  t = t.replace(/(\d+)\s*\/\s*(\d+)/g, '$1 على $2');
+  t = t.replace(/\^\(?\s*([−-]?\d+)\s*\)?/g, (_, n) => (n === '2' ? ' تربيع' : n === '3' ? ' تكعيب' : ` أس ${n.replace(/[−-]/, 'سالب ')}`));
+  t = t.replace(/(^|[\s(=])[−-](?=\d)/g, '$1سالب ');
+  t = t.replace(/√\s*/g, ' جذر ').replace(/π/g, ' باي ').replace(/∞/g, ' ما لا نهاية ');
+  // dates are not fractions: ١٥/٣/٢٠٢٦
+  t = t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, '$1 شهر $2 سنة $3');
+  // fractions as people say them: ½ نص, ٣ ١/٢ = ثلاثة ونص, س/٢ س على ٢
+  t = t.replace(/½/g, ' نص ').replace(/¼/g, ' ربع ').replace(/¾/g, ' ثلاثة أرباع ').replace(/⅓/g, ' ثلث ').replace(/⅔/g, ' ثلثين ');
+  t = t.replace(/(\d+)\s+1\s*\/\s*2(?!\d)/g, '$1 ونص').replace(/(\d+)\s+1\s*\/\s*4(?!\d)/g, '$1 وربع').replace(/(\d+)\s+3\s*\/\s*4(?!\d)/g, '$1 وثلاثة أرباع');
+  t = t.replace(/(\d+|[سصعxy])\s*\/\s*(\d+|[سصعxy])/g, '$1 على $2');
+  t = t.replace(/(\d)\.(\d)/g, '$1 فاصلة $2');
   t = t.replace(/(\d)\s*%/g, '$1 بالمئة');
   t = t.replace(/(\d)\s*°/g, '$1 درجة');
   t = t.replace(/≠/g, ' لا يساوي ').replace(/≥/g, ' أكبر من أو يساوي ').replace(/≤/g, ' أصغر من أو يساوي ').replace(/±/g, ' زائد أو ناقص ');
   t = t.replace(/\s=\s|(?<=[\d؀-ۿa-z)])=(?=[\s\d؀-ۿa-z(])/gi, ' يساوي ');
   t = t.replace(/(?<=[\d)ء-يa-z]\s?)>(?=\s?[\d(ء-يa-z])/gi, ' أكبر من ').replace(/(?<=[\d)ء-يa-z]\s?)<(?=\s?[\d(ء-يa-z])/gi, ' أصغر من ');
   t = t.replace(/[×✕]|(?<=\d\s?)\*(?=\s?\d)/g, ' ضرب ').replace(/÷/g, ' قسمة ');
-  t = t.replace(/\+/g, ' زائد ').replace(/(?<=[\d)]\s?)[−-](?=\s?[\d(سصع])|\s[−-]\s|−/g, ' ناقص ');
-  t = t.replace(/(\d)([سصع])/g, '$1 $2');
+  t = t.replace(/\+/g, ' زائد ').replace(/(?<=[\d)سصعxy]\s?)[−-](?=\s?[\d(سصعxy])|\s[−-]\s|−/g, ' ناقص ');
+  t = t.replace(/(\d)([سصعxyأبج])(?![\p{L}])/gu, '$1 $2');
   // a lone س / ص / ع in an equation is read as the letter's name
   t = t.replace(/(^|[\s(\d])([سصع])(?=[\s)\d]|$)/g, (m, pre, l) => `${pre}${LETTER_NAMES[l]}`);
   t = t.replace(/[()]/g, ' ');
