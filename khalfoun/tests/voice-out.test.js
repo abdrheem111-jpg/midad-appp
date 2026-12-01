@@ -207,3 +207,22 @@ test('3.3 voice (re-review): a quiz answer «أ.» stays a choice; times with a 
   assert.match(say('من ٩.٣٠ إلى ١٠.١٠'), /تسعة ونص إلى عشرة وعشرة/);
   assert.match(say('العدد ٣.٥ مليون'), /ثلاثة فاصلة خمسة/);
 });
+
+test('3.4 review: one voice for a whole turn of the mind — a cloud failure after a tool pause never brings the Windows voice', async () => {
+  const synth = fakeSynth([{ lang: 'ar-SA', name: 'Hoda' }]);
+  const v = new VoiceOut({ synth, Utterance: FakeUtterance, AudioContext: FakeCtx, now: () => 1000 });
+  let calls = 0;
+  v.remote = async () => { calls += 1; return calls === 1 ? { ok: true, audio: new Uint8Array([2]) } : { ok: false, error: 'quota' }; };
+  v.setEnabled(true);
+  v.beginTurn();
+  v.queue('حاضر، بفتح الوورد.');
+  for (let i = 0; i < 4; i += 1) await tick();
+  FakeCtx.last.started[0].onended(); // the first part is said; then the mind uses a tool (a pause)
+  assert.equal(v.speaking, false);
+  v.queue('كتبت لك المعادلة.'); // the second part of the same turn: the cloud fails now
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.equal(synth.spoken.length, 0, 'the same turn: it stays in the bubble, no Windows voice');
+  v.endTurn();
+  v.queue('رد جديد.');
+  assert.equal(synth.spoken.length, 1, 'a new turn chooses again (the cloud is resting: Windows voice)');
+});

@@ -295,3 +295,4 @@ test('3.4 board: a long answer gets a short chip in «سجل الحلول» (the
   assert.equal(chipText('x = 5/2 - √(13)/2 ≈ 0.697 أو x = √(13)/2 + 5/2 ≈ 4.303'), 'x ≈ 0.7 أو x ≈ 4.3');
   assert.equal(chipText('x = 4'), 'x = 4');
 });
+

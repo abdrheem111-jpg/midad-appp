@@ -115,11 +115,13 @@ export class MindClient {
     const m = this.d.brain.memory.data;
     // a whispered command (typed on his phone): the answer is shown, not spoken
     this.silent = Boolean(opts.silent);
+    this.d.voiceOut?.beginTurn?.();
     const res = await this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], notes: m.claudeNotes || [],
       period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '',
     }, opts.image || null);
     clearTimeout(thinking);
+    this.d.voiceOut?.endTurn?.();
     this.busy = false;
     this.d.setStatus?.(res?.ok ? 'idle' : 'confused');
     if (res?.ok && !this.firstNoted) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }

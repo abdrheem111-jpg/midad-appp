@@ -73,6 +73,11 @@ export class LessonBoard {
   get H() { return window.innerHeight; }
   px(r) { return toPixels(r, this.W, this.H); }
   frac(b) { return b && b.width > 0 ? { x: b.left / this.W, y: b.top / this.H, w: b.width / this.W, h: b.height / this.H } : null; }
+  /** A lesson is on the board (a question, steps, an answer, or results). */
+  hasLesson() {
+    return Boolean(this.d.questionBoard?.open || this.d.stepsDeck?.state?.().active || this.answer || this.state.objects.some((o) => ['steps', 'answer', 'question'].includes(o.kind)));
+  }
+
   write(t) { return this.d.write ? this.d.write(String(t || '')) : String(t || ''); }
 
   /** Maths in a box or a chip: typeset like the book (fractions, roots), the words around it as words. */
@@ -381,7 +386,11 @@ export class LessonBoard {
     if (qo?.rect && host === qo.rect) rect.y = Math.min(host.y + host.h - h - 0.02 - n * (h + 0.01), 0.9 - h);
     const id = `r${item.n}-${Date.now() % 100000}`;
     const chip = el('div', 'board-recall');
-    chip.append(el('i', '', '↩'), el('span', '', text));
+    // typeset like the board (س² stays a power: «(٤)٢» would read as ٤×٢)
+    const span = el('span');
+    if (sub) span.append(document.createTextNode('نعوّض '), this.maths(item.answer), document.createTextNode(' ← '), this.maths(sub));
+    else span.append(document.createTextNode(`من ${item.label}: `), this.maths(item.answer));
+    chip.append(el('i', '', '↩'), span);
     this.parent.append(chip);
     this.recalls.set(id, { el: chip, text });
     addObject(this.state, { id, kind: 'recall', home: rect });
@@ -406,6 +415,8 @@ export class LessonBoard {
   voice(b) {
     if (!b) return false;
     const say = (t) => this.d.say?.(t);
+    // «شاشة كاملة» is also the video player's fullscreen key: the board takes it only while it shows a lesson
+    if (b.op === 'layout' && b.layout === 'full' && !this.hasLesson()) return false;
     if (b.op === 'layout') { this.layout(b.layout, { mirrored: b.mirrored, remember: true }); say(b.layout === 'free' ? 'رجعت الشاشة عادي 👍' : `تمام، الشاشة ${LAYOUT_LABELS[b.layout]} 👍`); return true; }
     if (b.op === 'moving') { this.setMoving(b.on); say(b.on ? 'وضع التحريك: اسحب أي شي بالماوس أو القلم، و Esc لما تخلص.' : 'خلصنا التحريك 👍'); return true; }
     if (b.op === 'use') { const r = this.use(b); if (r.ok) say(r.substituted ? `عوّضنا جواب ${r.label}.` : `هذا جواب ${r.label} 👇`); return true; }
@@ -416,7 +427,8 @@ export class LessonBoard {
     }
     const o = b.op === 'show' ? [...this.state.objects].reverse().find((x) => x.kind === kind) : findTarget(this.state, kind);
     if (!o) {
-      if (kind === 'question' && !this.d.questionBoard?.open) return false; // «كبر السؤال» with no board: the question board's own words
+      // nothing of that kind on the board: the words belong to someone else («اظهر الجواب» in a quiz, «كبر السؤال» on the question board)
+      if (b.op === 'show' || b.op === 'hide' || (kind === 'question' && !this.d.questionBoard?.open)) return false;
       say(`ما فيه ${KIND_NAMES[kind]} على الشاشة الحين.`);
       return true;
     }

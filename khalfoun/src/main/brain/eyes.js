@@ -97,6 +97,7 @@ export function createEyes(deps) {
   let ocrInfo = { langs: null, max: 0 };
   const maxDim = () => Math.min(ocrInfo.max > 0 ? ocrInfo.max : 4000, 4000);
   const cache = new LruCache(6);
+  const CACHE_MS = 3000;
   /** A fingerprint of the (masked) screen: the same screen is not read twice. */
   function hashOf(img) {
     try { const small = img.resize({ width: 64, height: 36, quality: 'good' }); return screenHash(small.toBitmap(), 64, 36); } catch { return ''; }
@@ -117,7 +118,8 @@ export function createEyes(deps) {
       if (k > 1) img = img.resize({ width: sz.width * k, height: sz.height * k, quality: 'best' });
     } catch { img = shot; ox = 0; oy = 0; k = 1; }
     const key = hash ? `${hash}|${region ? `${region.x},${region.y},${region.width},${region.height}` : 'all'}|${k}` : '';
-    if (key) { const c = cache.get(key); if (c) return c; }
+    // (only for a few seconds: a tiny change — one digit typed on a white page — may not change the fingerprint)
+    if (key) { const c = cache.get(key); if (c && Date.now() - c.at < CACHE_MS) return c.words; }
     const dir = await mkdtemp(join(tmpdir(), 'khalfoun-eyes-'));
     const file = join(dir, 's.png');
     try {
@@ -130,7 +132,7 @@ export function createEyes(deps) {
       if (!r && deps.ocrImage) r = await deps.ocrImage(file, { words: true });
       let words = r?.ok ? r.data.words || [] : [];
       if (k > 1 || ox || oy) words = words.map((w) => ({ ...w, x: Math.round(ox + w.x / k), y: Math.round(oy + w.y / k), w: Math.max(1, Math.round(w.w / k)), h: Math.max(1, Math.round(w.h / k)) }));
-      if (key && words.length) cache.set(key, words);
+      if (key && words.length) cache.set(key, { at: Date.now(), words: words });
       return words;
     } catch { return []; } finally { rm(dir, { recursive: true, force: true }).catch(() => {}); }
   }

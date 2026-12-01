@@ -115,7 +115,8 @@ export class VoiceOut {
     if (!this.enabled || !this.available) return false;
     const line = speakableText(text, this.lexicon());
     if (!line) return false;
-    if (!this.reply) this.reply = { mode: this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false };
+    // one voice for a whole turn of the mind (its parts come with pauses for tools in between): the turn's choice is kept
+    if (!this.reply) this.reply = this.turn || { mode: this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false };
     if (this.reply.mode === 'none') return false;
     if (this.reply.mode === 'local') { this.addLocal(line); return true; }
     if (this.reply.failed) return true; // this reply stays in the bubble now (never a second voice)
@@ -238,6 +239,11 @@ export class VoiceOut {
     };
     this.levelLoop = requestAnimationFrame(step);
   }
+
+  /** The mind starts answering: every part of this answer is said by the same voice. */
+  beginTurn() { this.turn = { mode: this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false }; }
+  /** The answer is complete: the next one chooses again. */
+  endTurn() { this.turn = null; }
 
   maybeFinish() {
     if (this.pumping || this.lines.length || this.sources.size || this.audio) return;

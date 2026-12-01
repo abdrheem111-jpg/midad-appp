@@ -563,6 +563,7 @@ function rememberCommand(text) {
 }
 let haltedUi = false;
 function setHalted(on) {
+  if (on) lessonBoard?.setMoving?.(false); // the stop always gives the mouse back (move mode too)
   haltedUi = on;
   safety.halt(on);
   setStatus(on ? 'halted' : 'idle');
@@ -1228,7 +1229,8 @@ function hear(text, opts = {}) {
   }
   // the lesson board: «قسم الشاشه نصين»، «حرك الخطوات يمين»، «كبر الجواب»، «وضع التحريك»، «استخدم جواب سؤال ١»
   const bw = parseBoard(nt);
-  if (bw && lessonBoard?.voice(bw)) { bridge.note?.(`heard «${t}» → board ${bw.op}${bw.target ? ` ${bw.target}` : ''}`); return; }
+  // (with a quiz open, «اظهر الجواب» / «خبي الجواب» are the quiz's)
+  if (bw && !(quizBoard.open && (bw.op === 'show' || bw.op === 'hide')) && lessonBoard?.voice(bw)) { bridge.note?.(`heard «${t}» → board ${bw.op}${bw.target ? ` ${bw.target}` : ''}`); return; }
   // the question board: «شل السؤال» / «اكتبه نظيف» / «سكر السبورة»
   if (/^(يا خلفون )?(شل|خذ|حط|طلع|انقل|كبر) (هذا |لي )?(ال)?سوال( (على|الى|في|لل)? ?(السبوره|سبوره|الصفحه|صفحه بيضا|صفحه بيضاء|البيضا))?$|^سبوره (ال)?سوال$|^(افتح )?سبوره الاسيله$/.test(nt)) { pickQuestion(); return; }
   if (questionBoard.open && /^(اكتبه|اكتبها|اكتب السوال) (نظيف|واضح|بخط واضح)$/.test(nt)) { if (questionBoard.image) questionBoard.d.retype(questionBoard.image); return; }

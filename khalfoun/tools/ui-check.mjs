@@ -1615,6 +1615,22 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
   const over = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
   const inView = (r) => r.x >= -1 && r.y >= -1 && r.x + r.w <= BW + 1 && r.y + r.h <= BH + 1;
 
+  await check(`B ${BW}×${BH}: the board lets go of words that are not its own (fullscreen, the quiz's answer), and the stop ends move mode`, async () => {
+    await H('شاشة كاملة', 300); // no lesson on the board: the video player's fullscreen, not a board layout
+    assert(await K(() => window.__khalfoun.board.state.layout) !== 'full', 'the board took «شاشة كاملة» with nothing on it');
+    await K(() => window.__khalfoun.bridge._emit({ type: 'inbox-act', id: 'qb1', action: 'show', kind: 'quiz', data: { title: 'تجربة', questions: [{ q: 'حل ٢س = ٨', choices: ['٢', '٤'], answer: 1 }] } }));
+    await bpage.waitForTimeout(300);
+    await H('اظهر الجواب', 300);
+    assert(await bpage.locator('.qb-choice.right').count() === 1, 'the quiz did not show its answer (the board took «اظهر الجواب»)');
+    await bpage.keyboard.press('Escape');
+    await H('وضع التحريك', 200);
+    assert(await K(() => window.__khalfoun.board.moving), 'move mode not on');
+    await K(() => window.__khalfoun.bridge._emit({ type: 'emergency', on: true }));
+    assert(!(await K(() => window.__khalfoun.board.moving)), 'the emergency stop left move mode on');
+    await K(() => window.__khalfoun.bridge._emit({ type: 'emergency', on: false }));
+    await H('رجع الشاشة عادي', 200);
+  });
+
   await check(`B ${BW}×${BH}: three columns (question | steps | answer), step by step with the new part, nothing overlaps`, async () => {
     await K(() => {
       window.__khalfoun.bridge.math.solve = async (task, expr) => (/3/.test(expr.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))) && /11/.test(expr.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
@@ -1669,7 +1685,8 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
     await H('استخدم جواب سؤال ١', 900);
     assert(/سؤال ١/.test(await bpage.locator('.board-recall').first().textContent()), 'recalled answer not shown');
     await H('عوّض الناتج في السؤال الثاني', 900);
-    const sub = await bpage.locator('.board-recall').last().textContent();
+    // typeset maths: its brackets are drawn, so read what it says (its aria-label) with the words around it
+    const sub = await bpage.locator('.board-recall').last().evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('svg[aria-label]').forEach((v) => v.replaceWith(v.getAttribute('aria-label'))); return c.textContent; });
     assert(/٣\(٤\) \+ ٢/.test(sub), `not substituted: ${sub}`);
     const q = await rectOf('.qboard.in-board');
     for (const c of await bpage.locator('.board-recall').all()) { const b = await c.boundingBox(); assert(b.x >= q.x - 2 && b.x + b.width <= q.x + q.w + 2, 'recalled answer outside the question'); }
