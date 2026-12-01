@@ -783,3 +783,8 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .board-bar button.sel { background: #1D70B8; color: #fff; }
 .board-bar button.done { background: var(--accent); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .rail-chip.fresh, .board-answer { animation: none; } }
+
+/* «صوتي»: his own voice */
+.myvoice { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: rgba(42, 26, 16, 0.05); display: grid; gap: 6px; }
+.myvoice[hidden] { display: none; }
+.myvoice-text { font-size: 17px; line-height: 1.9; padding: 10px 12px; border-radius: 10px; background: #fffaf0; border: 1px dashed rgba(42, 26, 16, 0.3); }

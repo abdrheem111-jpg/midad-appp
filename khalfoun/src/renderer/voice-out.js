@@ -116,7 +116,7 @@ export class VoiceOut {
     const line = speakableText(text, this.lexicon());
     if (!line) return false;
     // one voice for a whole turn of the mind (its parts come with pauses for tools in between): the turn's choice is kept
-    if (!this.reply) this.reply = this.turn || { mode: this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false };
+    if (!this.reply) this.reply = this.turn || this.newReply();
     if (this.reply.mode === 'none') return false;
     if (this.reply.mode === 'local') { this.addLocal(line); return true; }
     if (this.reply.failed) return true; // this reply stays in the bubble now (never a second voice)
@@ -135,7 +135,8 @@ export class VoiceOut {
   }
 
   fetch(item) {
-    if (!item.audio) item.audio = Promise.resolve().then(() => this.remote(item.text)).catch(() => null);
+    const turn = this.reply?.id;
+    if (!item.audio) item.audio = Promise.resolve().then(() => this.remote(item.text, turn)).catch(() => null);
     return item.audio;
   }
 
@@ -165,9 +166,9 @@ export class VoiceOut {
    * reply goes to the Windows voice. The next replies use the Windows voice for a while.
    */
   cloudFailed(token, item, error) {
-    this.cloudFailedAt = this.now();
+    // «use_windows»: his own voice does not have these words yet (and no cloud voice is set): not a failure
+    if (error !== 'use_windows') { this.cloudFailedAt = this.now(); this.onCloudFail?.(error); }
     this.reply.failed = true;
-    this.onCloudFail?.(error);
     const rest = [item.text, ...this.lines.map((l) => l.text)];
     this.lines = [];
     if (!this.reply.played && this.localAvailable) {
@@ -241,7 +242,13 @@ export class VoiceOut {
   }
 
   /** The mind starts answering: every part of this answer is said by the same voice. */
-  beginTurn() { this.turn = { mode: this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false }; }
+  beginTurn() { this.turn = this.newReply(); }
+
+  /** A reply: its voice is chosen once; its number tells main which pieces belong together (his own voice). */
+  newReply() {
+    this.replies = (this.replies || 0) + 1;
+    return { id: this.replies, mode: this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false };
+  }
   /** The answer is complete: the next one chooses again. */
   endTurn() { this.turn = null; }
 

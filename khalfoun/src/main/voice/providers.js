@@ -128,7 +128,9 @@ export const audioKey = (...parts) => createHash('sha256').update(parts.map(Stri
 /**
  * Picks the service for each reply and keeps the voice the teacher chose.
  * @param {{secrets: object, settings: () => object, fetchFn?: typeof fetch, cache?: {get: Function, put: Function},
- *   saveVoice?: (provider: string, voice: string) => void, log?: (...a: any[]) => void, sleep?: Function}} d
+ *   saveVoice?: (provider: string, voice: string) => void, log?: (...a: any[]) => void, sleep?: Function,
+ *   mine?: {lookup: (text: string) => Promise<Uint8Array|null>, want: (text: string, p?: number) => Promise<number>, status: () => object}}} d
+ *   d.mine: the teacher's own voice (my-voice.js), used before the service whenever it has the words
  */
 export function createVoiceRouter(d) {
   const fetchFn = d.fetchFn || fetch;
@@ -166,6 +168,33 @@ export function createVoiceRouter(d) {
       log('voice: gemini speech model', geminiModel || 'none listed');
     } catch (err) { log('voice: gemini models', errorName(err)); }
     return geminiModel;
+  }
+
+  // «صوتي»: on, recorded and with some library; per reply (turn) one voice: a reply that started in
+  // his voice stays in it while the library has the words, a reply that started in the usual voice stays there
+  const mineOn = () => Boolean(d.mine && d.settings().myVoice === true && d.mine.status().recorded);
+  const turns = new Map();
+  function turnVoice(turn, v) {
+    if (turn === undefined || turn === null) return;
+    turns.set(String(turn), v);
+    if (turns.size > 30) turns.delete(turns.keys().next().value);
+  }
+
+  /**
+   * One piece of speech, in his own voice when the library has it (see speak for the service).
+   * @param {string} text prepared for a voice
+   * @param {string|number} [turn] the reply it belongs to (the page's)
+   */
+  async function speakTurn(text, turn) {
+    if (mineOn()) {
+      const was = turn === undefined || turn === null ? undefined : turns.get(String(turn));
+      const audio = was === 'other' ? null : await d.mine.lookup(text).catch(() => null);
+      if (audio) { turnVoice(turn, 'mine'); return { ok: true, audio, format: 'wav', provider: 'mine', voice: 'mine', cached: true }; }
+      d.mine.want(text, 2).catch(() => {}); // made in his voice later: next time it is his
+      turnVoice(turn, was || 'other');
+      if (provider() === 'windows') return { ok: false, error: 'use_windows', provider: 'mine' };
+    }
+    return speak(text);
   }
 
   /**
@@ -237,5 +266,5 @@ export function createVoiceRouter(d) {
     return made;
   }
 
-  return { provider, voiceFor, speak, compare, candidates, prerender, info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0 }) };
+  return { provider, voiceFor, speak, speakTurn, mineOn, compare, candidates, prerender, info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0, mine: mineOn() }) };
 }

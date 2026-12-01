@@ -152,7 +152,7 @@ test('voice router: «auto» keeps the old behaviour; a chosen service without i
   assert.equal(r.provider(), 'windows', 'no Gemini key');
   assert.equal(createVoiceRouter({ secrets: fakeSecrets({ gemini: true }), settings: () => settings }).provider(), 'gemini');
   assert.equal(createVoiceRouter({ secrets: fakeSecrets({ voiceUse: false }), settings: () => ({}) }).provider(), 'windows', 'cloud voice turned off');
-  assert.deepEqual(createVoiceRouter({ secrets: fakeSecrets({ gemini: true }), settings: () => settings }).info(), { provider: 'gemini', max: 4000 });
+  assert.deepEqual(createVoiceRouter({ secrets: fakeSecrets({ gemini: true }), settings: () => settings }).info(), { provider: 'gemini', max: 4000, mine: false });
 });
 
 test('voice router: the voice that works here is kept; the cache answers the same words in the same voice', async () => {

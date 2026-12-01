@@ -225,6 +225,18 @@ function createPreviewBridge() {
       return queue.length ? { ok: true, ms: 150, ...queue.shift() } : { ok: false, error: 'timeout' };
     },
     async speak() { return { ok: false, error: 'not_configured' }; },
+    // «صوتي» in a browser: a pretend engine (the real one runs Python on Windows)
+    myVoice: (() => {
+      const st = { installed: false, recorded: false, library: 0, queued: 0, working: false, making: '', on: false, auto: true, found: false, install: null, error: '', allowed: { run: false, why: 'off' } };
+      return {
+        status: async () => ({ ...(window.__fakeMyVoice || st) }),
+        importFound: async () => ({ ok: false, error: 'missing' }),
+        record: async (wav) => { const ok = wav?.length > 1000; if (ok) st.recorded = true; return { ok, error: ok ? undefined : 'too_short', seconds: 30, status: { ...st } }; },
+        reference: async () => null,
+        build: async () => ({ ok: true, added: 0, status: { ...st } }),
+        install: async () => { st.install = { step: 'packages', done: false }; return { ok: true, status: { ...st } }; },
+      };
+    })(),
     async compose(req) {
       chatCalls.push({ compose: req.kind, topic: req.topic });
       await new Promise((r) => setTimeout(r, 300));

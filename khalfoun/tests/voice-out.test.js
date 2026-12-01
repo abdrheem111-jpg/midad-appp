@@ -226,3 +226,23 @@ test('3.4 review: one voice for a whole turn of the mind — a cloud failure aft
   v.queue('رد جديد.');
   assert.equal(synth.spoken.length, 1, 'a new turn chooses again (the cloud is resting: Windows voice)');
 });
+
+test('his own voice: words not in his library yet go to the Windows voice without making the next replies wait', async () => {
+  const synth = fakeSynth([{ lang: 'ar-SA', name: 'Hoda' }]);
+  const v = new VoiceOut({ synth, Utterance: FakeUtterance, AudioContext: FakeCtx, now: () => 1000 });
+  const turns = [];
+  v.remote = async (line, turn) => { turns.push(turn); return { ok: false, error: 'use_windows' }; };
+  const fails = [];
+  v.onCloudFail = (e) => fails.push(e);
+  v.setEnabled(true);
+  v.queue('جملة جديدة.');
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.equal(synth.spoken.length, 1, 'said by the Windows voice');
+  assert.deepEqual(fails, [], 'not a failure');
+  assert.equal(v.cloudReady, true, 'the next reply asks his voice again');
+  synth.spoken[0].onend?.();
+  v.queue('جملة ثانية.');
+  await tick();
+  assert.equal(turns.length, 2);
+  assert.notEqual(turns[0], turns[1], 'each reply has its own number');
+});

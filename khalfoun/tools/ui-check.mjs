@@ -1027,6 +1027,28 @@ await check('W: words outside a session are only checked for his name', async ()
   assert(!types.includes('open_app'), types.join(','));
 });
 
+await check('صوتي: the settings panel guides him from installing to recording to his library', async () => {
+  await opage.evaluate(() => { window.__fakeMyVoice = null; window.__khalfoun.bridge._emit({ type: 'open-settings' }); });
+  await opage.waitForTimeout(400);
+  assert(await opage.locator('#myvoice-row').isVisible(), 'no «صوتي» panel');
+  assert(/مب مركّب/.test(await opage.locator('#myvoice-status').textContent()), await opage.locator('#myvoice-status').textContent());
+  assert(await opage.locator('#myvoice-install').isVisible(), 'no install button');
+  assert(await opage.locator('#myvoice-on').isDisabled(), 'can be turned on with nothing recorded');
+  await opage.evaluate(() => { window.__fakeMyVoice = { installed: true, recorded: false, found: true, library: 0, queued: 0, on: false, auto: true, allowed: { run: false, why: 'off' } }; });
+  await opage.evaluate(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
+  await opage.waitForTimeout(400);
+  assert(await opage.locator('#myvoice-text').isVisible(), 'the paragraph to read is not shown');
+  assert(await opage.locator('#myvoice-import').isVisible() && await opage.locator('#myvoice-rec').isVisible(), 'no record / import buttons');
+  await opage.evaluate(() => { window.__fakeMyVoice = { installed: true, recorded: true, library: 120, queued: 480, working: true, making: 'صباح النور والسرور شاهر!', on: true, auto: true, allowed: { run: true } }; });
+  await opage.evaluate(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
+  await opage.waitForTimeout(400);
+  const t = await opage.locator('#myvoice-status').textContent();
+  assert(/١٢٠ جملة جاهزة/.test(t) && /٤٨٠ تنتظر/.test(t) && /يجهّز الحين/.test(t), t);
+  assert(await opage.locator('#myvoice-on').isChecked(), 'not shown as on');
+  await opage.locator('#myvoice-row').screenshot({ path: `${outDir}/myvoice-panel.png` });
+  await opage.evaluate(() => { window.__fakeMyVoice = null; document.getElementById('st-close').click(); });
+});
+
 await check('R: the presenter remote: one press teaches Khalfoun its button; typing keys are refused', async () => {
   await opage.evaluate(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
   await opage.waitForTimeout(300);

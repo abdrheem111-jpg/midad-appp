@@ -14,7 +14,7 @@ import { readFile, readdir, mkdtemp, writeFile, mkdir, stat, rm, rename } from '
 import { watch as watchFolder, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join, extname, normalize, relative, sep, basename } from 'node:path';
-import { tmpdir, cpus } from 'node:os';
+import { tmpdir, cpus, setPriority, constants as osConstants } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
@@ -51,6 +51,8 @@ import { createPhoneMic } from './phone-mic.js';
 import { VOICE_IDS } from '../core/speech-text.js';
 import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } from './voice/providers.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
+import { createMyVoice, placeWorker } from './voice/my-voice.js';
+import { TEMPLATES } from '../core/templates/ar-om.js';
 import { prepareForTTS } from '../core/voice-text.js';
 // The voice he chose first, then the others as fallbacks (a region may not offer one).
 import { request as httpsRequest } from 'node:https';
@@ -111,6 +113,7 @@ let win = null;
 let tray = null;
 let settings = { ...DEFAULT_SETTINGS };
 let voice = null; // the speaking-voice router (main/voice/providers.js)
+let myVoice = null; // «صوتي»: his own voice made on this PC (main/voice/my-voice.js)
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
 let watcher = null;
 let chat = null; // ChatClient when a local model is found
@@ -723,6 +726,8 @@ function sanitizeSettingsPatch(patch) {
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
   if ('voiceName' in patch && VOICE_IDS.includes(patch.voiceName)) out.voiceName = patch.voiceName;
   if ('voiceProvider' in patch && VOICE_PROVIDERS.includes(patch.voiceProvider)) out.voiceProvider = patch.voiceProvider;
+  if ('myVoice' in patch) out.myVoice = patch.myVoice === true;
+  if ('myVoiceAuto' in patch) out.myVoiceAuto = patch.myVoiceAuto !== false;
   if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
   if ('voiceStyle' in patch) out.voiceStyle = String(patch.voiceStyle || '').replace(/[\u0000-\u001f<>{}]/g, ' ').trim().slice(0, 300);
   if ('provider' in patch) out.provider = patch.provider === 'apikey' ? 'apikey' : 'subscription';
@@ -812,8 +817,25 @@ function setupIpc(stores, executor) {
   });
   // ----- his speaking voice (main/voice/providers.js): the service and voice the teacher chose
   const voiceCache = new VoiceCache(join(app.getPath('userData'), 'voice-cache'));
+  // «صوتي»: the engine lives in %LOCALAPPDATA% (a few GB, not roamed), his recording and library in the app data
+  const myVoiceEngine = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Khalfoun3', 'voice-clone');
+  myVoice = createMyVoice({
+    dataDir: join(app.getPath('userData'), 'my-voice'), engineDir: myVoiceEngine,
+    workerScript: () => placeWorker(join(ROOT, 'src', 'main', 'voice', 'my_voice_worker.py'), myVoiceEngine),
+    spawnFn: spawn, log: (...a) => diag.write(...a),
+    setPriority: (pid) => setPriority(pid, osConstants.priority.PRIORITY_BELOW_NORMAL),
+    // in the background only when it disturbs nothing: on, on power, the PC idle for two minutes
+    allowed: () => {
+      if (SMOKE || process.platform !== 'win32') return { run: false, why: 'off' };
+      if (settings.myVoice !== true) return { run: false, why: 'off' };
+      if (settings.myVoiceAuto === false) return { run: false, why: 'manual' };
+      if (powerMonitor.isOnBatteryPower?.()) return { run: false, why: 'battery' };
+      if (powerMonitor.getSystemIdleTime() < 120) return { run: false, why: 'busy' };
+      return { run: true };
+    },
+  });
   voice = createVoiceRouter({
-    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache,
+    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice,
     log: (...a) => diag.write(...a),
     saveVoice: (provider, name) => {
       if (provider !== 'azure' || !VOICE_IDS.includes(name)) return;
@@ -822,11 +844,74 @@ function setupIpc(stores, executor) {
       diag.write('voice: kept the voice that works here', name);
     },
   });
-  ipcMain.handle('voice:speak', async (event, text) => {
+  ipcMain.handle('voice:speak', async (event, text, turn) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (voice.provider() === 'windows') return { ok: false, error: 'not_configured' };
-    return voice.speak(String(text || '').slice(0, 6000));
+    if (voice.provider() === 'windows' && !voice.mineOn()) return { ok: false, error: 'not_configured' };
+    return voice.speakTurn(String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined);
   });
+  // ----- «صوتي» in settings
+  const myVoiceFound = join(app.getPath('downloads'), 'Khalfoun-voice', 'my-voice.wav'); // the first test recording
+  let myVoiceInstall = null; // {step, error} while the engine is being installed
+  /** What Khalfoun says without anything filled in at the moment: his library in his voice. */
+  async function myVoiceLibrary() {
+    let mem = {};
+    try { mem = await stores.memory.read(); } catch { mem = {}; }
+    const name = String(mem.name || '').trim();
+    const students = (mem.classroom?.students || []).map((x) => String(x).trim()).filter(Boolean).slice(0, 40);
+    const lines = [...COMMON_PHRASES];
+    for (const t of TEMPLATES) {
+      const holes = (t.t.match(/\{\w+\}/g) || []).filter((h) => h !== '{name}');
+      if ((!name && t.t.includes('{name}')) || holes.some((h) => h !== '{student}')) continue;
+      const filled = t.t.replaceAll('{name}', name);
+      if (holes.length) for (const st of students) lines.push(filled.replaceAll('{student}', st));
+      else lines.push(filled);
+    }
+    return lines.map((l) => prepareForTTS(l)).filter(Boolean);
+  }
+  const myVoiceStatus = () => ({ ...myVoice.status(), on: settings.myVoice === true, auto: settings.myVoiceAuto !== false, found: existsSync(myVoiceFound), install: myVoiceInstall });
+  ipcMain.handle('myvoice:status', (event) => (fromApp(event) ? myVoiceStatus() : null));
+  ipcMain.handle('myvoice:import', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const r = await myVoice.importReference(myVoiceFound);
+    return { ...r, status: myVoiceStatus() };
+  });
+  ipcMain.handle('myvoice:record', async (event, wav) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (!(wav instanceof Uint8Array) || wav.length > 8 * 1024 * 1024) return { ok: false, error: 'bad' };
+    const r = await myVoice.setReference(wav);
+    return { ...r, status: myVoiceStatus() };
+  });
+  ipcMain.handle('myvoice:reference', async (event) => (fromApp(event) ? myVoice.reference() : null));
+  ipcMain.handle('myvoice:build', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const added = await myVoice.want((await myVoiceLibrary()).join('\n'), 1);
+    await myVoice.buildNow();
+    diag.write('my voice: build now', `+${added}`);
+    return { ok: true, added, status: myVoiceStatus() };
+  });
+  ipcMain.handle('myvoice:install', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (process.platform !== 'win32') return { ok: false, error: 'unsupported' };
+    if (myVoiceInstall && !myVoiceInstall.done) return { ok: true, status: myVoiceStatus() };
+    myVoiceInstall = { step: 'start', done: false };
+    const script = await placeWorker(join(ROOT, 'src', 'main', 'voice', 'my-voice-setup.ps1'), myVoiceEngine, 'khalfoun_my_voice_setup.ps1');
+    const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Base', myVoiceEngine], { windowsHide: true });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (t) => {
+      for (const line of String(t).split(/\r?\n/)) {
+        const m = /^(STEP|FAIL|DONE)\s*(\w*)/.exec(line.trim());
+        if (!m) continue;
+        if (m[1] === 'STEP') myVoiceInstall.step = m[2];
+        if (m[1] === 'FAIL') myVoiceInstall = { ...myVoiceInstall, error: m[2], done: true };
+        if (m[1] === 'DONE') myVoiceInstall = { step: 'done', done: true };
+        diag.write('my voice install:', line.trim());
+      }
+    });
+    child.on('exit', (code) => { if (!myVoiceInstall.done) myVoiceInstall = { ...myVoiceInstall, done: true, error: code ? `exit ${code}` : '' }; });
+    return { ok: true, status: myVoiceStatus() };
+  });
+  setInterval(() => { myVoice.tick().catch(() => {}); }, 30000).unref?.();
+  setTimeout(async () => { if (settings.myVoice === true && !SMOKE) await myVoice.want((await myVoiceLibrary()).join('\n'), 1).catch(() => {}); }, 60000).unref?.();
   ipcMain.handle('voice:info', (event) => (fromApp(event) ? voice.info() : null));
   // «جرّب الصوت» in settings: a sample line in the Azure voice he is looking at.
   const SAMPLE = 'هلا والله يا أستاذ! أنا خلفون، وهذا صوتي. ثلاثة زائد أربعة يساوي سبعة.';
@@ -2103,6 +2188,7 @@ if (!app.requestSingleInstanceLock()) {
     handsHost?.stop();
     phoneMic?.stop();
     mind?.close();
+    myVoice?.stop();
     if (watcher) watcher.stop();
     if (reminderScheduler) reminderScheduler.stop();
   });

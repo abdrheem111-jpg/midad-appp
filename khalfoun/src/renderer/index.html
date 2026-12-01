@@ -122,6 +122,20 @@
     </div>
     <div id="voice-lab" class="voice-lab" hidden></div>
     <label class="field" id="voice-style-wrap"><span>أسلوب كلامه (لـ Gemini)</span><textarea id="voice-style" rows="2" maxlength="300" dir="rtl"></textarea></label>
+    <div id="myvoice-row" class="myvoice" hidden>
+      <b>🗣️ صوتي: خلفون يتكلم بصوتك</b>
+      <p id="myvoice-status" class="fine"></p>
+      <p id="myvoice-text" class="myvoice-text" dir="rtl" hidden></p>
+      <div class="setup-controls">
+        <button id="myvoice-install" type="button" class="ghost" hidden>⬇️ ركّب محرك صوتي</button>
+        <button id="myvoice-import" type="button" class="ghost" hidden>📂 استخدم تسجيلي الأول</button>
+        <button id="myvoice-rec" type="button" class="ghost" hidden>🎙️ سجّل صوتي</button>
+        <button id="myvoice-play" type="button" class="ghost" hidden>▶ اسمع تسجيلي</button>
+        <button id="myvoice-build" type="button" class="ghost" hidden>⚙️ جهّز المكتبة الحين</button>
+      </div>
+      <label class="fine"><input type="checkbox" id="myvoice-on"> خلفون يتكلم بصوتي (اللي جاهز في المكتبة)</label>
+      <label class="fine"><input type="checkbox" id="myvoice-auto" checked> جهّز المكتبة لحالها لما يكون الجهاز فاضي وعلى الشاحن</label>
+    </div>
     <div id="pron-row" class="setup-controls" hidden>
       <input id="pron-text" type="text" placeholder="اكتب كلمة أو جملة وخلّه ينطقها" dir="rtl">
       <button id="pron-say" type="button" class="ghost">🗣️ انطق</button>

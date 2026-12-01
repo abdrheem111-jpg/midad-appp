@@ -59,6 +59,7 @@ import { MindClient } from './mind-ui.js';
 import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
 import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js';
 import { VoiceLab } from './voice-lab.js';
+import { MyVoicePanel } from './my-voice-ui.js';
 
 const CHAR_W = 170;
 const CHAR_H = 209;
@@ -2105,11 +2106,11 @@ function radio(name, value) {
 
 /** Uses the cloud voice when the person set up Azure (falls back to Windows' voice). */
 function applyCloud() {
-  voiceOut.remote = cloudInfo.azure && cloudInfo.use?.voice !== false && typeof bridge.speak === 'function' ? (line) => bridge.speak(line) : null;
+  voiceOut.remote = cloudInfo.azure && cloudInfo.use?.voice !== false && typeof bridge.speak === 'function' ? (line, turn) => bridge.speak(line, turn) : null;
   // main decides the voice service (Azure, Gemini, ElevenLabs or none) and how much one request carries
   bridge.voiceInfo?.().then((v) => {
     if (!v) return;
-    voiceOut.remote = v.provider !== 'windows' && typeof bridge.speak === 'function' ? (line) => bridge.speak(line) : null;
+    voiceOut.remote = (v.provider !== 'windows' || v.mine) && typeof bridge.speak === 'function' ? (line, turn) => bridge.speak(line, turn) : null;
     voiceOut.maxChunk = v.max || 1500;
   }).catch(() => {});
   if ((cloudInfo.azure || cloudInfo.gemini) && cloudInfo.use?.hear !== false) voiceAvailable = true;
@@ -2156,6 +2157,7 @@ async function saveCloud(patch) {
 
 function openSettings(focus = null) {
   const d = brain.memory.data;
+  myVoicePanel.show();
   renderCloud();
   renderMind();
   mind?.refresh().then(() => renderMind());
@@ -2246,7 +2248,7 @@ function stepAsideFrom(panel) {
   else if (rightSpot + CHAR_W <= window.innerWidth) motion.walkTo(rightSpot, true);
 }
 
-function closeSettings() { els.settings.hidden = true; }
+function closeSettings() { els.settings.hidden = true; myVoicePanel.hide(); }
 
 // ------------------------------------------------- one-click setup (settings)
 
@@ -2458,6 +2460,8 @@ $('gemini-voice')?.addEventListener('change', () => saveVoiceSettings({ geminiVo
 $('voice-style')?.addEventListener('change', () => saveVoiceSettings({ voiceStyle: $('voice-style').value }));
 const voiceLab = new VoiceLab({ bridge, el: $('voice-lab'), before: () => voiceOut.stop(), onChoose: (patch) => patch && saveVoiceSettings(patch) });
 $('voice-lab-go')?.addEventListener('click', () => voiceLab.open());
+// «صوتي»: his own voice (main/voice/my-voice.js); turning it on changes who speaks
+const myVoicePanel = new MyVoicePanel({ bridge, el: $, say: (t) => showBubble(t, 'calm', true), onChange: () => { voiceOut.stop(); applyCloud(); } });
 $('voice-rate')?.addEventListener('change', async () => {
   const v = Number($('voice-rate').value);
   await bridge.updateSettings?.({ voiceRate: v });
