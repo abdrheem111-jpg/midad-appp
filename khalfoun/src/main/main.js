@@ -648,7 +648,9 @@ async function frontWindowRect() {
   if (!m) return null;
   const d = screen.screenToDipRect(null, { x: +m[1], y: +m[2], width: +m[3], height: +m[4] });
   const b = screen.getPrimaryDisplay().bounds;
-  return { x: d.x - b.x, y: d.y - b.y, w: d.width, h: d.height };
+  // (Windows counts an invisible resize border of about 7 pixels around a window: not part of it)
+  const k = 8;
+  return { x: d.x - b.x + k, y: d.y - b.y + k, w: d.width - 2 * k, h: d.height - 2 * k };
 }
 
 // Khalfoun is kept out of every picture of the screen in one way (settings.captureHide, default 'opacity').
