@@ -1744,13 +1744,15 @@ async function runSmokeTest(stores) {
     await js('window.__khalfoun.brain.memory.set({ kidsMode: false, level: 3 })');
     const wroteSaid = await hear('اكتب في الوورد: السلام عليكم يا طلاب الصف 5');
     let docx = null;
-    for (let i = 0; i < 25 && !docx; i += 1) {
+    const wroteAt = Date.now();
+    // (Office is looked for first; a fresh packaged app on a slow PC can take a while before the Word file)
+    for (let i = 0; i < 75 && !docx; i += 1) {
       await new Promise((r) => setTimeout(r, 200));
       docx = await readFile(join(downloadsDirForSmoke, 'خلفون', 'الفقرة.docx')).catch(() => null);
     }
     let docText = '';
     if (docx) { try { const { default: Zip } = await import('jszip'); docText = await (await Zip.loadAsync(docx)).file('word/document.xml').async('string'); } catch { docText = ''; } }
-    step('«اكتب في الوورد: ...» makes a right-to-left Word file with the words (Arabic digits)', /السلام عليكم يا طلاب الصف ٥/.test(docText) && /<w:bidi\/>/.test(docText), { said: wroteSaid, bytes: docx?.length || 0 });
+    step('«اكتب في الوورد: ...» makes a right-to-left Word file with the words (Arabic digits)', /السلام عليكم يا طلاب الصف ٥/.test(docText) && /<w:bidi\/>/.test(docText), { said: wroteSaid, bytes: docx?.length || 0, ms: Date.now() - wroteAt });
     const pdfRes = await js(`window.khalfoun.runAction({ id: 9001, type: 'office_put', params: { app: 'pdf', plan: { kind: 'worksheet', title: 'ورقة فحص', blocks: [{ type: 'questions', items: [{ q: 'كم ٢ + ٢؟', choices: ['٣', '٤'], answer: '٤', lines: 0 }] }] } } })`);
     const pdfBytes = pdfRes?.data?.file ? await readFile(pdfRes.data.file).catch(() => null) : null;
     step('a worksheet prints to a PDF file', Boolean(pdfBytes && pdfBytes.slice(0, 5).toString() === '%PDF-' && pdfBytes.length > 3000), { res: pdfRes, bytes: pdfBytes?.length || 0 });
