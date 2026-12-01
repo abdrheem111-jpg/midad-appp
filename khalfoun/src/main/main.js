@@ -60,7 +60,7 @@ import { Notebook } from '../core/notebook.js';
 import { OfficeHost } from './office/office-host.js';
 import { createOfficeActions } from './office/index.js';
 import { createHider, CAPTURE_HIDE_MODES } from './capture-hide.js';
-import { cleanPresent, spokenText } from '../core/present.js';
+import { cleanPresent, spokenText, frontLines } from '../core/present.js';
 import { composePrompt, extractJson, cleanPlan, KINDS } from '../core/office-plan.js';
 const KIND_SET = new Set(Object.keys(KINDS));
 import { PARTIAL_DOWNLOAD, downloadKind } from '../core/desktop.js';
@@ -636,6 +636,21 @@ async function activeWindow() {
 }
 let lastOther = null;
 
+/** The window in front of the teacher (under Khalfoun), in the primary display's DIPs, or null. */
+async function frontWindowRect() {
+  if (process.platform !== 'win32') return null;
+  const r = await handsHost.call('win_list', {}, 4000).catch(() => null);
+  if (!r?.ok) return null;
+  // (front-to-back order; Khalfoun is left out by parseWindows, «electron» is him run from the code;
+  // the desktop itself, «Program Manager», is not a window to read)
+  const w = parseWindows(r.data).find((x) => x.state !== 'min' && !/^(electron|ShellExperienceHost|SearchHost|StartMenuExperienceHost|TextInputHost)$/i.test(x.program) && x.title !== 'Program Manager');
+  const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(String(w?.rect || ''));
+  if (!m) return null;
+  const d = screen.screenToDipRect(null, { x: +m[1], y: +m[2], width: +m[3], height: +m[4] });
+  const b = screen.getPrimaryDisplay().bounds;
+  return { x: d.x - b.x, y: d.y - b.y, w: d.width, h: d.height };
+}
+
 // Khalfoun is kept out of every picture of the screen in one way (settings.captureHide, default 'opacity').
 const hideWhile = createHider({ win: () => win, mode: () => settings?.captureHide, log: (...a) => diag.write(...a) });
 
@@ -920,7 +935,8 @@ function setupIpc(stores, executor) {
     if (c.op === 'read') {
       const t = await mind.read().catch(() => null);
       if (!t?.ok) { diag.write('present: read', `failed: ${t?.error}`); return { ok: false, error: t?.error || 'no_screen' }; }
-      const text = spokenText(t);
+      // a whole-screen reading: only what is in the window in front (the slide is already its own window)
+      const text = spokenText(t.source === 'ocr' ? { ...t, lines: frontLines(t.lines, await frontWindowRect().catch(() => null)) } : t);
       // (this PC's own log: the start of what he read, like «شو مكتوب»)
       diag.write('present: read', `${t.source} ${t.lines.length} lines «${text.replace(/\s+/g, ' ').slice(0, 120)}»`);
       return { ok: true, source: t.source, text };

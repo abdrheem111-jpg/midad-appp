@@ -53,6 +53,20 @@ export function cleanPresent(p) {
 }
 
 /**
+ * «اقرا الشاشه» reads the window the teacher is working in, not everything behind it: the lines
+ * whose middle is inside that window (same coordinates as the lines). With no window, or nothing
+ * read inside it, every line stays.
+ * @param {Array<{rect: {x: number, y: number, w: number, h: number}}>} lines
+ * @param {{x: number, y: number, w: number, h: number}|null} win
+ */
+export function frontLines(lines, win) {
+  const all = lines || [];
+  if (!win || !(win.w > 40) || !(win.h > 40)) return all;
+  const inside = all.filter((l) => { const cx = l.rect.x + l.rect.w / 2; const cy = l.rect.y + l.rect.h / 2; return cx >= win.x && cx <= win.x + win.w && cy >= win.y && cy <= win.y + win.h; });
+  return inside.length ? inside : all;
+}
+
+/**
  * What Khalfoun says for «اقرا الشريحه»: the title, then the lines (never the speaker notes).
  * @param {{source?: string, slide?: {title?: string}, lines?: Array<{text: string, title?: boolean}>}} t ScreenText
  */
