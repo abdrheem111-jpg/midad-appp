@@ -14,9 +14,9 @@ test('math layout: the solver\'s lines become trees (SymPy\'s reading: 1/2x is �
   assert.equal(K('2x + 3 = 11'), 'rel(sum(prod(num:2·id:x)+num:3)=num:11)');
   assert.equal(K('x = 11/2'), 'rel(id:x=frac(num:11/num:2))');
   assert.equal(K('1/2x'), 'prod(frac(num:1/num:2)·id:x)', '1/2x is (1/2)·x, as the engine solved it');
-  assert.equal(K('1/(2x)'), 'frac(num:1/(prod(num:2·id:x)))');
+  assert.equal(K('1/(2x)'), 'frac(num:1/prod(num:2·id:x))');
   assert.equal(K('2x/3'), 'frac(prod(num:2·id:x)/num:3)');
-  assert.equal(K('x = (5 ± √13) / 2'), 'rel(id:x=frac((sum(num:5±sqrt(num:13)))/num:2))');
+  assert.equal(K('x = (5 ± √13) / 2'), 'rel(id:x=frac(sum(num:5±sqrt(num:13))/num:2))');
   assert.equal(K('x^(1/2)'), 'pow(id:x^frac(num:1/num:2))', 'the brackets of a power go: the exponent is raised');
   assert.equal(K('|x - 3| = 5'), 'rel(abs(sum(id:x−num:3))=num:5)');
   assert.equal(K('جا(30°)'), 'fn:sin((post(num:30°)))');
@@ -160,4 +160,13 @@ test('every line the real maths engine writes is typeset (no fallback to plain t
     const q = await e.solve('solve', 'x^2-5x+3=0');
     assert.ok(q.steps.some((s) => s.expr.includes('√(13)')), 'the root comes with its brackets');
   } finally { e.close(); }
+});
+
+test('3.4 a stacked fraction drops the brackets around its top and bottom (as the book writes it)', async () => {
+  const { parseDisplay } = await import('../src/core/math-layout.js');
+  const t = parseDisplay('(x^2 - 1)/(x + 1)').tree;
+  const f = t.t === 'frac' ? t : (t.kids || []).find((k) => k.t === 'frac') || t;
+  assert.equal(f.t, 'frac');
+  assert.notEqual(f.num.t, 'group');
+  assert.notEqual(f.den.t, 'group');
 });

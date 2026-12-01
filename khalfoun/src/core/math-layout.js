@@ -176,7 +176,9 @@ export function parseDisplay(src) {
       if (!t) break;
       if (t.k === 'op' && t.v === '/') {
         p += 1;
-        const num = collapse(); const den = factor();
+        // once stacked, the brackets around the top or the bottom are not needed: (س² − ١)/(س + ١) is drawn as the book does
+        const bare = (n) => (n && n.t === 'group' && n.open === '(' ? n.a : n);
+        const num = bare(collapse()); const den = bare(factor());
         const f = num.t === 'neg' ? N('neg', { a: N('frac', { num: num.a, den }) }) : N('frac', { num, den });
         acc = [f]; ops = [];
         continue;
