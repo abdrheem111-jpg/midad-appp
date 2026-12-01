@@ -7,7 +7,7 @@ import {
   createBoard, addObject, setLayout, moveDir, moveTo, resize, setFlag, hitTest, overlaps, zoneFor, serialize,
   inkTransform, shapesBox, findTarget, nudge, LAYOUT_NAMES, KHALFOUN_CORNER, RAIL, snapRect, toPixels,
 } from '../src/core/board-model.js';
-import { ResultsMemory, parseRef, valuesOf, substitute, withLastAnswer, labelOf } from '../src/core/results-memory.js';
+import { ResultsMemory, parseRef, valuesOf, substitute, withLastAnswer, labelOf, mathOf } from '../src/core/results-memory.js';
 import { parseBoard, targetOf } from '../src/core/board-intents.js';
 import { diffSteps, mathTokens, stepLines } from '../src/core/step-diff.js';
 import { mathDeck } from '../src/core/math-deck.js';
@@ -143,6 +143,10 @@ test('answers become values, values go into the next question in brackets (never
   assert.equal(substitute('x^2 - y', { x: '2', y: '3' }), '(2)^2 - (3)');
   assert.equal(substitute('max + x', { x: '1' }), 'max + (1)');
   assert.equal(labelOf(12), 'سؤال ١٢');
+  assert.equal(mathOf('احسب ٣س + ٢'), '٣س + ٢');
+  assert.equal(mathOf('حل المعادلة: ٢س + ٣ = ١١'), '٢س + ٣ = ١١');
+  assert.equal(mathOf('إذا كانت س = ٢ احسب قيمة ٣س + ٥ - ١'), '٣س + ٥ - ١');
+  assert.equal(mathOf('اشرح الدرس'), '');
   assert.equal(parseRef('سوال 1'), 1);
   assert.equal(parseRef('س1'), 1);
   assert.equal(parseRef('س ٢'), 2);

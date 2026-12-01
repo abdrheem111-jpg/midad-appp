@@ -1495,6 +1495,136 @@ await check('K3.2: live camera pick: the screen above Khalfoun, the faces, the p
   assert(Object.values(saved).includes('مُهِيب'), `${word} ${JSON.stringify(saved)}`);
 });
 
+// ------------------------------------------------------------------ the lesson board (layouts, moving, chained questions)
+for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
+  const bpage = await browser.newPage({ viewport: { width: BW, height: BH } });
+  bpage.on('pageerror', (e) => problems.push(`board ${BW} page error: ${e.message}`));
+  bpage.on('console', (m) => { if (m.type() === 'error') problems.push(`board ${BW} console: ${m.text()}`); });
+  await bpage.goto(base);
+  await bpage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'شاهر', humor: 1 }));
+  });
+  await bpage.reload();
+  await bpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  const K = (f, arg) => bpage.evaluate(f, arg);
+  const H = async (t, wait = 400) => { await K((s) => window.__khalfoun.hear(s), t); await bpage.waitForTimeout(wait); };
+  const rectOf = (sel) => K((q) => { const e = document.querySelector(q); if (!e || e.hidden || getComputedStyle(e).visibility === 'hidden') return null; const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; }, sel);
+  const over = (a, b) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+  const inView = (r) => r.x >= -1 && r.y >= -1 && r.x + r.w <= BW + 1 && r.y + r.h <= BH + 1;
+
+  await check(`B ${BW}×${BH}: three columns (question | steps | answer), step by step with the new part, nothing overlaps`, async () => {
+    await K(() => {
+      window.__khalfoun.bridge.math.solve = async (task, expr) => (/3/.test(expr.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))) && /11/.test(expr.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        ? { ok: true, task: 'solve', answer: 'x = 4', steps: [{ expr: '2x + 3 = 11', why: 'المسألة' }, { expr: '2x = 8', why: 'نطرح 3 من الطرفين' }, { expr: 'x = 4', why: 'الحل' }] }
+        : { ok: true, task: 'evaluate', answer: '14', steps: [{ expr: '3(4) + 2', why: 'المسألة' }, { expr: '12 + 2', why: 'نضرب' }, { expr: '14', why: 'الحل' }] });
+    });
+    await H('ثلاث أعمدة');
+    assert(await K(() => window.__khalfoun.board.state.layout) === 'three', 'layout not chosen');
+    await K(() => window.__khalfoun.questionBoard.show({ text: 'حل المعادلة: ٢س + ٣ = ١١' }));
+    assert(/سؤال ١/.test(await bpage.locator('.qboard-title').textContent()), 'question not numbered');
+    await H('حل ٢س + ٣ = ١١', 600);
+    assert(await K(() => window.__khalfoun.stepsDeck.state().step) === 1, 'steps not started');
+    await H('كمل', 500);
+    // step 2: its line is lit and the new part is told
+    assert(/٨/.test(await bpage.locator('.board-diff').textContent()), 'no «new part» tag');
+    assert(await K(() => window.__khalfoun.ink.items.some((it) => it.transient && it.group === 'steps')), 'no highlight');
+    assert(!(await rectOf('.board-answer')), 'answer before the last step');
+    await H('كمل', 3200); // the last step, and Khalfoun walks to his corner
+    const r = { q: await rectOf('.qboard.in-board'), steps: await rectOf('.board-plate'), ans: await rectOf('.board-answer'), rail: await rectOf('.results-rail'), stage: await rectOf('#stage') };
+    for (const [k, v] of Object.entries(r)) assert(v && inView(v), `${k} missing or off screen: ${JSON.stringify(v)}`);
+    const names = ['q', 'steps', 'ans', 'rail'];
+    for (let i = 0; i < names.length; i += 1) {
+      assert(!over(r[names[i]], r.stage), `${names[i]} covers Khalfoun ${JSON.stringify([r[names[i]], r.stage])}`);
+      for (let j = i + 1; j < names.length; j += 1) assert(!over(r[names[i]], r[names[j]]), `${names[i]} overlaps ${names[j]}`);
+    }
+    assert(r.q.x > r.steps.x && r.steps.x > r.ans.x, 'question should be on the right, then steps, then the answer');
+    const fonts = await K(() => ({ ans: parseFloat(getComputedStyle(document.querySelector('.board-answer b')).fontSize), q: parseFloat(getComputedStyle(document.querySelector('.qboard-text')).fontSize), chip: parseFloat(getComputedStyle(document.querySelector('.rail-chip span')).fontSize) }));
+    assert(fonts.ans >= 26 && fonts.q >= 26 && fonts.chip >= 26, `text too small for the back of the class ${JSON.stringify(fonts)}`);
+    // every step line sits inside the steps column
+    const lines = await K(() => window.__khalfoun.stepsDeck.steps.map((s) => s.shapes.find((x) => x.type === 'text')));
+    for (const l of lines) assert(l.x > r.steps.x && l.x < r.steps.x + r.steps.w && l.y > r.steps.y && l.y < r.steps.y + r.steps.h, `step outside its column ${JSON.stringify(l)}`);
+    assert(/٤/.test(await bpage.locator('.board-answer').textContent()), 'answer box empty');
+    await bpage.screenshot({ path: `${outDir}/b1-three-${BW}.png` });
+    // «ارجع خطوة»: the answer box goes, the step before is lit again
+    await H('ارجع خطوة', 300);
+    assert(!(await rectOf('.board-answer')), 'answer stayed after going back');
+    await H('كمل', 300);
+  });
+
+  await check(`B ${BW}×${BH}: voice moves things, a solved answer flies into the next question`, async () => {
+    const before = await rectOf('.board-plate');
+    await H('حرك الخطوات يمين', 300);
+    const after = await rectOf('.board-plate');
+    assert(after.x > before.x + 50, `steps did not move right ${JSON.stringify([before, after])}`);
+    assert((await rectOf('.qboard.in-board')).x < after.x, 'the question did not swap with the steps');
+    await H('كبر الجواب', 300);
+    await H('قسم الشاشة ثلاث أعمدة', 300); // back to the layout
+    // the next question builds on the first
+    await K(() => window.__khalfoun.questionBoard.show({ text: 'احسب ٣س + ٢' }));
+    assert(/سؤال ٢/.test(await bpage.locator('.qboard-title').textContent()), 'next question not «سؤال ٢»');
+    await H('استخدم جواب سؤال ١', 900);
+    assert(/سؤال ١/.test(await bpage.locator('.board-recall').first().textContent()), 'recalled answer not shown');
+    await H('عوّض الناتج في السؤال الثاني', 900);
+    const sub = await bpage.locator('.board-recall').last().textContent();
+    assert(/٣\(٤\) \+ ٢/.test(sub), `not substituted: ${sub}`);
+    const q = await rectOf('.qboard.in-board');
+    for (const c of await bpage.locator('.board-recall').all()) { const b = await c.boundingBox(); assert(b.x >= q.x - 2 && b.x + b.width <= q.x + q.w + 2, 'recalled answer outside the question'); }
+    assert(/استُخدم في سؤال ٢/.test(await K(() => window.__khalfoun.board.results.forClaude())), 'Claude not told about the connection');
+    await bpage.screenshot({ path: `${outDir}/b2-chain-${BW}.png` });
+    // «وين وقفنا» gets the last answer (once the lesson is closed it is told; the class record keeps it now)
+    assert(await K(() => window.__khalfoun.board.results.lastFor('').label) === 'سؤال ١', 'answer not kept for the class');
+  });
+
+  await check(`B ${BW}×${BH}: move mode: drag with the mouse, arrows, Esc, and it turns itself off`, async () => {
+    await H('وضع التحريك', 200);
+    assert(await K(() => window.__khalfoun.board.moving), 'move mode not on');
+    assert(await bpage.locator('.board-frame').count() >= 3, 'no frames');
+    await bpage.screenshot({ path: `${outDir}/b3-move-${BW}.png` });
+    const fr = bpage.locator('.board-frame[data-kind="answer"]');
+    const b = await fr.boundingBox();
+    const x0 = await K(() => window.__khalfoun.board.state.objects.find((o) => o.kind === 'answer').rect.x);
+    await bpage.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await bpage.mouse.down();
+    await bpage.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2 + 160, { steps: 6 });
+    await bpage.mouse.up();
+    const x1 = await K(() => window.__khalfoun.board.state.objects.find((o) => o.kind === 'answer').rect.x);
+    assert(x1 > x0 + 0.03, `drag did not move it ${x0} → ${x1}`);
+    const ans = await rectOf('.board-answer');
+    assert(Math.abs(ans.x - x1 * BW) < 3, 'answer box did not follow');
+    await bpage.keyboard.press('ArrowLeft');
+    assert(await K(() => window.__khalfoun.board.state.objects.find((o) => o.kind === 'answer').rect.x) < x1, 'arrow key did nothing');
+    await bpage.keyboard.press('Escape');
+    assert(!(await K(() => window.__khalfoun.board.moving)), 'Esc did not end move mode');
+    assert(await K(() => window.__khalfoun.questionBoard.open), 'Esc closed the question board too');
+    assert(await bpage.locator('.board-frames').isHidden(), 'frames stayed');
+    await K(() => { window.__khalfoun.board.idleMs = 300; window.__khalfoun.board.setMoving(true); });
+    await bpage.waitForTimeout(700);
+    assert(!(await K(() => window.__khalfoun.board.moving)), 'move mode did not turn itself off');
+    await K(() => { window.__khalfoun.board.idleMs = 20000; });
+  });
+
+  await check(`B ${BW}×${BH}: the board comes back after a crash (layout, places, results, question)`, async () => {
+    await bpage.waitForTimeout(3400);
+    const saved = await K(() => window.__lessonSaved);
+    assert(saved?.board?.model?.layout === 'three' && saved.board.results.items.length === 1 && saved.qboard?.text, JSON.stringify(saved?.board).slice(0, 200));
+    await bpage.reload();
+    await bpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+    await bpage.waitForTimeout(800);
+    const st = await K(() => ({ layout: window.__khalfoun.board.state.layout, n: window.__khalfoun.board.results.items.length, q: window.__khalfoun.questionBoard.open, card: Boolean(document.querySelector('.qboard.in-board')), recalls: document.querySelectorAll('.board-recall').length, rail: !document.querySelector('.results-rail').hidden }));
+    assert(st.layout === 'three' && st.n === 1 && st.q && st.card && st.recalls === 2 && st.rail, JSON.stringify(st));
+    assert(await rectOf('.board-answer'), 'answer box not back');
+    await bpage.waitForTimeout(3000); // Khalfoun goes back to his corner
+    const card = await rectOf('.qboard.in-board'); const me = await rectOf('#stage');
+    assert(!over(card, me), `Khalfoun under the question card ${JSON.stringify([card, me])}`);
+    await bpage.screenshot({ path: `${outDir}/b4-restored-${BW}.png` });
+    // «امسح الشاشة» clears the board's ink things; «رجع الشاشة عادي» gives the full white page back
+    await H('رجع الشاشة عادي', 300);
+    assert(!(await K(() => Boolean(document.querySelector('.qboard.in-board')))), 'question still a card in the free layout');
+  });
+  await bpage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

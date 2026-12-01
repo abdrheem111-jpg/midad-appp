@@ -731,7 +731,7 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 
 /* ---------------------------------------------------------------- the lesson board (renderer/board.js) */
 /* layers: plate 2 (under the ink, with the question card) · answer/rail/recall/tag 4 · move-mode frames 40 */
-.board-plate { position: fixed; z-index: 2; background: rgba(255, 253, 247, .94); border: 2px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); pointer-events: none; }
+.board-plate { position: fixed; z-index: 2; background: var(--paper); border: 2px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); pointer-events: none; }
 .board-answer { position: fixed; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; direction: rtl; background: #fff8e1; border: 4px solid var(--gold); border-radius: 20px; box-shadow: var(--shadow); pointer-events: none; animation: cp-in .35s ease; overflow: hidden; }
 .board-answer small { font: 700 max(22px, 2.6vh) Tajawal, Tahoma, sans-serif; color: var(--ink-soft); }
 .board-answer b { font: 800 max(40px, 5.2vh) Tajawal, Tahoma, sans-serif; color: var(--ink); text-align: center; padding: 0 10px; overflow-wrap: anywhere; }
@@ -744,7 +744,7 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 @keyframes rail-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: none; } }
 .board-recall { position: fixed; z-index: 4; display: flex; align-items: center; gap: 10px; direction: rtl; background: #e8f4ff; border: 3px dashed #1D70B8; border-radius: 16px; padding: 4px 14px; box-shadow: 0 6px 18px rgba(29, 112, 184, .25); pointer-events: none; overflow: hidden; }
 .board-recall i { font-style: normal; font-size: max(26px, 3.4vh); color: #1D70B8; }
-.board-recall span { font: 800 max(26px, 3.4vh) Tajawal, Tahoma, sans-serif; color: #12324f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-recall span { font: 800 max(26px, 3.4vh) Tajawal, Tahoma, sans-serif; line-height: 1.15; color: #12324f; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .board-diff { position: fixed; z-index: 4; transform: translate(-50%, -100%); direction: rtl; background: #fff; border: 3px solid #E8871E; color: var(--ink); border-radius: 999px; padding: 4px 16px; font: 700 max(22px, 2.8vh) Tajawal, Tahoma, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, .15); pointer-events: none; white-space: nowrap; }
 .board-diff b { color: #C05A00; font-size: max(28px, 3.4vh); }
 /* the question board as a card in its zone (instead of the whole white page) */
@@ -769,7 +769,7 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .board-resize { position: absolute; bottom: -10px; left: -10px; width: 34px; height: 34px; border-radius: 50%; background: #E8871E; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); cursor: nesw-resize; }
 .board-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 6px; direction: rtl; background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; padding: 6px 10px; box-shadow: var(--shadow); font-family: Tajawal, Tahoma, sans-serif; }
 .board-bar b { padding: 0 8px; font-size: 17px; }
-.board-bar button { border: none; border-radius: 999px; padding: 6px 12px; background: #eef3f8; font: 600 15px Tajawal, Tahoma, sans-serif; cursor: pointer; }
+.board-bar button { white-space: nowrap; border: none; border-radius: 999px; padding: 6px 12px; background: #eef3f8; font: 600 15px Tajawal, Tahoma, sans-serif; cursor: pointer; }
 .board-bar button.sel { background: #1D70B8; color: #fff; }
 .board-bar button.done { background: var(--accent); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .rail-chip.fresh, .board-answer { animation: none; } }

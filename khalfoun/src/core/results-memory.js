@@ -58,6 +58,20 @@ export function substitute(expr, values) {
   return s;
 }
 
+/**
+ * The maths in a question's words: «احسب ٣س + ٢» → «٣س + ٢»; «حل المعادلة: ٢س + ٣ = ١١» → «٢س + ٣ = ١١»
+ * (the longest run of maths words; a lone س/ص/ع counts, the س inside «احسب» does not).
+ */
+export function mathOf(text) {
+  let best = []; let run = [];
+  for (const w of String(text || '').split(/\s+/)) {
+    const ok = /^[0-9٠-٩xyzسصع+\-−×÷*/^=().²³√,،:]+$/u.test(w) && (/[0-9٠-٩+\-−×÷*/^=√]/.test(w) || /^[xyzسصع]$/.test(w));
+    if (ok) run.push(w.replace(/^[:,،]+|[:,،]+$/g, '')); else { if (run.length > best.length) best = run; run = []; }
+  }
+  if (run.length > best.length) best = run;
+  return best.join(' ').trim();
+}
+
 export class ResultsMemory {
   /**
    * @param {{lesson?: {key: string, at: number, items: object[]}, byClass?: Object<string, object[]>}} data
@@ -103,8 +117,8 @@ export class ResultsMemory {
     this.lesson.items.sort((a, b) => a.n - b.n);
     if (this.lesson.items.length > PER_LESSON) this.lesson.items.splice(0, this.lesson.items.length - PER_LESSON);
     this.pending = 0;
-    const cls = classOf(period);
-    if (cls) {
+    const cls = classOf(period) || '_'; // no timetable: one record for «the class»
+    {
       const list = (this.byClass[cls] || []).concat({ label: item.label, expr: item.expr, answer, at: item.at });
       this.byClass[cls] = list.slice(-PER_CLASS);
     }
@@ -132,8 +146,7 @@ export class ResultsMemory {
 
   /** The last answer kept for a class (for «وين وقفنا؟»). */
   lastFor(period = '') {
-    const cls = classOf(period);
-    return (cls && this.byClass[cls]?.at(-1)) || null;
+    return this.byClass[classOf(period) || '_']?.at(-1) || null;
   }
 
   /** A short line for Claude with every request. */

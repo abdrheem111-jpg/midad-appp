@@ -10,7 +10,7 @@ import {
   createBoard, addObject, removeObject, setLayout, moveDir, moveTo, nudge, resize, setFlag, findTarget, getObject,
   serialize, inkTransform, shapesBox, inkItemsBox, toPixels, zoneFor, KIND_NAMES, LAYOUT_NAMES, LAYOUT_LABELS,
 } from '../core/board-model.js';
-import { ResultsMemory, substitute } from '../core/results-memory.js';
+import { ResultsMemory, substitute, mathOf } from '../core/results-memory.js';
 import { classOf } from '../core/lesson-memory.js';
 import { diffSteps, stepLines } from '../core/step-diff.js';
 import { mathWidth } from './ink.js';
@@ -154,9 +154,10 @@ export class LessonBoard {
         else this.addDrawing(old, { keep: true });
       }
       this.deck = deck.steps;
-      const meta = this.nextMeta || {};
+      const restoring = this.keepHome && !this.nextMeta;
+      const meta = this.nextMeta || (restoring ? this.meta || {} : {});
       this.nextMeta = null;
-      this.answer = null;
+      if (!restoring) this.answer = null;
       const kept = getObject(this.state, 'steps');
       let home;
       if (this.keepHome && kept?.home) home = kept.home;
@@ -331,7 +332,7 @@ export class LessonBoard {
     let target = null; let targetLabel = '';
     if (typeof o.into === 'number' && o.into !== item.n) { const t = this.results.get(o.into); if (t) { target = t.expr; targetLabel = t.label; } }
     if (!target && o.expr) { target = String(o.expr); targetLabel = current ? `سؤال ${current.toLocaleString('ar-EG')}` : ''; }
-    if (!target && qb?.open && qb.text) { target = qb.text.split('\n')[0]; targetLabel = qb.title || ''; }
+    if (!target && qb?.open && qb.text) { target = mathOf(qb.text) || null; targetLabel = qb.title || ''; }
     if (!targetLabel && typeof o.into === 'number') targetLabel = `سؤال ${o.into.toLocaleString('ar-EG')}`;
     if (!targetLabel && current) targetLabel = `سؤال ${current.toLocaleString('ar-EG')}`;
     let text = `من ${item.label}: ${this.write(item.answer)}`;
@@ -349,7 +350,7 @@ export class LessonBoard {
     if (!host && so?.rect) host = so.rect;
     if (!host) host = { x: 0.3, y: 0.35, w: 0.4, h: 0.3 };
     const n = [...this.recalls.keys()].length;
-    const h = 0.085;
+    const h = 0.11; // room for two lines
     const rect = { x: host.x + host.w * 0.04, y: Math.min(0.9 - h, host.y + host.h + 0.012 + n * (h + 0.01)), w: Math.max(0.2, host.w * 0.92), h };
     if (qo?.rect && host === qo.rect) rect.y = Math.min(host.y + host.h - h - 0.02 - n * (h + 0.01), 0.9 - h);
     const id = `r${item.n}-${Date.now() % 100000}`;
@@ -611,6 +612,7 @@ export class LessonBoard {
     // objects whose panel is not back are dropped when the panels report (graph, question)
     this.state.objects = this.state.objects.filter((o) => o.kind !== 'question' && o.kind !== 'graph' ? true : o.moved || o.pinned);
     this.rail.textContent = '';
+    if (this.state.layout !== 'free') this.d.toCorner?.(true);
     this.apply();
     return true;
   }

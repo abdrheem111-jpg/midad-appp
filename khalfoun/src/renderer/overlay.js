@@ -650,10 +650,17 @@ lessonBoard = new LessonBoard(document.body, {
   memory: { get data() { return brain?.memory?.data || {}; }, set: (patch) => brain?.memory?.set(patch) },
   point: () => { try { animator.play('point'); } catch { /* no move */ } },
   toCorner: (on) => {
-    clearTimeout(lessonBoard?.cornerTimer);
+    clearInterval(lessonBoard?.cornerTimer);
     if (!on) { motion.free(); return; }
-    motion.free(); motion.toEdge(-1);
-    lessonBoard.cornerTimer = setTimeout(() => motion.stay(), 2600);
+    // he may be hopping or busy when the layout is chosen: try again until he is there (≤ 8 s)
+    let tries = 0;
+    const go = () => {
+      tries += 1;
+      if (motion.x <= 24 || tries > 16) { clearInterval(lessonBoard.cornerTimer); if (motion.x <= 24) motion.stay(); return; }
+      if (!['walk', 'run', 'hop', 'drag', 'fall'].includes(motion.mode)) { motion.free(); motion.toEdge(-1); }
+    };
+    go();
+    lessonBoard.cornerTimer = setInterval(go, 500);
   },
 });
 function pushPhoneState() {
