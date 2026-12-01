@@ -61,13 +61,15 @@ export class MindClient {
     // The bubble without tashkeel; the voice with it (Claude writes it for a correct reading).
     const shown = stripTashkeel(t);
     this.d.showBubble(shown, this.mood, long || shown.length > 140);
-    if (this.d.voiceOut.enabled && !this.silent) this.speech.push(t);
+    if (this.d.voiceOut.enabled && !this.silent) { this.speech.push(t); this.lastSayAt = Date.now(); }
   }
 
   speakNext() {
     if (!this.speech.length || this.d.recorderActive?.()) return;
-    // Each reply joins what he is saying: read on without a gap (the voice fetches ahead).
-    const next = this.speech.shift();
+    // The pieces of one turn that came close together are said as one (one request, one tune);
+    // a piece that has just come waits a moment for the rest.
+    if (this.busy && Date.now() - (this.lastSayAt || 0) < 250) return;
+    const next = this.speech.splice(0).join('\n');
     if (this.d.voiceOut.queue) this.d.voiceOut.queue(next);
     else if (!this.d.voiceOut.speaking) this.d.voiceOut.speak(next);
     else this.speech.unshift(next);

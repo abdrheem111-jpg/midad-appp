@@ -1,0 +1,241 @@
+// Khalfoun's speaking voice in the cloud, with the teacher's own keys (kept in secrets.js, never
+// sent to the page). One service for a whole reply, one fixed persona, as few requests as
+// possible, and every answer as 24 kHz mono WAV so the page plays them back to back.
+//   azure      — Azure Speech (Arabic neural voices), the voice he had before
+//   gemini     — Google's speech model with the Gemini key he already saved (model found at run time)
+//   elevenlabs — optional: his ElevenLabs key and the voice id he chose
+//   windows    — no cloud: the page uses the Windows voice
+// 'auto' keeps the old behaviour: Azure when it has a key, otherwise Windows.
+
+import { createHash } from 'node:crypto';
+import { speakAzure, AZURE_VOICES } from '../cloud.js';
+import { VOICE_IDS } from '../../core/speech-text.js';
+import { CHUNK_MAX } from '../../core/voice-text.js';
+
+export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'windows'];
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const ELEVEN_BASE = 'https://api.elevenlabs.io/v1';
+
+/** Google's built-in voices offered to the teacher (the first is the default). */
+export const GEMINI_VOICES = [
+  { id: 'Achird', label: 'ودود ★' }, { id: 'Charon', label: 'واضح' }, { id: 'Iapetus', label: 'صافي' },
+  { id: 'Umbriel', label: 'هادي' }, { id: 'Puck', label: 'مرح' }, { id: 'Orus', label: 'ثابت' },
+];
+export const GEMINI_VOICE_IDS = GEMINI_VOICES.map((v) => v.id);
+
+/** The one way Khalfoun sounds: said before every Gemini request, the same each time. */
+export const DEFAULT_STYLE = 'اقرأ النص التالي بصوت معلّم عُماني دافئ ومبتسم، بلهجة خليجية خفيفة، بسرعة ثابتة متوسطة، واضح لطلاب الصف، بدون مبالغة';
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function withTimeout(fetchFn, url, init, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try { return await fetchFn(url, { ...init, signal: ctrl.signal }); } finally { clearTimeout(timer); }
+}
+
+function errorName(err) {
+  if (err?.name === 'AbortError') return 'timeout';
+  const m = String(err?.message || err);
+  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|fetch failed|network/i.test(m) ? 'offline' : m.slice(0, 120);
+}
+
+/** Raw 16-bit little-endian mono PCM → a WAV file. */
+export function pcmToWav(pcm, sampleRate = 24000) {
+  const data = pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm);
+  const out = new Uint8Array(44 + data.length);
+  const v = new DataView(out.buffer);
+  const str = (o, s) => { for (let i = 0; i < s.length; i += 1) out[o + i] = s.charCodeAt(i); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + data.length, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, data.length, true);
+  out.set(data, 44);
+  return out;
+}
+
+/**
+ * The best speech model in Google's list for this key: newest version, a full «flash» before a
+ * «lite», a released model before a preview. Never hard-coded: names change often.
+ */
+export function pickGeminiTtsModel(models) {
+  const names = (models || [])
+    .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
+    .map((m) => String(m.name || m).replace(/^models\//, ''))
+    .filter((n) => /^gemini-[\d.]+-.*tts/.test(n));
+  const ver = (n) => Number(/^gemini-(\d+(?:\.\d+)?)/.exec(n)?.[1] || 0);
+  const score = (n) => ver(n) * 100 + (/flash/.test(n) && !/lite/.test(n) ? 20 : /pro/.test(n) ? 5 : 10) + (/preview|exp/.test(n) ? 0 : 3);
+  return names.sort((a, b) => score(b) - score(a))[0] || null;
+}
+
+/**
+ * Gemini speech: the persona line, then the text, as one request. Returns WAV.
+ * @param {{key: string, model: string, voice?: string, style?: string}} cfg
+ */
+export async function speakGemini(cfg, text, { fetchFn = fetch, timeoutMs = 25000, retryMs = [500, 1500], sleep = pause } = {}) {
+  if (!cfg?.key || !cfg.model) return { ok: false, error: 'not_configured' };
+  const line = String(text || '').slice(0, 4000).trim();
+  if (!line) return { ok: false, error: 'empty' };
+  const voice = GEMINI_VOICE_IDS.includes(cfg.voice) ? cfg.voice : GEMINI_VOICE_IDS[0];
+  const body = JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text: `${String(cfg.style || DEFAULT_STYLE).slice(0, 300)}:\n${line}` }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+  });
+  for (let attempt = 0; ; attempt += 1) {
+    let res;
+    try {
+      res = await withTimeout(fetchFn, `${GEMINI_BASE}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+        method: 'POST', headers: { 'x-goog-api-key': cfg.key, 'Content-Type': 'application/json' }, body,
+      }, timeoutMs);
+    } catch (err) { return { ok: false, error: errorName(err) }; }
+    if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
+    if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; }
+    if (res.status === 404) return { ok: false, error: 'no_model' };
+    if (!res.ok) return { ok: false, error: res.status === 429 ? 'quota' : `http_${res.status}` };
+    const data = await res.json().catch(() => null);
+    const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+    if (!part) return { ok: false, error: 'no_audio' };
+    const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || '')?.[1]) || 24000;
+    const raw = Buffer.from(part.inlineData.data, 'base64');
+    const isWav = raw.subarray(0, 4).toString('latin1') === 'RIFF';
+    return { ok: true, audio: isWav ? new Uint8Array(raw) : pcmToWav(new Uint8Array(raw), rate), voice, format: 'wav' };
+  }
+}
+
+/** ElevenLabs speech (his key and voice id). Returns WAV. */
+export async function speakEleven(cfg, text, { fetchFn = fetch, timeoutMs = 20000, retryMs = [500, 1500], sleep = pause, model = 'eleven_multilingual_v2' } = {}) {
+  if (!cfg?.key || !/^[A-Za-z0-9]{10,40}$/.test(cfg.voice || '')) return { ok: false, error: 'not_configured' };
+  const line = String(text || '').slice(0, 2500).trim();
+  if (!line) return { ok: false, error: 'empty' };
+  const body = JSON.stringify({ text: line, model_id: model, voice_settings: { stability: 0.6, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } });
+  for (let attempt = 0; ; attempt += 1) {
+    let res;
+    try {
+      res = await withTimeout(fetchFn, `${ELEVEN_BASE}/text-to-speech/${cfg.voice}?output_format=pcm_24000`, {
+        method: 'POST', headers: { 'xi-api-key': cfg.key, 'Content-Type': 'application/json', Accept: 'audio/pcm' }, body,
+      }, timeoutMs);
+    } catch (err) { return { ok: false, error: errorName(err) }; }
+    if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
+    if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; }
+    if (!res.ok) return { ok: false, error: res.status === 429 ? 'quota' : `http_${res.status}` };
+    return { ok: true, audio: pcmToWav(new Uint8Array(await res.arrayBuffer()), 24000), voice: cfg.voice, format: 'wav' };
+  }
+}
+
+/** The cache key of a piece of audio: everything that changes how it sounds. */
+export const audioKey = (...parts) => createHash('sha256').update(parts.map(String).join('\u0000')).digest('hex').slice(0, 40);
+
+/**
+ * Picks the service for each reply and keeps the voice the teacher chose.
+ * @param {{secrets: object, settings: () => object, fetchFn?: typeof fetch, cache?: {get: Function, put: Function},
+ *   saveVoice?: (provider: string, voice: string) => void, log?: (...a: any[]) => void, sleep?: Function}} d
+ */
+export function createVoiceRouter(d) {
+  const fetchFn = d.fetchFn || fetch;
+  const log = d.log || (() => {});
+  let geminiModel = null;
+
+  const azureOn = () => Boolean(d.secrets.azure);
+  const geminiOn = () => Boolean(d.secrets.data?.gemini);
+  const elevenOn = () => Boolean(d.secrets.eleven);
+  const available = { azure: azureOn, gemini: geminiOn, elevenlabs: elevenOn };
+
+  /** The service used now ('windows' when no cloud voice can be used). */
+  function provider() {
+    if (d.secrets.data?.use?.voice === false) return 'windows';
+    const chosen = PROVIDERS.includes(d.settings().voiceProvider) ? d.settings().voiceProvider : 'auto';
+    if (chosen === 'auto') return azureOn() ? 'azure' : 'windows';
+    if (chosen === 'windows') return 'windows';
+    return available[chosen]() ? chosen : 'windows';
+  }
+
+  function voiceFor(p) {
+    const s = d.settings();
+    if (p === 'azure') return VOICE_IDS.includes(s.voiceName) ? s.voiceName : VOICE_IDS[0];
+    if (p === 'gemini') return GEMINI_VOICE_IDS.includes(s.geminiVoice) ? s.geminiVoice : GEMINI_VOICE_IDS[0];
+    if (p === 'elevenlabs') return d.secrets.eleven?.voice || '';
+    return '';
+  }
+
+  async function findGeminiModel() {
+    if (geminiModel) return geminiModel;
+    try {
+      const res = await withTimeout(fetchFn, `${GEMINI_BASE}/models?pageSize=200`, { headers: { 'x-goog-api-key': d.secrets.geminiKey } }, 8000);
+      if (!res.ok) return null;
+      geminiModel = pickGeminiTtsModel((await res.json())?.models || []);
+      log('voice: gemini speech model', geminiModel || 'none listed');
+    } catch (err) { log('voice: gemini models', errorName(err)); }
+    return geminiModel;
+  }
+
+  /**
+   * One piece of speech.
+   * @param {string} text already prepared for a voice (core/voice-text.js)
+   * @param {{provider?: string, voice?: string}} [want] a fixed service and voice (the voice test)
+   */
+  async function speak(text, want = {}) {
+    const p = want.provider || provider();
+    if (p === 'windows' || !available[p]?.()) return { ok: false, error: 'local' };
+    const voice = want.voice || voiceFor(p);
+    const s = d.settings();
+    const style = String(s.voiceStyle || DEFAULT_STYLE);
+    const rate = s.voiceRate ?? -5;
+    const line = String(text || '').trim();
+    if (!line) return { ok: false, error: 'empty' };
+    const key = audioKey(p, voice, p === 'gemini' ? style : '', p === 'azure' ? rate : '', line);
+    const hit = await d.cache?.get(key).catch?.(() => null);
+    if (hit) return { ok: true, audio: hit, format: 'wav', provider: p, voice, cached: true };
+    let res;
+    if (p === 'azure') {
+      res = await speakAzure(d.secrets.azure, line, { fetchFn, format: 'wav', maxChars: CHUNK_MAX.azure + 100, voices: [...new Set([voice, ...AZURE_VOICES])], rate, sleep: d.sleep });
+      if (res.ok && res.voice !== voice && !want.voice) d.saveVoice?.('azure', res.voice); // the voice that works here is kept for next time
+    } else if (p === 'gemini') {
+      const model = await findGeminiModel();
+      res = model ? await speakGemini({ key: d.secrets.geminiKey, model, voice, style }, line, { fetchFn, sleep: d.sleep }) : { ok: false, error: 'no_model' };
+      if (res.error === 'no_model') geminiModel = null; // looked up again next time
+    } else {
+      res = await speakEleven({ key: d.secrets.eleven.key, voice }, line, { fetchFn, sleep: d.sleep });
+    }
+    if (!res.ok) { log('voice failed', p, res.error); return { ...res, provider: p }; }
+    await d.cache?.put(audioKey(p, res.voice, p === 'gemini' ? style : '', p === 'azure' ? rate : '', line), res.audio).catch?.(() => {});
+    return { ok: true, audio: res.audio, format: 'wav', provider: p, voice: res.voice };
+  }
+
+  /** The candidates for the blind voice test: every service with a key, in its chosen voice. */
+  function candidates() {
+    const out = [];
+    if (azureOn()) {
+      out.push({ provider: 'azure', voice: voiceFor('azure') });
+      if (voiceFor('azure') !== 'ar-OM-AbdullahNeural') out.push({ provider: 'azure', voice: 'ar-OM-AbdullahNeural' });
+    }
+    if (geminiOn()) out.push({ provider: 'gemini', voice: voiceFor('gemini') });
+    if (elevenOn()) out.push({ provider: 'elevenlabs', voice: voiceFor('elevenlabs') });
+    return out.slice(0, 4);
+  }
+
+  /** The same sentence in each candidate voice, in a shuffled order (the teacher chooses by ear). */
+  async function compare(text, { random = Math.random } = {}) {
+    const list = candidates();
+    const results = [];
+    for (const c of list) {
+      const r = await speak(text, c);
+      results.push({ ...c, ok: r.ok, audio: r.ok ? r.audio : null, error: r.ok ? undefined : r.error });
+    }
+    for (let i = results.length - 1; i > 0; i -= 1) { const j = Math.floor(random() * (i + 1)); [results[i], results[j]] = [results[j], results[i]]; }
+    return results.map((r, i) => ({ ...r, label: 'أبجد'[i] || String(i + 1) }));
+  }
+
+  /** Common short phrases made ahead of time, so they play at once and always sound the same. */
+  async function prerender(lines, { gapMs = 400, sleep = pause } = {}) {
+    if (provider() === 'windows') return 0;
+    let made = 0;
+    for (const line of lines) {
+      const r = await speak(line);
+      if (!r.ok) break; // no internet or no credit: try another day
+      if (!r.cached) { made += 1; await sleep(gapMs); }
+    }
+    return made;
+  }
+
+  return { provider, voiceFor, speak, compare, candidates, prerender, info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0 }) };
+}

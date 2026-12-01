@@ -58,46 +58,50 @@ export async function transcribeAzure(cfg, wav, { fetchFn = fetch, timeoutMs = 8
 const escapeXml = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 
 /**
- * The line as SSML text with short, natural pauses: a breath at a comma, a stop between
- * sentences, a slightly longer one at a line break — so a long answer is not read in one rush.
+ * The line as SSML text. A neural voice already breathes at commas and stops between sentences;
+ * extra fixed breaks there made the rhythm mechanical, so only a new paragraph gets a pause.
  * (Escaped first: nothing the line says can become SSML.)
  */
 export function withPauses(line) {
-  // marks first (on the plain text, so «&amp;» is never taken for a «;»), then escape, then the breaks
-  const MARK = { '\u0001': '<break time="450ms"/>', '\u0002': '<break time="300ms"/>', '\u0003': '<break time="140ms"/>' };
-  const marked = String(line).replace(/[\u0001-\u0003]/g, '')
-    .replace(/\s*\n+\s*/g, ' \u0001 ')
-    .replace(/([.!?؟…])\s+(?=[^\s\u0001])/g, '$1 \u0002 ')
-    .replace(/([،,؛;:])\s+(?=[^\s\u0001])/g, '$1 \u0003 ');
-  return escapeXml(marked).replace(/[\u0001-\u0003]/g, (m) => MARK[m]).replace(/\s{2,}/g, ' ').trim();
+  const marked = String(line).replace(/\u0001/g, '').replace(/\s*\n+\s*/g, ' \u0001 ');
+  return escapeXml(marked).replace(/\u0001/g, '<break time="450ms"/>').replace(/\s{2,}/g, ' ').trim();
 }
 
+const AZURE_FORMATS = { mp3: 'audio-24khz-48kbitrate-mono-mp3', wav: 'riff-24khz-16bit-mono-pcm' };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /**
- * Azure text to speech: an Omani voice, a little lively. Returns MP3 bytes.
- * @returns {Promise<{ok: true, audio: Uint8Array, voice: string} | {ok: false, error: string}>}
+ * Azure text to speech. The chosen voice is kept: when Azure is busy (429) the same voice is
+ * asked again after 0.5 s and 1.5 s; only «this voice is not offered here» (400/404) moves to
+ * the next voice, so one reply is never read in two voices.
+ * @returns {Promise<{ok: true, audio: Uint8Array, voice: string, format: string} | {ok: false, error: string}>}
  */
-export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, voices = AZURE_VOICES, rate = -5, pitch = 2 } = {}) {
+export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, voices = AZURE_VOICES, rate = -5, pitch = 2, format = 'mp3', maxChars = 600, retryMs = [500, 1500], sleep = pause } = {}) {
   if (!cfg?.key || !AZURE_REGION_RE.test(cfg.region || '')) return { ok: false, error: 'not_configured' };
-  const line = String(text || '').slice(0, 600).trim();
+  const line = String(text || '').slice(0, maxChars).trim();
   if (!line) return { ok: false, error: 'empty' };
   let last = 'no_voice';
   for (const voice of voices) {
     const lang = voice.slice(0, 5);
-    // A natural pace and only a little higher than the voice's own pitch (a big shift sounds robotic).
     // A calm, clear teacher's pace (a touch slower than the voice's own) and its own natural pitch.
     const r = Math.max(-25, Math.min(15, Math.round(Number(rate) || 0))); const p = Math.max(-10, Math.min(10, Math.round(Number(pitch) || 0)));
     const ssml = `<speak version="1.0" xml:lang="${lang}"><voice name="${voice}"><prosody rate="${r >= 0 ? '+' : ''}${r}%" pitch="${p >= 0 ? '+' : ''}${p}%">${withPauses(line)}</prosody></voice></speak>`;
-    try {
-      const res = await withTimeout(fetchFn, `https://${cfg.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
-        method: 'POST',
-        headers: { 'Ocp-Apim-Subscription-Key': cfg.key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3', 'User-Agent': 'Khalfoun' },
-        body: ssml,
-      }, timeoutMs);
+    for (let attempt = 0; ; attempt += 1) {
+      let res;
+      try {
+        res = await withTimeout(fetchFn, `https://${cfg.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+          method: 'POST',
+          headers: { 'Ocp-Apim-Subscription-Key': cfg.key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': AZURE_FORMATS[format] || AZURE_FORMATS.mp3, 'User-Agent': 'Khalfoun' },
+          body: ssml,
+        }, timeoutMs);
+      } catch (err) {
+        return { ok: false, error: errorName(err) };
+      }
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
-      if (res.ok) return { ok: true, audio: new Uint8Array(await res.arrayBuffer()), voice };
-      last = `http_${res.status}`; // that voice is not offered in this region: try the next
-    } catch (err) {
-      return { ok: false, error: errorName(err) };
+      if (res.ok) return { ok: true, audio: new Uint8Array(await res.arrayBuffer()), voice, format: AZURE_FORMATS[format] ? format : 'mp3' };
+      if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; } // busy: the same voice again
+      if (res.status === 400 || res.status === 404) { last = `http_${res.status}`; break; } // not offered in this region: the next voice
+      return { ok: false, error: res.status === 429 ? 'quota' : `http_${res.status}` };
     }
   }
   return { ok: false, error: last };

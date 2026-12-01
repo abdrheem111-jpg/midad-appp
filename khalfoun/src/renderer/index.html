@@ -115,6 +115,13 @@
       <button id="voice-try" type="button" class="ghost">🔊 جرّب</button>
       <label class="fine">سرعته: <select id="voice-rate"><option value="-14">أبطأ (أوضح)</option><option value="-5">هادئ ★</option><option value="0">عادي</option><option value="6">أسرع</option></select></label>
     </div>
+    <div id="voice-svc-row" class="setup-controls">
+      <label class="fine">خدمة صوته: <select id="voice-provider"><option value="auto">تلقائي (Azure إذا فيه مفتاح)</option><option value="azure">Azure</option><option value="gemini">Gemini (بمفتاح Gemini)</option><option value="elevenlabs">ElevenLabs</option><option value="windows">صوت ويندوز</option></select></label>
+      <label class="fine" id="gemini-voice-wrap">صوت Gemini: <select id="gemini-voice"></select></label>
+      <button id="voice-lab-go" type="button" class="ghost">🎧 اختبار الأصوات</button>
+    </div>
+    <div id="voice-lab" class="voice-lab" hidden></div>
+    <label class="field" id="voice-style-wrap"><span>أسلوب كلامه (لـ Gemini)</span><textarea id="voice-style" rows="2" maxlength="300" dir="rtl"></textarea></label>
     <div id="pron-row" class="setup-controls" hidden>
       <input id="pron-text" type="text" placeholder="اكتب كلمة أو جملة وخلّه ينطقها" dir="rtl">
       <button id="pron-say" type="button" class="ghost">🗣️ انطق</button>
@@ -174,9 +181,11 @@
       <h3 id="cl-title">السرعة والذكاء (السحابة)</h3>
       <p class="fine">بمفاتيحك أنت: Azure يسمع لهجتك ويتكلم بصوت عربي. المفاتيح تنحفظ مشفّرة على جهازك، وما تطلع للصفحة.</p>
       <label class="field"><span>مفتاح Claude API (فقط إذا اخترت «مفتاح API» فوق) <small id="cl-claude-state" class="pill"></small></span><input id="cl-claude" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." dir="ltr"></label>
-      <label class="field" hidden><span>أو مفتاح Gemini (مجاني) <small id="cl-gemini-state" class="pill"></small></span><input id="cl-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.Ab... أو AIza..." dir="ltr"></label>
+      <label class="field"><span>مفتاح Gemini (مجاني: للصوت والسمع) <small id="cl-gemini-state" class="pill"></small></span><input id="cl-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.Ab... أو AIza..." dir="ltr"></label>
       <label class="field"><span>مفتاح Azure Speech <small id="cl-azure-state" class="pill"></small></span><input id="cl-azure" type="password" autocomplete="off" spellcheck="false" placeholder="مفتاح الخدمة (Key 1)" dir="ltr"></label>
       <label class="field"><span>منطقة Azure</span><input id="cl-region" type="text" autocomplete="off" spellcheck="false" placeholder="uaenorth" dir="ltr" maxlength="26"></label>
+      <label class="field"><span>مفتاح ElevenLabs (اختياري، للصوت) <small id="cl-eleven-state" class="pill"></small></span><input id="cl-eleven" type="password" autocomplete="off" spellcheck="false" placeholder="sk_..." dir="ltr"></label>
+      <label class="field"><span>رقم صوت ElevenLabs (Voice ID)</span><input id="cl-eleven-voice" type="password" autocomplete="off" spellcheck="false" placeholder="مثل: 21m00Tcm4TlvDq8ikWAM" dir="ltr" maxlength="40"></label>
       <div class="setup-controls">
         <button id="cl-save" type="button" class="small-btn">احفظ وجرّب</button>
         <button id="cl-test" type="button" class="ghost">جرّب</button>
@@ -185,7 +194,7 @@
       <p id="cl-result" class="fine" role="status" aria-live="polite"></p>
       <label class="check"><input id="cl-use-hear" type="checkbox"> يسمعني بالسحابة (Azure، أو Gemini إذا ما فيه Azure)</label>
       <label class="check" hidden><input id="cl-use-brain" type="checkbox"> يفهم ويرد بالسحابة (Claude أو Gemini)</label>
-      <label class="check"><input id="cl-use-voice" type="checkbox"> صوته من السحابة (Azure)</label>
+      <label class="check"><input id="cl-use-voice" type="checkbox"> صوته من السحابة (الخدمة اللي اخترتها في «خلفون يتكلم»)</label>
       <label class="check"><input id="st-session" type="checkbox"> جلسة صوتية: بعد «يا خلفون» أسمع أوامرك ورا بعض بدون ما تعيد اسمي، لين تقول «خلاص»</label>
     </section>
     <section class="setup class-tools" aria-labelledby="ct-title">
