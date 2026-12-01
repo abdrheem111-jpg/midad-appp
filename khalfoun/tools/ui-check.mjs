@@ -1416,6 +1416,37 @@ await check('K3.1: question board, big signs, marks, the library by voice, «و�
   assert(/ثاني نجمة لك اليوم/.test(said), said);
 });
 
+await check('3.4 screen: presenting by voice (read the slide, arrow on the equation, spotlight), the board picture fills the page', async () => {
+  const K = (f) => opage.evaluate(f);
+  await K(() => { window.__presentAsked = []; });
+  await K(() => window.__khalfoun.hear('اقرأ الشريحة'));
+  await opage.waitForTimeout(400);
+  const b = await opage.locator('#bubble').textContent();
+  assert(/المعادلات/.test(b) && /حل المعادلة/.test(b), `slide not read: ${b.slice(0, 80)}`);
+  await K(() => window.__khalfoun.hear('حط سهم على المعادلة'));
+  await opage.waitForTimeout(300);
+  assert(await opage.locator('.mark-arrow').count() >= 1, 'no arrow');
+  await K(() => window.__khalfoun.hear('سلط الضوء على العنوان'));
+  await opage.waitForTimeout(500);
+  assert(await opage.locator('.mark-spotlight').count() === 1, 'no spotlight');
+  const shadow = await opage.locator('.mark-spotlight').evaluate((e) => getComputedStyle(e).boxShadow);
+  assert(/rgba\(0, 0, 0, 0\.72\)/.test(shadow), `spotlight veil: ${shadow}`);
+  await opage.screenshot({ path: `${outDir}/k34-spotlight.png` });
+  await K(() => window.__khalfoun.hear('ظلل السطر الثاني'));
+  await opage.waitForTimeout(300);
+  const asked = await K(() => window.__presentAsked);
+  assert(asked.length === 4 && asked[0].op === 'read' && asked[1].style === 'arrow' && asked[1].target === 'المعادله' && asked[3].style === 'highlight' && asked[3].target === 'السطر الثاني', JSON.stringify(asked));
+  // a small question picture is shown big; ＋ makes it bigger for real
+  await K(() => window.__khalfoun.questionBoard.show({ image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==' }));
+  await opage.waitForTimeout(200);
+  const w1 = await opage.locator('.qboard-img').evaluate((e) => e.getBoundingClientRect().width);
+  await opage.locator('.qboard-bar button', { hasText: '＋' }).click();
+  const w2 = await opage.locator('.qboard-img').evaluate((e) => e.getBoundingClientRect().width);
+  const vw = await K(() => window.innerWidth);
+  assert(w1 > vw * 0.5 && w2 > w1, `board picture ${w1} → ${w2} of ${vw}`);
+  await K(() => window.__khalfoun.questionBoard.close());
+});
+
 await check('K3.2: live camera pick: the screen above Khalfoun, the faces, the pick, the zoom on the face', async () => {
   const K = (fn, a) => opage.evaluate(fn, a);
   // (the page's CSP refuses waitForFunction's string eval, so poll with evaluate)

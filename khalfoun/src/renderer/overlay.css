@@ -679,6 +679,9 @@ html.preview body {
 .mark-glow { border-radius: 12px; box-shadow: 0 0 0 4px var(--c), 0 0 28px 8px var(--c); animation: mark-glow 1s ease-in-out infinite alternate; }
 @keyframes mark-glow { from { box-shadow: 0 0 0 3px var(--c), 0 0 10px 2px var(--c); } to { box-shadow: 0 0 0 5px var(--c), 0 0 34px 12px var(--c); } }
 .mark-box { border: 5px solid var(--c); border-radius: 10px; animation: sign-pop .35s ease both; }
+/* a live spotlight: only a hole in a dark veil, so a video or the slide under it keeps moving */
+.mark-spotlight { border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.72), 0 0 24px 6px rgba(255,255,255,.35) inset; animation: mark-spot .4s ease both; z-index: 26; }
+@keyframes mark-spot { from { opacity: 0; } to { opacity: 1; } }
 .mark-underline::after { content: ''; position: absolute; left: 0; right: 0; bottom: -8px; height: 12px; border-radius: 8px; background: var(--c); opacity: .75; transform-origin: right; animation: mark-sweep .6s ease both; }
 @keyframes mark-sweep { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .mark-circle svg { position: absolute; inset: -14%; width: 128%; height: 128%; overflow: visible; }

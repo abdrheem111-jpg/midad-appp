@@ -5,6 +5,13 @@ import { execFileSync, spawn } from 'node:child_process';
 import { WindowWatcher } from '../src/main/windows-watcher.js';
 import { createPlatform } from '../src/main/actions/platform.js';
 import { visiblePlatforms } from '../src/renderer/platforms.js';
+import { OfficeHost } from '../src/main/office/office-host.js';
+import { parseOcrOutput } from '../src/main/ocr.js';
+import { numberLines } from '../src/core/screen-text.js';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 if (process.platform !== 'win32') {
   console.log('هذا الفحص لويندوز فقط.');
@@ -91,6 +98,47 @@ await check('typing pastes into the program in front and keeps the clipboard', a
   const r = await platform.typeText('السلام عليكم');
   assert(r.ok, JSON.stringify(r));
   assert(ps('Get-Clipboard -Raw') === 'before-khalfoun', 'clipboard not restored');
+});
+
+// Reading the screen: both OCR engines on one picture with Arabic, English and maths (the
+// Arabic part is skipped, and said so, when Windows has no Arabic OCR — GitHub's runners usually don't).
+await check('screen reading: Arabic + English OCR engines read one picture together (Arabic, English, maths)', async () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = join(tmpdir(), 'khalfoun-wincheck');
+  mkdirSync(dir, { recursive: true });
+  const png = join(dir, 'ocr-check.png');
+  const draw = `
+Add-Type -AssemblyName System.Drawing
+$bmp = New-Object System.Drawing.Bitmap 1400, 520
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.Clear([System.Drawing.Color]::White)
+$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+$f = New-Object System.Drawing.Font('Arial', 40)
+$b = [System.Drawing.Brushes]::Black
+$g.DrawString('Hello Khalfoun lesson one', $f, $b, 40, 30)
+$g.DrawString('2x + 3 = 11', $f, $b, 40, 160)
+$rtl = New-Object System.Drawing.StringFormat([System.Drawing.StringFormatFlags]::DirectionRightToLeft)
+$g.DrawString('${'الدرس الأول: حل المعادلة'}', $f, $b, (New-Object System.Drawing.RectangleF(40, 300, 1320, 140)), $rtl)
+$bmp.Save('${png.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
+`;
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(draw, 'utf16le').toString('base64')], { stdio: 'ignore' });
+  const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands-check.ps1', sta: false, timeoutMs: 60000 });
+  try {
+    const info = await hands.call('ocr_init', {}, 60000);
+    assert(info.ok && Array.isArray(info.data?.langs) && info.data.langs.length, `ocr_init: ${JSON.stringify(info)}`);
+    const r = await hands.call('ocr', { path: png, langs: ['ar', 'en'] }, 60000);
+    assert(r.ok, `ocr: ${JSON.stringify(r)}`);
+    const parsed = parseOcrOutput(r.data);
+    assert(parsed.ok, JSON.stringify(parsed));
+    const lines = numberLines(parsed.data.words || []);
+    const all = lines.map((l) => `[${l.lang}] ${l.text}`).join(' | ');
+    assert(/hello|khalfoun|lesson/i.test(all), `English not read: ${all}`);
+    assert(lines.some((l) => l.lang === 'math' && /11/.test(l.text)), `no maths line: ${all}`);
+    const langs = info.data.langs.join('+');
+    if (!info.data.langs.some((l) => /^ar/i.test(l))) return `${langs}; Arabic OCR not installed here: the Arabic part is skipped`;
+    assert(lines.some((l) => l.lang !== 'en' && /الدرس|المعادل/.test(l.text)), `Arabic not read: ${all}`);
+    return `${langs}; ${lines.length} lines: ${all.slice(0, 160)}`;
+  } finally { hands.stop(); }
 });
 
 kill('notepad.exe');

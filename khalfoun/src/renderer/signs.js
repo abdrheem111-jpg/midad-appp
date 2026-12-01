@@ -97,7 +97,7 @@ export function contrast(a, b) {
   return (x + 0.05) / (y + 0.05);
 }
 
-export const MARKS = ['glow', 'underline', 'circle', 'arrow', 'stamp_correct', 'stamp_wrong', 'box'];
+export const MARKS = ['glow', 'underline', 'circle', 'arrow', 'stamp_correct', 'stamp_wrong', 'box', 'spotlight'];
 
 export class Signs {
   /** @param {{sound?: (name: string) => void}} d */

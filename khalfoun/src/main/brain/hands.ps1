@@ -189,13 +189,26 @@ function Ocr-Init {
   $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
   $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
   $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
+  # the Arabic engine and the English one, both kept: Arabic words come from the first, Latin
+  # letters, digits and maths symbols from the second (merged in core/screen-text.js)
+  $script:engines = @()
+  if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('ar'))) { $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('ar')); if ($e) { $script:engines += $e } }
+  foreach ($tag in @('en-US', 'en-GB', 'en')) {
+    if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new($tag))) { $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new($tag)); if ($e) { $script:engines += $e; break } }
+  }
+  if ($script:engines.Count -eq 0) { $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); if ($e) { $script:engines += $e } }
   $script:engine = $null
-  if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('ar'))) { $script:engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('ar')) }
-  if (-not $script:engine) { $script:engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+  if ($script:engines.Count -gt 0) { $script:engine = $script:engines[0] }
   $script:ocrReady = $true
 }
+function Ocr-Info {
+  Ocr-Init
+  $max = 0
+  try { $max = [int][Windows.Media.Ocr.OcrEngine]::MaxImageDimension } catch { }
+  return @{ ok = [bool]$script:engine; langs = @($script:engines | ForEach-Object { [string]$_.RecognizerLanguage.LanguageTag }); max = $max }
+}
 function Await-Op($op, [Type]$type) { $t = $script:asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
-function Ocr-Read([string]$path) {
+function Ocr-Read([string]$path, $langs) {
   if (-not (Test-Path -LiteralPath $path)) { throw 'no_file' }
   Ocr-Init
   if (-not $script:engine) { return '#NOENGINE' }
@@ -204,15 +217,24 @@ function Ocr-Read([string]$path) {
   try {
     $decoder = Await-Op ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
     $bitmap = Await-Op ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-    $result = Await-Op ($script:engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+    $results = @()
+    foreach ($eng in $script:engines) {
+      $tag = [string]$eng.RecognizerLanguage.LanguageTag
+      if ($langs -and $langs.Count -gt 0 -and -not ($langs | Where-Object { $tag.ToLower().StartsWith([string]$_) })) { continue }
+      $results += ,@($tag, (Await-Op ($eng.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])))
+    }
+    if ($results.Count -eq 0) { $results += ,@([string]$script:engine.RecognizerLanguage.LanguageTag, (Await-Op ($script:engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult]))) }
   } finally { $stream.Dispose() }
   $sb = New-Object System.Text.StringBuilder
-  [void]$sb.AppendLine('#LANG ' + $script:engine.RecognizerLanguage.LanguageTag)
-  foreach ($line in $result.Lines) { [void]$sb.AppendLine($line.Text) }
-  $n = 0
-  foreach ($line in $result.Lines) {
-    foreach ($w in $line.Words) { $r = $w.BoundingRect; [void]$sb.AppendLine('#W ' + $n + ' ' + [int]$r.X + ' ' + [int]$r.Y + ' ' + [int]$r.Width + ' ' + [int]$r.Height + ' ' + $w.Text) }
-    $n++
+  [void]$sb.AppendLine('#LANG ' + $results[0][0])
+  [void]$sb.AppendLine('#LANGS ' + (($results | ForEach-Object { $_[0] }) -join ' '))
+  foreach ($line in $results[0][1].Lines) { [void]$sb.AppendLine($line.Text) }
+  foreach ($res in $results) {
+    $n = 0
+    foreach ($line in $res[1].Lines) {
+      foreach ($w in $line.Words) { $r = $w.BoundingRect; [void]$sb.AppendLine('#W ' + $res[0] + ' ' + $n + ' ' + [int]$r.X + ' ' + [int]$r.Y + ' ' + [int]$r.Width + ' ' + [int]$r.Height + ' ' + $w.Text) }
+      $n++
+    }
   }
   return $sb.ToString()
 }
@@ -246,10 +268,10 @@ while ($true) {
         for ($i = 0; $i -lt $n; $i++) { [K.H]::mouse_event($flag, 0, 0, 120 * $sign, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
       }
       'keys' { Press ([string]$a.keys) ([int]$a.times) }
-      'ocr' { $data = Ocr-Read ([string]$a.path) }
+      'ocr' { $data = Ocr-Read ([string]$a.path) @($a.langs | Where-Object { $_ -match '^[a-z]{2}$' }) }
       'win_list' { $data = Win-List }
       'win_do' { $data = Win-Do $a }
-      'ocr_init' { Ocr-Init; $data = [bool]$script:engine }
+      'ocr_init' { $data = Ocr-Info }
       'cursor' { $pt = New-Object K.H+POINT; [void][K.H]::GetCursorPos([ref]$pt); $data = @{ x = $pt.X; y = $pt.Y } }
       default { throw 'bad_op' }
     }

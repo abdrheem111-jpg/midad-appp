@@ -57,6 +57,8 @@ import QRCode from 'qrcode';
 import { Notebook } from '../core/notebook.js';
 import { OfficeHost } from './office/office-host.js';
 import { createOfficeActions } from './office/index.js';
+import { createHider, CAPTURE_HIDE_MODES } from './capture-hide.js';
+import { cleanPresent, spokenText } from '../core/present.js';
 import { composePrompt, extractJson, cleanPlan, KINDS } from '../core/office-plan.js';
 const KIND_SET = new Set(Object.keys(KINDS));
 import { PARTIAL_DOWNLOAD, downloadKind } from '../core/desktop.js';
@@ -628,19 +630,15 @@ async function activeWindow() {
 }
 let lastOther = null;
 
+// Khalfoun is kept out of every picture of the screen in one way (settings.captureHide, default 'opacity').
+const hideWhile = createHider({ win: () => win, mode: () => settings?.captureHide, log: (...a) => diag.write(...a) });
+
 /** Reads the screen (without Khalfoun on it) with Windows' own OCR. */
 async function readScreen() {
   if (process.platform !== 'win32') return { ok: false, error: 'unsupported' };
   const dir = await mkdtemp(join(tmpdir(), 'khalfoun-ocr-'));
   const file = join(dir, 'screen.png');
-  try {
-    if (win && !win.isDestroyed()) win.setOpacity(0);
-    await new Promise((r) => setTimeout(r, 180));
-    const png = await captureScreen();
-    await writeFile(file, png);
-  } finally {
-    if (win && !win.isDestroyed()) win.setOpacity(1);
-  }
+  await hideWhile(async () => { await writeFile(file, await captureScreen()); });
   try {
     return await ocrImage(file);
   } finally {
@@ -657,13 +655,7 @@ async function findOnScreenWords(text) {
   const dir = await mkdtemp(join(tmpdir(), 'khalfoun-find-'));
   const file = join(dir, 'screen.png');
   const display = screen.getPrimaryDisplay();
-  try {
-    if (win && !win.isDestroyed()) win.setOpacity(0);
-    await new Promise((r) => setTimeout(r, 180));
-    await writeFile(file, await captureScreen());
-  } finally {
-    if (win && !win.isDestroyed()) win.setOpacity(1);
-  }
+  await hideWhile(async () => { await writeFile(file, await captureScreen()); });
   try {
     const res = await ocrImage(file, { words: true });
     if (!res.ok) return res;
@@ -708,6 +700,7 @@ function sanitizeSettingsPatch(patch) {
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
   if ('voiceName' in patch && VOICE_IDS.includes(patch.voiceName)) out.voiceName = patch.voiceName;
   if ('provider' in patch) out.provider = patch.provider === 'apikey' ? 'apikey' : 'subscription';
+  if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
   for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst']) if (k in patch) out[k] = !!patch[k];
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   if ('suggestEvery' in patch) out.suggestEvery = Math.min(60, Math.max(5, Math.round(Number(patch.suggestEvery)) || 10));
@@ -880,6 +873,25 @@ function setupIpc(stores, executor) {
     const res = await mind.snap({ x: r.x, y: r.y, w: r.w, h: r.h }, { overlay: true, max: 2600 });
     diag.write('question board: took', `${Math.round(r.w)}×${Math.round(r.h)}`, res.ok ? 'ok' : res.error);
     return res;
+  });
+  // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text (PowerPoint
+  // itself, else OCR of the masked screen) → what to say, or where to mark (overlay pixels)
+  ipcMain.handle('screen:present', async (event, p) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const c = cleanPresent(p);
+    if (!c) return { ok: false, error: 'bad' };
+    if (!settings.level || settings.level < 2) return { ok: false, error: 'level_too_low' };
+    if (!mind) return { ok: false, error: 'no_eyes' };
+    if (c.op === 'read') {
+      const t = await mind.read().catch(() => null);
+      diag.write('present: read', t?.ok ? `${t.source} ${t.lines.length} lines` : `failed: ${t?.error}`);
+      if (!t?.ok) return { ok: false, error: t?.error || 'no_screen' };
+      return { ok: true, source: t.source, text: spokenText(t) };
+    }
+    const hit = await mind.resolve(c.target).catch(() => null);
+    diag.write('present:', c.style, `«${c.target}»`, '→', hit?.ok ? `${hit.source} ${hit.ids.join('-')}` : `failed: ${hit?.error}`);
+    if (!hit?.ok) return { ok: false, error: hit?.error || 'not_found' };
+    return { ok: true, rect: mind.toOverlayRect(hit.rect), text: String(hit.text || '').slice(0, 200), style: c.style };
   });
   ipcMain.handle('actions:recent', (event) => (fromApp(event) ? actionLog.slice(-100).reverse() : []));
   ipcMain.handle('inbox:add', (event, it) => {
@@ -1371,9 +1383,7 @@ function setupIpc(stores, executor) {
     const t0 = Date.now();
     let shot;
     let png = null;
-    try {
-      if (win && !win.isDestroyed()) win.setOpacity(0);
-      await new Promise((r) => setTimeout(r, 180));
+    const grabbed = await hideWhile(async () => {
       const display = screen.getPrimaryDisplay();
       const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
@@ -1381,9 +1391,9 @@ function setupIpc(stores, executor) {
       if (!source) return { ok: false, error: 'no_screen' };
       shot = source.thumbnail;
       if (cloud && process.platform === 'win32') png = shot.toPNG();
-    } finally {
-      if (win && !win.isDestroyed()) win.setOpacity(1);
-    }
+      return true;
+    });
+    if (grabbed !== true) return grabbed;
     let res = null;
     if (cloud) {
       // The cloud eyes get the screen at its real resolution (up to 2560 px wide) and the
@@ -1904,7 +1914,7 @@ async function start() {
     },
     run: async (action) => {
       // Keys and typing must reach the teacher's program, never Khalfoun's own window.
-      if (['type_text', 'key_combo'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
+      if (['type_text', 'key_combo', 'slide'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
         await giveFocusBack();
         await new Promise((r) => setTimeout(r, 150));
       }
@@ -1921,10 +1931,15 @@ async function start() {
     ocrImage,
     hands: handsHost,
     activeWindow,
-    hideWhile: async (fn) => {
-      if (win && !win.isDestroyed()) win.setOpacity(0);
-      await new Promise((r) => setTimeout(r, 160));
-      try { return await fn(); } finally { if (win && !win.isDestroyed()) win.setOpacity(1); }
+    hideWhile,
+    slideRead: () => office.slideRead(),
+    // Arabic OCR missing from Windows: said once (with how to add it), then never again
+    onOcrInfo: async (info) => {
+      if (!Array.isArray(info?.langs) || info.langs.some((l) => /^ar/i.test(String(l))) || settings.arOcrWarned) return;
+      settings = { ...settings, arOcrWarned: true };
+      await stores.settings.write(settings).catch(() => {});
+      diag.write('ocr: Arabic OCR is not installed in Windows', info.langs.join(','));
+      send('notice', { text: 'ملاحظة: قارئ الشاشة العربي مو مثبت في ويندوز، فما أقرأ الكلام العربي اللي على الشاشة زين. للتثبيت: الإعدادات ← الوقت واللغة ← اللغة والمنطقة ← أضف لغة ← العربية (مع «التعرف البصري على الحروف»)، وبعدها أعد تشغيل خلفون.' });
     },
     send: (channel, data) => send(channel === 'mind:event' ? 'mind' : 'mind_ui', { data }),
     log: (...a) => diag.write(...a),

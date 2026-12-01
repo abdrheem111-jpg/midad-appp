@@ -1,12 +1,14 @@
 // What Claude sees: the primary screen at its real resolution, sent as a picture of at most
-// 1568 px on the long side (what Claude reads best), with the text Windows' OCR reads on it
-// and where each line is. Every coordinate Claude uses is in that picture; this module turns
-// them into physical pixels (the mouse) and overlay pixels (Khalfoun's ink).
+// 1568 px on the long side (what Claude reads best), with the text on it as numbered lines and
+// where each line is: from PowerPoint itself when it is in front, else Windows' OCR (Arabic and
+// English engines, merged; small text read again enlarged). Every coordinate Claude uses is in
+// that picture; this module turns them into physical pixels (the mouse) and overlay pixels (ink).
 
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findOnScreen, layoutHint } from '../../core/screen-find.js';
+import { findOnScreen } from '../../core/screen-find.js';
+import { numberLines, linesHint, resolveTarget, officeRects, officeLines, screenHash, LruCache, upscaleFor, medianHeight } from '../../core/screen-text.js';
 import { parseOcrOutput } from '../ocr.js';
 import { maskBitmap } from '../../core/privacy.js';
 
@@ -91,36 +93,72 @@ export function createEyes(deps) {
     return deps.electron.nativeImage.createFromBitmap(buf, { width: size.width, height: size.height });
   }
 
+  // What Windows' OCR can do on this PC (from ocr_init): its languages and the largest picture.
+  let ocrInfo = { langs: null, max: 0 };
+  const maxDim = () => Math.min(ocrInfo.max > 0 ? ocrInfo.max : 4000, 4000);
+  const cache = new LruCache(6);
+  /** A fingerprint of the (masked) screen: the same screen is not read twice. */
+  function hashOf(img) {
+    try { const small = img.resize({ width: 64, height: 36, quality: 'good' }); return screenHash(small.toBitmap(), 64, 36); } catch { return ''; }
+  }
+
   /**
-   * Starts reading the screen's text and returns the promise: the fast way is the long-lived
-   * hands process (OCR engine already loaded), else a one-off PowerShell.
+   * Reads the words of the screen (physical pixels): the fast way is the long-lived hands process
+   * (OCR engines already loaded), else a one-off PowerShell. region (physical pixels) is cut out
+   * and enlarged first; scale enlarges the whole screen (small letters on a laptop).
    */
-  async function ocrWords(shot) {
+  async function ocrWords(shot, { region = null, scale = 1, hash = '' } = {}) {
     if (platform !== 'win32') return [];
+    let img = shot; let ox = 0; let oy = 0; let k = 1;
+    try {
+      if (region) { img = shot.crop(region); ox = region.x; oy = region.y; }
+      const sz = img.getSize();
+      k = region ? upscaleFor(sz.width, sz.height, { maxDim: maxDim() }) : Math.max(1, Math.min(scale, Math.floor(maxDim() / Math.max(sz.width, sz.height)) || 1));
+      if (k > 1) img = img.resize({ width: sz.width * k, height: sz.height * k, quality: 'best' });
+    } catch { img = shot; ox = 0; oy = 0; k = 1; }
+    const key = hash ? `${hash}|${region ? `${region.x},${region.y},${region.width},${region.height}` : 'all'}|${k}` : '';
+    if (key) { const c = cache.get(key); if (c) return c; }
     const dir = await mkdtemp(join(tmpdir(), 'khalfoun-eyes-'));
     const file = join(dir, 's.png');
     try {
-      await writeFile(file, shot.toPNG());
+      await writeFile(file, img.toPNG());
       let r = null;
       if (deps.hands) {
-        const h = await deps.hands.call('ocr', { path: file }, 20000);
+        const h = await deps.hands.call('ocr', { path: file, langs: ['ar', 'en'] }, 25000);
         r = h?.ok ? parseOcrOutput(h.data) : null;
       }
       if (!r && deps.ocrImage) r = await deps.ocrImage(file, { words: true });
-      return r?.ok ? r.data.words || [] : [];
+      let words = r?.ok ? r.data.words || [] : [];
+      if (k > 1 || ox || oy) words = words.map((w) => ({ ...w, x: Math.round(ox + w.x / k), y: Math.round(oy + w.y / k), w: Math.max(1, Math.round(w.w / k)), h: Math.max(1, Math.round(w.h / k)) }));
+      if (key && words.length) cache.set(key, words);
+      return words;
     } catch { return []; } finally { rm(dir, { recursive: true, force: true }).catch(() => {}); }
+  }
+
+  /** The whole screen's words; read again at twice the size when the letters are tiny. */
+  async function screenWords(shot, hash) {
+    let words = await ocrWords(shot, { hash });
+    const mh = medianHeight(words);
+    if (words.length && mh > 0 && mh < 13) {
+      const big = await ocrWords(shot, { hash, scale: 2 });
+      deps.log?.('eyes: small letters', `${mh}px`, '→ read again enlarged:', `${big.length} words (was ${words.length})`);
+      if (big.length >= words.length) words = big;
+    }
+    return words;
   }
 
   // The last reading, reused by find_text when nothing was done on the screen since.
   let last = null;
   let changes = 0;
+  let acts = 0; // only real actions (clicks, keys…): Khalfoun's own ink does not change the screen under it
   const fresh = () => last && last.changes === changes && Date.now() - last.at < 4000;
+  let lastText = null; // { text: ScreenText, acts, at } — what Claude was last shown, for point_at
 
   /**
    * A piece of the screen as a picture, for a playful effect on it (a question crumpled into a
    * ball...): the region in picture pixels → a PNG at the overlay's size and where it sits there.
    */
-  async function snap(region, { max = 1800, overlay = false } = {}) {
+  async function snap(region, { max = 1800, overlay = false, minWidth = 0 } = {}) {
     const c = await capture();
     if (!c) return { ok: false, error: 'no_screen' };
     const { shot, map } = c;
@@ -134,6 +172,8 @@ export function createEyes(deps) {
     const rect = { x, y, width: Math.max(8, Math.min(size.width - x, p2.x - p1.x)), height: Math.max(8, Math.min(size.height - y, p2.y - p1.y)) };
     let img = shot.crop(rect);
     if (rect.width > max) img = img.resize({ width: max, quality: 'best' }); // plenty for an animation; the board keeps more
+    // a small question is enlarged for real (sharp up to 3×), so the board shows it big (review E3)
+    else if (minWidth && rect.width < minWidth) img = img.resize({ width: Math.round(rect.width * Math.min(3, minWidth / rect.width)), quality: 'best' });
     const o1 = map.toOverlay(region.x, region.y); const o2 = map.toOverlay(region.x + region.w, region.y + region.h);
     return { ok: true, image: `data:image/png;base64,${img.toPNG().toString('base64')}`, rect: { x: o1.x, y: o1.y, w: Math.max(4, o2.x - o1.x), h: Math.max(4, o2.y - o1.y) } };
   }
@@ -145,7 +185,8 @@ export function createEyes(deps) {
     const { shot, map } = c;
     const t0 = Date.now();
     // Reading the text runs in another process while the picture is made here.
-    const reading = ocrWords(shot);
+    // one pass here (the picture goes along); read_screen and find_text read small letters again enlarged
+    const reading = ocrWords(shot, { hash: hashOf(shot) });
     const winP = deps.activeWindow?.().catch(() => null);
     let img;
     if (zoom && zoom.w > 4 && zoom.h > 4) {
@@ -154,6 +195,11 @@ export function createEyes(deps) {
       img = shot.crop(rect);
       const s = pictureScale(rect.width, rect.height);
       if (s > 1) img = img.resize({ width: Math.round(rect.width / s), quality: 'best' });
+      else if (rect.width < 1000) {
+        // a small piece (an equation, a fraction) is enlarged, so Claude reads it sharp
+        const f = Math.min(3, 1000 / rect.width, 1 / pictureScale(rect.width * 3, rect.height * 3) * 3);
+        if (f > 1.05) img = img.resize({ width: Math.round(rect.width * f), quality: 'best' });
+      }
     } else {
       img = shot.resize({ width: map.picture.width, height: map.picture.height, quality: 'best' });
     }
@@ -161,10 +207,12 @@ export function createEyes(deps) {
     const data = img.toJPEG(85).toString('base64');
     const [words, win] = await Promise.all([reading, winP]);
     last = { at: Date.now(), changes, words, map };
+    const lines = numberLines(words, { scale: map.scale, max: 120 });
+    lastText = { text: { ok: true, source: 'ocr', lines, at: Date.now() }, acts, at: Date.now() };
     const cur = screen.getCursorScreenPoint();
     const sf = c.display.scaleFactor || 1;
     const cursor = map.fromPhysical(Math.round(cur.x * sf), Math.round(cur.y * sf));
-    const layout = layoutHint(words, { scale: map.scale, maxLines: 90 });
+    const layout = linesHint(lines, 90);
     deps.log?.('claude look', `${size.width}x${size.height}`, `${words.length} words`, zoom ? 'zoom' : '', `${Date.now() - t0} ms`);
     return {
       ok: true, data, mime: 'image/jpeg', width: size.width, height: size.height,
@@ -180,13 +228,79 @@ export function createEyes(deps) {
     else {
       const c = await capture();
       if (!c) return { ok: false, error: 'no_screen' };
-      words = await ocrWords(c.shot);
+      words = await screenWords(c.shot, hashOf(c.shot));
       map = c.map;
       last = { at: Date.now(), changes, words, map };
     }
     const boxes = findOnScreen(words, text, { scale: map.scale });
     deps.log?.('claude find', `«${String(text).slice(0, 30)}»`, `${boxes.length} of ${words.length} words`);
     return { ok: true, boxes };
+  }
+
+  /**
+   * read_screen: the text of the screen as numbered lines (ScreenText). PowerPoint in front →
+   * its own text and places (no picture is taken at all); else OCR of the (masked) screen, or of
+   * one region enlarged.
+   * @param {{region?: {x:number,y:number,w:number,h:number}}} [o] region in picture pixels
+   */
+  async function read({ region } = {}) {
+    const t0 = Date.now();
+    if (!region && deps.slideRead) {
+      const win = await deps.activeWindow?.().catch(() => null);
+      if (/^powerpnt(\.exe)?$/i.test(String(win?.process || ''))) {
+        const r = await deps.slideRead().catch((err) => ({ ok: false, error: String(err?.message || err) }));
+        if (r?.ok && r.data) {
+          const display = screen.getPrimaryDisplay();
+          const map = screenMap(display);
+          const sf = display.scaleFactor || 1;
+          const o = officeRects(r.data, { dpi: 96 * sf, screen: map.physical });
+          const ox = Math.round(display.bounds.x * sf); const oy = Math.round(display.bounds.y * sf);
+          const cx = o ? o.frame.x + o.frame.w / 2 : -1; const cy = o ? o.frame.y + o.frame.h / 2 : -1;
+          if (o && o.lines.length && cx >= ox && cx <= ox + map.physical.width && cy >= oy && cy <= oy + map.physical.height) {
+            const d = r.data;
+            const text = {
+              ok: true, source: 'ppt', at: Date.now(), lines: officeLines(o.lines, map.fromPhysical),
+              slide: { index: Number(d.index) || 0, count: Number(d.count) || 0, title: String(d.title || '').trim().slice(0, 200), notes: String(d.notes || '').trim().slice(0, 2000), inShow: Boolean(d.inShow) },
+            };
+            lastText = { text, acts, at: Date.now() };
+            deps.log?.('screen read: PowerPoint', `slide ${text.slide.index}/${text.slide.count}`, `${text.lines.length} lines`, `${Date.now() - t0} ms`);
+            return text;
+          }
+          deps.log?.('screen read: the slide is not on this screen (or has no text) → OCR');
+        } else deps.log?.('screen read: PowerPoint did not answer →', r?.error || 'nothing', '→ OCR');
+      }
+    }
+    const c = await capture();
+    if (!c) return { ok: false, error: 'no_screen' };
+    if (platform !== 'win32') return { ok: false, error: 'unsupported' };
+    const { shot, map } = c;
+    const hash = hashOf(shot);
+    let words;
+    if (region && region.w > 4 && region.h > 4) {
+      const p1 = map.toPhysical(region.x, region.y); const p2 = map.toPhysical(region.x + region.w, region.y + region.h);
+      words = await ocrWords(shot, { region: { x: p1.x, y: p1.y, width: Math.max(8, p2.x - p1.x), height: Math.max(8, p2.y - p1.y) }, hash });
+    } else {
+      words = await screenWords(shot, hash);
+      last = { at: Date.now(), changes, words, map };
+    }
+    const text = { ok: true, source: 'ocr', at: Date.now(), languages: ocrInfo.langs, lines: numberLines(words, { scale: map.scale, max: 120 }) };
+    lastText = { text, acts, at: Date.now() };
+    deps.log?.('screen read: OCR', `${text.lines.length} lines`, region ? 'region' : '', ocrInfo.langs ? ocrInfo.langs.join('+') : '', `${Date.now() - t0} ms`);
+    return text;
+  }
+
+  /**
+   * Where «L3», «السطر الثاني», «المعادلة», a few words… are, from what Claude was just shown
+   * (read again when the screen was changed since, or when it is not found there).
+   * @returns {Promise<{ok: true, rect: {x,y,w,h}, ids: string[], text: string, source: string} | {ok: false, error: string}>}
+   */
+  async function resolve(spec) {
+    const recent = lastText && lastText.acts === acts && Date.now() - lastText.at < 45000 && lastText.text.source !== 'ppt' ? lastText.text : null;
+    let t = recent || await read();
+    if (!t?.ok) return { ok: false, error: t?.error || 'no_screen' };
+    let hit = resolveTarget(t.lines, spec, { padding: 4 });
+    if (!hit && recent) { t = await read(); if (t?.ok) hit = resolveTarget(t.lines, spec, { padding: 4 }); }
+    return hit ? { ok: true, ...hit, source: t.source } : { ok: false, error: 'not_found' };
   }
 
   const screenApi = {
@@ -196,5 +310,9 @@ export function createEyes(deps) {
     pictureScale: () => current().pictureScale(),
     size: () => current().size(),
   };
-  return { look, find, snap, screen: screenApi, changed: () => { changes += 1; } };
+  return {
+    look, find, snap, read, resolve, screen: screenApi,
+    changed: (kind) => { changes += 1; if (kind !== 'ink') acts += 1; },
+    setOcrInfo: (info) => { ocrInfo = { langs: Array.isArray(info?.langs) ? info.langs.map(String) : null, max: Number(info?.max) || 0 }; cache.clear(); },
+  };
 }

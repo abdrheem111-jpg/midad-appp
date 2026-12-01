@@ -43,7 +43,10 @@ contextBridge.exposeInMainWorld('khalfoun', {
     streamCancel: () => ipcRenderer.send('stt:stream-cancel'),
   },
   live: { state: (o) => ipcRenderer.send('live:state', { open: o?.open === true, hires: o?.hires === true }), onFrame: (fn) => { ipcRenderer.removeAllListeners('khalfoun:live-frame'); ipcRenderer.on('khalfoun:live-frame', (_e, bytes) => fn(bytes)); } },
-  screen: { region: (r) => ipcRenderer.invoke('screen:region', r && typeof r === 'object' ? { x: Number(r.x), y: Number(r.y), w: Number(r.w), h: Number(r.h) } : {}) },
+  screen: {
+    region: (r) => ipcRenderer.invoke('screen:region', r && typeof r === 'object' ? { x: Number(r.x), y: Number(r.y), w: Number(r.w), h: Number(r.h) } : {}),
+    present: (p) => ipcRenderer.invoke('screen:present', p && typeof p === 'object' ? { op: String(p.op || ''), style: String(p.style || ''), target: String(p.target || '').slice(0, 60) } : {}),
+  },
   actions: { recent: () => ipcRenderer.invoke('actions:recent') },
   inbox: { add: (it) => ipcRenderer.invoke('inbox:add', it && typeof it === 'object' ? it : {}) },
   report: { weekly: (data) => ipcRenderer.invoke('report:weekly', data && typeof data === 'object' ? data : {}) },

@@ -1,9 +1,11 @@
 // Reading text from a screenshot with Windows' own OCR engine
-// (Windows.Media.Ocr, built into Windows 10 and 11, works offline). Arabic is
-// used when the Arabic language is installed in Windows; otherwise the
-// languages of the user's profile (usually English).
+// (Windows.Media.Ocr, built into Windows 10 and 11, works offline). The Arabic
+// engine (when Arabic is installed in Windows) and the English one both read the
+// picture: Arabic words come from the first, Latin letters, digits and maths from
+// the second. Without either, the languages of the user's profile.
 
 import { execFile } from 'node:child_process';
+import { mergeOcr } from '../core/screen-text.js';
 
 /** PowerShell (Windows PowerShell 5.1, which can reach WinRT) that prints one line of text per OCR line. */
 export function ocrScript(imagePath, { words = false } = {}) {
@@ -23,34 +25,63 @@ $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('${path}')) (
 $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
 $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
 $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-$engine = $null
-if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('ar'))) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('ar')) }
-if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
-if (-not $engine) { Write-Output '#NOENGINE'; exit 0 }
-Write-Output ('#LANG ' + $engine.RecognizerLanguage.LanguageTag)
-$result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-foreach ($line in $result.Lines) { Write-Output $line.Text }
-${words ? `$n = 0
-foreach ($line in $result.Lines) {
-  foreach ($w in $line.Words) { $r = $w.BoundingRect; Write-Output ('#W ' + $n + ' ' + [int]$r.X + ' ' + [int]$r.Y + ' ' + [int]$r.Width + ' ' + [int]$r.Height + ' ' + $w.Text) }
-  $n++
-}` : ''}
+$engines = @()
+if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new('ar'))) { $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('ar')); if ($e) { $engines += $e } }
+foreach ($tag in @('en-US', 'en-GB', 'en')) { if ($engines.Count -lt 2 -and [Windows.Media.Ocr.OcrEngine]::IsLanguageSupported([Windows.Globalization.Language]::new($tag))) { $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new($tag)); if ($e) { $engines += $e; break } } }
+if ($engines.Count -eq 0) { $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); if ($e) { $engines += $e } }
+if ($engines.Count -eq 0) { Write-Output '#NOENGINE'; exit 0 }
+Write-Output ('#LANG ' + $engines[0].RecognizerLanguage.LanguageTag)
+${words ? "Write-Output ('#LANGS ' + (($engines | ForEach-Object { $_.RecognizerLanguage.LanguageTag }) -join ' '))" : ''}
+$first = $true
+foreach ($engine in $engines) {
+  $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+  $tag = $engine.RecognizerLanguage.LanguageTag
+  if ($first) { foreach ($line in $result.Lines) { Write-Output $line.Text } }
+  $first = $false
+${words ? `  $n = 0
+  foreach ($line in $result.Lines) {
+    foreach ($w in $line.Words) { $r = $w.BoundingRect; Write-Output ('#W ' + $tag + ' ' + $n + ' ' + [int]$r.X + ' ' + [int]$r.Y + ' ' + [int]$r.Width + ' ' + [int]$r.Height + ' ' + $w.Text) }
+    $n++
+  }` : '  break'}
+}
 `;
 }
 
-/** Splits the script's output into {language, text} or an error. */
+/**
+ * Splits the script's output into {language, text, words} or an error. Two formats of word lines:
+ * the old «#W line x y w h word» (one engine) and «#W lang line x y w h word» (one line per engine
+ * and word; the Arabic and English readings are merged by script, see core/screen-text.js).
+ */
 export function parseOcrOutput(stdout) {
   const lines = String(stdout || '').replace(/\r/g, '').split('\n');
   if (lines.some((l) => l.trim() === '#NOENGINE')) return { ok: false, error: 'no_ocr_language' };
   const lang = (lines.find((l) => l.startsWith('#LANG ')) || '').slice(6).trim() || null;
-  const text = lines.filter((l) => !l.startsWith('#')).map((l) => l.trim()).filter(Boolean).join('\n');
-  // «#W line x y w h word»: where each word is, in the picture's pixels.
-  const words = [];
+  const langsLine = lines.find((l) => l.startsWith('#LANGS '));
+  const languages = langsLine ? langsLine.slice(7).trim().split(/\s+/).filter(Boolean) : null;
+  let text = lines.filter((l) => !l.startsWith('#')).map((l) => l.trim()).filter(Boolean).join('\n');
+  // where each word is, in the picture's pixels
+  let words = [];
+  const tagged = new Map();
   for (const l of lines) {
-    const m = /^#W (\d+) (-?\d+) (-?\d+) (\d+) (\d+) (.+)$/.exec(l.trim());
-    if (m) words.push({ line: Number(m[1]), x: Number(m[2]), y: Number(m[3]), w: Number(m[4]), h: Number(m[5]), text: m[6] });
+    const t = l.trim();
+    const m = /^#W (\d+) (-?\d+) (-?\d+) (\d+) (\d+) (.+)$/.exec(t);
+    if (m) { words.push({ line: Number(m[1]), x: Number(m[2]), y: Number(m[3]), w: Number(m[4]), h: Number(m[5]), text: m[6] }); continue; }
+    const n = /^#W ([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*) (\d+) (-?\d+) (-?\d+) (\d+) (\d+) (.+)$/.exec(t);
+    if (n) {
+      const k = n[1].toLowerCase().startsWith('ar') ? 'ar' : 'en';
+      if (!tagged.has(k)) tagged.set(k, []);
+      tagged.get(k).push({ line: Number(n[2]), x: Number(n[3]), y: Number(n[4]), w: Number(n[5]), h: Number(n[6]), text: n[7], lang: k });
+    }
   }
-  return { ok: true, data: { text: text.slice(0, 6000), language: lang, ...(words.length ? { words: words.slice(0, 4000) } : {}) } };
+  if (tagged.size) {
+    words = mergeOcr(tagged.get('ar') || [], tagged.get('en') || []);
+    if (tagged.size > 1) {
+      const byLine = new Map();
+      for (const w of words) { if (!byLine.has(w.line)) byLine.set(w.line, []); byLine.get(w.line).push(w.text); }
+      text = [...byLine.values()].map((ws) => ws.join(' ')).join('\n');
+    }
+  }
+  return { ok: true, data: { text: text.slice(0, 6000), language: lang, ...(languages ? { languages } : {}), ...(words.length ? { words: words.slice(0, 4000) } : {}) } };
 }
 
 /**

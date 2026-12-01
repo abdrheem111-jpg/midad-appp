@@ -132,6 +132,11 @@ function createPreviewBridge() {
         window.__regionAsked = r;
         return { ok: true, image: c.toDataURL('image/png') };
       },
+      async present(p) { // a made-up slide: a title and two lines
+        (window.__presentAsked ||= []).push(p);
+        if (p.op === 'read') return { ok: true, source: 'ppt', text: 'المعادلات\nحل المعادلة ٢س + ٣ = ١١' };
+        return { ok: true, rect: { x: 300, y: 220, w: 420, h: 56 }, text: 'حل المعادلة ٢س + ٣ = ١١', style: p.style };
+      },
     },
     actions: { async recent() { return [{ at: Date.now(), type: 'open_app', what: 'word', ok: true, error: '' }]; } },
     inbox: { async add(it) { (window.__inbox ||= []).push(it); return { id: `i${window.__inbox.length}` }; } },

@@ -30,6 +30,7 @@ export const ACTION_RISK = {
   office_equation: 'modify',
   office_circle: 'modify',
   office_pdf: 'system', // saves a PDF copy of the open document in Documents\\خلفون
+  slide: 'system', // next / previous / go to a slide in the show (like its keys); nothing is changed
   save_sheet: 'system', // a new spreadsheet in Documents\\خلفون (attendance, points); never overwrites another file
   open_app: 'open',
   open_url: 'open',

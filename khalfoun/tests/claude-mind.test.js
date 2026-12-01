@@ -849,7 +849,7 @@ test('Khalfoun 3.1 tools: move, sign, mark and the question board', async () => 
   assert.ok(ui.at(-1)[1].rect.w > 0);
   assert.equal((await tools.question_board.handler({})).isError, true);
   await tools.question_board.handler({ region: { x: 10, y: 20, w: 300, h: 120 }, title: 'سؤال ٣' });
-  assert.deepEqual(snaps[0], [{ x: 10, y: 20, w: 300, h: 120 }, { max: 2600 }]);
+  assert.deepEqual(snaps[0], [{ x: 10, y: 20, w: 300, h: 120 }, { max: 2600, minWidth: 1400 }]); // a small crop is enlarged for real (review E3)
   assert.deepEqual(ui.at(-1), ['qboard', { image: 'data:image/png;base64,AAAA', title: 'سؤال ٣' }]);
   await tools.question_board.handler({ text: 'حل المعادلة 2x + 3 = 11' });
   assert.deepEqual(ui.at(-1), ['qboard', { text: 'حل المعادلة 2x + 3 = 11' }]);
