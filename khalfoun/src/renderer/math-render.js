@@ -156,9 +156,11 @@ export function mathHTML(text, o = {}) {
   let txt = ''; let run = ''; let pend = '';
   const flushText = () => { if (txt) frag.append(plain(txt)); txt = ''; };
   const endRun = () => {
+    const sep = /\s*[،,]+$/.exec(run)?.[0] || ''; // a list comma after the maths stays text
+    if (sep) { run = run.slice(0, -sep.length); pend = sep + pend; }
     if (run) {
       const r = mathBox(run, { size: 10, measure: (t, z) => String(t).length * z * 0.5 });
-      if (r.maths && (OPERATORY.test(run) || /جا|جتا|ظا|لو|لن|√/.test(run))) { flushText(); frag.append(mathElement(run, o)); } else txt += run;
+      if (r.maths && (OPERATORY.test(run) || /جا|جتا|ظا|لو|لن|√/.test(run))) { flushText(); frag.append(mathElement(run, o)); } else txt += r.ok ? mathPlain(r.tree, { digits }) : run; // «2x» alone: ٢س
     }
     run = ''; txt += pend; pend = '';
   };
@@ -168,6 +170,7 @@ export function mathHTML(text, o = {}) {
     const rest = part.slice(lead.length);
     const tail = /[»":؟?!.،,]+$/.exec(rest)?.[0] || '';
     const core = rest.slice(0, rest.length - tail.length);
+    if (run && /^[،,]$/.test(part)) { run += pend + part; pend = ''; continue; } // «س ≥ ٢ ، ]−∞ ، ٤]» stays one piece
     if (core && (isMathWord(core) || FN_WORDS.has(core))) {
       if (lead) { endRun(); txt += lead; } else if (run) { run += pend; pend = ''; }
       run += core;

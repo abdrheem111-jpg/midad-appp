@@ -112,6 +112,7 @@ test('math layout: every «=» in one column, and the part that changed is marke
   assert.equal(marked.hls.length, 1);
   assert.equal(diffSteps('2x = 8', 'x = 8 / 2').size, 2, 'both sides changed');
   assert.equal(diffSteps(null, '2x = 8').size, 0);
+  assert.equal(diffSteps('x = (5 ± √13) / 2', 'x = 5/2 - √(13)/2 ≈ 0.697').size, 3, 'two new terms, and a new «≈» side as a whole');
   assert.equal(diffSteps('x^2 - 4 < 0', 'نختبر إشارة كل فترة').size, 0);
 });
 

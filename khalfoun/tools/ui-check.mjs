@@ -866,7 +866,8 @@ await check('W: drawing with no Office open lands on the screen in a hand-drawn 
   await ohear('اكتب على الشاشة مرحبا يا طلاب', 1800);
   await ohear('اكتب معادلة س زائد اثنين يساوي خمسة', 2000);
   const texts = await opage.evaluate(() => window.__khalfoun.ink.items.filter((i) => i.kind === 'text').map((i) => i.text));
-  assert(texts.includes('مرحبا يا طلاب') && texts.includes('س + ٢ = ٥'), texts.join(' | '));
+  const maths = await opage.evaluate(() => window.__khalfoun.ink.items.filter((i) => i.kind === 'math').map((i) => i.src)); // an equation is typeset (K3.4)
+  assert(texts.includes('مرحبا يا طلاب') && maths.includes('س + ٢ = ٥'), `${texts.join(' | ')} / ${maths.join(' | ')}`);
   await opage.screenshot({ path: `${outDir}/w1-screen-ink.png` });
 });
 
@@ -1404,14 +1405,17 @@ await check('K3.4: Arabic maths typeset like the Omani book: stacked fractions, 
   await opage.waitForTimeout(300);
   assert(await K(() => window.__khalfoun.brain.memory.data.mathDir) === 'ltr', 'direction not saved');
   await opage.locator('.math-writing').screenshot({ path: `${outDir}/k34-settings-sheet.png` });
-  await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
   await opage.keyboard.press('Escape');
   await opage.waitForTimeout(500);
   const ltr = await lines();
   assert(ltr.every((r) => r.dir === 'ltr') && ltr[0].first !== 'س', 'left to right not applied');
   await opage.screenshot({ path: `${outDir}/k34-math-ltr.png` });
-  await K(() => { window.__khalfoun.brain.memory.set({ mathDir: 'rtl' }); });
-  await opage.selectOption('#mt-dir', 'rtl').catch(() => {});
+  await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
+  await opage.waitForTimeout(300);
+  await opage.selectOption('#mt-dir', 'rtl');
+  await opage.waitForTimeout(200);
+  await opage.keyboard.press('Escape');
+  assert(await K(() => window.__khalfoun.brain.memory.data.mathDir) === 'rtl', 'back to right to left');
   await K(() => window.__khalfoun.onPhoneCommand('clear'));
   // the quiz: powers stay powers, fractions stacked
   await K(() => window.__khalfoun.bridge._emit({ type: 'inbox-act', id: 'q34', action: 'show', kind: 'quiz', data: { title: 'الأسس والكسور', questions: [{ q: 'بسّط: (x^2 - 1)/(x + 1)', choices: ['x - 1', 'x^2', '1/2', '2x'], answer: 0 }] } }));
@@ -1419,6 +1423,7 @@ await check('K3.4: Arabic maths typeset like the Omani book: stacked fractions, 
   assert(await opage.locator('.qb-choice .km-math').count() >= 3, 'quiz choices are not typeset');
   const pow = await K(() => [...document.querySelectorAll('.qb-choice')][1].querySelectorAll('svg text').length);
   assert(pow === 2, `x^2 lost its power (${pow} glyphs)`);
+  assert(!/[a-z]/.test(await opage.locator('.qb-grid').textContent()) && await K(() => [...document.querySelectorAll('.qb-choice')][3].textContent.includes('٢س')), '«2x» alone is written ٢س');
   assert(await opage.locator('.qb-q .km-bar').count() === 1, 'the question\'s fraction is not stacked');
   await opage.screenshot({ path: `${outDir}/k34-quiz-math.png` });
   await opage.keyboard.press('Escape');

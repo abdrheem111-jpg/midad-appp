@@ -353,9 +353,10 @@ export function diffSteps(prev, next) {
   const set = new Set();
   const P = core(typeof prev === 'string' ? parseDisplay(prev).tree : prev);
   const Q = core(typeof next === 'string' ? parseDisplay(next).tree : next);
-  if (!P || !Q || P.t !== 'rel' || Q.t !== 'rel' || P.kids.length !== Q.kids.length) return set;
+  if (!P || !Q || P.t !== 'rel' || Q.t !== 'rel') return set;
   Q.kids.forEach((side, i) => {
     const before = P.kids[i];
+    if (!before) { set.add(side.id); return; } // a new side («… ≈ ٠٫٦٩٧»): all of it is new
     if (keyOf(before) === keyOf(side)) return;
     const pool = termsOf(before).map((t) => t.key);
     for (const t of termsOf(side)) {
@@ -563,7 +564,7 @@ export function layout(tree, o = {}) {
       }
       case 'pow': {
         const base = L(n.base, size, depth);
-        const es = Math.max(size * 0.68, 9);
+        const es = Math.max(size * 0.74, 9); // Tajawal's small ٢ ٣ need the room to read from the back
         const e = L(n.exp, es, depth + 1);
         const rise = Math.max(size * 0.42, base.asc - e.asc * 0.55);
         const out = emptyBox();
