@@ -217,7 +217,7 @@ export class MindClient {
     const { ink, character, animator } = this.d;
     const hexOf = (c) => (c && /^[a-z]+$/.test(c) ? c : 'blue');
     if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
-    if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: hexOf(p.color) });
+    if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: hexOf(p.color), raw: typeof p.raw === 'string' ? p.raw.slice(0, 300) : '' });
     else if (p.op === 'shape') ink.draw({ shape: p.shape, color: p.color, box: p.box, text: p.label || '' });
     else if (p.op === 'mark') ink.mark(p.boxes, { mark: p.mark, color: p.color });
     else if (p.op === 'sketch') ink.sketch(p.shapes, { color: p.color });

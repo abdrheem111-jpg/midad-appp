@@ -800,7 +800,8 @@ test('math and geometry tools: the engine computes, the steps are laid out for t
   const [k, deck] = ui.at(-1);
   assert.equal(k, 'steps');
   assert.equal(deck.steps.length, 3);
-  assert.equal(deck.steps[1].shapes[0].text, '٢س = ٨');
+  // a typeset line (core/math-layout): kept as the engine wrote it, with the line before it to colour what changed
+  assert.deepEqual([deck.steps[1].shapes[0].type, deck.steps[1].shapes[0].expr, deck.steps[1].shapes[0].prev], ['math', '2x = 8', '2x + 3 = 11']);
   assert.equal(deck.steps[1].shapes.length, 2); // «اشرح لي»: the reason is written under it
   assert.match(deck.steps[1].say, /نطرح ٣/);
   const none = await tools.math.handler({ task: 'solve', expr: 'x=1', show: 'none' });

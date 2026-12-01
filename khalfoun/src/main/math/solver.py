@@ -4,7 +4,8 @@
 # Input is already cleaned by core/math-input.js (only digits, x y z a b c k m n, + - * / ^ ( ) = < >
 # <= >= , | . and sqrt sin cos tan log ln abs pi e). It is checked again here before parsing.
 # Output: JSON {ok, task, answer, steps:[{expr, why}], check?, line?, roots?, error?}.
-# Expressions come out in the plain form the page shows in Arabic (2x^2 - 3x + 1 → ٢س² − ٣س + ١).
+# Expressions come out in the plain form the page typesets (core/math-layout.js): 2x^2 - 3x + 1 → ٢س² − ٣س + ١,
+# a/b stacked (SymPy's reading: 1/2x is ½·x), √(…) with its brackets, intervals as ]a ، b] (open at a, closed at b).
 
 import json
 import re
@@ -260,7 +261,7 @@ def quadratic_steps(expr, var):
             steps.append(step('ما لها حلول حقيقية', 'المميز سالب'))
             return steps, 'ما لها حلول حقيقية', []
         vals = sorted(set([(-b + sqrt(D)) / (2 * a), (-b - sqrt(D)) / (2 * a)]), key=lambda v: float(v))
-        top = f'± √{N(D)}' if b == 0 else f'{F(-b)} ± √{N(D)}'
+        top = f'± √({N(D)})' if b == 0 else f'{F(-b)} ± √({N(D)})'  # √(…) always: the page draws the root over exactly this
         steps.append(step(f'{F(var)} = ({top}) / {N(2 * a)}', 'القانون العام: س = (−ب ± √المميز) / ٢أ'))
     ans = ' أو '.join(f'{F(var)} = {num_answer(v)}' for v in vals) if vals else 'ما لها حل'
     if len(vals) == 1:

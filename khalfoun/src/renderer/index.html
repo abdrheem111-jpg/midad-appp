@@ -177,6 +177,20 @@
       <details><summary>القياسات (سرعة خلفون على جهازك)</summary><ul id="k3-metrics" class="fine"></ul></details>
       <div class="setup-controls"><button id="k3-memory" type="button" class="ghost">🧠 ذاكرة خلفون وروتيناته</button><button id="k3-log" type="button" class="ghost">📜 سجل اللي سواه خلفون</button></div>
     </section>
+    <section class="setup math-writing" aria-labelledby="mt-title">
+      <h3 id="mt-title">كتابة الرياضيات على الشاشة</h3>
+      <p class="fine">الكسور فوق بعض، والأسس صغيرة فوق، والجذر بعلامته، والفاصلة العشرية «٫». اختار مثل كتاب طلابك، وشوف الورقة تحت.</p>
+      <label class="field"><span>الأرقام</span>
+        <select id="mt-digits"><option value="arabic">عربية ٠١٢٣ (س ص ع)</option><option value="latin">إنجليزية 0123 (x y z)</option></select>
+      </label>
+      <label class="field"><span>اتجاه المعادلات</span>
+        <select id="mt-dir"><option value="rtl">من اليمين لليسار (كتب عُمان)</option><option value="ltr">من اليسار لليمين</option></select>
+      </label>
+      <label class="field"><span>إشارة السالب</span>
+        <select id="mt-minus"><option value="auto">مع اتجاه الكتابة (قبل العدد في القراءة)</option><option value="left">دايماً يسار العدد</option><option value="right">دايماً يمين العدد</option></select>
+      </label>
+      <div class="mt-sheet-wrap"><b>ورقة نماذج</b><div id="mt-sheet" class="mt-sheet" aria-live="polite"></div></div>
+    </section>
     <section class="setup cloud" aria-labelledby="cl-title">
       <h3 id="cl-title">السرعة والذكاء (السحابة)</h3>
       <p class="fine">بمفاتيحك أنت: Azure يسمع لهجتك ويتكلم بصوت عربي. المفاتيح تنحفظ مشفّرة على جهازك، وما تطلع للصفحة.</p>

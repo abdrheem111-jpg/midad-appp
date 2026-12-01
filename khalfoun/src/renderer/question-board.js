@@ -92,7 +92,7 @@ export class QuestionBoard {
     if (this.text) {
       const t = el('div', 'qboard-text');
       t.style.fontSize = `${Math.round(44 * this.zoom)}px`;
-      for (const line of this.text.split(/\n/)) t.append(el('p', '', this.d.write ? this.d.write(line) : line));
+      for (const line of this.text.split(/\n/)) { const p = el('p'); p.append(this.d.write ? this.d.write(line) : line); t.append(p); } // `write` may give typeset maths
       q.append(t);
     } else if (this.image) {
       const img = el('img', 'qboard-img');

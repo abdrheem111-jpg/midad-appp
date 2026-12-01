@@ -866,7 +866,8 @@ await check('W: drawing with no Office open lands on the screen in a hand-drawn 
   await ohear('اكتب على الشاشة مرحبا يا طلاب', 1800);
   await ohear('اكتب معادلة س زائد اثنين يساوي خمسة', 2000);
   const texts = await opage.evaluate(() => window.__khalfoun.ink.items.filter((i) => i.kind === 'text').map((i) => i.text));
-  assert(texts.includes('مرحبا يا طلاب') && texts.includes('س + ٢ = ٥'), texts.join(' | '));
+  const maths = await opage.evaluate(() => window.__khalfoun.ink.items.filter((i) => i.kind === 'math').map((i) => i.src)); // an equation is typeset (K3.4)
+  assert(texts.includes('مرحبا يا طلاب') && maths.includes('س + ٢ = ٥'), `${texts.join(' | ')} / ${maths.join(' | ')}`);
   await opage.screenshot({ path: `${outDir}/w1-screen-ink.png` });
 });
 
@@ -1362,6 +1363,76 @@ await check('K3: maths solved on the PC (steps on screen), quiz board, memory sc
   await K(() => window.__khalfoun.setStatus('thinking'));
   assert(await K(() => document.querySelector('.status-dot')?.dataset.s) === 'thinking', 'status dot');
   await K(() => window.__khalfoun.setStatus('idle'));
+});
+
+await check('K3.4: Arabic maths typeset like the Omani book: stacked fractions, «=» in one column, the change coloured, right to left (or left to right), quiz and question board', async () => {
+  const K = (f, a) => opage.evaluate(f, a);
+  await K(() => window.__khalfoun.onPhoneCommand('clear'));
+  await K(() => { window.__khalfoun.bridge.math.solve = async () => ({ ok: true, task: 'solve', answer: 'x = 5/2 - √(13)/2 ≈ 0.697 أو x = √(13)/2 + 5/2 ≈ 4.303', steps: [{ expr: 'x^2 - 5x + 3 = 0', why: 'المسألة' }, { expr: 'x^2 - 5x = -3', why: 'ننقل ٣ للطرف الثاني' }, { expr: 'x = (5 ± √(13)) / 2', why: 'القانون العام' }, { expr: 'x = 5/2 - √(13)/2 ≈ 0.697', why: 'الحل الأول' }] }); });
+  await K(() => window.__khalfoun.hear('حل س² − ٥س + ٣ = ٠'));
+  await opage.waitForTimeout(400);
+  for (let k = 0; k < 3; k += 1) await K(() => window.__khalfoun.hear('كمل'));
+  await opage.waitForTimeout(2600);
+  await opage.screenshot({ path: `${outDir}/k34-math-steps.png` });
+  // where every «=» really is on the screen (the same layout the ink layer draws)
+  const lines = () => K(async () => {
+    const { mathBox } = await import('/src/renderer/math-render.js');
+    const shapes = window.__khalfoun.ink.items.filter((i) => i.kind === 'sketch').flatMap((i) => i.shapes).filter((s) => s.type === 'math');
+    return shapes.map((s) => {
+      const b = mathBox(s.expr, { size: s.size, prev: s.prev }).box;
+      const left = Math.max(6, Math.min(innerWidth - b.w - 6, s.align === 'eq' && b.anchor !== null ? s.x - b.anchor : s.x - b.w / 2));
+      const eq = b.items.find((it) => it.k === 't' && it.role === 'rel');
+      return { eq: eq ? left + eq.x + eq.w / 2 : null, hl: b.items.some((it) => it.hl), bars: b.items.filter((it) => it.k === 'r').length, latin: b.items.filter((it) => it.k === 't' && /[0-9a-z]/.test(it.s)).map((it) => it.s), size: s.size, dir: b.dir, first: b.items.filter((it) => it.k === 't').sort((u, v) => v.x - u.x)[0]?.s };
+    });
+  });
+  const rows = await lines();
+  assert(rows.length === 4, JSON.stringify(rows));
+  assert(rows.every((r) => Math.abs(r.eq - rows[0].eq) < 1.5), `«=» not in one column: ${rows.map((r) => Math.round(r.eq))}`);
+  assert(!rows[0].hl && rows.slice(1).every((r) => r.hl), 'the changed part is not coloured');
+  assert(rows[2].bars === 1 && rows[3].bars === 2, `stacked fractions: ${rows.map((r) => r.bars)}`);
+  assert(rows.every((r) => !r.latin.length), `Latin on an Arabic board: ${rows.flatMap((r) => r.latin)}`);
+  assert(rows.every((r) => r.size >= 34 && r.dir === 'rtl'), JSON.stringify(rows.map((r) => [r.size, r.dir])));
+  assert(rows[0].first === 'س', `right to left: the line starts on the right with س (got ${rows[0].first})`);
+  // written by Claude's screen_write: maths is typeset too
+  await K(() => window.__khalfoun.ink.write('(x+1)/3 = 2', { raw: '(x+1)/3 = 2', at: { x: 640, y: 690 }, anchor: 'center' }));
+  assert(await K(() => window.__khalfoun.ink.items.at(-1).kind) === 'math', 'screen_write maths not typeset');
+  // settings: left to right, and the sample sheet
+  await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
+  await opage.waitForTimeout(300);
+  await opage.locator('#mt-title').scrollIntoViewIfNeeded();
+  assert(await opage.locator('#mt-sheet .km-math').count() >= 4, 'the sample sheet is not typeset');
+  await opage.selectOption('#mt-dir', 'ltr');
+  await opage.waitForTimeout(300);
+  assert(await K(() => window.__khalfoun.brain.memory.data.mathDir) === 'ltr', 'direction not saved');
+  await opage.locator('.math-writing').screenshot({ path: `${outDir}/k34-settings-sheet.png` });
+  await opage.keyboard.press('Escape');
+  await opage.waitForTimeout(500);
+  const ltr = await lines();
+  assert(ltr.every((r) => r.dir === 'ltr') && ltr[0].first !== 'س', 'left to right not applied');
+  await opage.screenshot({ path: `${outDir}/k34-math-ltr.png` });
+  await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
+  await opage.waitForTimeout(300);
+  await opage.selectOption('#mt-dir', 'rtl');
+  await opage.waitForTimeout(200);
+  await opage.keyboard.press('Escape');
+  assert(await K(() => window.__khalfoun.brain.memory.data.mathDir) === 'rtl', 'back to right to left');
+  await K(() => window.__khalfoun.onPhoneCommand('clear'));
+  // the quiz: powers stay powers, fractions stacked
+  await K(() => window.__khalfoun.bridge._emit({ type: 'inbox-act', id: 'q34', action: 'show', kind: 'quiz', data: { title: 'الأسس والكسور', questions: [{ q: 'بسّط: (x^2 - 1)/(x + 1)', choices: ['x - 1', 'x^2', '1/2', '2x'], answer: 0 }] } }));
+  await opage.waitForTimeout(400);
+  assert(await opage.locator('.qb-choice .km-math').count() >= 3, 'quiz choices are not typeset');
+  const pow = await K(() => [...document.querySelectorAll('.qb-choice')][1].querySelectorAll('svg text').length);
+  assert(pow === 2, `x^2 lost its power (${pow} glyphs)`);
+  assert(!/[a-z]/.test(await opage.locator('.qb-grid').textContent()) && await K(() => [...document.querySelectorAll('.qb-choice')][3].textContent.includes('٢س')), '«2x» alone is written ٢س');
+  assert(await opage.locator('.qb-q .km-bar').count() === 1, 'the question\'s fraction is not stacked');
+  await opage.screenshot({ path: `${outDir}/k34-quiz-math.png` });
+  await opage.keyboard.press('Escape');
+  // the question board: text with maths in it
+  await K(() => window.__khalfoun.questionBoard.show({ title: 'سؤال ٤', text: 'حل المعادلة: 1/2x + 3 = 7\nثم أوجد قيمة س^2 − 4 عندما س = 3.5' }));
+  await opage.waitForTimeout(400);
+  assert(await opage.locator('.qboard-text .km-math').count() >= 3, 'question board maths not typeset');
+  await opage.screenshot({ path: `${outDir}/k34-question-math.png` });
+  await K(() => window.__khalfoun.questionBoard.close());
 });
 
 await check('K3.1: question board, big signs, marks, the library by voice, «وين وقفنا», direct execution', async () => {

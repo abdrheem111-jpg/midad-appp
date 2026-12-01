@@ -3,7 +3,7 @@
 // coordinate axes, number lines, curves, ✓ and ✗. And the small conversion that makes typed
 // maths look like maths (x^2 → x², sqrt → √, * → ×, >= → ≥ …).
 
-export const SKETCH_TYPES = ['point', 'line', 'circle', 'rect', 'polygon', 'angle', 'text', 'fraction', 'axes', 'numberline', 'curve', 'check', 'cross'];
+export const SKETCH_TYPES = ['point', 'line', 'circle', 'rect', 'polygon', 'angle', 'text', 'math', 'fraction', 'axes', 'numberline', 'curve', 'check', 'cross'];
 
 const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '-': '⁻', '+': '⁺', n: 'ⁿ', x: 'ˣ', '٢': '²', '٣': '³' };
 const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
@@ -128,6 +128,13 @@ export function cleanSketch(items, map) {
         const p = P(it.x, it.y);
         if (!p || !str(it.text)) continue;
         out.push({ ...base, ...p, text: M(it.text, 120), size: map.len(num(it.size) || 34) });
+        break;
+      }
+      case 'math': {
+        // a typeset line (core/math-layout): kept as written, laid out by the page in the teacher's style
+        const p = P(it.x, it.y);
+        if (!p || !str(it.expr, 300).trim()) continue;
+        out.push({ ...base, ...p, expr: str(it.expr, 300), prev: it.prev ? str(it.prev, 300) : null, size: map.len(num(it.size) || 40), align: it.align === 'eq' ? 'eq' : 'center' });
         break;
       }
       case 'fraction': {
