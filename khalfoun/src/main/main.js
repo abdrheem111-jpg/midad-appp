@@ -919,9 +919,11 @@ function setupIpc(stores, executor) {
     if (!mind) return { ok: false, error: 'no_eyes' };
     if (c.op === 'read') {
       const t = await mind.read().catch(() => null);
-      diag.write('present: read', t?.ok ? `${t.source} ${t.lines.length} lines` : `failed: ${t?.error}`);
-      if (!t?.ok) return { ok: false, error: t?.error || 'no_screen' };
-      return { ok: true, source: t.source, text: spokenText(t) };
+      if (!t?.ok) { diag.write('present: read', `failed: ${t?.error}`); return { ok: false, error: t?.error || 'no_screen' }; }
+      const text = spokenText(t);
+      // (this PC's own log: the start of what he read, like «شو مكتوب»)
+      diag.write('present: read', `${t.source} ${t.lines.length} lines «${text.replace(/\s+/g, ' ').slice(0, 120)}»`);
+      return { ok: true, source: t.source, text };
     }
     const hit = await mind.resolve(c.target).catch(() => null);
     diag.write('present:', c.style, `«${c.target}»`, '→', hit?.ok ? `${hit.source} ${hit.ids.join('-')}` : `failed: ${hit?.error}`);

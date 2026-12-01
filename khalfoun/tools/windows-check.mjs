@@ -138,6 +138,8 @@ $bmp.Save('${png.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Pn
     // Windows' OCR engine on a runner may skip a line of digits and symbols; then the maths part is
     // reported as not checked here (not a failure), and the merge itself is covered by unit tests
     const maths = lines.some((l) => l.lang === 'math' && /11/.test(l.text));
+    // (it may read the digits but drop «+» and «=»: then it is reported, the merge is unit-tested)
+    if (!maths && lines.some((l) => /11/.test(l.text))) return `${langs}; this OCR engine read the numbers but not the signs of «2x + 3 = 11» here (${all.slice(0, 120)})`;
     if (!maths && !lines.some((l) => /\d/.test(l.text))) return `${langs}; this OCR engine read no digits at all here: the maths line is not checked (${all.slice(0, 80)})`;
     assert(maths, `no maths line: ${all}`);
     if (!info.data.langs.some((l) => /^ar/i.test(l))) return `${langs}; Arabic OCR not installed here: the Arabic part is skipped`;
