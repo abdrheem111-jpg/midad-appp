@@ -264,3 +264,46 @@ test('«ذكرني الساعة خمس العصر بالاجتماع» sets a re
   assert.ok(t.say.includes('بكرة'), t.say);
   assert.equal(brain.hear('ذكرني بعد عشر دقايق').action.params.minutes, 10);
 });
+
+// ---- the lesson board (Khalfoun 3.4): the teacher asked to move drawings, divide the screen,
+// choose where the steps and answers go, and carry an answer from one question to the next.
+// These are said to the board before anything else (core/board-intents.js, after normalize).
+import { normalize as normBoard } from '../src/core/arabic.js';
+import { parseBoard } from '../src/core/board-intents.js';
+
+const BOARD_CORPUS = [
+  ['قسم الشاشة نصين', { op: 'layout', layout: 'split' }],
+  ['يا خلفون قسّم الشاشة لنصين', { op: 'layout', layout: 'split' }],
+  ['ثلاث أعمدة', { op: 'layout', layout: 'three' }],
+  ['قسم الشاشه ثلاثة أقسام', { op: 'layout', layout: 'three' }],
+  ['خلها شاشة كاملة', { op: 'layout', layout: 'full' }],
+  ['السؤال فوق والحل تحت', { op: 'layout', layout: 'focus' }],
+  ['خل السؤال يمين والخطوات يسار', { op: 'layout', layout: 'split', mirrored: false }],
+  ['ألغي التقسيم', { op: 'layout', layout: 'free' }],
+  ['حرك الخطوات يسار', { op: 'move', target: 'steps', dir: 'left' }],
+  ['انقل السؤال فوق', { op: 'move', target: 'question', dir: 'up' }],
+  ['حرك الرسمة لليمين', { op: 'move', target: 'drawing', dir: 'right' }],
+  ['ودي الجواب في النص', { op: 'move', target: 'answer', dir: 'center' }],
+  ['كبر الجواب يا خلفون', { op: 'size', target: 'answer', factor: 1.25 }],
+  ['صغر الرسم البياني', { op: 'size', target: 'graph', factor: 0.8 }],
+  ['خبي الخطوات', { op: 'hide', target: 'steps' }],
+  ['ثبت الجواب', { op: 'pin', target: 'answer' }],
+  // «كبر السؤال» is the board's only while a question is on it (else it still takes the question to the board)
+  ['كبر السؤال', { op: 'size', target: 'question', factor: 1.25 }],
+  ['شغل التحريك', { op: 'moving', on: true }],
+  ['بغيت أحرك الأشياء', { op: 'moving', on: true }],
+  ['وقف التحريك', { op: 'moving', on: false }],
+  ['استخدم جواب السؤال الأول', { op: 'use', ref: 1, mode: 'show', into: null }],
+  ['استعمل ناتج س ٢', { op: 'use', ref: 2, mode: 'show', into: null }],
+  ['جيب جواب السؤال السابق', { op: 'use', ref: 'previous', mode: 'show', into: null }],
+  ['كمل على السؤال اللي قبل', { op: 'use', ref: 'previous', mode: 'show', into: null }],
+  ['عوّض الناتج في السؤال الثاني', { op: 'use', ref: 'previous', mode: 'substitute', into: 2 }],
+  ['عوض الجواب بالسؤال الثالث', { op: 'use', ref: 'previous', mode: 'substitute', into: 3 }],
+  ['ذكرني بجواب السؤال الأول', { op: 'use', ref: 1, mode: 'show', into: null }],
+];
+
+test('the lesson board understands the teacher\'s sentences', () => {
+  for (const [s, want] of BOARD_CORPUS) assert.deepEqual(parseBoard(normBoard(s)), want, s);
+  // and leaves other commands alone
+  for (const s of ['شل السؤال', 'كبر السؤال على السبورة', 'التالي', 'كمل', 'ارجع', 'حل ٢س + ٣ = ١١', 'وين وقفنا', 'امسح الشاشة', 'سكر السبورة']) assert.equal(parseBoard(normBoard(s)), null, s);
+});

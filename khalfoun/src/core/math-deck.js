@@ -26,7 +26,11 @@ export function mathDeck(r, o = {}) {
   const totalEm = heights.reduce((a, h) => a + h, 0) + extra;
   const widest = Math.max(1, ...boxes.map((b) => b.w / trial));
   // big enough for the back of the class, small enough to fit the area
-  const size = Math.round(Math.max(26, Math.min(56, (B.h * 0.8) / Math.max(1, totalEm), (B.w * 0.9) / widest)));
+  // lined up on «=», the lines span more than the widest one alone: that span must fit across the area
+  const anchored = boxes.filter((b) => b.anchor !== null && b.anchor !== undefined);
+  const spanEm = anchored.length ? (Math.max(...anchored.map((b) => b.anchor)) + Math.max(...anchored.map((b) => b.w - b.anchor))) / trial : 0;
+  const across = Math.max(widest, spanEm);
+  const size = Math.round(Math.max(18, Math.min(56, (B.h * 0.8) / Math.max(1, totalEm), (B.w * 0.9) / across)));
   const scaled = boxes.map((b) => ({ ...b, w: (b.w * size) / trial, anchor: b.anchor === null ? null : (b.anchor * size) / trial }));
   const cx = Math.round(B.x + B.w * 0.5);
   const lefts = alignSteps(scaled, cx);
@@ -53,7 +57,7 @@ export function mathDeck(r, o = {}) {
     const at = Number(r.line.at);
     const from = Math.floor(at) - 5; const to = Math.ceil(at) + 5;
     deck.push({
-      items: [{ type: 'numberline', x1: Math.round(B.x + B.w * 0.22), x2: Math.round(B.x + B.w * 0.78), y: y + 30, from, to, step: 1, ray: { at, dir: r.line.dir, closed: r.line.closed } }],
+      items: [{ type: 'numberline', x1: Math.round(B.x + B.w * (o.box ? 0.06 : 0.22)), x2: Math.round(B.x + B.w * (o.box ? 0.94 : 0.78)), y: y + 30, from, to, step: 1, ray: { at, dir: r.line.dir, closed: r.line.closed } }],
       say: r.line.closed ? 'على خط الأعداد: النقطة مليانة لأنها داخلة في الحل' : 'على خط الأعداد: النقطة فاضية لأنها مو داخلة في الحل',
     });
   }

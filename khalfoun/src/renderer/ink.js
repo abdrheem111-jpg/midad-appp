@@ -77,6 +77,9 @@ export class InkLayer {
     parent.append(this.canvas);
     this.ctx = this.canvas.getContext('2d');
     this.items = []; // everything drawn: strokes, texts and shapes, for undo and redraw
+    // the lesson board moves groups of items (the steps, one drawing): name → {ox, oy, s, dx, dy, hidden}
+    this.groups = new Map();
+    this.onClear = opts.onClear || null;
     this.pen = false;
     this.color = '#E63946';
     this.width = 5;
@@ -228,14 +231,22 @@ export class InkLayer {
 
   clear() {
     this.items = [];
+    this.groups.clear();
     this.nextY = 0.18;
+    this.onClear?.();
     this.redraw();
     if (!this.pen) this.canvas.classList.remove('on');
   }
 
   undo() {
-    this.items.pop();
+    // a passing highlight (the lesson board's current step) is not something to take back
+    for (let i = this.items.length - 1; i >= 0; i -= 1) if (!this.items[i].transient) { this.items.splice(i, 1); break; }
     this.redraw();
+  }
+
+  /** Where a group of items shows (the lesson board): null puts it back where it was drawn. */
+  setGroup(name, t) {
+    if (t) this.groups.set(name, t); else this.groups.delete(name);
   }
 
   show() { this.canvas.classList.add('on'); }
@@ -327,12 +338,16 @@ export class InkLayer {
     const { ctx } = this;
     ctx.clearRect(0, 0, this.w, this.h);
     for (const it of this.items) {
+      const g = it.group ? this.groups.get(it.group) : null;
+      if (g?.hidden) continue;
+      if (g) { ctx.save(); ctx.translate(g.ox + g.dx, g.oy + g.dy); ctx.scale(g.s, g.s); ctx.translate(-g.ox, -g.oy); }
       if (it.kind === 'stroke') this.drawStroke(it);
       else if (it.kind === 'text') this.drawText(it);
       else if (it.kind === 'shape') this.drawShape(it);
       else if (it.kind === 'mark') this.drawMark(it);
       else if (it.kind === 'sketch') this.drawSketch(it);
       else if (it.kind === 'math') drawCanvas(this.ctx, typeset(it, it.src, it.size), it.x, it.y, { color: it.color, reveal: it.reveal });
+      if (g) ctx.restore();
     }
   }
 

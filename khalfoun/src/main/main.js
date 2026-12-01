@@ -386,8 +386,10 @@ function registerShortcuts() {
   const ok2 = globalShortcut.register('CommandOrControl+Shift+K', () => { if (win) { focusOverlay(); send('open-command'); } });
   // the emergency stop: listening and control off at once; the same keys let go of it
   const ok3 = globalShortcut.register('Control+Alt+End', () => setHalted(!halted, 'keys'));
+  // the lesson board's move mode: the overlay takes the keyboard (arrows, +/−, Esc) while it is on
+  const ok4 = globalShortcut.register('CommandOrControl+Shift+M', () => { if (win) { focusOverlay(); send('board-move'); } });
   if (!ok1 || !ok2 || !ok3) console.warn('Some keyboard shortcuts are taken by another program.');
-  diag.write('shortcuts', { 'Ctrl+Shift+Space': ok1, 'Ctrl+Shift+K': ok2, 'Ctrl+Alt+End (emergency)': ok3 });
+  diag.write('shortcuts', { 'Ctrl+Shift+Space': ok1, 'Ctrl+Shift+K': ok2, 'Ctrl+Alt+End (emergency)': ok3, 'Ctrl+Shift+M (board move)': ok4 });
   if (settings.remoteKey) diag.write('remote button', settings.remoteKey, registerRemote(settings.remoteKey) ? 'ready' : 'taken by another program');
 }
 

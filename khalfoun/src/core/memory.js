@@ -8,7 +8,7 @@ export const MEMORY_VERSION = 1;
 const LOG_LIMIT = 200;
 
 // what «انسَ» forgets (learned about the teacher); everything else is the class and the settings
-export const LEARNED = ['likes', 'seen', 'commands', 'emotion', 'interactions', 'riddlesSeen', 'claudeNotes', 'lessons', 'log', 'cmdHistory', 'habits'];
+export const LEARNED = ['likes', 'seen', 'commands', 'emotion', 'interactions', 'riddlesSeen', 'claudeNotes', 'lessons', 'log', 'cmdHistory', 'habits', 'results'];
 
 export function defaultMemory(now = Date.now()) {
   return {
