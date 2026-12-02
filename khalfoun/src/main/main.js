@@ -341,7 +341,7 @@ function createWindow() {
     const e = args[0];
     const level = typeof e === 'object' && e !== null && 'level' in e ? e.level : args[1];
     const message = typeof e === 'object' && e !== null && 'message' in e ? e.message : args[2];
-    if (level === 'error' || level === 'warning' || level === 2 || level === 3) diag.write(`page ${level === 'error' || level === 3 ? 'error' : 'warning'}:`, String(message));
+    if (level === 'error' || level === 'warning' || level === 2 || level === 3) diag.page(`page ${level === 'error' || level === 3 ? 'error' : 'warning'}:`, String(message));
   });
   // A crashed page comes back by itself (the lesson's state is reloaded from lesson-state.json).
   // a crashed or frozen page gives the mouse back at once, then comes back (main/page-trouble.js)

@@ -523,7 +523,9 @@ export function createCharacter(container) {
    * @param {number} dt seconds since last frame
    * @param {object} pose body pose from the animator
    */
-  function render(dt, pose) {
+  function render(dt = 0, pose = {}) {
+    // a frame without a real time step must not poison the clock or the face (NaN stays forever)
+    if (!Number.isFinite(dt) || dt < 0) dt = 0;
     clock += dt;
     const a = Math.min(1, dt * 10);
     for (const key of Object.keys(face)) face[key] = lerp(face[key], target[key], a);
@@ -648,7 +650,7 @@ export function createCharacter(container) {
     P.kumma.setAttribute('transform', `translate(0 ${f2(pose.kummaY || 0)}) rotate(${f2((pose.kummaRot || 0) + spring.kumma)} 0 -205)`);
   }
 
-  return { el: svg, setTalk: (v) => { const nv = Math.max(0, Math.min(1, Number(v) || 0)); if (Math.abs(nv - talk) > 0.05) { talk = nv; render(); } }, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, get emotion() { return emotion; }, get costume() { return costume; } };
+  return { el: svg, setTalk: (v) => { const nv = Math.max(0, Math.min(1, Number(v) || 0)); talk = nv; }, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, get emotion() { return emotion; }, get costume() { return costume; } };
 }
 
 export const MOUTH_SHAPES = Object.keys(MOUTHS);

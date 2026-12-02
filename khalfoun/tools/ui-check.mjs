@@ -342,6 +342,23 @@ await check('he makes sounds in a real browser and stays silent when muted', asy
   assert(await page.evaluate(() => window.__khalfoun.sounds.enabled), 'sounds not back on');
 });
 
+await check('lip sync from a real voice never breaks his face (the teacher saw NaN errors the moment he spoke)', async () => {
+  const before = problems.length;
+  const r = await page.evaluate(async () => {
+    const k = window.__khalfoun;
+    const quiet = k.character.el.innerHTML;
+    k.character.setTalk(0.8);
+    await new Promise((res) => setTimeout(res, 150));
+    const open = k.character.el.innerHTML !== quiet;
+    for (const v of [0.1, 0.6, 0]) k.character.setTalk(v);
+    await new Promise((res) => setTimeout(res, 300));
+    return { html: k.character.el.innerHTML, open };
+  });
+  assert(!/NaN|Infinity/.test(r.html), 'the face has NaN after talking');
+  assert(r.open, 'the mouth does not move with the voice');
+  assert(problems.length === before, problems.slice(before).join(' | '));
+});
+
 await check('every expression with every animation draws without invalid values', async () => {
   const bad = await page.evaluate(async () => {
     const { FACES } = await import('/src/renderer/character.js');
