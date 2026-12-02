@@ -250,7 +250,7 @@ export class LessonBoard {
     if (!home) return null;
     const o = addObject(this.state, { kind: 'drawing', home });
     for (const it of list) it.group = o.id;
-    if (prev?.rect) { o.rect = prev.rect; o.moved = true; }
+    if (prev?.rect) { o.rect = prev.rect; o.moved = Boolean(prev.moved); o.auto = Boolean(prev.auto); o.thumb = Boolean(prev.thumb); }
     else this.makeRoom(o.id);
     // a long lesson: the oldest drawings are hidden, never left on the screen out of the board's hands
     const drawings = this.state.objects.filter((x) => x.kind === 'drawing' && !x.hidden && !x.pinned);
@@ -262,7 +262,7 @@ export class LessonBoard {
   /** A small tag over each previous drawing in the column: a tap brings it back full size. */
   renderThumbTags() {
     this.thumbTags = this.thumbTags || new Map();
-    const thumbs = this.state.objects.filter((o) => o.thumb && !o.hidden && o.rect);
+    const thumbs = this.state.layout === 'free' ? this.state.objects.filter((o) => o.thumb && !o.hidden && o.rect) : [];
     for (const [id, tag] of this.thumbTags) if (!thumbs.some((o) => o.id === id)) { tag.remove(); this.thumbTags.delete(id); }
     thumbs.forEach((o, i) => {
       let tag = this.thumbTags.get(o.id);
@@ -281,6 +281,7 @@ export class LessonBoard {
 
   /** «رجّع السابق»: that previous drawing full size again (the newest previous one when none is named). */
   focus(id) {
+    // the newest small one; when none is small, the newest hidden one (each «رجّع السابق» goes one further back)
     const o = id ? getObject(this.state, id) : [...this.state.objects].reverse().find((x) => x.thumb && !x.hidden) || [...this.state.objects].reverse().find((x) => x.hidden && ['drawing', 'steps'].includes(x.kind));
     if (!o) return false;
     focusObject(this.state, o.id);
@@ -324,7 +325,7 @@ export class LessonBoard {
       if (o.kind === 'steps' || o.kind === 'drawing') {
         const t = o.home && o.rect ? inkTransform(o.home, o.rect, this.W, this.H) : null;
         ink.setGroup(o.id, o.hidden ? { ox: 0, oy: 0, s: 1, dx: 0, dy: 0, hidden: true } : t);
-        if (o.kind === 'steps' && !o.hidden && r && (!free || o.moved)) { stepsVisible = true; this.place(this.plate, r); }
+        if (o.kind === 'steps' && !o.hidden && r && (!free || o.moved || o.auto)) { stepsVisible = true; this.place(this.plate, r); }
       } else if (o.kind === 'question' && qb?.root) {
         const card = !free || o.moved || o.pinned;
         qb.root.classList.toggle('in-board', Boolean(card && r));
@@ -478,7 +479,8 @@ export class LessonBoard {
     if (kind === 'question' && b.op === 'size' && this.d.questionBoard?.open && !getObject(this.state, 'question')?.moved && this.state.layout === 'free') {
       const qb = this.d.questionBoard; qb.zoom = Math.max(0.5, Math.min(2.2, qb.zoom + (b.factor > 1 ? 0.2 : -0.2))); qb.render(); return true;
     }
-    const o = b.op === 'show' ? [...this.state.objects].reverse().find((x) => x.kind === kind) : findTarget(this.state, kind);
+    // «اظهر الرسمة»: the newest hidden one of that kind first (the visible ones are already shown)
+    const o = b.op === 'show' ? [...this.state.objects].reverse().find((x) => x.kind === kind && x.hidden) || [...this.state.objects].reverse().find((x) => x.kind === kind) : findTarget(this.state, kind);
     if (!o) {
       // nothing of that kind on the board: the words belong to someone else («اظهر الجواب» in a quiz, «كبر السؤال» on the question board)
       if (b.op === 'show' || b.op === 'hide' || (kind === 'question' && !this.d.questionBoard?.open)) return false;
@@ -489,6 +491,7 @@ export class LessonBoard {
     if (b.op === 'move') moveDir(this.state, o.id, b.dir);
     else if (b.op === 'size') resize(this.state, o.id, b.factor);
     else if (b.op === 'hide') setFlag(this.state, o.id, 'hidden', true);
+    else if (b.op === 'show' && ['drawing', 'steps'].includes(o.kind) && this.state.layout === 'free') focusObject(this.state, o.id); // back full size, the others make room
     else if (b.op === 'show') setFlag(this.state, o.id, 'hidden', false);
     else if (b.op === 'pin' || b.op === 'unpin') setFlag(this.state, o.id, 'pinned', b.op === 'pin');
     this.apply();

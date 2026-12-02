@@ -19,3 +19,11 @@ test('a screenshot becomes a top-down 32-bit BMP, fast', () => {
   bmpFromBgra(big, 2560, 1440);
   assert.ok(performance.now() - t0 < 200, `${Math.round(performance.now() - t0)} ms`);
 });
+
+test('a cropped picture with padded rows is copied row by row (not sheared)', () => {
+  const w = 2; const h = 2; const stride = 12; // 3 pixels per row in memory, 2 used
+  const px = Uint8Array.from([1, 1, 1, 1, 2, 2, 2, 2, 9, 9, 9, 9, 3, 3, 3, 3, 4, 4, 4, 4, 9, 9, 9, 9]);
+  const b = bmpFromBgra(px, w, h);
+  assert.deepEqual([...b.subarray(54)], [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]);
+  assert.throws(() => bmpFromBgra(new Uint8Array(17), 2, 2), 'rows that do not divide evenly are refused (PNG then)');
+});

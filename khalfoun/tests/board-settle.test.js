@@ -37,7 +37,7 @@ test('the next question\'s solution, as big as the screen: the older ones shrink
   assert.ok(['shrunk', 'crowded'].includes(r), r);
   assert.equal(noCollisions(st), '');
   assert.equal(first.hidden, false, 'the previous solution is kept, smaller');
-  assert.ok(first.rect.w <= 0.2 + 1e-9 && first.rect.h <= 0.19 + 1e-9, JSON.stringify(first.rect));
+  assert.ok(first.rect.w < 0.3 && first.rect.h < 0.3, JSON.stringify(first.rect));
   assert.ok(first.rect.x < 0.3, 'on the left: the new one is on the right half');
 });
 
@@ -91,4 +91,28 @@ test('«رجّع السابق»: a small previous drawing comes back full size, 
   assert.ok(first.rect.w >= 0.55 && first.rect.h >= 0.6, `full size again (beside the column): ${JSON.stringify(first.rect)}`);
   assert.equal(now.thumb, true, 'the other one is now the small one');
   assert.equal(noCollisions(st), '');
+});
+
+test('review fixes: automatic places are not the teacher\'s; thumbnails fit; layouts and a restore keep things right; hidden ones come back', async () => {
+  const { serialize, focusObject, MIN_INK_SCALE } = await import('../src/core/board-model.js');
+  const st = createBoard();
+  const a = addObject(st, { kind: 'steps', id: 'steps', home: { x: 0.15, y: 0.12, w: 0.8, h: 0.75 } });
+  const b = addObject(st, { kind: 'drawing', home: { x: 0.15, y: 0.12, w: 0.8, h: 0.75 } });
+  settle(st, b.id);
+  assert.equal(a.moved, false, 'auto, not «moved»: the next solution is not squeezed into the thumbnail');
+  assert.equal(a.thumb, true);
+  const s = a.rect.w / a.home.w;
+  assert.ok(s >= MIN_INK_SCALE - 1e-6, `never smaller than the ink can be drawn: ${s}`);
+  assert.equal(noCollisions(st), '');
+  const back = createBoard(serialize(st));
+  assert.equal(back.objects.find((o) => o.id === 'steps').thumb, true, 'a restored board keeps its small ones');
+  setLayout(st, 'split');
+  assert.equal(st.objects.some((o) => o.thumb), false, 'a layout places everything itself');
+  setLayout(st, 'free');
+  const st2 = createBoard();
+  for (let i = 0; i < 6; i += 1) { const o = addObject(st2, { kind: 'drawing', home: { x: 0.3, y: 0.15, w: 0.62, h: 0.7 } }); settle(st2, o.id); }
+  const hidden = st2.objects.filter((o) => o.hidden);
+  focusObject(st2, hidden[0].id);
+  assert.equal(hidden[0].hidden, false, 'a hidden one comes back');
+  assert.equal(noCollisions(st2), '');
 });

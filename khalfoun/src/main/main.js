@@ -52,6 +52,7 @@ import { VOICE_IDS } from '../core/speech-text.js';
 import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } from './voice/providers.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
+import { bmpFromBgra } from './brain/bmp.js';
 import { TEMPLATES } from '../core/templates/ar-om.js';
 import { prepareForTTS } from '../core/voice-text.js';
 // The voice he chose first, then the others as fallbacks (a region may not offer one).
@@ -1696,6 +1697,15 @@ async function runSmokeTest(stores) {
   try {
     step('page ready', await waitFor("document.documentElement.dataset.ready === '1'"));
     step('onboarding visible', await js("!document.getElementById('onboarding').hidden"));
+    // the fast OCR picture: a cropped screenshot (rows may keep the parent's length) becomes a straight BMP
+    try {
+      const W = 64; const H = 40; const px = Buffer.alloc(W * H * 4);
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const i = (y * W + x) * 4; px[i] = x; px[i + 1] = y; px[i + 2] = 200; px[i + 3] = 255; }
+      const part = nativeImage.createFromBitmap(px, { width: W, height: H }).crop({ x: 10, y: 5, width: 20, height: 12 });
+      const b = bmpFromBgra(part.toBitmap(), 20, 12);
+      const at = (x, y) => [b[54 + (y * 20 + x) * 4], b[54 + (y * 20 + x) * 4 + 1]];
+      step('OCR picture (BMP) from a cropped screenshot is straight', JSON.stringify(at(0, 0)) === '[10,5]' && JSON.stringify(at(19, 11)) === '[29,16]', `${JSON.stringify(at(0, 0))} ${JSON.stringify(at(19, 11))}`);
+    } catch (err) { step('OCR picture (BMP) from a cropped screenshot is straight', false, String(err?.message || err)); }
     await js(`document.getElementById('ob-name').value = 'تجربة';
       document.querySelector('input[name="ob-level"][value="3"]').checked = true;
       document.getElementById('ob-go').click(); true`);

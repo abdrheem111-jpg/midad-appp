@@ -134,8 +134,8 @@ export function createEyes(deps) {
       let r = null;
       if (deps.hands) {
         let h = await deps.hands.call('ocr', { path: file, langs: ['ar', 'en'] }, 25000);
-        if (bmp && !h?.ok) {
-          bmpWorks = false;
+        if (bmp && !h?.ok && !/timeout|time out|busy/i.test(String(h?.error || ''))) {
+          bmpWorks = false; // a decode error: this PC's OCR does not take BMPs (a slow moment is not that)
           deps.log?.('eyes: OCR refused a BMP, back to PNG', h?.error || '');
           file = join(dir, 's.png'); await writeFile(file, img.toPNG());
           h = await deps.hands.call('ocr', { path: file, langs: ['ar', 'en'] }, 25000);

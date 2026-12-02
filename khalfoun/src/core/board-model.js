@@ -61,7 +61,7 @@ export function createBoard(data = {}) {
   const st = { layout: LAYOUT_NAMES.includes(data.layout) ? data.layout : 'free', mirrored: Boolean(data.mirrored), chosen: Boolean(data.chosen), cls: String(data.cls || '').slice(0, 40), objects: [], seq: Number(data.seq) || 0 };
   for (const o of Array.isArray(data.objects) ? data.objects.slice(0, 40) : []) {
     if (!o || !KINDS.includes(o.kind) || typeof o.id !== 'string') continue;
-    st.objects.push({ id: o.id.slice(0, 20), kind: o.kind, rect: isRect(o.rect) ? clean(o.rect) : null, home: isRect(o.home) ? clean(o.home) : null, pinned: Boolean(o.pinned), hidden: Boolean(o.hidden), moved: Boolean(o.moved) });
+    st.objects.push({ id: o.id.slice(0, 20), kind: o.kind, rect: isRect(o.rect) ? clean(o.rect) : null, home: isRect(o.home) ? clean(o.home) : null, pinned: Boolean(o.pinned), hidden: Boolean(o.hidden), moved: Boolean(o.moved), ...(o.thumb ? { thumb: true } : {}), ...(o.auto ? { auto: true } : {}) });
   }
   return st;
 }
@@ -107,6 +107,8 @@ export function setLayout(st, name, { mirrored = false } = {}) {
   for (const o of st.objects) {
     if (o.pinned) continue;
     o.moved = false;
+    if (o.thumb) o.thumb = false;
+    if (o.auto) o.auto = false; // a layout places everything itself
     o.rect = zoneFor(name, o.kind, st.mirrored) || o.home;
   }
   return true;
@@ -136,6 +138,7 @@ export function moveTo(st, id, rect, { snap = true } = {}) {
   const r = clampRect(snap ? snapRect(rect, st.layout, st.mirrored) : rect);
   o.rect = r; o.moved = true;
   if (o.thumb) o.thumb = false; // where the teacher puts it, it is his size again
+  if (o.auto) o.auto = false;
   return o;
 }
 
@@ -205,9 +208,10 @@ export function hitTest(st, x, y) {
  * How ink drawn at `home` is shown in `rect` (both fractions; W, H the screen): one even scale,
  * centred, as a canvas transform x' = ox + dx + (x − ox)·s.
  */
+export const MIN_INK_SCALE = 0.35;
 export function inkTransform(home, rect, W, H2) {
   if (!isRect(home) || !isRect(rect)) return null;
-  const s = Math.max(0.35, Math.min(2.5, Math.min(rect.w / home.w, rect.h / home.h)));
+  const s = Math.max(MIN_INK_SCALE, Math.min(2.5, Math.min(rect.w / home.w, rect.h / home.h)));
   const hc = center(home); const rc = center(rect);
   return { ox: hc.x * W, oy: hc.y * H2, s: round(s), dx: Math.round((rc.x - hc.x) * W), dy: Math.round((rc.y - hc.y) * H2) };
 }
@@ -304,14 +308,14 @@ export function settle(st, id, { avoid = [] } = {}) {
   // 1) the nearest free place, if it is not too far from where it was drawn
   const near = freeSpot(o.rect, takenBy());
   const far = (r) => Math.hypot(r.x - o.rect.x, r.y - o.rect.y) > 0.45;
-  if (near && !far(near)) { o.rect = near; o.moved = true; return 'moved'; }
+  // (auto, not moved: «moved» means the teacher chose the place, and the next solution is laid out in it)
+  if (near && !far(near)) { o.rect = near; o.auto = true; return 'moved'; }
   // 2) the older ink drawings shrink into the «previous» column on the side away from it
   const left = o.rect.x + o.rect.w / 2 > 0.5;
-  toColumn(others().filter((p) => INK_KINDS.includes(p.kind) && !p.pinned).reverse(), left); // newest first
-  const tw = COLUMN.w;
+  const tw = toColumn(others().filter((p) => INK_KINDS.includes(p.kind) && !p.pinned).reverse(), left); // newest first
   if (!takenBy().some((t) => collides(o.rect, t))) return 'shrunk';
   const after = freeSpot(o.rect, takenBy());
-  if (after) { o.rect = after; o.moved = true; return 'shrunk'; }
+  if (after) { o.rect = after; o.auto = true; return 'shrunk'; }
   // 3) too big for what is left: it gets the board beside the column, a little smaller
   besideColumn(o, left, tw);
   return 'crowded';
@@ -325,20 +329,28 @@ function besideColumn(o, columnLeft, tw = COLUMN.w) {
   const r = { w: o.rect.w * s, h: o.rect.h * s };
   const x = Math.max(field.x, Math.min(field.x + field.w - r.w, o.rect.x));
   const y = Math.max(field.y, Math.min(field.y + field.h - r.h, o.rect.y));
-  o.rect = clean({ x, y, ...r }); o.moved = true;
+  o.rect = clean({ x, y, ...r }); o.auto = true;
 }
 
 const COLUMN = { w: 0.2, h: 0.19, gap: 0.012 };
-/** Older drawings, newest first, shrunk one under another on one side; beyond THUMBS they hide. */
+/**
+ * Older drawings, newest first, shrunk one under another on one side; what does not fit (or is
+ * beyond THUMBS) hides. Never smaller than the ink can be drawn (inkTransform: 0.35).
+ * @returns {number} the column's width
+ */
 function toColumn(list, leftSide) {
+  let y = TOP + 0.03; let widest = COLUMN.w;
   list.forEach((p, i) => {
-    if (i >= THUMBS) { p.hidden = true; return; }
     const r = p.home || p.rect;
-    const s = Math.min(COLUMN.w / r.w, COLUMN.h / r.h, 1);
+    const s = Math.max(MIN_INK_SCALE, Math.min(COLUMN.w / r.w, COLUMN.h / r.h, 1));
     const w = r.w * s; const h = r.h * s;
-    p.rect = clean({ x: leftSide ? LEFT : RIGHT - w, y: TOP + 0.03 + i * (COLUMN.h + COLUMN.gap + 0.03), w, h });
-    p.moved = true; p.thumb = true;
+    if (i >= THUMBS || y + h > 0.98) { p.hidden = true; p.thumb = false; return; }
+    p.rect = clean({ x: leftSide ? LEFT : RIGHT - w, y, w, h });
+    p.auto = true; p.thumb = true;
+    y += h + COLUMN.gap + 0.03; // room for its «السابق» tag
+    widest = Math.max(widest, w);
   });
+  return widest;
 }
 
 /**
@@ -348,12 +360,12 @@ function toColumn(list, leftSide) {
 export function focusObject(st, id) {
   const o = getObject(st, id);
   if (!o) return null;
-  o.hidden = false; o.thumb = false; o.moved = false;
+  o.hidden = false; o.thumb = false; o.moved = false; o.auto = false;
   o.rect = o.home || o.rect;
   if (st.layout !== 'free' || !o.rect) return o;
   const inWay = st.objects.filter((p) => p !== o && !p.hidden && p.rect && INK_KINDS.includes(p.kind) && !p.pinned && (p.thumb || collides(p.rect, o.rect)));
   const left = o.rect.x + o.rect.w / 2 > 0.5;
-  toColumn(inWay.reverse(), left);
-  if (inWay.some((p) => !p.hidden && collides(p.rect, o.rect))) besideColumn(o, left);
+  const tw = toColumn(inWay.reverse(), left);
+  if (inWay.some((p) => !p.hidden && collides(p.rect, o.rect))) besideColumn(o, left, tw);
   return o;
 }

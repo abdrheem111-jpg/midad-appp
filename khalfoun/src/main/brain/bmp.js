@@ -8,6 +8,9 @@
  */
 export function bmpFromBgra(bgra, w, h) {
   if (!(w > 0 && h > 0) || bgra.length < w * h * 4) throw new Error('bad bitmap');
+  // a cropped picture can keep its parent's row length (padded rows): then copy row by row
+  const stride = bgra.length / h;
+  if (!Number.isInteger(stride) || stride < w * 4 || stride % 4) throw new Error('bad bitmap rows');
   const size = w * h * 4;
   const out = Buffer.allocUnsafe(54 + size);
   out.write('BM', 0, 'ascii');
@@ -23,6 +26,7 @@ export function bmpFromBgra(bgra, w, h) {
   out.writeUInt32LE(size, 34);
   out.writeInt32LE(2835, 38); out.writeInt32LE(2835, 42);
   out.writeUInt32LE(0, 46); out.writeUInt32LE(0, 50);
-  Buffer.from(bgra.buffer, bgra.byteOffset, size).copy(out, 54);
+  if (stride === w * 4) Buffer.from(bgra.buffer, bgra.byteOffset, size).copy(out, 54);
+  else for (let y = 0; y < h; y += 1) Buffer.from(bgra.buffer, bgra.byteOffset + y * stride, w * 4).copy(out, 54 + y * w * 4);
   return out;
 }
