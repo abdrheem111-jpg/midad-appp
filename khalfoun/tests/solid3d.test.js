@@ -85,3 +85,11 @@ test('the working: volume and area for each solid, with the numbers of the lesso
   assert.equal(formula(buildSolid('square_pyramid', { a: 6, h: 4 }), 'volume').value, 48);
   assert.equal(formula(buildSolid('square_pyramid', { a: 6, h: 4 }), 'area').value, 96);
 });
+
+test('review: rounded numbers say «≈», exact ones «=»; the 3D card has a place in every layout', async () => {
+  assert.equal(formula(buildSolid('cube', { a: 1.5 }), 'volume').lines.at(-1), '≈ 3.38');
+  assert.equal(formula(buildSolid('cuboid', { a: 2.5, b: 3, c: 1 }), 'volume').lines.at(-1), '= 7.5');
+  const { zoneFor } = await import('../src/core/board-model.js');
+  for (const l of ['full', 'split', 'three', 'focus']) assert.ok(zoneFor(l, 'solid'), `${l}: no place for the 3D card`);
+  assert.equal(zoneFor('free', 'solid'), null);
+});

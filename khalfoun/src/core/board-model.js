@@ -52,7 +52,7 @@ function mirror(r) { return { ...r, x: LEFT + (RIGHT - (r.x + r.w)) }; }
 /** Where a kind goes in a layout (null: no zone; it keeps its own place). */
 export function zoneFor(layout, kind, mirrored = false) {
   if (kind === 'rail') return layout === 'free' ? null : { ...RAIL };
-  const z = ZONES[layout]?.[kind];
+  const z = ZONES[layout]?.[kind] || (kind === 'solid' ? ZONES[layout]?.graph : null); // the 3D card takes the graph's place
   if (!z) return null;
   return mirrored ? mirror(z) : { ...z };
 }

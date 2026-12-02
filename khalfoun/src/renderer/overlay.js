@@ -280,7 +280,7 @@ function handle(reply) {
   }
   if (reply.penStyle?.color) character.setPenColor(`#${COLORS[reply.penStyle.color]?.hex || '1D70B8'}`);
   if (reply.ink) {
-    if (reply.ink.clear) ink.clear();
+    if (reply.ink.clear) { ink.clear(); screenFx.clear(); graphPanel.close(); solidView.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
     else if (reply.ink.marks) ink.mark(reply.ink.marks, reply.ink);
     else if (reply.ink.text) ink.write(reply.ink.text);
     else if (reply.ink.shape) ink.draw(reply.ink);
@@ -590,6 +590,7 @@ async function smartUndo() {
   const r = await bridge.safety?.undo?.();
   if (r?.ok) { showBubble('رجّعتها مثل ما كانت ↶', 'calm'); return; }
   if (graphPanel.open) { graphPanel.close(); return; }
+  if (solidView.open) { solidView.close(); return; }
   if (ink.hasInk) { ink.undo(); return; }
   showBubble('ما فيه شي أتراجع عنه الحين.', 'calm');
 }
@@ -649,6 +650,7 @@ function lessonSnapshot() {
     ink: ink.items.filter((it) => !own.has(it) && !it.transient).slice(-300),
     steps: stepsDeck.snapshot(),
     graph: graphPanel.open ? graphPanel.spec || null : null,
+    solid: solidView.open ? solidView.state() : null,
     board: lessonBoard?.snapshot() || null,
     qboard: questionBoard.open && (questionBoard.text || qImage) ? { text: questionBoard.text || '', title: questionBoard.title || '', ...(qImage ? { image: qImage } : {}) } : null,
     muted: phoneMuted, bubbleHidden,
@@ -672,6 +674,7 @@ async function restoreLesson() {
   if (Array.isArray(st.ink) && st.ink.length) { ink.items.push(...st.ink); ink.redraw(); any = true; }
   if (st.steps && stepsDeck.restore(st.steps)) any = true;
   if (st.graph && graphPanel.show(st.graph).ok) any = true;
+  if (st.solid?.solid) { const { unfolded, ...spec } = st.solid; if (solidView.show({ ...spec, animate: 'none' }).ok) { any = true; if (unfolded) solidView.unfold(true); } }
   if (st.qboard && (st.qboard.text || st.qboard.image) && questionBoard.show({ text: st.qboard.text || undefined, image: st.qboard.image, title: st.qboard.title || '' })) any = true;
   lessonBoard?.apply();
   if (st.muted) setMuted(true);
@@ -749,7 +752,7 @@ function onPhoneCommand(name) {
     case 'timer_5': handle(brain.hear('مؤقت ٥ دقايق')); break;
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
-    case 'clear': ink.clear(); screenFx.clear(); docView.close(); graphPanel.close(); stepsDeck.end(); break;
+    case 'clear': ink.clear(); screenFx.clear(); docView.close(); graphPanel.close(); solidView.close(); stepsDeck.end(); break;
     case 'stop': safety.cancel(); mind?.busy && bridge.mind?.stop?.(); voiceOut.stop(); cameraPick.close(); break;
     default: break;
   }
@@ -1236,21 +1239,26 @@ function hear(text, opts = {}) {
     if (/^(سكر|اقفل|وقف) (البث|الكاميرا|الشاشه)$/.test(nt)) { livePick.close(); return; }
   }
   // 3D solids, at once without Claude: «ارسم مكعب طوله ٤»، and while one shows «افرد المجسم» / «احسب الحجم» / «دوره»
-  const sol = parseSolid(t, { open: solidView.open });
+  const sol = parseSolid(t, { open: solidView.open, spinning: solidView.spinning });
   if (sol) {
     bridge.note?.(`heard «${t}» → solid ${sol.op}${sol.solid ? ` ${sol.solid}` : ''}`);
     if (sol.op === 'show') {
-      const { op, ...spec } = sol; void op;
+      const { op, missing, ...spec } = sol; void op;
+      // a length named without its number: no made-up numbers on the board, the card shows the shape only
+      if (missing) { spec.measures = false; delete spec.formula; }
       solidView.show(spec);
       animator.play('present');
       const name = SOLID_NAMES[spec.solid];
-      showBubble(spec.formula ? `هذا ${name}، والحل تحته خطوة خطوة 👇` : `هذا ${name} 👀 تقدر تدوّره بالماوس، أو قول «افرد المجسم».`, 'happy', true);
+      showBubble(missing ? `هذا ${name}. ما سمعت كل الأطوال، كم ${missing}؟` : spec.formula ? `هذا ${name}، والحل تحته خطوة خطوة 👇` : `هذا ${name} 👀 تقدر تدوّره بالماوس، أو قول «افرد المجسم».`, 'happy', true);
     } else if (sol.op === 'unfold') { solidView.unfold(true); showBubble('شوفوا كيف ينفرد وجه وجه 📐', 'happy', true); }
     else if (sol.op === 'fold') { solidView.unfold(false); showBubble('رجّعته مثل ما كان.', 'calm', true); }
     else if (sol.op === 'spin') { solidView.spin(true); showBubble('يدور 🔄', 'happy', true); }
     else if (sol.op === 'stop') { solidView.spin(false); showBubble('وقّفته.', 'calm', true); }
-    else if (sol.op === 'formula') { const f = solidView.showFormula(sol.formula); if (f) showBubble(`${sol.formula === 'area' ? 'المساحة الكلية' : 'الحجم'} = ${toArabicDigits(String(f.value))}`, 'happy', true); }
-    else if (sol.op === 'close') { solidView.close(); showBubble('سكّرته.', 'calm', true); }
+    else if (sol.op === 'formula') {
+      const f = solidView.showFormula(sol.formula);
+      const unit = solidView.spec?.unit ? ` ${solidView.spec.unit}${sol.formula === 'area' ? '²' : '³'}` : '';
+      if (f) showBubble(`${sol.formula === 'area' ? 'المساحة الكلية' : 'الحجم'} ${Number.isInteger(f.value) ? '=' : '≈'} ${solidView.num(f.value)}${unit}`, 'happy', true);
+    } else if (sol.op === 'close') { solidView.close(); showBubble('سكّرته.', 'calm', true); }
     return;
   }
   // the lesson board: «قسم الشاشه نصين»، «حرك الخطوات يمين»، «كبر الجواب»، «وضع التحريك»، «استخدم جواب سؤال ١»

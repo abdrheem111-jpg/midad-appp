@@ -12,6 +12,7 @@ const COLORS = {
 const LIGHT = (() => { const l = [-0.45, 0.75, 0.5]; const n = Math.hypot(...l); return l.map((x) => x / n); })();
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const lerp = (a, b, t) => a + (b - a) * t;
+const SWAY_SECONDS = 7;
 
 /** «#rrggbb» × light (0…1.3) → rgb string. */
 function shade(hex, k, alpha = 1) {
@@ -95,8 +96,10 @@ export class SolidView {
     this.bindDrag();
     this.fit = this.fitScale(0);
     this.fitNet = s.hinges.length ? this.fitScale(1) : this.fit;
-    if (spec.formula && spec.formula !== 'none') setTimeout(() => this.showFormula(spec.formula === 'both' ? 'volume' : spec.formula, spec.formula === 'both'), spec.animate === 'none' ? 0 : 1300);
-    if (spec.animate === 'unfold') setTimeout(() => this.unfold(true), 1500);
+    // (kept, so a new solid or closing cancels them: an old «افرده» must not open the next solid)
+    this.timers = [];
+    if (spec.formula && spec.formula !== 'none') this.timers.push(setTimeout(() => this.showFormula(spec.formula === 'both' ? 'volume' : spec.formula, spec.formula === 'both'), spec.animate === 'none' ? 0 : 1300));
+    if (spec.animate === 'unfold') this.timers.push(setTimeout(() => this.unfold(true), 1500));
     this.loop();
     this.d.onChange?.();
     return { ok: true };
@@ -178,6 +181,8 @@ export class SolidView {
 
   close(quiet = false) {
     cancelAnimationFrame(this.raf); this.raf = 0;
+    for (const id of this.timers || []) clearTimeout(id);
+    this.timers = [];
     this.root?.remove();
     const was = Boolean(this.root);
     this.root = null; this.canvas = null; this.work = null;
@@ -208,8 +213,15 @@ export class SolidView {
       moving = true;
     }
     if (this.spinning) { this.view.yaw += dt * 0.7; moving = true; }
-    else if (this.sway && !this.dragging && this.t === 0) { this.swayT = (this.swayT || 0) + dt; moving = true; }
+    // the gentle sway after it appears: a few seconds of life, then it rests (an idle card costs nothing)
+    else if (this.sway && !this.dragging && this.t === 0) {
+      this.swayT = (this.swayT || 0) + dt;
+      if (this.swayT < SWAY_SECONDS) moving = true;
+      else { this.view.yaw += Math.sin(this.swayT * 0.9) * 0.28; this.sway = false; this.swayT = 0; }
+    }
     if (this.dragging) moving = true;
+    // hidden (the board hid it, or the window is not shown): no drawing, no next frame
+    if (this.root.style.visibility === 'hidden' || document.hidden) return;
     this.draw(build);
     if (moving) this.raf = requestAnimationFrame((ts) => this.frame(ts));
   }
@@ -219,7 +231,8 @@ export class SolidView {
     ctx.clearRect(0, 0, cw, ch);
     const u = ease(this.t);
     // the net is seen from above; the solid a little from the side
-    const sway = this.sway && this.t === 0 ? Math.sin((this.swayT || 0) * 0.9) * 0.28 : 0;
+    // (it fades in and out, so the rest position is where the sway ends)
+    const sway = this.sway && this.t === 0 ? Math.sin((this.swayT || 0) * 0.9) * 0.28 * Math.min(1, (this.swayT || 0) / 1.5) : 0;
     const yaw = lerp(this.view.yaw + sway, 0, u);
     const pitch = lerp(this.view.pitch, -Math.PI / 2 + 0.0005, u); // the net: straight from above, like on paper
     const fit = { r: lerp(this.fit.r, this.fitNet.r, u), c: this.fit.c.map((v, i) => lerp(v, this.fitNet.c[i], u)) };

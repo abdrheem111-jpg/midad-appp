@@ -1071,6 +1071,12 @@ await check('3D: a solid builds itself, sways, shows dashed hidden edges, unfold
   await opage.screenshot({ path: `${outDir}/3d-pyramid.png` });
   await ohear('سكر المجسم', 300);
   assert(!(await opage.locator('.solid-card').count()), 'not closed');
+  // an idle card rests: after its few seconds of sway no frame is drawn any more
+  await ohear('ارسم مكعب طوله ٣', 0);
+  await opage.waitForTimeout(9000);
+  assert(await opage.evaluate(() => window.__khalfoun.solidView.raf === 0), 'the card keeps drawing frames while nothing moves');
+  await ohear('امسح الشاشة', 300);
+  assert(!(await opage.locator('.solid-card').count()), '«امسح الشاشة» left the 3D card');
 });
 
 await check('M: before something risky Claude asks; «ايه» by voice answers it', async () => {

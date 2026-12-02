@@ -271,6 +271,8 @@ export function drawnEdges(solid, cam) {
 const PI = 'π';
 const r2 = (x) => Math.round(x * 100) / 100;
 const fmt = (x) => String(r2(x));
+/** «=» when the number shown is exact, «≈» when it was rounded (٣٫٣٧٥ shown as ٣٫٣٨). */
+const eq = (x) => (Math.abs(x - r2(x)) < 1e-9 ? '=' : '≈');
 
 /**
  * The working for the board: lines like «ح = ل × ع × ع = ٣ × ٤ × ٥ = ٦٠ سم³».
@@ -282,11 +284,11 @@ export function formula(solid, what = 'volume', unit = '') {
   const d = solid.dims; const u = unit ? ` ${unit}${what === 'volume' ? '³' : '²'}` : '';
   const k = solid.kind; let lines; let value;
   if (k === 'cube') {
-    if (what === 'volume') { value = d.a ** 3; lines = ['الحجم = ل³', `= ${fmt(d.a)}³`, `= ${fmt(value)}${u}`]; }
-    else { value = 6 * d.a ** 2; lines = ['المساحة الكلية = ٦ × ل²', `= ٦ × ${fmt(d.a)}²`, `= ${fmt(value)}${u}`]; }
+    if (what === 'volume') { value = d.a ** 3; lines = ['الحجم = ل³', `= ${fmt(d.a)}³`, `${eq(value)} ${fmt(value)}${u}`]; }
+    else { value = 6 * d.a ** 2; lines = ['المساحة الكلية = ٦ × ل²', `= ٦ × ${fmt(d.a)}²`, `${eq(value)} ${fmt(value)}${u}`]; }
   } else if (k === 'cuboid') {
-    if (what === 'volume') { value = d.a * d.b * d.c; lines = ['الحجم = ل × ع × ح', `= ${fmt(d.a)} × ${fmt(d.b)} × ${fmt(d.c)}`, `= ${fmt(value)}${u}`]; }
-    else { value = 2 * (d.a * d.b + d.a * d.c + d.b * d.c); lines = ['المساحة الكلية = ٢ × (ل×ع + ل×ح + ع×ح)', `= ٢ × (${fmt(d.a * d.b)} + ${fmt(d.a * d.c)} + ${fmt(d.b * d.c)})`, `= ${fmt(value)}${u}`]; }
+    if (what === 'volume') { value = d.a * d.b * d.c; lines = ['الحجم = ل × ع × ح', `= ${fmt(d.a)} × ${fmt(d.b)} × ${fmt(d.c)}`, `${eq(value)} ${fmt(value)}${u}`]; }
+    else { value = 2 * (d.a * d.b + d.a * d.c + d.b * d.c); lines = ['المساحة الكلية = ٢ × (ل×ع + ل×ح + ع×ح)', `= ٢ × (${fmt(d.a * d.b)} + ${fmt(d.a * d.c)} + ${fmt(d.b * d.c)})`, `${eq(value)} ${fmt(value)}${u}`]; }
   } else if (k === 'triangular_prism' || k === 'hexagonal_prism') {
     const n = k === 'triangular_prism' ? 3 : 6;
     const base = n === 3 ? (Math.sqrt(3) / 4) * d.a ** 2 : (3 * Math.sqrt(3) / 2) * d.a ** 2;
@@ -298,7 +300,7 @@ export function formula(solid, what = 'volume', unit = '') {
     const apothem = n === 4 ? d.a / 2 : d.a / (2 * Math.sqrt(3));
     const slant = Math.hypot(d.h, apothem);
     if (what === 'volume') { value = (base * d.h) / 3; lines = ['الحجم = ⅓ × مساحة القاعدة × الارتفاع', `= ⅓ × ${fmt(base)} × ${fmt(d.h)}`, `≈ ${fmt(value)}${u}`]; }
-    else { value = base + (n * d.a * slant) / 2; lines = ['الارتفاع الجانبي = √(ح² + ' + (n === 4 ? '(ل÷٢)²' : 'م²') + `) ≈ ${fmt(slant)}`, `المساحة الكلية = القاعدة + ½ × المحيط × الارتفاع الجانبي`, `= ${fmt(base)} + ½ × ${fmt(n * d.a)} × ${fmt(slant)}`, `≈ ${fmt(value)}${u}`]; }
+    else { value = base + (n * d.a * slant) / 2; lines = ['الارتفاع الجانبي = √(ح² + ' + (n === 4 ? '(ل÷٢)²' : '(ل÷(٢√٣))²') + `) ≈ ${fmt(slant)}`, `المساحة الكلية = القاعدة + ½ × المحيط × الارتفاع الجانبي`, `= ${fmt(base)} + ½ × ${fmt(n * d.a)} × ${fmt(slant)}`, `≈ ${fmt(value)}${u}`]; }
   } else if (k === 'cylinder') {
     if (what === 'volume') { value = Math.PI * d.r ** 2 * d.h; lines = [`الحجم = ${PI} × نق² × ع`, `= ${PI} × ${fmt(d.r)}² × ${fmt(d.h)}`, `= ${fmt(d.r ** 2 * d.h)}${PI} ≈ ${fmt(value)}${u}`]; }
     else { value = 2 * Math.PI * d.r ** 2 + 2 * Math.PI * d.r * d.h; lines = [`المساحة الكلية = ٢${PI}نق² + ٢${PI}نق × ع`, `= ${fmt(2 * d.r ** 2)}${PI} + ${fmt(2 * d.r * d.h)}${PI}`, `= ${fmt(2 * d.r ** 2 + 2 * d.r * d.h)}${PI} ≈ ${fmt(value)}${u}`]; }

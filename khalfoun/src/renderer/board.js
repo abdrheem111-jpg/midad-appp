@@ -360,6 +360,7 @@ export class LessonBoard {
         const sv = this.d.solidView;
         if (r) { const b = sv.root.getBoundingClientRect(); if (Math.abs(b.left - r.x) > 2 || Math.abs(b.top - r.y) > 2 || Math.abs(b.width - r.w) > 4 || Math.abs(b.height - r.h) > 4) sv.place(r); }
         sv.root.style.visibility = o.hidden ? 'hidden' : '';
+        if (!o.hidden) sv.kick?.(); // shown again: one frame (more only if something moves)
       } else if (o.kind === 'recall') {
         const rc = this.recalls.get(o.id);
         if (rc && r) { this.place(rc.el, r); rc.el.hidden = o.hidden; }
