@@ -865,3 +865,18 @@ test('looking also tells Claude what Khalfoun has drawn (his own drawings are hi
   const none = await toolsWith().tools.look_screen.handler({});
   assert.doesNotMatch(none.content[1].text, /رسوماتي/, 'nothing drawn: nothing said');
 });
+
+test('Claude\'s 3D tool: it shows the solid and is told the exact working (so it does not compute it again)', async () => {
+  const seen = [];
+  const { tools } = toolsWith({ ui: (kind, p) => { seen.push([kind, p]); return { ok: true, lines: ['الحجم = ل³'] }; } });
+  const r = await tools.solid_3d.handler({ solid: 'cuboid', dims: { a: 3, b: 4, c: 5 }, unit: 'سم', formula: 'volume' });
+  assert.equal(seen[0][0], 'solid');
+  assert.equal(seen[0][1].op, 'show');
+  assert.match(r.content[0].text, /متوازي المستطيلات/);
+  assert.match(r.content[0].text, /60 سم³/);
+  const none = await tools.solid_3d.handler({});
+  assert.ok(none.isError, 'no solid named: asked which');
+  const u = await tools.solid_3d.handler({ op: 'unfold' });
+  assert.equal(seen.at(-1)[1].op, 'unfold');
+  assert.ok(!u.isError);
+});

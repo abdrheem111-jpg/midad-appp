@@ -6,6 +6,7 @@
 // Coordinates: Claude works in the picture look_screen returns (pixels from its top-left).
 // `ctx.screen` turns them into physical screen pixels (mouse) and overlay pixels (ink).
 
+import { SOLID_KINDS, buildSolid, formula } from '../../core/solid3d.js';
 import { z } from 'zod';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -371,6 +372,34 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
       },
     },
     {
+      name: 'solid_3d',
+      description: `A live 3D solid on a card beside the lesson (geometry of solids: «ارسم مكعب طوله ٣», «وريهم شبكة المنشور», «احسب حجم الأسطوانة»). It builds itself edge by edge, sways gently, the teacher can turn it with the mouse; hidden edges are dashed like the book; vertex letters (أ ب ج …) and the lengths are written on it. solid: ${SOLID_KINDS.join(' | ')}. dims: a (side / length), b (width, cuboid), c (height, cuboid), r (radius), h (height) — the lesson's numbers. unit: «سم», «م»… formula: volume | area | both | none — the working shown line by line under it (computed for you, exactly). animate: build (default) | unfold (opens the net face by face) | spin | none. op: show (default) | unfold | fold | spin | stop | formula | close (for the card already open). After showing it, explain in one or two short sentences; do not draw the same solid again with screen_draw.`,
+      schema: {
+        op: z.enum(['show', 'unfold', 'fold', 'spin', 'stop', 'formula', 'close']).optional(),
+        solid: z.enum(SOLID_KINDS).optional(),
+        dims: z.object({ a: z.number().positive().max(1000).optional(), b: z.number().positive().max(1000).optional(), c: z.number().positive().max(1000).optional(), r: z.number().positive().max(1000).optional(), h: z.number().positive().max(1000).optional() }).optional(),
+        unit: z.string().max(6).optional(),
+        formula: z.enum(['volume', 'area', 'both', 'none']).optional(),
+        animate: z.enum(['build', 'unfold', 'spin', 'none']).optional(),
+        color: z.enum(['blue', 'green', 'orange', 'purple', 'red', 'teal']).optional(),
+        title: z.string().max(40).optional(),
+        place: z.enum(['right', 'left', 'center']).optional(),
+      },
+      handler: async (p) => {
+        const op = p.op || 'show';
+        if (op === 'show' && !p.solid) return fail('قل لي أي مجسم (solid).');
+        const r = await ctx.ui('solid', { ...p, op });
+        if (!r?.ok) return fail(op === 'show' ? 'ما قدرت أرسم المجسم.' : 'ما فيه مجسم على الشاشة.');
+        if (op === 'show') {
+          const s = buildSolid(p.solid, p.dims || {});
+          const work = p.formula && p.formula !== 'none' ? ['volume', 'area'].filter((w) => p.formula === 'both' || p.formula === w).map((w) => formula(s, w, p.unit || '').lines.join(' ')).join(' | ') : '';
+          return text(`رسمت ${s.name}${work ? `، والحل ظاهر تحته: ${work}` : ''}.`);
+        }
+        if (op === 'formula') return text(`كتبت تحته: ${(r.lines || []).join(' ')}`);
+        return text('سويتها.');
+      },
+    },
+    {
       name: 'steps',
       description: 'Show a solution STEP BY STEP for the teacher to move through himself (remote Page Down / Page Up, his phone, or «كمل» / «ارجع»): give all the steps at once; only the first is shown now. Each step: items (the same drawing items as screen_draw, in picture pixels) and say (one short sentence for that step). Use it when he asks «بالخطوات / خطوة خطوة».',
       schema: {
@@ -434,7 +463,7 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
     {
       name: 'board_move',
       description: 'Move one thing on the lesson board: target question | steps | answer | graph | drawing (the last thing drawn) | rail (the results record) | recall (an answer brought from another question). dir: right/left/up/down (swaps places with what is there) or center; size: bigger/smaller; hide / pin: true or false. «حرّك الخطوات يمين»، «كبّر الجواب»، «خبّي الرسمة».',
-      schema: { target: z.enum(['question', 'steps', 'answer', 'graph', 'drawing', 'rail', 'recall']), dir: z.enum(['right', 'left', 'up', 'down', 'center']).optional(), size: z.enum(['bigger', 'smaller']).optional(), hide: z.boolean().optional(), pin: z.boolean().optional() },
+      schema: { target: z.enum(['question', 'steps', 'answer', 'graph', 'drawing', 'rail', 'recall', 'solid']), dir: z.enum(['right', 'left', 'up', 'down', 'center']).optional(), size: z.enum(['bigger', 'smaller']).optional(), hide: z.boolean().optional(), pin: z.boolean().optional() },
       handler: async (a) => {
         const r = await ctx.ui('board', { op: 'move', ...a });
         return r?.ok ? text('تم.') : fail(r?.error || 'ما لقيته على الشاشة.');

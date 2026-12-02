@@ -1024,6 +1024,55 @@ await check('M: the next question\'s solution: the previous one shrinks aside wi
   await ohear('امسح الشاشة', 300);
 });
 
+await check('3D: a solid builds itself, sways, shows dashed hidden edges, unfolds into its net, and works out its volume', async () => {
+  const pixels = () => opage.evaluate(() => { const c = document.querySelector('.solid-canvas'); if (!c) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 16) if (d[i] > 40) n += 1; return n / (d.length / 16); });
+  await ohear('ارسم متوازي مستطيلات ٥ في ٣ في ٤ سم واحسب حجمه', 0);
+  await opage.waitForTimeout(120);
+  assert(await opage.locator('.solid-card').isVisible(), 'no 3D card');
+  const early = await pixels();
+  await opage.waitForTimeout(3000);
+  const built = await pixels();
+  assert(built > early * 1.5 && built > 0.05, `it does not build up (${early.toFixed(3)} → ${built.toFixed(3)} of the card)`);
+  const lines = await opage.locator('.solid-line').allTextContents();
+  assert(lines.some((l) => /٦٠/.test(l)), `the volume 60 is not worked out: ${lines.join(' | ')}`);
+  assert(/٦ أوجه/.test(await opage.locator('.solid-counts').textContent()), 'faces / edges / vertices not counted');
+  await opage.screenshot({ path: `${outDir}/3d-cuboid.png` });
+  // the card is a board object and keeps clear of Khalfoun
+  const card = await opage.evaluate(() => { const b = document.querySelector('.solid-card').getBoundingClientRect(); const k = document.getElementById('stage').getBoundingClientRect(); return { hit: !(b.right < k.left || k.right < b.left || b.bottom < k.top || k.bottom < b.top), obj: Boolean(window.__khalfoun.board.state.objects.find((o) => o.kind === 'solid')) }; });
+  assert(card.obj, 'the 3D card is not on the lesson board');
+  // the net
+  await ohear('افرد المجسم', 1200);
+  await opage.screenshot({ path: `${outDir}/3d-unfolding.png` });
+  await opage.waitForTimeout(1600);
+  await opage.screenshot({ path: `${outDir}/3d-net.png` });
+  await ohear('رجعه', 2600);
+  // turn it with the mouse
+  const box = await opage.locator('.solid-canvas').boundingBox();
+  const before = await opage.evaluate(() => document.querySelector('.solid-canvas').toDataURL().length);
+  await opage.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await opage.mouse.down(); await opage.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 30, { steps: 6 }); await opage.mouse.up();
+  await opage.waitForTimeout(200);
+  const after = await opage.evaluate(() => document.querySelector('.solid-canvas').toDataURL().length);
+  assert(before !== after, 'dragging does not turn it');
+  // round solids
+  await ohear('ارسم اسطوانه نصف قطرها ٢ وارتفاعها ٥', 2800);
+  await opage.screenshot({ path: `${outDir}/3d-cylinder.png` });
+  await ohear('افرد المجسم', 3000);
+  await opage.screenshot({ path: `${outDir}/3d-cylinder-net.png` });
+  await ohear('ارسم مخروط نق ٣ وارتفاعه ٤', 2800);
+  await ohear('احسب المساحه الكليه', 2200);
+  await opage.screenshot({ path: `${outDir}/3d-cone.png` });
+  await ohear('افرد المجسم', 3000);
+  await opage.screenshot({ path: `${outDir}/3d-cone-net.png` });
+  // a frame costs little (it is redrawn 60 times a second while it moves)
+  const ms = await opage.evaluate(() => { const v = window.__khalfoun.solidView; const t0 = performance.now(); for (let i = 0; i < 30; i += 1) v.draw(1); return (performance.now() - t0) / 30; });
+  assert(ms < 8, `a frame takes ${ms.toFixed(1)} ms`);
+  await ohear('ارسم هرم رباعي', 2800);
+  await opage.screenshot({ path: `${outDir}/3d-pyramid.png` });
+  await ohear('سكر المجسم', 300);
+  assert(!(await opage.locator('.solid-card').count()), 'not closed');
+});
+
 await check('M: before something risky Claude asks; «ايه» by voice answers it', async () => {
   await opage.evaluate(() => {
     window.__mindResults = [];

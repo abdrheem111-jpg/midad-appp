@@ -106,6 +106,24 @@ export class LessonBoard {
       };
       gp.close = () => { close(); if (!this.reshowing && removeObject(this.state, 'graph')) this.apply(); };
     }
+    const sv = this.d.solidView;
+    if (sv && !sv.__board) {
+      // the 3D card: placed like the graph; a new one gets its own free place
+      sv.__board = true;
+      const show = sv.show.bind(sv); const close = sv.close.bind(sv);
+      sv.show = (spec) => {
+        const o = getObject(this.state, 'solid');
+        const want = o?.rect && (o.moved || o.pinned) ? o.rect : null;
+        const r = show(want ? { ...spec, place: this.px(want) } : spec);
+        if (r?.ok && sv.root) {
+          addObject(this.state, { id: 'solid', kind: 'solid', home: this.frac(sv.root.getBoundingClientRect()) });
+          if (!want) this.makeRoom('solid');
+          this.apply();
+        }
+        return r;
+      };
+      sv.close = (quiet) => { close(quiet); if (!quiet && removeObject(this.state, 'solid')) this.apply(); };
+    }
     if (qb && !qb.__board) {
       qb.__board = true;
       const show = qb.show.bind(qb); const close = qb.close.bind(qb);
@@ -338,6 +356,10 @@ export class LessonBoard {
           gp.root.style.left = `${r.x}px`; gp.root.style.top = `${r.y}px`;
         }
         gp.root.style.visibility = o.hidden ? 'hidden' : '';
+      } else if (o.kind === 'solid' && this.d.solidView?.root) {
+        const sv = this.d.solidView;
+        if (r) { const b = sv.root.getBoundingClientRect(); if (Math.abs(b.left - r.x) > 2 || Math.abs(b.top - r.y) > 2 || Math.abs(b.width - r.w) > 4 || Math.abs(b.height - r.h) > 4) sv.place(r); }
+        sv.root.style.visibility = o.hidden ? 'hidden' : '';
       } else if (o.kind === 'recall') {
         const rc = this.recalls.get(o.id);
         if (rc && r) { this.place(rc.el, r); rc.el.hidden = o.hidden; }
@@ -503,6 +525,7 @@ export class LessonBoard {
     if (o.rect) return;
     if (o.kind === 'question') o.rect = this.frac(this.d.questionBoard?.root?.querySelector('.qboard-q')?.getBoundingClientRect());
     else if (o.kind === 'graph') o.rect = this.frac(this.d.graphPanel?.root?.getBoundingClientRect());
+    else if (o.kind === 'solid') o.rect = this.frac(this.d.solidView?.root?.getBoundingClientRect());
     if (o.rect && o.kind === 'question') { o.rect = { ...o.rect, y: Math.max(0.11, o.rect.y - 0.06), h: o.rect.h + 0.08 }; }
   }
 
@@ -575,7 +598,7 @@ export class LessonBoard {
 
   visible() {
     return this.state.objects.filter((o) => !o.hidden && o.rect && !(o.kind === 'rail' && !this.results.items.length)
-      && !(o.kind === 'question' && !this.d.questionBoard?.open) && !(o.kind === 'graph' && !this.d.graphPanel?.open));
+      && !(o.kind === 'question' && !this.d.questionBoard?.open) && !(o.kind === 'graph' && !this.d.graphPanel?.open) && !(o.kind === 'solid' && !this.d.solidView?.open));
   }
 
   renderFrames() {
@@ -648,6 +671,7 @@ export class LessonBoard {
     if ((o.kind === 'steps' || o.kind === 'drawing') && o.home) { this.d.ink.setGroup(o.id, inkTransform(o.home, o.rect, this.W, this.H)); this.d.ink.redraw(); if (o.kind === 'steps') this.place(this.plate, r); }
     else if (o.kind === 'question' && this.d.questionBoard?.root) { this.d.questionBoard.root.classList.add('in-board'); this.place(this.d.questionBoard.root, r); }
     else if (o.kind === 'graph' && this.d.graphPanel?.root) { this.d.graphPanel.root.style.left = `${r.x}px`; this.d.graphPanel.root.style.top = `${r.y}px`; }
+    else if (o.kind === 'solid' && this.d.solidView?.root) this.d.solidView.place(r);
     else if (o.kind === 'answer') this.place(this.answerEl, r);
     else if (o.kind === 'rail') this.place(this.rail, r);
     else if (o.kind === 'recall') { const rc = this.recalls.get(o.id); if (rc) this.place(rc.el, r); }
@@ -709,7 +733,7 @@ export class LessonBoard {
       this.recalls.set(r.id, { el: chip, text: r.text });
     }
     // objects whose panel is not back are dropped when the panels report (graph, question)
-    this.state.objects = this.state.objects.filter((o) => o.kind !== 'question' && o.kind !== 'graph' ? true : o.moved || o.pinned);
+    this.state.objects = this.state.objects.filter((o) => !['question', 'graph', 'solid'].includes(o.kind) ? true : o.moved || o.pinned);
     this.rail.textContent = '';
     if (this.state.layout !== 'free') this.d.toCorner?.(true);
     this.apply();

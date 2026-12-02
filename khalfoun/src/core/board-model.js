@@ -4,10 +4,10 @@
 // Pure state: rectangles are fractions of the screen (0–1), so one layout fits 1366×768 and
 // 1920×1080 alike. Arabic reads from the right, so the question sits on the right.
 
-export const KINDS = ['question', 'steps', 'answer', 'graph', 'drawing', 'recall', 'rail'];
+export const KINDS = ['question', 'steps', 'answer', 'graph', 'drawing', 'recall', 'rail', 'solid'];
 export const LAYOUT_NAMES = ['free', 'full', 'split', 'three', 'focus'];
 /** Arabic names, for the move-mode frames and Khalfoun's replies. */
-export const KIND_NAMES = { question: 'السؤال', steps: 'الخطوات', answer: 'الجواب', graph: 'الرسم البياني', drawing: 'الرسمة', recall: 'الجواب المستخدم', rail: 'سجل الحلول' };
+export const KIND_NAMES = { question: 'السؤال', steps: 'الخطوات', answer: 'الجواب', graph: 'الرسم البياني', drawing: 'الرسمة', recall: 'الجواب المستخدم', rail: 'سجل الحلول', solid: 'المجسم' };
 export const LAYOUT_LABELS = { free: 'حر', full: 'شاشة كاملة', split: 'نصين', three: 'ثلاث أعمدة', focus: 'السؤال فوق' };
 
 // The top tenth is the status strip (pen palette, timer, the question board's buttons); the

@@ -25,6 +25,9 @@ import { CameraPick } from './camera-pick.js';
 import { StepsDeck, stepWord } from './steps.js';
 import { DocView } from './doc-view.js';
 import { GraphPanel } from './graph-panel.js';
+import { SolidView } from './solid-view.js';
+import { parseSolid } from '../core/solid-intents.js';
+import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
 import { QuizBoard } from './quiz-board.js';
 import { QuestionBoard } from './question-board.js';
@@ -677,8 +680,10 @@ async function restoreLesson() {
   return any;
 }
 const graphPanel = new GraphPanel(document.body);
+// 3D solids on a card (core/solid3d.js + renderer/solid-view.js); the lesson board places it
+const solidView = new SolidView({ parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false });
 lessonBoard = new LessonBoard(document.body, {
-  ink, graphPanel, questionBoard, stepsDeck,
+  ink, graphPanel, questionBoard, stepsDeck, solidView,
   // where Khalfoun stands now (he can be moved anywhere): drawings keep clear of him and his bubble
   keepClear: () => [els.stage?.getBoundingClientRect(), els.bubble && !els.bubble.hidden ? els.bubble.getBoundingClientRect() : null],
   write: (t) => (brain?.memory?.data?.digits === 'latin' ? t : mathText(t, { digits: 'arabic' }).replace(/[\uE000-\uE003]/g, '')),
@@ -1229,6 +1234,24 @@ function hear(text, opts = {}) {
     if (/^(يا خلفون )?((اختار|اختر|اختارلي|اختار لنا) (طالب|واحد|طالبه)( عشوائي)?|عشوائي|غيره|غيرها|واحد ثاني|اختار غيره)$/.test(nt)) { livePick.pick(); return; }
     if (/^(رجع|ارجع للصف|الصف كله|ابعد|بعد الكاميرا)$/.test(nt)) { livePick.zoomOut(); return; }
     if (/^(سكر|اقفل|وقف) (البث|الكاميرا|الشاشه)$/.test(nt)) { livePick.close(); return; }
+  }
+  // 3D solids, at once without Claude: «ارسم مكعب طوله ٤»، and while one shows «افرد المجسم» / «احسب الحجم» / «دوره»
+  const sol = parseSolid(t, { open: solidView.open });
+  if (sol) {
+    bridge.note?.(`heard «${t}» → solid ${sol.op}${sol.solid ? ` ${sol.solid}` : ''}`);
+    if (sol.op === 'show') {
+      const { op, ...spec } = sol; void op;
+      solidView.show(spec);
+      animator.play('present');
+      const name = SOLID_NAMES[spec.solid];
+      showBubble(spec.formula ? `هذا ${name}، والحل تحته خطوة خطوة 👇` : `هذا ${name} 👀 تقدر تدوّره بالماوس، أو قول «افرد المجسم».`, 'happy', true);
+    } else if (sol.op === 'unfold') { solidView.unfold(true); showBubble('شوفوا كيف ينفرد وجه وجه 📐', 'happy', true); }
+    else if (sol.op === 'fold') { solidView.unfold(false); showBubble('رجّعته مثل ما كان.', 'calm', true); }
+    else if (sol.op === 'spin') { solidView.spin(true); showBubble('يدور 🔄', 'happy', true); }
+    else if (sol.op === 'stop') { solidView.spin(false); showBubble('وقّفته.', 'calm', true); }
+    else if (sol.op === 'formula') { const f = solidView.showFormula(sol.formula); if (f) showBubble(`${sol.formula === 'area' ? 'المساحة الكلية' : 'الحجم'} = ${toArabicDigits(String(f.value))}`, 'happy', true); }
+    else if (sol.op === 'close') { solidView.close(); showBubble('سكّرته.', 'calm', true); }
+    return;
   }
   // the lesson board: «قسم الشاشه نصين»، «حرك الخطوات يمين»، «كبر الجواب»، «وضع التحريك»، «استخدم جواب سؤال ١»
   const bw = parseBoard(nt);
@@ -2752,7 +2775,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -2891,7 +2914,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 

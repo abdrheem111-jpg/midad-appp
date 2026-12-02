@@ -196,6 +196,7 @@ export class MindClient {
         case 'steps': { const label = this.d.board?.beforeSteps?.(p.meta) || ''; return reply({ ok: Boolean(this.d.stepsDeck?.start(p)), label }); }
         case 'board': return reply(this.d.board ? this.d.board.command(p) : { ok: false });
         case 'graph': return reply(this.d.graphPanel ? this.d.graphPanel.show(p) : { ok: false });
+        case 'solid': return reply(this.solid(p));
         default: return reply({ ok: false });
       }
     } catch (err) {
@@ -205,6 +206,25 @@ export class MindClient {
   }
 
   /** A playful effect: on a piece of the screen, or a celebration over all of it. */
+  /** The 3D card (renderer/solid-view.js). */
+  solid(p) {
+    const v = this.d.solidView;
+    if (!v) return { ok: false };
+    if (p.op === 'show') {
+      const { op, ...spec } = p; void op;
+      this.d.playMove?.('present');
+      return v.show(spec);
+    }
+    if (!v.open) return { ok: false, error: 'no_solid' };
+    if (p.op === 'unfold') return { ok: v.unfold(true) };
+    if (p.op === 'fold') return { ok: v.unfold(false) };
+    if (p.op === 'spin') return { ok: v.spin(true) };
+    if (p.op === 'stop') return { ok: v.spin(false) };
+    if (p.op === 'formula') { const f = v.showFormula(p.formula === 'area' ? 'area' : 'volume', p.formula === 'both'); return { ok: Boolean(f), lines: f?.lines }; }
+    if (p.op === 'close') { v.close(); return { ok: true }; }
+    return { ok: false };
+  }
+
   fx(p) {
     if (p.op === 'celebrate') { this.d.effects?.play(p.name); this.d.animator.play('celebrate'); return { ok: true }; }
     if (this.d.brain.memory.data.fxEnabled === false && p.op === 'region') return { ok: false, error: 'المؤثرات موقوفة الحين (المعلم وقّفها أثناء الشرح).' };
