@@ -40,14 +40,19 @@ export class PlaneView {
     const s = num(Math.abs(v), this.digits());
     if (v >= 0 || s === num(0, this.digits())) return s;
     const minusRight = p.minusSide === 'right' || (p.minusSide === 'auto' && p.dir === 'rtl' && this.digits() === 'arabic');
-    return minusRight ? `${s}−` : `−${s}`;
+    // LRO … PDF: the canvas runs its own right-to-left reordering on Arabic digits; this keeps the order as built
+    return `\u202D${minusRight ? `${s}−` : `−${s}`}\u202C`;
   }
 
-  /** «(٢، ٣)» drawn left to right: right-to-left writing puts س on the right. */
+  /**
+   * «(٢، ٣)» in reading order, drawn by the browser's own right-to-left writing (the same as the
+   * lines under the plane, so the card never says two different things). Returns [text, direction].
+   */
   coordVisual(p) {
-    const parts = [p.x, p.y, ...(Number.isFinite(p.z) ? [p.z] : [])].map((v) => this.numVisual(v));
-    return mathPrefs().dir === 'ltr' ? `(${parts.join('، ')})` : `(${parts.reverse().join(' ،')})`;
+    const parts = [p.x, p.y, ...(Number.isFinite(p.z) ? [p.z] : [])].map((v) => num(v, this.digits()));
+    return `(${parts.join('، ')})`;
   }
+  get textDir() { return mathPrefs().dir === 'ltr' ? 'ltr' : 'rtl'; }
 
   placeOf(place) {
     const W = innerWidth; const H = innerHeight;
@@ -157,6 +162,7 @@ export class PlaneView {
 
   /** A curve ص = … (math-expr). */
   addFunction(expr, color) {
+    if (this.spec.mode === '3d') this.show({ ...this.spec, mode: '2d' });
     let tree;
     try { tree = parse(expr); } catch (err) { return { ok: false, error: err.message }; }
     this.items.fns.push({ tree, expr, color: color || COLORS[(this.items.fns.length + 1) % COLORS.length], at: this.now() });
@@ -166,6 +172,7 @@ export class PlaneView {
 
   /** A shape from its vertices (or a ready one). */
   addShape(kind, points, color) {
+    if (this.spec.mode === '3d') this.show({ ...this.spec, mode: '2d' }); // a flat shape belongs on the flat plane
     const shape = shapeOf(kind, points);
     this.fitTo(shape.points);
     this.items.shapes.push({ shape, color: color || COLORS[this.items.shapes.length % COLORS.length], at: this.now(), history: [] });
@@ -178,6 +185,11 @@ export class PlaneView {
    * @param {import('../core/transform2d.js').Transform} T
    */
   transform(T) {
+    if (this.spec.mode === '3d') { // transformations move shapes on the flat plane: its last point comes along
+      const last = this.items.points.at(-1);
+      this.show({ ...this.spec, mode: '2d' });
+      if (last) this.addPoints([{ x: last.p.x, y: last.p.y, label: last.label }]);
+    }
     let s = this.items.shapes.at(-1);
     if (!s && this.items.points.length) { // a lone point becomes a one-point shape
       const p = this.items.points.at(-1);
@@ -187,7 +199,7 @@ export class PlaneView {
     }
     if (!s) { this.addShape('triangle'); s = this.items.shapes.at(-1); }
     const from = s.image || s.shape;
-    if (s.image) s.history.push(s.image);
+    if (s.image) s.history.push({ image: s.image, from: s.from, T: s.T });
     const image = imageOf(T, { ...from, names: from.names.map((n) => n.replace(/′+$/, '')) });
     image.names = from.names.map((n) => `${n}′`);
     this.fitTo([...image.points, ...from.points, ...(T.center ? [T.center] : [])]);
@@ -203,7 +215,8 @@ export class PlaneView {
   undoTransform() {
     const s = this.items?.shapes.at(-1);
     if (!s?.image) return false;
-    s.image = s.history.pop() || null;
+    const back = s.history.pop();
+    if (back) Object.assign(s, back); else { s.image = null; s.from = null; s.T = null; }
     this.move = null;
     this.work.replaceChildren(); this.root.classList.remove('has-work');
     this.resize();
@@ -386,7 +399,7 @@ export class PlaneView {
         return;
       }
       const text = `${label ? `${label} ` : ''}${this.coordVisual(p)}`;
-      ctx.font = `800 17px ${FONT}`; ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = `800 17px ${FONT}`; ctx.direction = this.textDir; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(text).width + 14;
       const lx = Math.min(this.cw - w - 4, x + 12); const ly = Math.max(14, y - 20);
       ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.strokeStyle = color; ctx.lineWidth = 1.5;
@@ -530,7 +543,7 @@ export class PlaneView {
         ctx.save(); ctx.fillStyle = it.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.arc(q.x, q.y, 7.5 * pop, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         const text = `${it.label ? `${it.label} ` : ''}${this.coordVisual(p)}`;
-        ctx.font = `800 17px ${FONT}`; ctx.direction = 'ltr'; ctx.textBaseline = 'middle';
+        ctx.font = `800 17px ${FONT}`; ctx.direction = this.textDir; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         const w = ctx.measureText(text).width + 14; const lx = Math.min(cw - w - 4, q.x + 12); const ly = Math.max(14, q.y - 22);
         ctx.fillStyle = 'rgba(255,255,255,.93)'; ctx.strokeStyle = it.color; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.roundRect?.(lx, ly - 12, w, 24, 12); ctx.fill(); ctx.stroke();

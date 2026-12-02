@@ -12,10 +12,11 @@ const LETTER_BACK = { ا: 'أ', ب: 'ب', ج: 'ج', د: 'د', ه: 'هـ', و: '�
 export function prepare(text) {
   const raw = String(text || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/(\d)\s*[.٫]\s*(\d)/g, '$1p$2')
-    .replace(/(^|[\s(،,[])[-−–]\s*(?=\d)/g, '$1 سالب ');
+    .replace(/(^|[\s(،,[=])[-−–]\s*(?=\d|س(?:[\s)،,]|$))/g, '$1 سالب '); // «-٣» and «ص = -س»
   return normalize(raw);
 }
 
+const SHAPE = '(?: (?:ال)?(?:شكل|مثلث|مربع|مستطيل|نقطه))?'; // «اعكس المثلث …»
 const NUM = '(?:سالب |ناقص )?(?:\\d+(?:p\\d+)?|[\\u0600-\\u06ff]+)';
 /** One number as said («سالب ٣»، «٢p5»، «خمسه»، «نص»), or null. */
 export function numberOf(tok) {
@@ -23,6 +24,7 @@ export function numberOf(tok) {
   const neg = /^(?:سالب|ناقص) /.test(tok);
   const t = tok.replace(/^(?:سالب|ناقص) /, '');
   let v = /^\d+(?:p\d+)?$/.test(t) ? Number(t.replace('p', '.')) : (FRACTIONS.get(t) ?? parseNumberToken(t));
+  if ((v === null || v === undefined) && /^و./.test(t)) v = FRACTIONS.get(t.slice(1)) ?? parseNumberToken(t.slice(1)); // «وثلاثه»
   if (v === null || v === undefined || !Number.isFinite(v)) return null;
   if (neg) v = -v;
   return v;
@@ -71,8 +73,10 @@ export function parsePlane(text, o = {}) {
   }
   // shapes: «ارسم مثلث رؤوسه (١،١) (٤،١) (١،٣)»، «ارسم مربع على المستوى»
   const sm = /^(?:ارسم|سو|سوي|حط|مثل)(?: لي)? (مثلث|مربع|مستطيل|شكل رباعي|رباعي|متوازي اضلاع|شكل)(?: (.*))?$/.exec(t);
-  if (sm && (o.open || /مستوي|احداثي|راوسه|راسه|رووسه|\d/.test(sm[2] || ''))) {
-    const pts = pairs(numbersIn(sm[2] || ''));
+  const smPts = sm ? pairs(numbersIn(sm[2] || '')) : [];
+  // with the plane closed only a shape given by its corners («رؤوسه (١،١) …»): «ارسم مربع طوله ٤» is a drawing for Claude
+  if (sm && (o.open || /مستوي|احداثي/.test(sm[2] || '') || smPts.length >= 3)) {
+    const pts = smPts;
     const kind = { مثلث: 'triangle', مربع: 'square', مستطيل: 'rectangle' }[sm[1]] || 'polygon';
     if (pts.length >= 3 || (!pts.length && kind !== 'polygon')) return { op: 'shape', kind, points: pts };
   }
@@ -82,7 +86,7 @@ export function parsePlane(text, o = {}) {
   if (!o.open) return null;
   // ---- only while the plane is on the screen
   // reflection
-  const rf = /^(?:اعكس|اعكسه|اعكسها|انعكاس|عكس|اعمل انعكاس|سو انعكاس)(?: (?:ال)?شكل)? (?:حول|في|على|بالنسبه ل|بالنسبه الى) (.+)$/.exec(t);
+  const rf = new RegExp(`^(?:اعكس|اعكسه|اعكسها|انعكاس|عكس|اعمل انعكاس|سو انعكاس)${SHAPE} (?:حول|في|على|علي|بالنسبه ل|بالنسبه الى) (.+)$`).exec(t);
   if (rf) {
     const w = rf[1];
     let line = null;
@@ -95,16 +99,17 @@ export function parsePlane(text, o = {}) {
     if (line) return { op: 'transform', T: { kind: 'reflect', line } };
   }
   // rotation: «دوره ٩٠ درجه عكس عقارب الساعه حول النقطه ١ ١»، «دوره ربع لفه»
-  const rt = new RegExp(`^(?:دور|دوره|دورها|دوران|لف|لفه|لفها)(?: (?:ال)?شكل)? (?:بزاويه |بمقدار )?(${NUM}) درجه|^(?:دور|دوره|دورها|لفه|لفها) (ربع|نص|نصف) لفه`).exec(t);
+  const rt = new RegExp(`^(?:دور|دوره|دورها|دوران|لف|لفه|لفها)${SHAPE} (?:بزاويه |بمقدار )?(${NUM}) درجه|^(?:دور|دوره|دورها|لفه|لفها)${SHAPE} (ربع|نص|نصف) لفه`).exec(t);
   if (rt) {
     let angle = rt[1] ? numberOf(rt[1]) : (rt[2] === 'ربع' ? 90 : 180);
     if (angle !== null) {
-      if (/مع (?:اتجاه )?عقارب (?:ال)?ساعه/.test(t) && !/عكس/.test(t)) angle = -Math.abs(angle);
+      // «مع / باتجاه / في اتجاه (حركه) عقارب الساعه»: clockwise; «عكس عقارب»: anticlockwise (the default)
+      if (/عقارب/.test(t) && !/عكس/.test(t)) angle = -Math.abs(angle);
       return { op: 'transform', T: { kind: 'rotate', angle, ...(centreOf(t) ? { center: centreOf(t) } : {}) } };
     }
   }
   // dilation: «كبره بمعامل ٢»، «كبره مرتين»، «صغره للنص»
-  const dl = new RegExp(`^(?:كبر|كبره|كبرها|صغر|صغره|صغرها|تمدد|تكبير|تصغير)(?: (?:ال)?شكل)? (?:بمعامل |معامل |بمقدار |ب|لل|ل)?(${NUM}|مرتين|ثلاث مرات|ضعفين)(?: |$)`).exec(t);
+  const dl = new RegExp(`^(?:كبر|كبره|كبرها|صغر|صغره|صغرها|تمدد|تكبير|تصغير)${SHAPE} (?:بمعامل |معامل |بمقدار |ب|لل|ل)?(${NUM}|مرتين|ثلاث مرات|ضعفين)(?: |$)`).exec(t);
   if (dl) {
     let k = dl[1] === 'مرتين' || dl[1] === 'ضعفين' ? 2 : dl[1] === 'ثلاث مرات' ? 3 : numberOf(dl[1]);
     if (k !== null && k !== 0) {
@@ -113,8 +118,9 @@ export function parsePlane(text, o = {}) {
     }
   }
   // translation: «اسحبه ٣ يمين و٢ فوق»، «انسحاب (٣، سالب ٢)»
-  const tr = /^(?:اسحب|اسحبه|اسحبها|انسحاب|حرك|حركه|حركها|انقل|انقله|انقلها)(?: (?:ال)?شكل)? (.+)$/.exec(t);
-  if (tr) {
+  const tr = new RegExp(`^(?:اسحب|اسحبه|اسحبها|انسحاب|حرك|حركه|حركها|انقل|انقله|انقلها)${SHAPE} (?:بمقدار |ب)?(.+)$`).exec(t);
+  // (it has to go on with a number: «انقل الجواب ٢ يمين» is the board's)
+  if (tr && /^(?:سالب |ناقص )?(?:\d|واحد|اثنين|ثنتين|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر|نص|ربع|ثلث)/.test(tr[1])) {
     const w = tr[1];
     let dx = 0; let dy = 0; let found = false;
     for (const m of w.matchAll(new RegExp(`(${NUM}) (?:وحده |وحدات |خطوه |خطوات |مربعات |مربع )?(?:لل|ل)?(يمين|يسار|فوق|تحت|اعلي|اسفل)`, 'g'))) {
@@ -126,7 +132,7 @@ export function parsePlane(text, o = {}) {
     if (found) return { op: 'transform', T: { kind: 'translate', dx, dy } };
   }
   if (/^(?:رجعه|رجعها|رجع (?:ال)?(?:اصل|شكل)|تراجع عن (?:ال)?تحويل)$/.test(t)) return { op: 'undo' };
-  if (/^(?:امسح|نظف) (?:ال)?(?:مستوي|مستوى|احداثيات|رسم)(?: (?:ال)?احداثي)?$/.test(t)) return { op: 'clear' };
+  if (/^(?:امسح|نظف) (?:ال)?(?:مستوي|مستوى|احداثيات)(?: (?:ال)?احداثي)?$/.test(t)) return { op: 'clear' };
   if (/^(?:سكر|اقفل|شيل|خلاص) (?:ال)?(?:مستوي|مستوى|محاور|احداثيات)(?: (?:ال)?احداثي)?$/.test(t)) return { op: 'close' };
   return null;
 }

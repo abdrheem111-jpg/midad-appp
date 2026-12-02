@@ -1094,6 +1094,10 @@ await check('Plane: axes grow, points pop with their coordinates, a triangle is 
   assert(work.some((l) => /محور السينات/.test(l)) && work.some((l) => /س، −ص/.test(l)), `the rule is not written: ${work.join(' | ')}`);
   assert(work.some((l) => /أ′\(١، −١\)/.test(l)), `the image's coordinates are wrong: ${work.join(' | ')}`);
   await opage.screenshot({ path: `${outDir}/plane-reflect.png` });
+  // two moves then «رجعه»: back to the first move's image (not the second's)
+  await ohear('دوره ٩٠ درجه', 2800);
+  await ohear('رجعه', 300);
+  assert(await opage.evaluate(() => window.__khalfoun.planeView.items.shapes.at(-1).T.kind) === 'reflect', '«رجعه» after two moves did not go back to the reflection');
   await ohear('رجعه', 300);
   await ohear('دوره ٩٠ درجه', 1300);
   await opage.screenshot({ path: `${outDir}/plane-rotate-moving.png` });
@@ -1114,6 +1118,10 @@ await check('Plane: axes grow, points pop with their coordinates, a triangle is 
   await opage.screenshot({ path: `${outDir}/plane-3d.png` });
   await opage.waitForTimeout(6500);
   assert(await opage.evaluate(() => window.__khalfoun.planeView.raf === 0), 'the plane keeps drawing while nothing moves');
+  // a transformation asked in 3D: the flat plane comes back with the point
+  await ohear('اعكسه حول محور السينات', 2800);
+  assert(await opage.evaluate(() => window.__khalfoun.planeView.spec.mode === '2d' && window.__khalfoun.planeView.items.shapes.length === 1), 'a move in 3D lost the point');
+  await opage.screenshot({ path: `${outDir}/plane-from-3d.png` });
   await ohear('سكر المستوى', 300);
   assert(!(await opage.locator('.plane-card').count()), 'not closed');
 });

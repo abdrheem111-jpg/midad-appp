@@ -55,3 +55,18 @@ test('words of other features stay theirs; follow-ups only while the plane is op
   assert.deepEqual(parsePlane('امسح المستوى', O), { op: 'clear' });
   assert.deepEqual(parsePlane('سكر المستوى الاحداثي', O), { op: 'close' });
 });
+
+test('review: clockwise said every way, the shape named, «ص = -س» typed, number words with «و», and other features keep their words', () => {
+  const T = (t) => parsePlane(t, O)?.T;
+  for (const t of ['دوره ٩٠ درجه باتجاه عقارب الساعه', 'دوره ٩٠ درجه في اتجاه حركة عقارب الساعة', 'دوره ٩٠ درجه مع اتجاه حركه عقارب الساعه']) assert.equal(T(t).angle, -90, t);
+  assert.equal(T('دوره ٩٠ درجه عكس عقارب الساعه').angle, 90);
+  assert.deepEqual(T('اعكس المثلث حول محور السينات'), { kind: 'reflect', line: 'x' });
+  assert.deepEqual(T('دور المثلث ٩٠ درجه'), { kind: 'rotate', angle: 90 });
+  assert.deepEqual(T('كبر المثلث بمعامل ٢'), { kind: 'dilate', k: 2 });
+  assert.deepEqual(T('اعكسه حول ص = -س'), { kind: 'reflect', line: 'y=-x' });
+  assert.deepEqual(parsePlane('حدد النقطه اثنين وثلاثه').points, [{ x: 2, y: 3 }]);
+  assert.equal(parsePlane('امسح الرسم', O), null, '«امسح الرسم» clears everything (not only the plane)');
+  assert.equal(parsePlane('انقل الجواب ٢ يمين', O), null);
+  assert.equal(parsePlane('ارسم مربع طوله ٤'), null, 'a drawing for Claude, not a plane');
+  assert.equal(parsePlane('ارسم مربع ضلعه ٥ سم'), null);
+});

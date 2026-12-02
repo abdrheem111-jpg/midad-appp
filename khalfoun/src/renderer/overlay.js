@@ -28,7 +28,7 @@ import { GraphPanel } from './graph-panel.js';
 import { SolidView } from './solid-view.js';
 import { PlaneView } from './plane-view.js';
 import { parsePlane } from '../core/plane-intents.js';
-import { coord as planeCoord } from '../core/transform2d.js';
+import { coord as planeCoord, num as planeNum } from '../core/transform2d.js';
 import { parseSolid } from '../core/solid-intents.js';
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
@@ -1275,7 +1275,7 @@ function hear(text, opts = {}) {
     const ensure = (mode = '2d') => { if (!planeView.open || (mode === '3d') !== (planeView.spec?.mode === '3d')) planeView.show({ mode }); };
     const dg = mathDigits();
     if (pl.op === 'open') { planeView.show({ mode: pl.mode }); animator.play('present'); showBubble(pl.mode === '3d' ? 'هذي المحاور الثلاثة: س وص وع 🧭 دوّرها بالماوس.' : 'هذا المستوى الإحداثي 📈 قول «حدد النقطه ٢ و٣».', 'happy', true); }
-    else if (pl.op === 'points') { ensure(pl.mode); const r = planeView.addPoints(pl.points); showBubble(r.points.map((p) => `${p.label} ${planeCoord(p, dg)}`).join('  '), 'happy', true); }
+    else if (pl.op === 'points') { ensure(pl.mode); const r = planeView.addPoints(pl.points); showBubble(r.points.map((p) => `${p.label} ${Number.isFinite(p.z) ? `(${[p.x, p.y, p.z].map((v) => planeNum(v, dg)).join('، ')})` : planeCoord(p, dg)}`).join('  '), 'happy', true); }
     else if (pl.op === 'shape') { ensure('2d'); const r = planeView.addShape(pl.kind, pl.points); showBubble(`رسمت الشكل: ${r.shape.map((p) => `${p.name}${planeCoord(p, dg)}`).join(' ')}`, 'happy', true); }
     else if (pl.op === 'function') { const r = planeView.addFunction(pl.expr); showBubble(r.ok ? `ص = ${pl.expr} ✏️` : 'ما فهمت الدالة.', r.ok ? 'happy' : 'calm', true); }
     else if (pl.op === 'transform') { const r = planeView.transform(pl.T); animator.play('teacher_point'); showBubble(`${r.name} 👀`, 'happy', true); }
