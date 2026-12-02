@@ -679,6 +679,8 @@ async function restoreLesson() {
 const graphPanel = new GraphPanel(document.body);
 lessonBoard = new LessonBoard(document.body, {
   ink, graphPanel, questionBoard, stepsDeck,
+  // where Khalfoun stands now (he can be moved anywhere): drawings keep clear of him and his bubble
+  keepClear: () => [els.stage?.getBoundingClientRect(), els.bubble && !els.bubble.hidden ? els.bubble.getBoundingClientRect() : null],
   write: (t) => (brain?.memory?.data?.digits === 'latin' ? t : mathText(t, { digits: 'arabic' }).replace(/[\uE000-\uE003]/g, '')),
   say: (t) => showBubble(t, 'happy'),
   note: (t) => bridge.note?.(t),

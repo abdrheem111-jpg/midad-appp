@@ -135,6 +135,7 @@ export function moveTo(st, id, rect, { snap = true } = {}) {
   if (!o || !isRect(rect)) return null;
   const r = clampRect(snap ? snapRect(rect, st.layout, st.mirrored) : rect);
   o.rect = r; o.moved = true;
+  if (o.thumb) o.thumb = false; // where the teacher puts it, it is his size again
   return o;
 }
 
@@ -253,4 +254,106 @@ export function inkItemsBox(items, W, H2) {
     else if (it.kind === 'stroke') for (const [x, y] of it.points || []) shapes.push({ type: 'point', x, y, size: it.width });
   }
   return shapesBox(shapes, W, H2);
+}
+
+// ------------------------------------------------------------------ room for a new drawing
+// On the free board everything stays where it was drawn, so a new drawing (or the solution of the
+// next question) used to land on the old one. A new thing keeps its place when it is free; else it
+// slides to the nearest free place; when the screen is full, the older drawings shrink into a small
+// «previous» column on the far side (still readable, still movable), and only the oldest beyond
+// that are hidden (not deleted: «اظهر الرسمة» brings them back).
+
+const area = (r) => (r ? r.w * r.h : 0);
+function overlapArea(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+const grow = (r, m) => ({ x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m });
+/** Two boxes really collide (a corner touching is not a collision; a small gap keeps lines apart). */
+export const collides = (a, b, gap = 0.008) => overlapArea(grow(a, gap), b) > 0.06 * Math.min(area(a), area(b));
+const INK_KINDS = ['drawing', 'steps', 'recall'];
+export const THUMBS = 3;
+const FIELD = { x: LEFT, y: TOP, w: RIGHT - LEFT, h: 0.98 - TOP };
+
+/** The nearest place for a w×h box (fractions) that collides with none of `taken`, or null. */
+export function freeSpot(want, taken, field = FIELD, step = 0.02) {
+  if (want.w > field.w || want.h > field.h) return null;
+  let best = null; let bestD = Infinity;
+  for (let y = field.y; y <= field.y + field.h - want.h + 1e-9; y += step) {
+    for (let x = field.x; x <= field.x + field.w - want.w + 1e-9; x += step) {
+      const r = { x, y, w: want.w, h: want.h };
+      if (taken.some((t) => collides(r, t))) continue;
+      const d = (x - want.x) ** 2 + (y - want.y) ** 2 * 1.4; // moving down/up reads worse than sideways
+      if (d < bestD) { bestD = d; best = r; }
+    }
+  }
+  return best ? clean(best) : null;
+}
+
+/**
+ * Makes room for object `id` on the free board. `avoid`: other boxes to keep clear (Khalfoun, the
+ * question card…). Returns what happened: 'kept' | 'moved' | 'shrunk' | 'crowded'.
+ */
+export function settle(st, id, { avoid = [] } = {}) {
+  const o = getObject(st, id);
+  if (!o?.rect || st.layout !== 'free' || o.pinned) return 'kept';
+  const others = () => st.objects.filter((p) => p !== o && !p.hidden && p.rect && p.kind !== 'rail');
+  const takenBy = () => [...avoid, ...others().map((p) => p.rect)];
+  if (!takenBy().some((t) => collides(o.rect, t))) return 'kept';
+  // 1) the nearest free place, if it is not too far from where it was drawn
+  const near = freeSpot(o.rect, takenBy());
+  const far = (r) => Math.hypot(r.x - o.rect.x, r.y - o.rect.y) > 0.45;
+  if (near && !far(near)) { o.rect = near; o.moved = true; return 'moved'; }
+  // 2) the older ink drawings shrink into the «previous» column on the side away from it
+  const left = o.rect.x + o.rect.w / 2 > 0.5;
+  toColumn(others().filter((p) => INK_KINDS.includes(p.kind) && !p.pinned).reverse(), left); // newest first
+  const tw = COLUMN.w;
+  if (!takenBy().some((t) => collides(o.rect, t))) return 'shrunk';
+  const after = freeSpot(o.rect, takenBy());
+  if (after) { o.rect = after; o.moved = true; return 'shrunk'; }
+  // 3) too big for what is left: it gets the board beside the column, a little smaller
+  besideColumn(o, left, tw);
+  return 'crowded';
+}
+
+/** The board beside the «previous» column, the box scaled down to fit it if needed. */
+function besideColumn(o, columnLeft, tw = COLUMN.w) {
+  const fx = columnLeft ? LEFT + tw + 0.02 : LEFT;
+  const field = { x: fx, y: TOP, w: RIGHT - LEFT - tw - 0.02, h: FIELD.h };
+  const s = Math.min(1, field.w / o.rect.w, field.h / o.rect.h);
+  const r = { w: o.rect.w * s, h: o.rect.h * s };
+  const x = Math.max(field.x, Math.min(field.x + field.w - r.w, o.rect.x));
+  const y = Math.max(field.y, Math.min(field.y + field.h - r.h, o.rect.y));
+  o.rect = clean({ x, y, ...r }); o.moved = true;
+}
+
+const COLUMN = { w: 0.2, h: 0.19, gap: 0.012 };
+/** Older drawings, newest first, shrunk one under another on one side; beyond THUMBS they hide. */
+function toColumn(list, leftSide) {
+  list.forEach((p, i) => {
+    if (i >= THUMBS) { p.hidden = true; return; }
+    const r = p.home || p.rect;
+    const s = Math.min(COLUMN.w / r.w, COLUMN.h / r.h, 1);
+    const w = r.w * s; const h = r.h * s;
+    p.rect = clean({ x: leftSide ? LEFT : RIGHT - w, y: TOP + 0.03 + i * (COLUMN.h + COLUMN.gap + 0.03), w, h });
+    p.moved = true; p.thumb = true;
+  });
+}
+
+/**
+ * «رجّع السابق» (or a tap on its tag): a small previous drawing comes back full size where it was
+ * drawn, and what is in its way takes its place in the column.
+ */
+export function focusObject(st, id) {
+  const o = getObject(st, id);
+  if (!o) return null;
+  o.hidden = false; o.thumb = false; o.moved = false;
+  o.rect = o.home || o.rect;
+  if (st.layout !== 'free' || !o.rect) return o;
+  const inWay = st.objects.filter((p) => p !== o && !p.hidden && p.rect && INK_KINDS.includes(p.kind) && !p.pinned && (p.thumb || collides(p.rect, o.rect)));
+  const left = o.rect.x + o.rect.w / 2 > 0.5;
+  toColumn(inWay.reverse(), left);
+  if (inWay.some((p) => !p.hidden && collides(p.rect, o.rect))) besideColumn(o, left);
+  return o;
 }

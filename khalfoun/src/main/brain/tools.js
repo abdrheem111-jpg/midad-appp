@@ -90,9 +90,12 @@ export function khalfounTools(ctx) {
       description: 'See the teacher\'s whole screen now: a picture plus the text Windows reads on it with each line\'s position (x,y width×height) in the same picture pixels, the mouse position and the window in front. All coordinates for other tools are in this picture\'s pixels. Use zoom {x,y,w,h} to see a small area in more detail (coordinates stay in the full picture).',
       schema: { zoom: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional() },
       handler: async ({ zoom }) => {
-        const r = await ctx.look({ zoom });
+        const [r, drawn] = await Promise.all([ctx.look({ zoom }), ctx.ui('board', { op: 'drawn' }).catch(() => null)]);
         if (!r?.ok) return fail(`ما قدرت أشوف الشاشة: ${why(r)}`);
+        // Khalfoun hides himself for the picture, so his own drawings are not in it: they are listed instead
+        const mine = (drawn?.items || []).slice(0, 12).map((d) => { const b = ctx.screen.boxFromOverlay?.(d.box) || d.box; return `${d.name}${d.thumb ? ' (مصغّرة جنب)' : ''} ${b.x},${b.y} ${b.w}×${b.h}`; });
         const lines = [
+          mine.length ? `رسوماتي على الشاشة الحين (ما تبين في الصورة): ${mine.join('؛ ')}. أي رسمة جديدة تفوقها، خلفون يبعدها لحاله أو يصغّر القديمة، فارسم في مكان فاضي أحسن، أو امسح بـ screen_clear لو الشرح جديد.` : '',
           `الصورة ${r.width}×${r.height}${zoom ? ` (تكبير للمنطقة ${Math.round(zoom.x)},${Math.round(zoom.y)} ${Math.round(zoom.w)}×${Math.round(zoom.h)}؛ الإحداثيات تبقى بنظام الشاشة الكاملة ${r.full.width}×${r.full.height})` : ''}.`,
           r.window ? `النافذة قدام: ${r.window}` : '',
           r.cursor ? `الماوس عند (${r.cursor.x},${r.cursor.y}).` : '',

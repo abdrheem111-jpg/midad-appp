@@ -29,7 +29,7 @@ const REF_RE = '(?:(?:ال)?(?:سوال|س) ?(?:\\d{1,2}|الاول|الثاني
  * @returns {null | {op: 'layout', layout: string, mirrored?: boolean}
  *   | {op: 'move', target: string, dir: string} | {op: 'size', target: string, factor: number}
  *   | {op: 'hide'|'show'|'pin'|'unpin', target: string} | {op: 'moving', on: boolean}
- *   | {op: 'use', ref: number|'previous', mode: 'show'|'substitute', into?: number|'previous'|null}}
+ *   | {op: 'use', ref: number|'previous', mode: 'show'|'substitute', into?: number|'previous'|null} | {op: 'back'}}
  */
 export function parseBoard(normalized) {
   const t = String(normalized || '').trim().replace(/^يا خلفون /, '').replace(/ (?:يا خلفون|لو سمحت|الله يخليك)$/, '').replace(/ (?:شوي|شوي بعد|اكثر|بعد)$/, '').trim();
@@ -45,6 +45,8 @@ export function parseBoard(normalized) {
   // move mode
   if (/^(?:وضع|شغل|فعل|افتح) (?:ال)?تحريك$|^(?:ابي|ابغي|ابغا|بغيت) احرك(?: الاشياء| الاغراض| السبوره)?$|^حرك الاشياء$/.test(t)) return { op: 'moving', on: true };
   if (/^(?:خلاص|وقف|طفي|سكر|بس|انهي|اقفل) (?:ال)?تحريك$/.test(t)) return { op: 'moving', on: false };
+  // a previous drawing back full size (it was shrunk into the side column)
+  if (/^(?:رجع|ارجع|اعرض|ورني|جيب|كبر) (?:ال)?(?:رسمه|حل|شكل|رسم)? ?(?:ال)?سابق(?:ه)?$|^(?:رجع|ارجع) (?:ال)?(?:رسمه|حل) (?:اللي قبل|اللي فات)$/.test(t)) return { op: 'back' };
   // move / size / hide / pin one thing
   if ((m = new RegExp(`^(?:حرك|ودي|انقل|زح|زحزح|خل|حط|اسحب) (${T_RE}) (${DIR_RE})$`).exec(t))) return { op: 'move', target: targetOf(m[1]), dir: DIR[m[2]] };
   if ((m = new RegExp(`^(كبر|صغر) (${T_RE})$`).exec(t))) return { op: 'size', target: targetOf(m[2]), factor: m[1] === 'كبر' ? 1.25 : 0.8 };

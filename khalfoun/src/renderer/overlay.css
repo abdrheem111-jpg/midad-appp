@@ -788,3 +788,7 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .myvoice { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: rgba(42, 26, 16, 0.05); display: grid; gap: 6px; }
 .myvoice[hidden] { display: none; }
 .myvoice-text { font-size: 17px; line-height: 1.9; padding: 10px 12px; border-radius: 10px; background: #fffaf0; border: 1px dashed rgba(42, 26, 16, 0.3); }
+
+/* a previous drawing shrunk into the column: its tag brings it back */
+.board-thumb-tag { position: fixed; z-index: 5; direction: rtl; font: 800 15px Tajawal, Tahoma, sans-serif; color: #12324f; background: #fff8e1; border: 2px solid #f0b429; border-radius: 999px; padding: 2px 10px; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.15); }
+.board-thumb-tag:hover { background: #ffe8a3; }

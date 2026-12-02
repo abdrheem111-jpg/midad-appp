@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { findOnScreen } from '../../core/screen-find.js';
 import { numberLines, linesHint, resolveTarget, officeRects, officeLines, screenHash, LruCache, upscaleFor, medianHeight } from '../../core/screen-text.js';
 import { parseOcrOutput } from '../ocr.js';
+import { bmpFromBgra } from './bmp.js';
 import { maskBitmap } from '../../core/privacy.js';
 
 export const PICTURE_MAX = 1568;
@@ -98,6 +99,7 @@ export function createEyes(deps) {
   const maxDim = () => Math.min(ocrInfo.max > 0 ? ocrInfo.max : 4000, 4000);
   const cache = new LruCache(6);
   const CACHE_MS = 3000;
+  let bmpWorks = true; // Windows' OCR reads BMP files; if this PC's ever refuses one, PNG it is
   /** A fingerprint of the (masked) screen: the same screen is not read twice. */
   function hashOf(img) {
     try { const small = img.resize({ width: 64, height: 36, quality: 'good' }); return screenHash(small.toBitmap(), 64, 36); } catch { return ''; }
@@ -121,14 +123,26 @@ export function createEyes(deps) {
     // (only for a few seconds: a tiny change — one digit typed on a white page — may not change the fingerprint)
     if (key) { const c = cache.get(key); if (c && Date.now() - c.at < CACHE_MS) return c.words; }
     const dir = await mkdtemp(join(tmpdir(), 'khalfoun-eyes-'));
-    const file = join(dir, 's.png');
+    let file = join(dir, 's.png');
     try {
-      await writeFile(file, img.toPNG());
+      // a BMP is made in milliseconds; the PNG (slow on a big screen) only if this PC's OCR refused a BMP
+      const t0 = Date.now();
+      let bmp = null;
+      if (bmpWorks && deps.hands) { try { const sz = img.getSize(); bmp = bmpFromBgra(img.toBitmap(), sz.width, sz.height); } catch { bmp = null; } }
+      if (bmp) { file = join(dir, 's.bmp'); await writeFile(file, bmp); } else await writeFile(file, img.toPNG());
+      const made = Date.now() - t0;
       let r = null;
       if (deps.hands) {
-        const h = await deps.hands.call('ocr', { path: file, langs: ['ar', 'en'] }, 25000);
+        let h = await deps.hands.call('ocr', { path: file, langs: ['ar', 'en'] }, 25000);
+        if (bmp && !h?.ok) {
+          bmpWorks = false;
+          deps.log?.('eyes: OCR refused a BMP, back to PNG', h?.error || '');
+          file = join(dir, 's.png'); await writeFile(file, img.toPNG());
+          h = await deps.hands.call('ocr', { path: file, langs: ['ar', 'en'] }, 25000);
+        }
         r = h?.ok ? parseOcrOutput(h.data) : null;
       }
+      if (made > 120) deps.log?.('eyes: picture for OCR', `${bmp ? 'bmp' : 'png'} ${made} ms`);
       if (!r && deps.ocrImage) r = await deps.ocrImage(file, { words: true });
       let words = r?.ok ? r.data.words || [] : [];
       if (k > 1 || ox || oy) words = words.map((w) => ({ ...w, x: Math.round(ox + w.x / k), y: Math.round(oy + w.y / k), w: Math.max(1, Math.round(w.w / k)), h: Math.max(1, Math.round(w.h / k)) }));
@@ -309,6 +323,8 @@ export function createEyes(deps) {
     toPhysical: (x, y) => current().toPhysical(x, y),
     toOverlay: (x, y) => current().toOverlay(x, y),
     boxToOverlay: (b) => current().boxToOverlay(b),
+    /** An overlay-pixel box back in picture pixels (Khalfoun's own drawings, for Claude). */
+    boxFromOverlay: (b) => { const m = current(); const a = m.fromOverlay(b.x, b.y); const c = m.fromOverlay(b.x + b.w, b.y + b.h); return { x: Math.round(a.x), y: Math.round(a.y), w: Math.round(c.x - a.x), h: Math.round(c.y - a.y) }; },
     pictureScale: () => current().pictureScale(),
     size: () => current().size(),
   };

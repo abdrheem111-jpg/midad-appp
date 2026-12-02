@@ -855,3 +855,13 @@ test('Khalfoun 3.1 tools: move, sign, mark and the question board', async () => 
   await tools.question_board.handler({ text: 'حل المعادلة 2x + 3 = 11' });
   assert.deepEqual(ui.at(-1), ['qboard', { text: 'حل المعادلة 2x + 3 = 11' }]);
 });
+
+test('looking also tells Claude what Khalfoun has drawn (his own drawings are hidden from the picture), so it draws beside them', async () => {
+  const { tools } = toolsWith({ ui: (kind, p) => (kind === 'board' && p.op === 'drawn' ? { ok: true, items: [{ name: 'الخطوات', kind: 'steps', box: { x: 300, y: 120, w: 500, h: 400 } }, { name: 'الرسمة', kind: 'drawing', thumb: true, box: { x: 200, y: 80, w: 150, h: 100 } }] } : { ok: true }) });
+  const r = await tools.look_screen.handler({});
+  assert.match(r.content[1].text, /رسوماتي على الشاشة الحين/);
+  assert.match(r.content[1].text, /الخطوات 300,120 500×400/);
+  assert.match(r.content[1].text, /مصغّرة/);
+  const none = await toolsWith().tools.look_screen.handler({});
+  assert.doesNotMatch(none.content[1].text, /رسوماتي/, 'nothing drawn: nothing said');
+});

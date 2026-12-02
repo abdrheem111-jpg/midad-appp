@@ -972,6 +972,58 @@ await check('M: Claude writes and circles exactly where it decided on the screen
   assert(!/امسح/.test(last), 'clear went to Claude');
 });
 
+await check('M: a new drawing never lands on the old one (the teacher saw drawings drawn over each other)', async () => {
+  const tri = (dx) => ({ ui: 'ink', payload: { op: 'sketch', color: 'blue', shapes: [
+    { type: 'polygon', points: [{ x: 700 + dx, y: 520 }, { x: 980 + dx, y: 520 }, { x: 840 + dx, y: 300 }], closed: true, labels: ['أ', 'ب', 'ج'] },
+    { type: 'math', x: 840 + dx, y: 580, expr: 'س^٢ + ص^٢ = ع^٢', size: 40 },
+  ] } });
+  await opage.evaluate(() => { window.__khalfoun.ink.clear(); });
+  for (const [i, words] of ['ارسم مثلث قائم', 'ارسم مثلث ثاني', 'ارسم مثلث ثالث'].entries()) {
+    await opage.evaluate(({ step, i }) => { window.__fakeMind = () => [step, { text: `رسمت ${i + 1}.` }]; }, { step: tri(i * 8), i });
+    await ohear(words, 900);
+  }
+  const boxes = await opage.evaluate(() => {
+    const st = window.__khalfoun.board.state;
+    return st.objects.filter((o) => o.kind === 'drawing' && !o.hidden).map((o) => o.rect);
+  });
+  assert(boxes.length === 3, JSON.stringify(boxes));
+  const hit = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x); const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 0 && h > 0 && w * h > 0.06 * Math.min(a.w * a.h, b.w * b.h); };
+  for (let i = 0; i < 3; i += 1) for (let j = i + 1; j < 3; j += 1) assert(!hit(boxes[i], boxes[j]), `drawings ${i} and ${j} overlap: ${JSON.stringify(boxes)}`);
+  const me = await opage.evaluate(() => { const b = document.getElementById('stage').getBoundingClientRect(); return { x: b.left / innerWidth, y: b.top / innerHeight, w: b.width / innerWidth, h: b.height / innerHeight }; });
+  for (const b of boxes) assert(!hit(b, me), `a drawing covers Khalfoun: ${JSON.stringify(b)} / ${JSON.stringify(me)}`);
+  await opage.screenshot({ path: `${outDir}/m-no-overlap.png` });
+  await ohear('امسح الشاشة', 300);
+});
+
+await check('M: the next question\'s solution: the previous one shrinks aside with a tag, «رجّع السابق» brings it back', async () => {
+  await opage.evaluate(() => window.__khalfoun.ink.clear());
+  const deck = (a, b) => ({ title: 'حل', steps: [
+    { shapes: [{ type: 'math', x: 760, y: 260, expr: a, size: 46, align: 'eq' }], say: 'أول خطوة' },
+    { shapes: [{ type: 'math', x: 760, y: 340, expr: b, size: 46, align: 'eq' }], say: 'ثاني خطوة' },
+    { shapes: [{ type: 'math', x: 760, y: 420, expr: b, size: 46, align: 'eq' }], say: 'ثالث خطوة' },
+  ] });
+  await opage.evaluate((d) => window.__khalfoun.stepsDeck.start(d), deck('٢س + ٣ = ١١', '٢س = ٨'));
+  await opage.waitForTimeout(400);
+  await opage.evaluate((d) => window.__khalfoun.stepsDeck.start(d), deck('٣ص - ٤ = ٨', '٣ص = ١٢'));
+  await opage.waitForTimeout(900);
+  const st = await opage.evaluate(() => window.__khalfoun.board.state.objects.filter((o) => !o.hidden && o.rect).map((o) => ({ id: o.id, kind: o.kind, thumb: Boolean(o.thumb), rect: o.rect })));
+  const hit = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x); const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 0 && h > 0 && w * h > 0.06 * Math.min(a.w * a.h, b.w * b.h); };
+  const ink = st.filter((o) => ['steps', 'drawing'].includes(o.kind));
+  assert(ink.length === 2, JSON.stringify(st));
+  assert(!hit(ink[0].rect, ink[1].rect), `the two solutions overlap: ${JSON.stringify(ink)}`);
+  const moved = await opage.locator('.board-thumb-tag').count() + (ink.some((o) => !o.thumb && o.kind === 'drawing') ? 1 : 0);
+  assert(moved >= 1, 'the previous solution was neither moved nor shrunk with a tag');
+  await opage.screenshot({ path: `${outDir}/m-next-solution.png` });
+  if (await opage.locator('.board-thumb-tag').count()) {
+    await ohear('رجع السابق', 500);
+    const back = await opage.evaluate(() => window.__khalfoun.board.state.objects.find((o) => o.kind === 'drawing' && !o.hidden));
+    assert(back && !back.thumb, `not brought back: ${JSON.stringify(back)}`);
+    await opage.screenshot({ path: `${outDir}/m-previous-back.png` });
+  }
+  await opage.evaluate(() => window.__khalfoun.onPhoneCommand('clear'));
+  await ohear('امسح الشاشة', 300);
+});
+
 await check('M: before something risky Claude asks; «ايه» by voice answers it', async () => {
   await opage.evaluate(() => {
     window.__mindResults = [];

@@ -9,7 +9,7 @@
 import { mathHTML } from './math-render.js';
 import {
   createBoard, addObject, removeObject, setLayout, moveDir, moveTo, nudge, resize, setFlag, findTarget, getObject,
-  serialize, inkTransform, shapesBox, inkItemsBox, toPixels, zoneFor, KIND_NAMES, LAYOUT_NAMES, LAYOUT_LABELS,
+  serialize, inkTransform, shapesBox, inkItemsBox, toPixels, settle, focusObject, zoneFor, KIND_NAMES, LAYOUT_NAMES, LAYOUT_LABELS,
 } from '../core/board-model.js';
 import { ResultsMemory, substitute, mathOf } from '../core/results-memory.js';
 import { classOf } from '../core/lesson-memory.js';
@@ -188,11 +188,16 @@ export class LessonBoard {
       let home;
       if (this.keepHome && kept?.home) home = kept.home;
       else if (meta.laidOut) home = this.zone('steps');
-      else home = shapesBox((deck.steps || []).flatMap((s) => s.shapes || []), this.W, this.H);
+      else {
+        // every step, also those not shown yet: the solution's whole place (maths measured as typeset)
+        const all = (deck.steps || []).flatMap((x) => x.shapes || []);
+        home = this.d.ink.itemsBox?.([{ kind: 'sketch', shapes: all }]) || shapesBox(all, this.W, this.H);
+      }
       if (!this.keepHome && this.state.layout === 'free' && kept && !kept.pinned) removeObject(this.state, 'steps'); // a new solution starts where it is drawn
       this.keepHome = false;
       this.prefer();
       addObject(this.state, { id: 'steps', kind: 'steps', home });
+      if (!restoring) this.makeRoom('steps');
       this.meta = meta;
     }
     if (!st.active) { this.deck = null; this.clearHighlight(); this.diffEl.hidden = true; }
@@ -241,15 +246,61 @@ export class LessonBoard {
     const list = (items || []).filter((it) => it && it.kind !== 'stroke' && !it.transient);
     if (!list.length) return null;
     const prev = keep ? getObject(this.state, 'steps') : null;
-    const home = prev?.home || inkItemsBox(list, this.W, this.H);
+    const home = prev?.home || this.d.ink.itemsBox?.(list) || inkItemsBox(list, this.W, this.H);
     if (!home) return null;
     const o = addObject(this.state, { kind: 'drawing', home });
     for (const it of list) it.group = o.id;
     if (prev?.rect) { o.rect = prev.rect; o.moved = true; }
-    const drawings = this.state.objects.filter((x) => x.kind === 'drawing');
-    if (drawings.length > MAX_DRAWINGS) removeObject(this.state, drawings[0].id); // its ink stays where it is
+    else this.makeRoom(o.id);
+    // a long lesson: the oldest drawings are hidden, never left on the screen out of the board's hands
+    const drawings = this.state.objects.filter((x) => x.kind === 'drawing' && !x.hidden && !x.pinned);
+    for (const x of drawings.slice(0, Math.max(0, drawings.length - MAX_DRAWINGS))) x.hidden = true;
     this.apply();
     return o;
+  }
+
+  /** A small tag over each previous drawing in the column: a tap brings it back full size. */
+  renderThumbTags() {
+    this.thumbTags = this.thumbTags || new Map();
+    const thumbs = this.state.objects.filter((o) => o.thumb && !o.hidden && o.rect);
+    for (const [id, tag] of this.thumbTags) if (!thumbs.some((o) => o.id === id)) { tag.remove(); this.thumbTags.delete(id); }
+    thumbs.forEach((o, i) => {
+      let tag = this.thumbTags.get(o.id);
+      if (!tag) {
+        tag = el('button', 'board-thumb-tag fx-ui');
+        tag.type = 'button';
+        tag.addEventListener('click', () => { this.focus(o.id); });
+        document.body.append(tag);
+        this.thumbTags.set(o.id, tag);
+      }
+      tag.textContent = `↩ ${o.kind === 'steps' ? 'الحل السابق' : 'السابق'}${thumbs.length > 1 ? ` ${this.d.write(String(i + 1))}` : ''}`;
+      const r = this.px(o.rect);
+      tag.style.left = `${r.x}px`; tag.style.top = `${Math.max(0, r.y - 30)}px`;
+    });
+  }
+
+  /** «رجّع السابق»: that previous drawing full size again (the newest previous one when none is named). */
+  focus(id) {
+    const o = id ? getObject(this.state, id) : [...this.state.objects].reverse().find((x) => x.thumb && !x.hidden) || [...this.state.objects].reverse().find((x) => x.hidden && ['drawing', 'steps'].includes(x.kind));
+    if (!o) return false;
+    focusObject(this.state, o.id);
+    this.d.note?.(`board: ${o.id} back full size`);
+    this.apply(); this.touch?.();
+    return true;
+  }
+
+  /** A new thing on the free board gets its own place (see settle in board-model). */
+  makeRoom(id) {
+    if (this.state.layout !== 'free') return 'kept';
+    const avoid = [];
+    const frac = (b) => (b && b.width > 4 && b.height > 4 ? { x: b.left / this.W, y: b.top / this.H, w: b.width / this.W, h: b.height / this.H } : null);
+    const qb = this.d.questionBoard; const gp = this.d.graphPanel;
+    if (qb?.open && qb.root && !getObject(this.state, 'question')?.rect) avoid.push(frac(qb.root.getBoundingClientRect()));
+    if (gp?.root && gp.spec && !getObject(this.state, 'graph')?.rect) avoid.push(frac(gp.root.getBoundingClientRect()));
+    for (const b of this.d.keepClear?.() || []) avoid.push(frac(b));
+    const r = settle(this.state, id, { avoid: avoid.filter(Boolean) });
+    if (r !== 'kept') this.d.note?.(`board: ${id} ${r}`);
+    return r;
   }
 
   /** The screen was cleared: what was ink goes from the board too. */
@@ -291,6 +342,7 @@ export class LessonBoard {
         if (rc && r) { this.place(rc.el, r); rc.el.hidden = o.hidden; }
       }
     }
+    this.renderThumbTags();
     this.plate.hidden = !stepsVisible || !this.d.stepsDeck?.steps?.length && !this.d.ink.items.some((it) => it.group === 'steps');
     // the answer box
     const ao = getObject(this.state, 'answer');
@@ -418,6 +470,7 @@ export class LessonBoard {
     // «شاشة كاملة» is also the video player's fullscreen key: the board takes it only while it shows a lesson
     if (b.op === 'layout' && b.layout === 'full' && !this.hasLesson()) return false;
     if (b.op === 'layout') { this.layout(b.layout, { mirrored: b.mirrored, remember: true }); say(b.layout === 'free' ? 'رجعت الشاشة عادي 👍' : `تمام، الشاشة ${LAYOUT_LABELS[b.layout]} 👍`); return true; }
+    if (b.op === 'back') { if (!this.focus()) return false; say('رجّعت السابق 👍'); return true; }
     if (b.op === 'moving') { this.setMoving(b.on); say(b.on ? 'وضع التحريك: اسحب أي شي بالماوس أو القلم، و Esc لما تخلص.' : 'خلصنا التحريك 👍'); return true; }
     if (b.op === 'use') { const r = this.use(b); if (r.ok) say(r.substituted ? `عوّضنا جواب ${r.label}.` : `هذا جواب ${r.label} 👇`); return true; }
     const kind = b.target;
@@ -467,6 +520,11 @@ export class LessonBoard {
   command(p = {}) {
     if (p.op === 'layout') return { ok: this.layout(p.layout, { mirrored: p.mirrored, remember: p.remember !== false }) };
     if (p.op === 'zone') { const z = this.zone(p.kind || 'steps'); return { ok: true, rect: z, layout: this.state.layout }; }
+    if (p.op === 'drawn') {
+      // what Khalfoun has drawn, where it shows now (overlay pixels): Claude cannot see it in its pictures
+      const items = this.state.objects.filter((o) => !o.hidden && o.rect && o.kind !== 'rail').map((o) => ({ name: KIND_NAMES[o.kind] || o.kind, kind: o.kind, thumb: Boolean(o.thumb), box: toPixels(o.rect, this.W, this.H) }));
+      return { ok: true, items };
+    }
     if (p.op === 'list') return { ok: true, items: this.results.items.map((it) => ({ label: it.label, expr: it.expr, answer: it.answer, uses: it.uses })) };
     if (p.op === 'use') return this.use({ ref: p.ref, mode: p.mode, into: p.into ?? null, expr: p.expr });
     if (p.op === 'move') {

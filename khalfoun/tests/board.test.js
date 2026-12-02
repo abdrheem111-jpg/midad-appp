@@ -296,3 +296,10 @@ test('3.4 board: a long answer gets a short chip in «سجل الحلول» (the
   assert.equal(chipText('x = 4'), 'x = 4');
 });
 
+
+test('«رجّع السابق» brings a previous drawing back; the chained-answer words keep their meaning', async () => {
+  const { parseBoard } = await import('../src/core/board-intents.js');
+  for (const t of ['رجع السابق', 'رجع الرسمه السابقه', 'اعرض الحل السابق', 'رجع الحل اللي قبل']) assert.deepEqual(parseBoard(t), { op: 'back' }, t);
+  assert.equal(parseBoard('كمل علي السوال السابق').op, 'use');
+  assert.equal(parseBoard('استخدم جواب السابق').op, 'use');
+});

@@ -5,6 +5,7 @@
 import { SHAPES, COLORS } from '../core/office-plan.js';
 import { mathRuns, tickText, MARK } from '../core/math-sketch.js';
 import { mathBox, drawCanvas, looksTypesettable, mathPrefs } from './math-render.js';
+import { shapesBox } from '../core/board-model.js';
 
 const HAS_MARK = new RegExp(`[${MARK.supOpen}${MARK.subOpen}]`);
 const SMALL = 0.62; // raised/lowered pieces (powers, indices) are this much of the text size
@@ -242,6 +243,47 @@ export class InkLayer {
     // a passing highlight (the lesson board's current step) is not something to take back
     for (let i = this.items.length - 1; i >= 0; i -= 1) if (!this.items[i].transient) { this.items.splice(i, 1); break; }
     this.redraw();
+  }
+
+  /**
+   * The box around items as they are really drawn (typeset maths measured, not guessed), as
+   * fractions of the screen: what the lesson board uses to keep drawings apart.
+   */
+  itemsBox(items, pad = 14) {
+    const shapes = [];
+    const rect = (x, y, w, h) => shapes.push({ type: 'rect', x, y, w, h });
+    const textW = (t, size) => { this.ctx.save(); this.ctx.font = `700 ${size}px 'Tajawal', 'Segoe UI', sans-serif`; const w = mathWidth(this.ctx, t, size); this.ctx.restore(); return w; };
+    for (const it of items || []) {
+      if (!it) continue;
+      if (it.kind === 'math') { const b = typeset(it, it.src, it.size); rect(it.x, it.y - b.asc, b.w, b.asc + b.desc); }
+      else if (it.kind === 'text') { const w = textW(it.text, it.size); rect(it.x - w / 2, it.y - it.size * 0.85, w, it.size * 1.2); }
+      else if (it.kind === 'shape') shapes.push({ type: 'circle', x: it.x, y: it.y, r: it.size / 2 });
+      else if (it.kind === 'mark') rect(it.x, it.y, it.w, it.h);
+      else if (it.kind === 'stroke') for (const [x, y] of it.points || []) shapes.push({ type: 'point', x, y, size: it.width });
+      else if (it.kind === 'sketch') {
+        for (const sh of it.shapes || []) {
+          if (sh.type === 'math' && sh.expr) {
+            const b = typeset(sh, sh.expr, sh.size, sh.prev);
+            let left = sh.align === 'eq' && b.anchor !== null ? sh.x - b.anchor : sh.x - b.w / 2;
+            left = Math.max(6, Math.min(this.w - b.w - 6, left));
+            const base = sh.y + sh.size * 0.3;
+            rect(left, base - b.asc, b.w, b.asc + b.desc);
+          } else if (sh.type === 'fraction') {
+            const b = typeset(sh, `(${sh.top})/(${sh.bottom})`, sh.size);
+            const base = sh.y + sh.size * 0.3;
+            rect(sh.x - b.w / 2, base - b.asc, b.w, b.asc + b.desc);
+          } else if (sh.type === 'text' && sh.text) {
+            const size = sh.size || 32; const w = textW(sh.text, size);
+            rect(sh.x - w / 2, sh.y - size * 0.75, w, size * 1.2);
+          } else {
+            shapes.push(sh);
+            // vertex letters (أ ب ج) and point names sit outside the lines
+            if (sh.labels?.length || sh.label) for (const p of sh.points || (Number.isFinite(sh.x) ? [{ x: sh.x, y: sh.y }] : [])) shapes.push({ type: 'circle', x: p.x ?? p[0], y: p.y ?? p[1], r: 26 });
+          }
+        }
+      }
+    }
+    return shapesBox(shapes, this.w, this.h, pad);
   }
 
   /** Where a group of items shows (the lesson board): null puts it back where it was drawn. */

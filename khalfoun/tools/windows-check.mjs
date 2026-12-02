@@ -8,7 +8,7 @@ import { visiblePlatforms } from '../src/renderer/platforms.js';
 import { OfficeHost } from '../src/main/office/office-host.js';
 import { parseOcrOutput } from '../src/main/ocr.js';
 import { numberLines } from '../src/core/screen-text.js';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,6 +145,43 @@ $bmp.Save('${png.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Pn
     if (!info.data.langs.some((l) => /^ar/i.test(l))) return `${langs}; Arabic OCR not installed here: the Arabic part is skipped`;
     assert(lines.some((l) => l.lang !== 'en' && /الدرس|المعادل/.test(l.text)), `Arabic not read: ${all}`);
     return `${langs}; ${lines.length} lines: ${all.slice(0, 160)}`;
+  } finally { hands.stop(); }
+});
+
+// The fast way Khalfoun now hands a screenshot to OCR: a raw 32-bit BMP (made in milliseconds) instead of a PNG
+await check('screen reading: Windows OCR reads the fast BMP picture Khalfoun makes (no slow PNG)', async () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const { bmpFromBgra } = await import('../src/main/brain/bmp.js');
+  const dir = join(tmpdir(), 'khalfoun-wincheck');
+  mkdirSync(dir, { recursive: true });
+  const raw = join(dir, 'ocr-raw.bin');
+  const draw = `
+Add-Type -AssemblyName System.Drawing
+$bmp = New-Object System.Drawing.Bitmap 1200, 300, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.Clear([System.Drawing.Color]::White)
+$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+$g.DrawString('Fast picture for Khalfoun', (New-Object System.Drawing.Font('Arial', 44)), [System.Drawing.Brushes]::Black, 40, 80)
+$d = $bmp.LockBits((New-Object System.Drawing.Rectangle(0, 0, 1200, 300)), [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$bytes = New-Object byte[] ($d.Stride * 300)
+[System.Runtime.InteropServices.Marshal]::Copy($d.Scan0, $bytes, 0, $bytes.Length)
+$bmp.UnlockBits($d)
+[System.IO.File]::WriteAllBytes('${raw.replace(/'/g, "''")}', $bytes)
+`;
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(draw, 'utf16le').toString('base64')], { stdio: 'ignore' });
+  const file = join(dir, 'ocr-fast.bmp');
+  writeFileSync(file, bmpFromBgra(new Uint8Array(readFileSync(raw)), 1200, 300));
+  const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands-check2.ps1', sta: false, timeoutMs: 60000 });
+  try {
+    await hands.call('ocr_init', {}, 60000);
+    const r = await hands.call('ocr', { path: file, langs: ['ar', 'en'] }, 60000);
+    assert(r.ok, `ocr of a BMP: ${JSON.stringify(r)}`);
+    const words = parseOcrOutput(r.data).data?.words || [];
+    const text = words.map((w) => w.text).join(' ');
+    assert(/fast|picture|khalfoun/i.test(text), `BMP not read: ${text}`);
+    const w = words.find((x) => /khalfoun/i.test(x.text));
+    assert(!w || (w.y > 40 && w.y < 220), `upside down? ${JSON.stringify(w)}`);
+    return text.slice(0, 80);
   } finally { hands.stop(); }
 });
 
