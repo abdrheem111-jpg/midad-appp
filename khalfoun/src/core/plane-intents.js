@@ -1,0 +1,132 @@
+// What the teacher says about the coordinate plane, understood on the spot (no Claude needed):
+// «افتح المستوى الاحداثي»، «مستوى ثلاثي الابعاد»، «حدد النقطه ٢ و٣»، «ارسم مثلث (١،١) (٤،١) (١،٣)»،
+// and, while the plane is on the screen: «اعكسه حول محور السينات»، «دوره ٩٠ درجه»، «كبره بمعامل ٢»،
+// «اسحبه ٣ يمين و٢ فوق»، «ارسم ص = ٢س + ١»، «رجعه»، «امسح المستوى»، «سكر المستوى».
+
+import { normalize, parseNumberToken } from './arabic.js';
+
+const FRACTIONS = new Map([['نص', 0.5], ['نصف', 0.5], ['ثلث', 1 / 3], ['ربع', 0.25], ['النص', 0.5], ['الثلث', 1 / 3], ['الربع', 0.25]]);
+const LETTER_BACK = { ا: 'أ', ب: 'ب', ج: 'ج', د: 'د', ه: 'هـ', و: 'و', ز: 'ز', ح: 'ح', م: 'م', ن: 'ن', ل: 'ل', ك: 'ك' };
+
+/** Normalized words; a minus before a number becomes «سالب», a decimal point «p» (normalize drops both). */
+export function prepare(text) {
+  const raw = String(text || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/(\d)\s*[.٫]\s*(\d)/g, '$1p$2')
+    .replace(/(^|[\s(،,[])[-−–]\s*(?=\d)/g, '$1 سالب ');
+  return normalize(raw);
+}
+
+const NUM = '(?:سالب |ناقص )?(?:\\d+(?:p\\d+)?|[\\u0600-\\u06ff]+)';
+/** One number as said («سالب ٣»، «٢p5»، «خمسه»، «نص»), or null. */
+export function numberOf(tok) {
+  if (!tok) return null;
+  const neg = /^(?:سالب|ناقص) /.test(tok);
+  const t = tok.replace(/^(?:سالب|ناقص) /, '');
+  let v = /^\d+(?:p\d+)?$/.test(t) ? Number(t.replace('p', '.')) : (FRACTIONS.get(t) ?? parseNumberToken(t));
+  if (v === null || v === undefined || !Number.isFinite(v)) return null;
+  if (neg) v = -v;
+  return v;
+}
+
+/** Every number in the words, in order (for «(١،١) (٤،١) (١،٣)»). */
+export function numbersIn(t) {
+  const out = [];
+  const re = new RegExp(NUM, 'g');
+  let m;
+  while ((m = re.exec(t))) { const v = numberOf(m[0]); if (v !== null) out.push(v); }
+  return out;
+}
+
+const pairs = (nums, k = 2) => { const out = []; for (let i = 0; i + k - 1 < nums.length; i += k) out.push(k === 3 ? { x: nums[i], y: nums[i + 1], z: nums[i + 2] } : { x: nums[i], y: nums[i + 1] }); return out; };
+
+/** «حول النقطه (١، ١)» / «حول نقطه الاصل»: the centre, or undefined for the origin. */
+function centreOf(t) {
+  const m = new RegExp(`(?:حول|مركزه|مركزها|مركز) (?:ال)?نقطه (${NUM}) (?:و )?(${NUM})`).exec(t);
+  if (m) { const x = numberOf(m[1]); const y = numberOf(m[2]); if (x !== null && y !== null) return { x, y }; }
+  return undefined;
+}
+
+/**
+ * @param {string} text what he said (raw)
+ * @param {{open?: boolean, mode?: '2d'|'3d'}} [o] open: the plane is on the screen
+ */
+export function parsePlane(text, o = {}) {
+  const raw = String(text || '');
+  const t = prepare(raw).replace(/^يا خلفون /, '').replace(/ يا خلفون$/, '');
+  if (!t) return null;
+  const PLANE = '(?:ال)?(?:مستوي|مستوى) (?:ال)?احداثي';
+  // open it
+  if (new RegExp(`^(?:افتح|ارسم|طلع|اعرض|وريني|ورني|سو|سوي)? ?(?:لي |لنا )?(?:${PLANE}|(?:ال)?محاور(?: (?:ال)?احداثيه)?|(?:ال)?احداثيات|(?:ال)?فضاء) ?(?:ال)?(?:ثلاثي|ثلاثيه|ثلاثي (?:ال)?ابعاد|ثلاثيه (?:ال)?ابعاد|بالابعاد (?:ال)?ثلاثه|3د|3d)$`).test(t)) return { op: 'open', mode: '3d' };
+  if (new RegExp(`^(?:افتح|ارسم|طلع|اعرض|وريني|ورني|سو|سوي)? ?(?:لي |لنا )?(?:${PLANE}(?: (?:ال)?ثنائي(?: (?:ال)?ابعاد)?)?|(?:ال)?محاور (?:ال)?احداثيه)$`).test(t)) return { op: 'open', mode: '2d' };
+  // points: «حدد النقطه ٢ و ٣»، «عين النقطه ا (٢، ٣)»، «حدد النقاط (١،٢) (٣،٤)»
+  const pm = /^(?:حدد|عين|ارسم|حط|ضع|مثل|ورني|وريني)(?: لي)? (?:ال)?(?:نقطه|نقاط|النقطتين|نقطتين)(?: ([؀-ۿ]))? (.*)$/.exec(t);
+  if (pm) {
+    const nums = numbersIn(pm[2]);
+    const k = o.mode === '3d' || nums.length === 3 ? 3 : 2;
+    const pts = pairs(nums, k);
+    if (pts.length) {
+      if (pm[1] && pts.length === 1 && LETTER_BACK[pm[1]]) pts[0].label = LETTER_BACK[pm[1]];
+      return { op: 'points', points: pts, mode: k === 3 ? '3d' : o.mode || '2d' };
+    }
+  }
+  // shapes: «ارسم مثلث رؤوسه (١،١) (٤،١) (١،٣)»، «ارسم مربع على المستوى»
+  const sm = /^(?:ارسم|سو|سوي|حط|مثل)(?: لي)? (مثلث|مربع|مستطيل|شكل رباعي|رباعي|متوازي اضلاع|شكل)(?: (.*))?$/.exec(t);
+  if (sm && (o.open || /مستوي|احداثي|راوسه|راسه|رووسه|\d/.test(sm[2] || ''))) {
+    const pts = pairs(numbersIn(sm[2] || ''));
+    const kind = { مثلث: 'triangle', مربع: 'square', مستطيل: 'rectangle' }[sm[1]] || 'polygon';
+    if (pts.length >= 3 || (!pts.length && kind !== 'polygon')) return { op: 'shape', kind, points: pts };
+  }
+  // a curve: «ارسم ص = ٢س + ١» on the plane (the words are kept raw: normalize drops = + ^)
+  const fm = /(?:^|\s)ص\s*(?:=|يساوي|تساوي)\s*(.+)$/.exec(raw.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
+  if (fm && o.open && /^(?:ارسم|مثل|ارسملي|ورني|وريني)/.test(t)) return { op: 'function', expr: fm[1].trim().replace(/[؟?.]+$/, '') };
+  if (!o.open) return null;
+  // ---- only while the plane is on the screen
+  // reflection
+  const rf = /^(?:اعكس|اعكسه|اعكسها|انعكاس|عكس|اعمل انعكاس|سو انعكاس)(?: (?:ال)?شكل)? (?:حول|في|على|بالنسبه ل|بالنسبه الى) (.+)$/.exec(t);
+  if (rf) {
+    const w = rf[1];
+    let line = null;
+    if (/محور (?:ال)?سينات|محور س$|^(?:ال)?سينات/.test(w)) line = 'x';
+    else if (/محور (?:ال)?صادات|محور ص$|^(?:ال)?صادات/.test(w)) line = 'y';
+    else if (/نقطه (?:ال)?اصل|^(?:ال)?اصل/.test(w)) line = 'origin';
+    else if (/ص (?:يساوي |تساوي )?(?:سالب|ناقص) س$/.test(w)) line = 'y=-x';
+    else if (/ص (?:يساوي |تساوي )?س$/.test(w)) line = 'y=x';
+    else { const m = new RegExp(`(س|ص) (?:يساوي |تساوي )?(${NUM})$`).exec(w); if (m && numberOf(m[2]) !== null) line = m[1] === 'س' ? { x: numberOf(m[2]) } : { y: numberOf(m[2]) }; }
+    if (line) return { op: 'transform', T: { kind: 'reflect', line } };
+  }
+  // rotation: «دوره ٩٠ درجه عكس عقارب الساعه حول النقطه ١ ١»، «دوره ربع لفه»
+  const rt = new RegExp(`^(?:دور|دوره|دورها|دوران|لف|لفه|لفها)(?: (?:ال)?شكل)? (?:بزاويه |بمقدار )?(${NUM}) درجه|^(?:دور|دوره|دورها|لفه|لفها) (ربع|نص|نصف) لفه`).exec(t);
+  if (rt) {
+    let angle = rt[1] ? numberOf(rt[1]) : (rt[2] === 'ربع' ? 90 : 180);
+    if (angle !== null) {
+      if (/مع (?:اتجاه )?عقارب (?:ال)?ساعه/.test(t) && !/عكس/.test(t)) angle = -Math.abs(angle);
+      return { op: 'transform', T: { kind: 'rotate', angle, ...(centreOf(t) ? { center: centreOf(t) } : {}) } };
+    }
+  }
+  // dilation: «كبره بمعامل ٢»، «كبره مرتين»، «صغره للنص»
+  const dl = new RegExp(`^(?:كبر|كبره|كبرها|صغر|صغره|صغرها|تمدد|تكبير|تصغير)(?: (?:ال)?شكل)? (?:بمعامل |معامل |بمقدار |ب|لل|ل)?(${NUM}|مرتين|ثلاث مرات|ضعفين)(?: |$)`).exec(t);
+  if (dl) {
+    let k = dl[1] === 'مرتين' || dl[1] === 'ضعفين' ? 2 : dl[1] === 'ثلاث مرات' ? 3 : numberOf(dl[1]);
+    if (k !== null && k !== 0) {
+      if (/^(?:صغر|صغره|صغرها|تصغير)/.test(t) && Math.abs(k) > 1) k = 1 / k; // «صغره ٢» means to half
+      return { op: 'transform', T: { kind: 'dilate', k, ...(centreOf(t) ? { center: centreOf(t) } : {}) } };
+    }
+  }
+  // translation: «اسحبه ٣ يمين و٢ فوق»، «انسحاب (٣، سالب ٢)»
+  const tr = /^(?:اسحب|اسحبه|اسحبها|انسحاب|حرك|حركه|حركها|انقل|انقله|انقلها)(?: (?:ال)?شكل)? (.+)$/.exec(t);
+  if (tr) {
+    const w = tr[1];
+    let dx = 0; let dy = 0; let found = false;
+    for (const m of w.matchAll(new RegExp(`(${NUM}) (?:وحده |وحدات |خطوه |خطوات |مربعات |مربع )?(?:لل|ل)?(يمين|يسار|فوق|تحت|اعلي|اسفل)`, 'g'))) {
+      const v = numberOf(m[1]); if (v === null) continue;
+      found = true;
+      if (m[2] === 'يمين') dx += v; else if (m[2] === 'يسار') dx -= v; else if (m[2] === 'فوق' || m[2] === 'اعلي') dy += v; else dy -= v;
+    }
+    if (!found) { const n = numbersIn(w); if (n.length === 2 && /^(?:انسحاب|اسحب|اسحبه|اسحبها)/.test(t)) { [dx, dy] = n; found = true; } }
+    if (found) return { op: 'transform', T: { kind: 'translate', dx, dy } };
+  }
+  if (/^(?:رجعه|رجعها|رجع (?:ال)?(?:اصل|شكل)|تراجع عن (?:ال)?تحويل)$/.test(t)) return { op: 'undo' };
+  if (/^(?:امسح|نظف) (?:ال)?(?:مستوي|مستوى|احداثيات|رسم)(?: (?:ال)?احداثي)?$/.test(t)) return { op: 'clear' };
+  if (/^(?:سكر|اقفل|شيل|خلاص) (?:ال)?(?:مستوي|مستوى|محاور|احداثيات)(?: (?:ال)?احداثي)?$/.test(t)) return { op: 'close' };
+  return null;
+}

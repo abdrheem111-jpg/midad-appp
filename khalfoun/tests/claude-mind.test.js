@@ -880,3 +880,15 @@ test('Claude\'s 3D tool: it shows the solid and is told the exact working (so it
   assert.equal(seen.at(-1)[1].op, 'unfold');
   assert.ok(!u.isError);
 });
+
+test('Claude\'s coordinate plane: points, a shape and a transformation in one call, and the exact image told back', async () => {
+  const seen = [];
+  const { tools } = toolsWith({ ui: (kind, p) => { seen.push([kind, p]); return { ok: true, shape: [{ name: 'أ', x: 1, y: 1 }], name: 'انعكاس حول محور السينات', rule: '(س، ص) ← (س، −ص)', image: [{ name: 'أ′', x: 1, y: -1 }] }; } });
+  const r = await tools.coordinate_plane.handler({ shape: { kind: 'triangle', points: [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 1, y: 3 }] }, transform: { kind: 'reflect', line: 'x' } });
+  assert.equal(seen[0][0], 'plane');
+  assert.equal(seen[0][1].op, 'show');
+  assert.match(r.content[0].text, /انعكاس حول محور السينات/);
+  assert.match(r.content[0].text, /أ′\(1، -1\)/);
+  const bad = await tools.coordinate_plane.handler({ functions: ['2x+'] });
+  assert.ok(bad.isError);
+});

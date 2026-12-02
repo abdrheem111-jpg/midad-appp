@@ -372,6 +372,38 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
       },
     },
     {
+      name: 'coordinate_plane',
+      description: `The coordinate plane on a live card beside the lesson, 2D or 3D (س ص, and ع in 3D). The axes grow from the origin; points pop in with dashed guide lines and their coordinates; curves are traced like a pen; shapes are drawn edge by edge. A transformation moves the last shape (or point) with an animation the class can follow: translation (an arrow and a trail), reflection (the mirror line and dashed lines across it), rotation (centre, arc, angle), dilation (rays from the centre). The original stays as a faint ghost, and the rule and the image's coordinates are written under it, computed exactly for you. Use it for coordinates, distance between points, graphs on axes, and transformation lessons («اعكس المثلث حول محور السينات»، «دوره ٩٠ درجة حول نقطة الأصل»). Several things can go in one call (points, then a shape, then a transform). op: show (default; opens if needed) | open (a fresh plane) | undo (takes back the last transformation) | clear | close. mode: 2d | 3d. points: [{x,y,z?,label?}]. shape: {kind: triangle|square|rectangle|polygon, points: [{x,y}]}. segment: {from:{x,y,z?}, to:{…}} (its length is returned). functions: ["2x+1", "x^2-4"]. transform: {kind: translate, dx, dy} | {kind: reflect, line: x | y | y=x | y=-x | origin | {x:k} | {y:k}} | {kind: rotate, angle (degrees, positive = anticlockwise / عكس عقارب الساعة), center?} | {kind: dilate, k, center?}. After it, say in one or two short sentences what changed and what stayed the same; do not draw the same thing again with screen_draw.`,
+      schema: {
+        op: z.enum(['show', 'open', 'undo', 'clear', 'close']).optional(),
+        mode: z.enum(['2d', '3d']).optional(),
+        range: z.number().min(3).max(50).optional(),
+        points: z.array(z.object({ x: z.number(), y: z.number(), z: z.number().optional(), label: z.string().max(4).optional() })).max(12).optional(),
+        shape: z.object({ kind: z.enum(['triangle', 'square', 'rectangle', 'polygon']), points: z.array(z.object({ x: z.number(), y: z.number() })).max(8).optional() }).optional(),
+        segment: z.object({ from: z.object({ x: z.number(), y: z.number(), z: z.number().optional() }), to: z.object({ x: z.number(), y: z.number(), z: z.number().optional() }) }).optional(),
+        functions: z.array(z.string().min(1).max(80)).max(4).optional(),
+        transform: z.union([
+          z.object({ kind: z.literal('translate'), dx: z.number(), dy: z.number() }),
+          z.object({ kind: z.literal('reflect'), line: z.union([z.enum(['x', 'y', 'y=x', 'y=-x', 'origin']), z.object({ x: z.number() }), z.object({ y: z.number() })]) }),
+          z.object({ kind: z.literal('rotate'), angle: z.number().min(-360).max(360), center: z.object({ x: z.number(), y: z.number() }).optional() }),
+          z.object({ kind: z.literal('dilate'), k: z.number().min(-10).max(10).refine((v) => v !== 0), center: z.object({ x: z.number(), y: z.number() }).optional() }),
+        ]).optional(),
+        place: z.enum(['right', 'left', 'center']).optional(),
+        title: z.string().max(40).optional(),
+      },
+      handler: async (p) => {
+        for (const f of p.functions || []) { try { parseExpr(f); } catch (err) { return fail(`ما فهمت الدالة «${f}»: ${err.message}`); } }
+        const r = await ctx.ui('plane', { ...p, op: p.op || 'show' });
+        if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أرسم على المستوى.');
+        const said = [];
+        if (r.points) said.push(`النقاط: ${r.points.map((q) => `${q.label}(${[q.x, q.y, q.z].filter((v) => v !== undefined).join('، ')})`).join(' ')}`);
+        if (r.shape) said.push(`الشكل: ${r.shape.map((q) => `${q.name}(${q.x}، ${q.y})`).join(' ')}`);
+        if (r.length !== undefined) said.push(`طول القطعة ≈ ${r.length}`);
+        if (r.name) said.push(`${r.name}${r.rule ? `، القاعدة ${r.rule}` : ''}؛ الصورة: ${r.image.map((q) => `${q.name}(${q.x}، ${q.y})`).join(' ')}`);
+        return text(said.length ? `${said.join(' | ')}. (مكتوب تحت المستوى)` : 'سويتها.');
+      },
+    },
+    {
       name: 'solid_3d',
       description: `A live 3D solid on a card beside the lesson (geometry of solids: «ارسم مكعب طوله ٣», «وريهم شبكة المنشور», «احسب حجم الأسطوانة»). It builds itself edge by edge, sways gently, the teacher can turn it with the mouse; hidden edges are dashed like the book; vertex letters (أ ب ج …) and the lengths are written on it. solid: ${SOLID_KINDS.join(' | ')}. dims: a (side / length), b (width, cuboid), c (height, cuboid), r (radius), h (height) — the lesson's numbers. unit: «سم», «م»… formula: volume | area | both | none — the working shown line by line under it (computed for you, exactly). animate: build (default) | unfold (opens the net face by face) | spin | none. op: show (default) | unfold | fold | spin | stop | formula | close (for the card already open). After showing it, explain in one or two short sentences; do not draw the same solid again with screen_draw.`,
       schema: {

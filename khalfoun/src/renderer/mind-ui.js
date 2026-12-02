@@ -197,6 +197,7 @@ export class MindClient {
         case 'board': return reply(this.d.board ? this.d.board.command(p) : { ok: false });
         case 'graph': return reply(this.d.graphPanel ? this.d.graphPanel.show(p) : { ok: false });
         case 'solid': return reply(this.solid(p));
+        case 'plane': return reply(this.plane(p));
         default: return reply({ ok: false });
       }
     } catch (err) {
@@ -206,6 +207,24 @@ export class MindClient {
   }
 
   /** A playful effect: on a piece of the screen, or a celebration over all of it. */
+  /** The coordinate plane (renderer/plane-view.js). */
+  plane(p) {
+    const v = this.d.planeView;
+    if (!v) return { ok: false };
+    const want = p.mode === '3d' ? '3d' : '2d';
+    if (p.op === 'open' || !v.open || (p.mode && (v.spec?.mode === '3d') !== (want === '3d'))) { v.show({ mode: want, range: p.range, place: p.place, title: p.title }); this.d.playMove?.('present'); }
+    const out = { ok: true };
+    if (p.points?.length) Object.assign(out, v.addPoints(p.points));
+    if (p.shape) Object.assign(out, v.addShape(p.shape.kind, p.shape.points, p.shape.color));
+    if (p.segment) Object.assign(out, v.addSegment(p.segment.from, p.segment.to));
+    for (const f of p.functions || []) { const r = v.addFunction(f); if (!r.ok) return r; }
+    if (p.transform) Object.assign(out, v.transform(p.transform));
+    if (p.op === 'undo') out.ok = v.undoTransform();
+    if (p.op === 'clear') v.clearItems();
+    if (p.op === 'close') v.close();
+    return out;
+  }
+
   /** The 3D card (renderer/solid-view.js). */
   solid(p) {
     const v = this.d.solidView;
@@ -239,7 +258,7 @@ export class MindClient {
   ink(p) {
     const { ink, character, animator } = this.d;
     const hexOf = (c) => (c && /^[a-z]+$/.test(c) ? c : 'blue');
-    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
+    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
     const before = ink.items?.length ?? 0;
     if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: hexOf(p.color), raw: typeof p.raw === 'string' ? p.raw.slice(0, 300) : '' });
     else if (p.op === 'shape') ink.draw({ shape: p.shape, color: p.color, box: p.box, text: p.label || '' });

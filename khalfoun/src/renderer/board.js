@@ -106,23 +106,23 @@ export class LessonBoard {
       };
       gp.close = () => { close(); if (!this.reshowing && removeObject(this.state, 'graph')) this.apply(); };
     }
-    const sv = this.d.solidView;
-    if (sv && !sv.__board) {
-      // the 3D card: placed like the graph; a new one gets its own free place
-      sv.__board = true;
-      const show = sv.show.bind(sv); const close = sv.close.bind(sv);
-      sv.show = (spec) => {
-        const o = getObject(this.state, 'solid');
-        const want = o?.rect && (o.moved || o.pinned) ? o.rect : null;
+    // the cards (the 3D solid, the coordinate plane): placed like the graph; a new one gets its own free place
+    for (const [kind, view] of Object.entries(this.cards())) {
+      if (!view || view.__board) continue;
+      view.__board = true;
+      const show = view.show.bind(view); const close = view.close.bind(view);
+      view.show = (spec = {}) => {
+        const o = getObject(this.state, kind);
+        const want = o?.rect && (o.moved || o.pinned || this.state.layout !== 'free') ? o.rect : (this.state.layout !== 'free' ? zoneFor(this.state.layout, kind, this.state.mirrored) : null);
         const r = show(want ? { ...spec, place: this.px(want) } : spec);
-        if (r?.ok && sv.root) {
-          addObject(this.state, { id: 'solid', kind: 'solid', home: this.frac(sv.root.getBoundingClientRect()) });
-          if (!want) this.makeRoom('solid');
+        if (r?.ok && view.root) {
+          addObject(this.state, { id: kind, kind, home: this.frac(view.root.getBoundingClientRect()) });
+          if (!want) this.makeRoom(kind);
           this.apply();
         }
         return r;
       };
-      sv.close = (quiet) => { close(quiet); if (!quiet && removeObject(this.state, 'solid')) this.apply(); };
+      view.close = (quiet) => { const was = close(quiet); if (!quiet && removeObject(this.state, kind)) this.apply(); return was; };
     }
     if (qb && !qb.__board) {
       qb.__board = true;
@@ -277,6 +277,9 @@ export class LessonBoard {
     return o;
   }
 
+  /** The cards the board places: kind → view. */
+  cards() { return { solid: this.d.solidView, plane: this.d.planeView }; }
+
   /** A small tag over each previous drawing in the column: a tap brings it back full size. */
   renderThumbTags() {
     this.thumbTags = this.thumbTags || new Map();
@@ -356,8 +359,8 @@ export class LessonBoard {
           gp.root.style.left = `${r.x}px`; gp.root.style.top = `${r.y}px`;
         }
         gp.root.style.visibility = o.hidden ? 'hidden' : '';
-      } else if (o.kind === 'solid' && this.d.solidView?.root) {
-        const sv = this.d.solidView;
+      } else if (this.cards()[o.kind]?.root) {
+        const sv = this.cards()[o.kind];
         if (r) { const b = sv.root.getBoundingClientRect(); if (Math.abs(b.left - r.x) > 2 || Math.abs(b.top - r.y) > 2 || Math.abs(b.width - r.w) > 4 || Math.abs(b.height - r.h) > 4) sv.place(r); }
         sv.root.style.visibility = o.hidden ? 'hidden' : '';
         if (!o.hidden) sv.kick?.(); // shown again: one frame (more only if something moves)
@@ -526,7 +529,7 @@ export class LessonBoard {
     if (o.rect) return;
     if (o.kind === 'question') o.rect = this.frac(this.d.questionBoard?.root?.querySelector('.qboard-q')?.getBoundingClientRect());
     else if (o.kind === 'graph') o.rect = this.frac(this.d.graphPanel?.root?.getBoundingClientRect());
-    else if (o.kind === 'solid') o.rect = this.frac(this.d.solidView?.root?.getBoundingClientRect());
+    else if (this.cards()[o.kind]) o.rect = this.frac(this.cards()[o.kind].root?.getBoundingClientRect());
     if (o.rect && o.kind === 'question') { o.rect = { ...o.rect, y: Math.max(0.11, o.rect.y - 0.06), h: o.rect.h + 0.08 }; }
   }
 
@@ -599,7 +602,7 @@ export class LessonBoard {
 
   visible() {
     return this.state.objects.filter((o) => !o.hidden && o.rect && !(o.kind === 'rail' && !this.results.items.length)
-      && !(o.kind === 'question' && !this.d.questionBoard?.open) && !(o.kind === 'graph' && !this.d.graphPanel?.open) && !(o.kind === 'solid' && !this.d.solidView?.open));
+      && !(o.kind === 'question' && !this.d.questionBoard?.open) && !(o.kind === 'graph' && !this.d.graphPanel?.open) && !(this.cards()[o.kind] && !this.cards()[o.kind].open));
   }
 
   renderFrames() {
@@ -672,7 +675,7 @@ export class LessonBoard {
     if ((o.kind === 'steps' || o.kind === 'drawing') && o.home) { this.d.ink.setGroup(o.id, inkTransform(o.home, o.rect, this.W, this.H)); this.d.ink.redraw(); if (o.kind === 'steps') this.place(this.plate, r); }
     else if (o.kind === 'question' && this.d.questionBoard?.root) { this.d.questionBoard.root.classList.add('in-board'); this.place(this.d.questionBoard.root, r); }
     else if (o.kind === 'graph' && this.d.graphPanel?.root) { this.d.graphPanel.root.style.left = `${r.x}px`; this.d.graphPanel.root.style.top = `${r.y}px`; }
-    else if (o.kind === 'solid' && this.d.solidView?.root) this.d.solidView.place(r);
+    else if (this.cards()[o.kind]?.root) this.cards()[o.kind].place(r);
     else if (o.kind === 'answer') this.place(this.answerEl, r);
     else if (o.kind === 'rail') this.place(this.rail, r);
     else if (o.kind === 'recall') { const rc = this.recalls.get(o.id); if (rc) this.place(rc.el, r); }
@@ -734,7 +737,7 @@ export class LessonBoard {
       this.recalls.set(r.id, { el: chip, text: r.text });
     }
     // objects whose panel is not back are dropped when the panels report (graph, question)
-    this.state.objects = this.state.objects.filter((o) => !['question', 'graph', 'solid'].includes(o.kind) ? true : o.moved || o.pinned);
+    this.state.objects = this.state.objects.filter((o) => !['question', 'graph', 'solid', 'plane'].includes(o.kind) ? true : o.moved || o.pinned);
     this.rail.textContent = '';
     if (this.state.layout !== 'free') this.d.toCorner?.(true);
     this.apply();

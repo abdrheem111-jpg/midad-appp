@@ -1079,6 +1079,45 @@ await check('3D: a solid builds itself, sways, shows dashed hidden edges, unfold
   assert(!(await opage.locator('.solid-card').count()), '«امسح الشاشة» left the 3D card');
 });
 
+await check('Plane: axes grow, points pop with their coordinates, a triangle is reflected, turned, enlarged and slid with the rule written; 3D axes with a point', async () => {
+  await ohear('افتح المستوى الاحداثي', 1100);
+  assert(await opage.locator('.plane-card').isVisible(), 'no plane card');
+  await ohear('حدد النقطه ٢ و ٣', 900);
+  await ohear('حدد النقطه سالب ٤ و ١', 900);
+  await opage.screenshot({ path: `${outDir}/plane-points.png` });
+  await ohear('امسح المستوى', 200);
+  await ohear('ارسم مثلث رؤوسه (١،١) (٤،١) (١،٣)', 1500);
+  await ohear('اعكسه حول محور السينات', 1300);
+  await opage.screenshot({ path: `${outDir}/plane-reflect-moving.png` });
+  await opage.waitForTimeout(2600);
+  const work = await opage.locator('.plane-line').allTextContents();
+  assert(work.some((l) => /محور السينات/.test(l)) && work.some((l) => /س، −ص/.test(l)), `the rule is not written: ${work.join(' | ')}`);
+  assert(work.some((l) => /أ′\(١، −١\)/.test(l)), `the image's coordinates are wrong: ${work.join(' | ')}`);
+  await opage.screenshot({ path: `${outDir}/plane-reflect.png` });
+  await ohear('رجعه', 300);
+  await ohear('دوره ٩٠ درجه', 1300);
+  await opage.screenshot({ path: `${outDir}/plane-rotate-moving.png` });
+  await opage.waitForTimeout(2400);
+  await opage.screenshot({ path: `${outDir}/plane-rotate.png` });
+  await ohear('رجعه', 300);
+  await ohear('كبره بمعامل ٢', 3400);
+  await opage.screenshot({ path: `${outDir}/plane-dilate.png` });
+  await ohear('رجعه', 300);
+  await ohear('اسحبه ٣ يمين و ٢ تحت', 3400);
+  await opage.screenshot({ path: `${outDir}/plane-translate.png` });
+  await ohear('ارسم ص = ٢س + ١', 1800);
+  await opage.screenshot({ path: `${outDir}/plane-function.png` });
+  const ms = await opage.evaluate(() => { const v = window.__khalfoun.planeView; const t0 = performance.now(); for (let i = 0; i < 30; i += 1) v.draw2d(performance.now()); return (performance.now() - t0) / 30; });
+  assert(ms < 10, `a frame takes ${ms.toFixed(1)} ms`);
+  await ohear('افتح المستوى الاحداثي ثلاثي الابعاد', 1100);
+  await ohear('حدد النقطه (٢، ٣، ٤)', 1800);
+  await opage.screenshot({ path: `${outDir}/plane-3d.png` });
+  await opage.waitForTimeout(6500);
+  assert(await opage.evaluate(() => window.__khalfoun.planeView.raf === 0), 'the plane keeps drawing while nothing moves');
+  await ohear('سكر المستوى', 300);
+  assert(!(await opage.locator('.plane-card').count()), 'not closed');
+});
+
 await check('M: before something risky Claude asks; «ايه» by voice answers it', async () => {
   await opage.evaluate(() => {
     window.__mindResults = [];

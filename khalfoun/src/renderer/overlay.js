@@ -26,6 +26,9 @@ import { StepsDeck, stepWord } from './steps.js';
 import { DocView } from './doc-view.js';
 import { GraphPanel } from './graph-panel.js';
 import { SolidView } from './solid-view.js';
+import { PlaneView } from './plane-view.js';
+import { parsePlane } from '../core/plane-intents.js';
+import { coord as planeCoord } from '../core/transform2d.js';
 import { parseSolid } from '../core/solid-intents.js';
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
@@ -280,7 +283,7 @@ function handle(reply) {
   }
   if (reply.penStyle?.color) character.setPenColor(`#${COLORS[reply.penStyle.color]?.hex || '1D70B8'}`);
   if (reply.ink) {
-    if (reply.ink.clear) { ink.clear(); screenFx.clear(); graphPanel.close(); solidView.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
+    if (reply.ink.clear) { ink.clear(); screenFx.clear(); graphPanel.close(); solidView.close(); planeView.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
     else if (reply.ink.marks) ink.mark(reply.ink.marks, reply.ink);
     else if (reply.ink.text) ink.write(reply.ink.text);
     else if (reply.ink.shape) ink.draw(reply.ink);
@@ -590,7 +593,9 @@ async function smartUndo() {
   const r = await bridge.safety?.undo?.();
   if (r?.ok) { showBubble('رجّعتها مثل ما كانت ↶', 'calm'); return; }
   if (graphPanel.open) { graphPanel.close(); return; }
+  if (planeView.open && planeView.undoTransform()) { showBubble('رجّعت الشكل مثل ما كان ↶', 'calm'); return; }
   if (solidView.open) { solidView.close(); return; }
+  if (planeView.open) { planeView.close(); return; }
   if (ink.hasInk) { ink.undo(); return; }
   showBubble('ما فيه شي أتراجع عنه الحين.', 'calm');
 }
@@ -685,8 +690,10 @@ async function restoreLesson() {
 const graphPanel = new GraphPanel(document.body);
 // 3D solids on a card (core/solid3d.js + renderer/solid-view.js); the lesson board places it
 const solidView = new SolidView({ parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false });
+// the coordinate plane, 2D and 3D, with animated transformations (core/transform2d.js + renderer/plane-view.js)
+const planeView = new PlaneView({ parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false });
 lessonBoard = new LessonBoard(document.body, {
-  ink, graphPanel, questionBoard, stepsDeck, solidView,
+  ink, graphPanel, questionBoard, stepsDeck, solidView, planeView,
   // where Khalfoun stands now (he can be moved anywhere): drawings keep clear of him and his bubble
   keepClear: () => [els.stage?.getBoundingClientRect(), els.bubble && !els.bubble.hidden ? els.bubble.getBoundingClientRect() : null],
   write: (t) => (brain?.memory?.data?.digits === 'latin' ? t : mathText(t, { digits: 'arabic' }).replace(/[\uE000-\uE003]/g, '')),
@@ -752,7 +759,7 @@ function onPhoneCommand(name) {
     case 'timer_5': handle(brain.hear('مؤقت ٥ دقايق')); break;
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
-    case 'clear': ink.clear(); screenFx.clear(); docView.close(); graphPanel.close(); solidView.close(); stepsDeck.end(); break;
+    case 'clear': ink.clear(); screenFx.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); stepsDeck.end(); break;
     case 'stop': safety.cancel(); mind?.busy && bridge.mind?.stop?.(); voiceOut.stop(); cameraPick.close(); break;
     default: break;
   }
@@ -1259,6 +1266,22 @@ function hear(text, opts = {}) {
       const unit = solidView.spec?.unit ? ` ${solidView.spec.unit}${sol.formula === 'area' ? '²' : '³'}` : '';
       if (f) showBubble(`${sol.formula === 'area' ? 'المساحة الكلية' : 'الحجم'} ${Number.isInteger(f.value) ? '=' : '≈'} ${solidView.num(f.value)}${unit}`, 'happy', true);
     } else if (sol.op === 'close') { solidView.close(); showBubble('سكّرته.', 'calm', true); }
+    return;
+  }
+  // the coordinate plane: «افتح المستوى الاحداثي»، «حدد النقطه ٢ و٣»، «اعكسه حول محور السينات»، «دوره ٩٠ درجه»
+  const pl = parsePlane(t, { open: planeView.open, mode: planeView.spec?.mode });
+  if (pl) {
+    bridge.note?.(`heard «${t}» → plane ${pl.op}${pl.T ? ` ${pl.T.kind}` : ''}`);
+    const ensure = (mode = '2d') => { if (!planeView.open || (mode === '3d') !== (planeView.spec?.mode === '3d')) planeView.show({ mode }); };
+    const dg = mathDigits();
+    if (pl.op === 'open') { planeView.show({ mode: pl.mode }); animator.play('present'); showBubble(pl.mode === '3d' ? 'هذي المحاور الثلاثة: س وص وع 🧭 دوّرها بالماوس.' : 'هذا المستوى الإحداثي 📈 قول «حدد النقطه ٢ و٣».', 'happy', true); }
+    else if (pl.op === 'points') { ensure(pl.mode); const r = planeView.addPoints(pl.points); showBubble(r.points.map((p) => `${p.label} ${planeCoord(p, dg)}`).join('  '), 'happy', true); }
+    else if (pl.op === 'shape') { ensure('2d'); const r = planeView.addShape(pl.kind, pl.points); showBubble(`رسمت الشكل: ${r.shape.map((p) => `${p.name}${planeCoord(p, dg)}`).join(' ')}`, 'happy', true); }
+    else if (pl.op === 'function') { const r = planeView.addFunction(pl.expr); showBubble(r.ok ? `ص = ${pl.expr} ✏️` : 'ما فهمت الدالة.', r.ok ? 'happy' : 'calm', true); }
+    else if (pl.op === 'transform') { const r = planeView.transform(pl.T); animator.play('teacher_point'); showBubble(`${r.name} 👀`, 'happy', true); }
+    else if (pl.op === 'undo') { showBubble(planeView.undoTransform() ? 'رجّعته مثل ما كان ↶' : 'ما فيه تحويل أرجّعه.', 'calm', true); }
+    else if (pl.op === 'clear') { planeView.clearItems(); showBubble('مسحت المستوى.', 'calm', true); }
+    else if (pl.op === 'close') { planeView.close(); showBubble('سكّرته.', 'calm', true); }
     return;
   }
   // the lesson board: «قسم الشاشه نصين»، «حرك الخطوات يمين»، «كبر الجواب»، «وضع التحريك»، «استخدم جواب سؤال ١»
@@ -2783,7 +2806,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -2922,7 +2945,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 
