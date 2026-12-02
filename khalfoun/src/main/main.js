@@ -53,7 +53,7 @@ import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } fro
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
-import { TEMPLATES } from '../core/templates/ar-om.js';
+import { buildCorpus } from '../core/voice-corpus.js';
 import { prepareForTTS } from '../core/voice-text.js';
 // The voice he chose first, then the others as fallbacks (a region may not offer one).
 import { request as httpsRequest } from 'node:https';
@@ -857,17 +857,9 @@ function setupIpc(stores, executor) {
   async function myVoiceLibrary() {
     let mem = {};
     try { mem = await stores.memory.read(); } catch { mem = {}; }
-    const name = String(mem.name || '').trim();
-    const students = (mem.classroom?.students || []).map((x) => String(x).trim()).filter(Boolean).slice(0, 40);
-    const lines = [...COMMON_PHRASES];
-    for (const t of TEMPLATES) {
-      const holes = (t.t.match(/\{\w+\}/g) || []).filter((h) => h !== '{name}');
-      if ((!name && t.t.includes('{name}')) || holes.some((h) => h !== '{student}')) continue;
-      const filled = t.t.replaceAll('{name}', name);
-      if (holes.length) for (const st of students) lines.push(filled.replaceAll('{student}', st));
-      else lines.push(filled);
-    }
-    return lines.map((l) => prepareForTTS(l)).filter(Boolean);
+    // his replies with his name and the students' names, the classroom sentences, praise for each
+    // student and the numbers: each already in the form the page sends (core/voice-corpus.js)
+    return [...COMMON_PHRASES.map((l) => prepareForTTS(l)), ...buildCorpus({ name: String(mem.name || '').trim(), students: mem.classroom?.students || [] })].filter(Boolean);
   }
   const myVoiceStatus = () => ({ ...myVoice.status(), on: settings.myVoice === true, auto: settings.myVoiceAuto !== false, found: existsSync(myVoiceFound), install: myVoiceInstall });
   ipcMain.handle('myvoice:status', (event) => (fromApp(event) ? myVoiceStatus() : null));

@@ -134,3 +134,17 @@ test('who speaks: his voice when the library has the words; a reply that started
   assert.equal(v.info().mine, false);
   assert.equal((await v.speakTurn('أحسنت.', 3)).error, 'local', 'off: the usual voice');
 });
+
+test('the sentence list the library learns: what was heard first, then his own replies, each once, exactly as Khalfoun will say them', async () => {
+  const { buildCorpus } = await import('../src/core/voice-corpus.js');
+  const { prepareForTTS } = await import('../src/core/voice-text.js');
+  const c = buildCorpus({ name: 'شاهر', students: ['سالم', 'أحمد'], extra: ['جملة سمعها في الحصة.'] });
+  assert.equal(c[0], 'جملة سمعها في الحصة.', 'what was heard in class comes first');
+  assert.equal(new Set(c).size, c.length, 'each sentence once');
+  assert.ok(c.includes('أحسنت يا سالم') && c.includes('دورك يا أحمد'));
+  assert.ok(c.some((s) => /شاهر/.test(s)), 'his name is in his replies');
+  assert.ok(c.every((s) => sentencesOf(s).length === 1 && sentencesOf(s)[0] === s), 'already cut like the library');
+  assert.ok(c.includes(prepareForTTS('الجواب ٣٥')), 'numbers read the way the voice reads them');
+  assert.ok(!c.some((s) => /\{/.test(s)), 'no template holes left');
+  assert.ok(c.length > 1000, `${c.length}`);
+});
