@@ -373,7 +373,9 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
     },
     {
       name: 'coordinate_plane',
-      description: `The coordinate plane on a live card beside the lesson, 2D or 3D (س ص, and ع in 3D). The axes grow from the origin; points pop in with dashed guide lines and their coordinates; curves are traced like a pen; shapes are drawn edge by edge. A transformation moves the last shape (or point) with an animation the class can follow: translation (an arrow and a trail), reflection (the mirror line and dashed lines across it), rotation (centre, arc, angle), dilation (rays from the centre). The original stays as a faint ghost, and the rule and the image's coordinates are written under it, computed exactly for you. Use it for coordinates, distance between points, graphs on axes, and transformation lessons («اعكس المثلث حول محور السينات»، «دوره ٩٠ درجة حول نقطة الأصل»). Several things can go in one call (points, then a shape, then a transform). op: show (default; opens if needed) | open (a fresh plane) | undo (takes back the last transformation) | clear | close. mode: 2d | 3d. points: [{x,y,z?,label?}]. shape: {kind: triangle|square|rectangle|polygon, points: [{x,y}]}. segment: {from:{x,y,z?}, to:{…}} (its length is returned). functions: ["2x+1", "x^2-4"]. transform: {kind: translate, dx, dy} | {kind: reflect, line: x | y | y=x | y=-x | origin | {x:k} | {y:k}} | {kind: rotate, angle (degrees, positive = anticlockwise / عكس عقارب الساعة), center?} | {kind: dilate, k, center?}. After it, say in one or two short sentences what changed and what stayed the same; do not draw the same thing again with screen_draw.`,
+      description: `The coordinate plane on a live card beside the lesson, 2D or 3D (س ص, and ع in 3D). The axes grow from the origin; points pop in with dashed guide lines and their coordinates; curves are traced like a pen; shapes are drawn edge by edge. A transformation moves the last shape (or point) with an animation the class can follow: translation (an arrow and a trail), reflection (the mirror line and dashed lines across it), rotation (centre, arc, angle), dilation (rays from the centre). The original stays as a faint ghost, and the rule and the image's coordinates are written under it, computed exactly for you. Use it for coordinates, distance between points, graphs on axes, and transformation lessons («اعكس المثلث حول محور السينات»، «دوره ٩٠ درجة حول نقطة الأصل»). Several things can go in one call (points, then a shape, then a transform).
+ON THE BOOK: when the question's coordinate plane is printed in the book / PDF on the screen, draw on THAT plane so the students see it on their book (no card): give on_book with three places read from the screenshot (picture pixels): origin = where the book's axes cross (0,0); x_tick = a numbered mark on the س axis far from the origin {x, y, value} (e.g. the mark of 5); y_tick = a numbered mark on the ص axis {x, y, value}. Optional extent {x0,x1,y0,y1} = the book's grid range in plane units (e.g. -6..6), and note_at {x,y} = an empty place on the screen for the rule and the image's coordinates. Later calls for the same question (a transform, undo) go on the book too without on_book. If the teacher scrolls or changes the page, close it (op close) and give on_book again.
+op: show (default; opens if needed) | open (a fresh plane) | undo (takes back the last transformation) | clear | close. mode: 2d | 3d. points: [{x,y,z?,label?}]. shape: {kind: triangle|square|rectangle|polygon, points: [{x,y}]}. segment: {from:{x,y,z?}, to:{…}} (its length is returned). functions: ["2x+1", "x^2-4"]. transform: {kind: translate, dx, dy} | {kind: reflect, line: x | y | y=x | y=-x | origin | {x:k} | {y:k}} | {kind: rotate, angle (degrees, positive = anticlockwise / عكس عقارب الساعة), center?} | {kind: dilate, k, center?}. After it, say in one or two short sentences what changed and what stayed the same; do not draw the same thing again with screen_draw.`,
       schema: {
         op: z.enum(['show', 'open', 'undo', 'clear', 'close']).optional(),
         mode: z.enum(['2d', '3d']).optional(),
@@ -390,17 +392,30 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
         ]).optional(),
         place: z.enum(['right', 'left', 'center']).optional(),
         title: z.string().max(40).optional(),
+        on_book: z.object({
+          origin: z.object({ x: z.number(), y: z.number() }),
+          x_tick: z.object({ x: z.number(), y: z.number(), value: z.number().refine((v) => v !== 0) }),
+          y_tick: z.object({ x: z.number(), y: z.number(), value: z.number().refine((v) => v !== 0) }),
+          extent: z.object({ x0: z.number(), x1: z.number(), y0: z.number(), y1: z.number() }).optional(),
+          note_at: z.object({ x: z.number(), y: z.number() }).optional(),
+        }).optional(),
       },
       handler: async (p) => {
         for (const f of p.functions || []) { try { parseExpr(f); } catch (err) { return fail(`ما فهمت الدالة «${f}»: ${err.message}`); } }
-        const r = await ctx.ui('plane', { ...p, op: p.op || 'show' });
+        let grid;
+        if (p.on_book) {
+          grid = bookGrid(p.on_book, (x, y) => ctx.screen.toOverlay(x, y));
+          if (grid.error) return fail(grid.error);
+        }
+        const { on_book: onBook, ...rest } = p; void onBook;
+        const r = await ctx.ui('plane', { ...rest, op: p.op || 'show', ...(grid ? { grid } : {}) });
         if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أرسم على المستوى.');
         const said = [];
         if (r.points) said.push(`النقاط: ${r.points.map((q) => `${q.label}(${[q.x, q.y, q.z].filter((v) => v !== undefined).join('، ')})`).join(' ')}`);
         if (r.shape) said.push(`الشكل: ${r.shape.map((q) => `${q.name}(${q.x}، ${q.y})`).join(' ')}`);
         if (r.length !== undefined) said.push(`طول القطعة ≈ ${r.length}`);
         if (r.name) said.push(`${r.name}${r.rule ? `، القاعدة ${r.rule}` : ''}؛ الصورة: ${r.image.map((q) => `${q.name}(${q.x}، ${q.y})`).join(' ')}`);
-        return text(said.length ? `${said.join(' | ')}. (مكتوب تحت المستوى)` : 'سويتها.');
+        return text(said.length ? `${said.join(' | ')}. (${r.onBook ? 'مرسوم على مستوى الكتاب، والقاعدة مكتوبة جنب' : 'مكتوب تحت المستوى'})` : 'سويتها.');
       },
     },
     {
@@ -567,7 +582,7 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
     },
     {
       name: 'question_board',
-      description: 'Put a question alone on a clean white page, big and easy to read, so the teacher can explain and solve it (the pen, steps and graphs work on it). region: the question\'s box in look_screen picture pixels (it is taken sharp from the screen). lines: instead of region, the question\'s lines from read_screen ("L5-L7", or "السطر الثالث"). text: the question typed cleanly (exactly as written, no solution; maths as 2x^2 - 3 = 0) — use it when the teacher asks «اكتبه نظيف» or when the picture is hard to read. Both may be given. «شل السؤال الثاني»: look_screen first, find it, then call this.',
+      description: 'ONLY when the teacher asks to take the question out on its own («شل السؤال», «خذ السؤال», «خذه للسبورة», «حطه على صفحة بيضاء», «انقله», «اكتبه نظيف», or any similar wording): never just to solve. «حل» for a question in the book is solved on the book where it is. Puts a question alone on a clean white page, big and easy to read, so the teacher can explain and solve it (the pen, steps and graphs work on it). region: the question\'s box in look_screen picture pixels (it is taken sharp from the screen). lines: instead of region, the question\'s lines from read_screen ("L5-L7", or "السطر الثالث"). text: the question typed cleanly (exactly as written, no solution; maths as 2x^2 - 3 = 0) — use it when the teacher asks «اكتبه نظيف» or when the picture is hard to read. Both may be given. «شل السؤال الثاني»: look_screen first, find it, then call this.',
       schema: { region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), lines: z.string().max(80).optional(), text: z.string().max(1500).optional(), title: z.string().max(60).optional() },
       handler: async ({ region, lines, text: t, title }) => {
         if (lines && !region && ctx.resolve) {
@@ -746,4 +761,25 @@ export function khalfounServer(sdk, tools) {
       try { return await t.handler(args); } catch (err) { return fail(`خطأ: ${String(err?.message || err).slice(0, 200)}`); }
     })),
   });
+}
+
+/**
+ * The book's plane on the screen, from three places read in the screenshot: where its axes cross and
+ * one numbered mark on each axis. Returns overlay pixels per unit, or an error the model can act on.
+ * @param {{origin: {x: number, y: number}, x_tick: {x: number, y: number, value: number}, y_tick: {x: number, y: number, value: number},
+ *   extent?: {x0: number, x1: number, y0: number, y1: number}, note_at?: {x: number, y: number}}} b picture pixels
+ * @param {(x: number, y: number) => {x: number, y: number}} toOverlay
+ */
+export function bookGrid(b, toOverlay) {
+  const o = toOverlay(b.origin.x, b.origin.y);
+  const xt = toOverlay(b.x_tick.x, b.x_tick.y);
+  const yt = toOverlay(b.y_tick.x, b.y_tick.y);
+  const ux = (xt.x - o.x) / b.x_tick.value;
+  const uy = (o.y - yt.y) / b.y_tick.value;
+  if (!(ux > 4) || !(uy > 4)) return { error: 'العلامات على المحاور ما تركب: x_tick لازم على محور السينات (الموجب يمين) و y_tick على محور الصادات (الموجب فوق). شوف الشاشة مرة ثانية.' };
+  if (Math.abs(xt.y - o.y) > Math.max(12, ux * 0.6) || Math.abs(yt.x - o.x) > Math.max(12, uy * 0.6)) return { error: 'x_tick لازم يكون على نفس خط نقطة الأصل الأفقي، و y_tick على نفس خطها العمودي.' };
+  if (ux / uy > 1.6 || uy / ux > 1.6) return { error: 'المربعات طلعت مو مربعة (الوحدة على س غير ص كثير): تأكد من قيمة العلامتين.' };
+  const e = b.extent;
+  const extent = e && e.x1 > e.x0 && e.y1 > e.y0 ? { x0: e.x0, x1: e.x1, y0: e.y0, y1: e.y1 } : null;
+  return { origin: o, ux, uy, ...(extent ? { extent } : {}), ...(b.note_at ? { note: toOverlay(b.note_at.x, b.note_at.y) } : {}) };
 }

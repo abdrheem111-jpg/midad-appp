@@ -209,11 +209,21 @@ export class MindClient {
   /** A playful effect: on a piece of the screen, or a celebration over all of it. */
   /** The coordinate plane (renderer/plane-view.js). */
   plane(p) {
-    const v = this.d.planeView;
+    const book = this.d.bookPlane;
+    // on the book's own plane when asked for it, and afterwards for the same question (a transform, undo)
+    const onBook = Boolean(book && (p.grid || (book.open && !p.mode && p.op !== 'open' && !this.planeOnCard)));
+    const v = onBook ? book : this.d.planeView;
     if (!v) return { ok: false };
-    const want = p.mode === '3d' ? '3d' : '2d';
-    if (p.op === 'open' || !v.open || (p.mode && (v.spec?.mode === '3d') !== (want === '3d'))) { v.show({ mode: want, range: p.range, place: p.place, title: p.title }); this.d.playMove?.('present'); }
-    const out = { ok: true };
+    if (onBook) {
+      this.planeOnCard = false;
+      if (p.grid) { const r = v.show({ grid: p.grid, title: p.title }); if (!r.ok) return { ok: false, error: 'مكان المحاور في الكتاب ما ركب' }; this.d.playMove?.('teacher_point'); }
+      else if (!v.open) return { ok: false, error: 'مستوى الكتاب مسكّر: أعطني on_book' };
+    } else {
+      this.planeOnCard = true;
+      const want = p.mode === '3d' ? '3d' : '2d';
+      if (p.op === 'open' || !v.open || (p.mode && (v.spec?.mode === '3d') !== (want === '3d'))) { v.show({ mode: want, range: p.range, place: p.place, title: p.title }); this.d.playMove?.('present'); }
+    }
+    const out = { ok: true, ...(onBook ? { onBook: true } : {}) };
     if (p.points?.length) Object.assign(out, v.addPoints(p.points));
     if (p.shape) Object.assign(out, v.addShape(p.shape.kind, p.shape.points, p.shape.color));
     if (p.segment) Object.assign(out, v.addSegment(p.segment.from, p.segment.to));
@@ -258,7 +268,7 @@ export class MindClient {
   ink(p) {
     const { ink, character, animator } = this.d;
     const hexOf = (c) => (c && /^[a-z]+$/.test(c) ? c : 'blue');
-    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
+    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.bookPlane?.close(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
     const before = ink.items?.length ?? 0;
     if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: hexOf(p.color), raw: typeof p.raw === 'string' ? p.raw.slice(0, 300) : '' });
     else if (p.op === 'shape') ink.draw({ shape: p.shape, color: p.color, box: p.box, text: p.label || '' });

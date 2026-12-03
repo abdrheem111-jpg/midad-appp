@@ -1158,6 +1158,37 @@ await check('M: before something risky Claude asks; «ايه» by voice answers 
   assert(!(await opage.locator('#bubble-choices').isVisible()), 'buttons stayed');
 });
 
+await check('Book plane: «حل» on a question in the activity book draws on the book\'s own axes, not on a white card (the teacher saw a white page)', async () => {
+  // a page of the activity book on the screen: its axes cross at (700, 380), one square = 36 px
+  await opage.evaluate(() => {
+    const book = document.createElement('div'); book.id = 'fake-book';
+    Object.assign(book.style, { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', zIndex: '0', background: '#fffdf6', pointerEvents: 'none' });
+    let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">';
+    for (let i = -7; i <= 7; i += 1) { svg += `<line x1="${700 + i * 36}" y1="${380 - 7 * 36}" x2="${700 + i * 36}" y2="${380 + 7 * 36}" stroke="#cfe0c9"/><line x1="${700 - 7 * 36}" y1="${380 + i * 36}" x2="${700 + 7 * 36}" y2="${380 + i * 36}" stroke="#cfe0c9"/>`; }
+    svg += '<line x1="448" y1="380" x2="952" y2="380" stroke="#000" stroke-width="2"/><line x1="700" y1="128" x2="700" y2="632" stroke="#000" stroke-width="2"/></svg>';
+    book.innerHTML = svg; document.body.prepend(book);
+    window.__mindResults = [];
+    window.__fakeMind = () => [{ ui: 'plane', payload: { op: 'show', grid: { origin: { x: 700, y: 380 }, ux: 36, uy: 36, note: { x: 990, y: 140 } }, shape: { kind: 'triangle', points: [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 1, y: 3 }] }, transform: { kind: 'reflect', line: 'y' } } }, { text: 'هذا الانعكاس على مستوى الكتاب.' }];
+  });
+  await ohear('حل السؤال الثاني', 3400);
+  assert(!(await opage.locator('.plane-card').count()), 'a white card opened instead of the book');
+  assert(await opage.locator('.plane-book').count() === 1, 'nothing drawn on the book');
+  const at = await opage.evaluate(() => { const v = window.__khalfoun.bookPlane; const F = v.frame2d(); const cv = v.canvas.getBoundingClientRect(); return { x: F.X(-4), y: F.Y(1), cv: [cv.left, cv.top, cv.width, cv.height], bg: getComputedStyle(v.root).backgroundColor, pe: getComputedStyle(v.root).pointerEvents }; });
+  assert(Math.abs(at.x - (700 - 4 * 36)) < 0.5 && Math.abs(at.y - (380 - 36)) < 0.5, `the image's vertex is not on the book's square: ${JSON.stringify(at)}`);
+  assert(at.cv[0] === 0 && at.cv[1] === 0, 'the drawing is not lined up with the screen');
+  assert(/rgba\(0, 0, 0, 0\)|transparent/.test(at.bg) && at.pe === 'none', `the book is covered or the clicks are blocked: ${at.bg} ${at.pe}`);
+  const work = await opage.locator('.plane-book .plane-line').allTextContents();
+  assert(work.some((l) => /محور الصادات/.test(l)), `the rule is not written beside: ${work.join(' | ')}`);
+  await opage.screenshot({ path: `${outDir}/plane-on-book.png` });
+  // the next step of the same question goes on the book too (no on_book again)
+  await opage.evaluate(() => { window.__fakeMind = () => [{ ui: 'plane', payload: { op: 'show', transform: { kind: 'translate', dx: 0, dy: -4 } } }, { text: 'تم.' }]; });
+  await ohear('بعدين اسحبه ٤ تحت', 3200);
+  assert(await opage.evaluate(() => window.__khalfoun.bookPlane.items.shapes.at(-1).T.kind) === 'translate' && !(await opage.locator('.plane-card').count()), 'the next move left the book');
+  await ohear('امسح الشاشة', 300);
+  assert(!(await opage.locator('.plane-book').count()), '«امسح الشاشة» left the drawing on the book');
+  await opage.evaluate(() => { document.getElementById('fake-book')?.remove(); delete window.__fakeMind; });
+});
+
 await check('M: Claude runs a ready classroom feature; when Claude is offline the classic engine answers', async () => {
   await opage.evaluate(() => { window.__mindResults = []; window.__fakeMind = () => [{ ui: 'classroom', payload: { command: 'احتفل' } }, { text: 'يلا نحتفل!' }]; });
   await ohear('الطلاب حلوا كلهم صح، سو لهم شي حلو', 900);

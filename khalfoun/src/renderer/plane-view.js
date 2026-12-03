@@ -69,6 +69,7 @@ export class PlaneView {
    */
   show(spec = {}) {
     this.close(true);
+    if (spec.grid) return this.showOnBook(spec);
     const mode = spec.mode === '3d' ? '3d' : '2d';
     this.spec = { mode, range: spec.range, title: spec.title, place: spec.place };
     const rect = this.placeOf(spec.place);
@@ -96,6 +97,42 @@ export class PlaneView {
     this.resize();
     return { ok: true };
   }
+
+  /**
+   * On the book's own plane: no card, no grid or axes of ours. The canvas covers the screen and is
+   * lined up with the axes printed in the book (the PDF on the screen), so the points, the shapes and
+   * their moves land on the book's squares where the students are looking.
+   * @param {{grid: {origin: {x: number, y: number}, ux: number, uy: number,
+   *   extent?: {x0: number, x1: number, y0: number, y1: number}, note?: {x: number, y: number}}, title?: string}} spec
+   */
+  showOnBook(spec) {
+    const g = spec.grid;
+    if (![g?.origin?.x, g?.origin?.y, g?.ux, g?.uy].every(Number.isFinite) || g.ux < 4 || g.uy < 4) return { ok: false, error: 'bad_grid' };
+    this.spec = { mode: '2d', grid: { origin: { ...g.origin }, ux: g.ux, uy: g.uy, extent: g.extent || null, note: g.note || null }, title: spec.title };
+    const root = el('section', 'plane-book');
+    const canvas = el('canvas', 'plane-canvas');
+    const work = el('div', 'plane-work plane-book-work');
+    if (g.note && Number.isFinite(g.note.x) && Number.isFinite(g.note.y)) Object.assign(work.style, { left: `${Math.max(8, Math.min(innerWidth - 300, g.note.x))}px`, top: `${Math.max(8, Math.min(innerHeight - 140, g.note.y))}px`, bottom: 'auto' });
+    root.append(canvas, work);
+    (this.d.parent || document.body).append(root);
+    this.root = root; this.canvas = canvas; this.work = work;
+    this.items = { points: [], shapes: [], fns: [], segments: [] };
+    this.view = this.bookView();
+    this.openedAt = this.now() - INTRO_MS; // the book's axes are already there
+    this.move = null;
+    this.sway = false;
+    this.resize();
+    return { ok: true };
+  }
+
+  /** The part of the book's plane the drawing may use (its own extent, or what is on the screen). */
+  bookView() {
+    const g = this.spec.grid;
+    if (g.extent) return { ...g.extent };
+    return { x0: -g.origin.x / g.ux, x1: (innerWidth - g.origin.x) / g.ux, y0: -(innerHeight - g.origin.y) / g.uy, y1: g.origin.y / g.uy };
+  }
+
+  get onBook() { return Boolean(this.spec?.grid); }
 
   resize() {
     if (!this.canvas) return;
@@ -129,7 +166,7 @@ export class PlaneView {
 
   /** The window grows (never shrinks) so every point fits. */
   fitTo(pts) {
-    if (this.spec.mode === '3d') return;
+    if (this.spec.mode === '3d' || this.spec.grid) return;
     const v = viewFor([...this.allPoints(), ...pts], this.spec.range || 5);
     if (v.x1 > this.view.x1) this.view = v;
   }
@@ -227,7 +264,7 @@ export class PlaneView {
     if (!this.items) return;
     this.items = { points: [], shapes: [], fns: [], segments: [] };
     this.move = null;
-    this.view = viewFor([], this.spec.range || 5);
+    this.view = this.spec.grid ? this.bookView() : viewFor([], this.spec.range || 5);
     this.work.replaceChildren(); this.root.classList.remove('has-work');
     this.resize();
   }
@@ -283,6 +320,8 @@ export class PlaneView {
 
   /** Plane coordinates → canvas pixels (square cells, centred). */
   frame2d() {
+    const g = this.spec.grid;
+    if (g) return { unit: g.ux, X: (x) => g.origin.x + x * g.ux, Y: (y) => g.origin.y - y * g.uy, cx: g.origin.x, cy: g.origin.y };
     const v = this.view; const pad = 30;
     const unit = Math.min((this.cw - 2 * pad) / (v.x1 - v.x0), (this.ch - 2 * pad) / (v.y1 - v.y0));
     const cx = this.cw / 2 - ((v.x0 + v.x1) / 2) * unit; const cy = this.ch / 2 + ((v.y0 + v.y1) / 2) * unit;
@@ -290,9 +329,16 @@ export class PlaneView {
   }
 
   draw2d(now) {
-    const { ctx, cw, ch } = this; const v = this.view;
-    const F = this.frame2d(); const { X, Y, unit } = F;
+    const { ctx, cw, ch } = this;
+    const F = this.frame2d();
     ctx.clearRect(0, 0, cw, ch);
+    if (!this.spec.grid) this.drawAxes2d(now, F);
+    this.drawItems2d(now, F);
+  }
+
+  /** Our own grid and axes (not on the book: the book has them). */
+  drawAxes2d(now, F) {
+    const { ctx } = this; const v = this.view; const { X, Y, unit } = F;
     const intro = ease(clamp01((now - this.openedAt) / INTRO_MS));
     // the grid fades in, the axes grow out of the origin
     const step = unit < 18 ? (unit < 9 ? 5 : 2) : 1;
@@ -317,6 +363,10 @@ export class PlaneView {
     for (let y = Math.ceil(v.y0 / step) * step; y < v.y1; y += step) if (y !== 0) { ctx.textAlign = 'right'; ctx.fillText(this.numVisual(y), X(0) - 8, Y(y)); ctx.fillRect(X(0) - 4, Y(y) - 1, 8, 2); ctx.textAlign = 'center'; }
     ctx.fillText(this.numVisual(0), X(0) - 10, Y(0) + 14);
     ctx.restore();
+  }
+
+  drawItems2d(now, F) {
+    const { ctx } = this; const { X, Y } = F;
     // curves, traced like a pen with a glowing head
     for (const f of this.items.fns) this.drawFn(f, F, now);
     // segments

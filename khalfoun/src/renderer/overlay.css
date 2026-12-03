@@ -823,6 +823,10 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .plane-card.\33 d .plane-canvas { cursor: grab; }
 .plane-work { display: none; padding: 2px 18px 6px; gap: 2px; flex-direction: column; }
 .plane-card.has-work .plane-work { display: flex; }
+.plane-book { position: fixed; inset: 0; z-index: 3; pointer-events: none; direction: rtl; }
+.plane-book .plane-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plane-book-work { position: absolute; left: 2vw; bottom: 4vh; max-width: 40vw; background: rgba(255,255,255,.95); border-radius: 16px; padding: 8px 16px 10px; box-shadow: 0 8px 24px rgba(23,50,87,.22); }
+.plane-book.has-work .plane-work { display: flex; }
 .plane-line { font: 700 18px Tajawal, Tahoma, sans-serif; color: #36507a; opacity: 0; transform: translateX(14px); animation: solid-line .45s ease forwards; direction: rtl; text-align: right; }
 .plane-line.name { font-weight: 900; font-size: 20px; color: #9a4d00; }
 .plane-line.rule { color: #fff; background: linear-gradient(135deg, #d23b3b, #f06b6b); align-self: flex-start; padding: 2px 14px; border-radius: 12px; box-shadow: 0 4px 12px rgba(210,59,59,.3); font-weight: 900; }

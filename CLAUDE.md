@@ -25,6 +25,7 @@
 - **3.7:** المجسمات ثلاثية الأبعاد: `core/solid3d.js` (المجسمات، `hiddenEdges`/`drawnEdges`، الشبكة `hingeAngles`/`unfoldMatrices`، `formula`)، `core/solid-intents.js` (`parseSolid`، أوامر المجسم تشتغل بس وهو مفتوح)، `renderer/solid-view.js` (يرسم بس وقت الحركة)، أداة Claude `solid_3d`، نوع `solid` في `board-model` و `board.js`.
 - **3.8:** المستوى الإحداثي: `core/transform2d.js` (`apply`/`tween`/`ruleOf`، الانعكاس يعبر المرآة، الدوران حول مركزه، التكبير على أشعته)، `core/plane-intents.js` (`parsePlane`؛ السالب يصير «سالب» قبل `normalize`، والدالة تنقرأ من النص الخام)، `renderer/plane-view.js` (٢د و٣د)، أداة Claude `coordinate_plane`، نوع `plane`، و`board.cards()` يضع البطاقات.
 - **3.9:** مكتبة «صوتي» تتعلم جمل أكثر لحالها: `core/voice-corpus.js` (`buildCorpus`: اللي سمعه أول، ثم القوالب، جمل الحصة، الطلاب، الأرقام؛ بنفس شكل الصفحة `prepareForTTS` ثم التقطيع) ويستعمله `myVoiceLibrary` في `main.js`.
+- **3.9.1–3.9.2:** `setTalk` في `character.js` يحفظ الفم بس (كان يرسم بدون dt فيصير NaN)؛ `DiagLog.page` يحد أخطاء الصفحة المكررة. الحل في الكتاب نفسه: `on_book` في `coordinate_plane` (`bookGrid`)، `PlaneView.showOnBook`، `bookPlane` في `overlay.js`؛ الصفحة البيضاء (`question_board`) بس لما المعلم يطلب «شل/خذ السؤال».
 - خلفون ٢ محفوظ عند commit `dc8bf50` (علامة `khalfoun-v2.0.13` محلية).
 - التفاصيل والأوامر كلها في `khalfoun/README.md`.
 

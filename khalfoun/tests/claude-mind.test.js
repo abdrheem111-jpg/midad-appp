@@ -892,3 +892,37 @@ test('Claude\'s coordinate plane: points, a shape and a transformation in one ca
   const bad = await tools.coordinate_plane.handler({ functions: ['2x+'] });
   assert.ok(bad.isError);
 });
+
+test('a question on the book\'s coordinate plane is drawn on the book itself (the teacher got a white page instead)', async () => {
+  const seen = [];
+  const { tools } = toolsWith({ ui: (kind, p) => { seen.push([kind, p]); return { ok: true, onBook: true, shape: [{ name: 'أ', x: 1, y: 1 }], name: 'انعكاس حول محور الصادات', rule: '(س، ص) ← (−س، ص)', image: [{ name: 'أ′', x: -1, y: 1 }] }; } });
+  // the book's axes on the screenshot: origin at (800, 400), the mark of 5 at (1000, 400) and (800, 200)
+  const r = await tools.coordinate_plane.handler({ on_book: { origin: { x: 800, y: 400 }, x_tick: { x: 1000, y: 400, value: 5 }, y_tick: { x: 800, y: 200, value: 5 } }, shape: { kind: 'triangle', points: [{ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 1, y: 4 }] }, transform: { kind: 'reflect', line: 'y' } });
+  const [kind, p] = seen[0];
+  assert.equal(kind, 'plane');
+  assert.ok(p.grid, 'the book\'s grid goes to the page');
+  assert.equal(p.on_book, undefined, 'only the grid in overlay pixels, not the picture pixels');
+  assert.ok(p.grid.ux > 4 && Math.abs(p.grid.ux - p.grid.uy) < 0.5, `square cells: ${p.grid.ux} ${p.grid.uy}`);
+  assert.match(r.content[0].text, /على مستوى الكتاب/);
+  // ticks that do not fit are refused with a reason the model can act on
+  const crossed = await tools.coordinate_plane.handler({ on_book: { origin: { x: 800, y: 400 }, x_tick: { x: 800, y: 200, value: 5 }, y_tick: { x: 1000, y: 400, value: 5 } } });
+  assert.ok(crossed.isError);
+  const stretched = await tools.coordinate_plane.handler({ on_book: { origin: { x: 800, y: 400 }, x_tick: { x: 1000, y: 400, value: 1 }, y_tick: { x: 800, y: 200, value: 5 } } });
+  assert.ok(stretched.isError, 'cells far from square: a misread tick');
+});
+
+test('bookGrid: overlay pixels per unit from the origin and one numbered mark on each axis', async () => {
+  const { bookGrid } = await import('../src/main/brain/tools.js');
+  const id = (x, y) => ({ x, y });
+  const g = bookGrid({ origin: { x: 500, y: 300 }, x_tick: { x: 380, y: 301, value: -3 }, y_tick: { x: 500, y: 180, value: 3 }, extent: { x0: -6, x1: 6, y0: -5, y1: 5 }, note_at: { x: 40, y: 50 } }, id);
+  assert.deepEqual([g.origin, g.ux, g.uy, g.extent, g.note], [{ x: 500, y: 300 }, 40, 40, { x0: -6, x1: 6, y0: -5, y1: 5 }, { x: 40, y: 50 }]);
+  assert.ok(bookGrid({ origin: { x: 500, y: 300 }, x_tick: { x: 502, y: 300, value: 3 }, y_tick: { x: 500, y: 180, value: 3 } }, id).error, 'a unit under 4 px');
+});
+
+test('the brain is told: a coordinate question from the book is drawn on the book, not on a card', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/core/claude-persona.js', import.meta.url), 'utf8');
+  assert.match(src, /على مستوى الكتاب نفسه/);
+  assert.match(src, /on_book/);
+  assert.match(src, /الحل في الكتاب نفسه/, '«حل» on a book question: solved on the book');
+  assert.match(src, /الصفحة البيضاء بس لما المعلم يطلبها/, 'the white page only for «شل السؤال»');
+});
