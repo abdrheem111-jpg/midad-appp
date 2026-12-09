@@ -212,6 +212,10 @@ await check('UI Automation: Khalfoun reads Notepad\'s own controls, fills the te
     const words = 'Khalfoun UIA خلفون';
     const set = await hands.call('ui_do', { index: Number(box[0]), op: 'set', text: words }, 30000);
     assert(set.ok, `ui_do set: ${JSON.stringify(set)}`);
+    if (set.data === 'paste') { // a rich text area: the caret is there now, and Khalfoun pastes (as the executor does)
+      const pasted = await platform.pasteHere(words, () => hands.call('keys', { keys: 'ctrl+v', times: 1 }, 30000));
+      assert(pasted?.ok, `paste: ${JSON.stringify(pasted)}`);
+    }
     await sleep(300);
     await hands.call('keys', { keys: 'ctrl+a', times: 1 }, 30000);
     await hands.call('keys', { keys: 'ctrl+c', times: 1 }, 30000);
