@@ -634,6 +634,11 @@ html.preview body {
 .mp-row { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 10px; background: #f7f9fc; margin: 4px 0; }
 .mp-row span { flex: 1; }
 .mp-row.bad { background: #fdecea; }
+.mp-row.old { opacity: .6; }
+.mp-row button.on { filter: none; } .mp-row button:not(.on):not(.del) { filter: grayscale(.4); }
+.mp-info { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 6px 0 8px; color: #445; font-size: 14px; }
+.mp-info .mp-dl { border: 1px solid #2a7; color: #175; background: #effaf3; border-radius: 10px; padding: 4px 10px; cursor: pointer; font: inherit; }
+.mp-search { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid #ccd; border-radius: 10px; font: inherit; margin-bottom: 4px; }
 .mp-row button { border: none; background: transparent; cursor: pointer; font-size: 16px; }
 .mp-empty { color: #888; }
 
