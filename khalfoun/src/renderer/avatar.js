@@ -18,6 +18,7 @@ export function createAvatar(container, options = {}) {
   let kind = '2d';
   let wanted = '2d';
   let switching = Promise.resolve();
+  let talkLevel = 0;
   const state = { emotion: null, costume: undefined, pen: null, facing: 1 };
 
   function replay(next) {
@@ -76,7 +77,9 @@ export function createAvatar(container, options = {}) {
     get emotion() { return impl.emotion; },
     get costume() { return impl.costume; },
     render: (dt, pose) => impl.render(dt, pose),
-    setTalk: (v) => impl.setTalk?.(v),
+    setTalk: (v) => { talkLevel = Number(v) || 0; impl.setTalk?.(v); },
+    /** His voice loudness right now (0..1), for the body language layer. */
+    get talkLevel() { return talkLevel; },
     setViseme: (w, s) => impl.setViseme?.(w, s),
     setEmotion: (snap) => { state.emotion = snap; impl.setEmotion(snap); },
     setCostume: (name) => { state.costume = name; impl.setCostume(name); },

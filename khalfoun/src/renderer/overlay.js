@@ -4,6 +4,7 @@
 
 import { Brain } from '../core/brain.js';
 import { createAvatar } from './avatar.js';
+import { createTalkGestures } from '../core/talk-gestures.js';
 import { Animator, EMOTION_ANIMATION } from './animations.js';
 import { Motion } from './motion.js';
 import { visiblePlatforms } from './platforms.js';
@@ -102,6 +103,8 @@ const avatarWanted = (d) => {
   return ['2d', '3d', 'vrm'].includes(forced) ? forced : ['2d', '3d', 'vrm'].includes(d?.avatar) ? d.avatar : '3d';
 };
 const animator = new Animator();
+// body language while he speaks: hand beats on his voice, a nod, a sway, a cue per sentence
+const talkGestures = createTalkGestures();
 const motion = new Motion(workArea(), { width: CHAR_W, height: CHAR_H });
 const recorder = new Recorder();
 const sounds = new SoundPlayer({ enabled: false });
@@ -353,6 +356,7 @@ voiceOut.lipSync = (audio) => {
 };
 // the cloud voice plays through one analyser (voice-out.js): the mouth follows it
 voiceOut.onLevel = (v) => character.setTalk?.(v);
+voiceOut.onText = (t) => talkGestures.cue(t);
 voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
 voiceOut.onWord = () => { character.setTalk?.(0.6); setTimeout(() => character.setTalk?.(0.15), 110); setTimeout(() => character.setTalk?.(0), 220); };
 
@@ -2800,7 +2804,8 @@ function frame(now) {
   lastX = motion.x;
   animator.setBase(motion.baseAnimation);
   if (motion.mode === 'walk' || motion.mode === 'run') character.setFacing(motion.facing);
-  character.render(dt, animator.update(dt));
+  const freeBody = !animator.playing && motion.mode === 'idle';
+  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody }));
   layout();
   frameCount += 1;
   requestAnimationFrame(frame);
