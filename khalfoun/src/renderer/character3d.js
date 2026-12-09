@@ -329,6 +329,8 @@ export function createCharacter3d(container, options = {}) {
   const spring = { tassel: 0, tasselV: 0, kumma: 0, kummaV: 0, prevHead: 0 };
   const smoothed = Object.fromEntries(EXPRESSION_NAMES.map((n) => [n, 0]));
   let lost = false;
+  let sinceDraw = 0;
+  let drawn = false;
 
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; options.onLost?.(); }, { once: true });
 
@@ -483,6 +485,11 @@ export function createCharacter3d(container, options = {}) {
     }
 
     if (vrm) vrm.update(dt);
+    // at most ~30 drawings a second: smooth for a character, half the work of 60
+    sinceDraw += dt;
+    if (sinceDraw < 1 / 31 && drawn) return;
+    sinceDraw = 0;
+    drawn = true;
     renderer.render(scene, camera);
   }
 
@@ -527,10 +534,22 @@ export function createCharacter3d(container, options = {}) {
 /** Effects the 2D face shows on its own for some emotions. */
 const EMOTION_FX = { excited: 'sparkles', amazed: 'exclaim', confused: 'question', grateful: 'hearts', sleepy: 'zzz', scared: 'sweat' };
 
-/** True when this page can make a WebGL context (checked once, before building). */
-export function webglAvailable() {
+/** A GPU renderer name that means the drawing is done by the processor (no graphics card). */
+export const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i;
+
+/**
+ * True when this page can draw 3D on a real graphics chip (checked once, before building).
+ * Software WebGL (no driver, a remote session, a test machine) would take the processor away
+ * from listening and speaking, so he stays 2D there.
+ */
+export function webglAvailable({ allowSoftware = false } = {}) {
   try {
     const c = document.createElement('canvas');
-    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) return false;
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL) || '') : '';
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return allowSoftware || !SOFTWARE_GL.test(name);
   } catch { return false; }
 }

@@ -96,6 +96,7 @@ let followUntil = 0; // after he answers, a follow-up needs no «يا خلفون
 const character = createAvatar(els.stage, {
   log: (t) => bridge.note?.(t),
   loadVrm: () => (bridge.avatar?.load ? bridge.avatar.load() : Promise.resolve(null)),
+  allowSoftware: new URLSearchParams(location.search).has('softgl'), // browser UI checks only
 });
 const avatarWanted = (d) => {
   const forced = new URLSearchParams(location.search).get('avatar');
