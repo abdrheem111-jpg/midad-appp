@@ -105,3 +105,9 @@ test('the 3D files load the bundled three.js, and the bundle is up to date with 
     assert.ok(!/from 'three'|from '@pixiv/.test(src), `${f} must import the bundle, not bare packages (the page has no import map)`);
   }
 });
+
+test('3D only on a real graphics chip: software WebGL keeps him 2D (it would eat the processor)', async () => {
+  const { SOFTWARE_GL } = await import('../src/renderer/character3d.js');
+  for (const name of ['Google SwiftShader', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)', 'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)', 'llvmpipe (LLVM 15.0.7, 256 bits)']) assert.ok(SOFTWARE_GL.test(name), name);
+  for (const name of ['ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11)']) assert.ok(!SOFTWARE_GL.test(name), name);
+});
