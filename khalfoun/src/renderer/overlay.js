@@ -3,7 +3,7 @@
 // clicks pass through everywhere except Khalfoun and his panels.
 
 import { Brain } from '../core/brain.js';
-import { createCharacter } from './character.js';
+import { createAvatar } from './avatar.js';
 import { Animator, EMOTION_ANIMATION } from './animations.js';
 import { Motion } from './motion.js';
 import { visiblePlatforms } from './platforms.js';
@@ -92,7 +92,16 @@ let cloudInfo = { claude: false, azure: false, use: {} }; // the person's own cl
 const claudeOnly = () => brain?.memory.data.mind === 'claude';
 const agentOn = () => !claudeOnly() && Boolean((cloudInfo.brain || cloudInfo.claude) && cloudInfo.use?.brain !== false && typeof bridge.agent === 'function');
 let followUntil = 0; // after he answers, a follow-up needs no «يا خلفون» for a few seconds
-const character = createCharacter(els.stage);
+// He starts as the 2D drawing (instant) and becomes 3D once the settings are read (avatar.js).
+const character = createAvatar(els.stage, {
+  log: (t) => bridge.note?.(t),
+  loadVrm: () => (bridge.avatar?.load ? bridge.avatar.load() : Promise.resolve(null)),
+  allowSoftware: new URLSearchParams(location.search).has('softgl'), // browser UI checks only
+});
+const avatarWanted = (d) => {
+  const forced = new URLSearchParams(location.search).get('avatar');
+  return ['2d', '3d', 'vrm'].includes(forced) ? forced : ['2d', '3d', 'vrm'].includes(d?.avatar) ? d.avatar : '3d';
+};
 const animator = new Animator();
 const motion = new Motion(workArea(), { width: CHAR_W, height: CHAR_H });
 const recorder = new Recorder();
@@ -1640,6 +1649,7 @@ function renderK3() {
   $('k3-ask').checked = d.askFirst === true;
   $('k3-barge').checked = d.bargeIn !== false;
   $('k3-fx').checked = d.fxEnabled !== false;
+  if ($('k3-avatar')) $('k3-avatar').value = avatarWanted(d);
   $('k3-suggest').checked = d.suggestions !== false;
   $('k3-every').value = String(d.suggestEvery || 10);
   renderMathSettings();
@@ -1657,6 +1667,22 @@ async function setK3(patch) {
 for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
+// ----- his body: 3D (built-in), 3D from the teacher's VRM file, or the classic 2D drawing
+$('k3-avatar')?.addEventListener('change', async () => {
+  const v = $('k3-avatar').value;
+  await setK3({ avatar: v });
+  await character.use(v);
+  if (v === 'vrm' && !(await bridge.avatar?.load?.())) $('k3-avatar-note').textContent = 'ما في ملف VRM بعد. اختار ملف، والحين يطلع بالشكل الثلاثي العادي.';
+  else $('k3-avatar-note').textContent = character.kind === '2d' && v !== '2d' ? 'جهازك ما سمح بالرسم الثلاثي، فرجع للشكل العادي.' : '';
+});
+$('k3-avatar-pick')?.addEventListener('click', async () => {
+  const r = await bridge.avatar?.pick?.();
+  if (!r?.ok) { if (r?.error && r.error !== 'canceled') $('k3-avatar-note').textContent = r.error === 'too_big' ? 'الملف كبير وايد (الحد ٨٠ ميجا).' : 'هذا الملف مو VRM.'; return; }
+  $('k3-avatar').value = 'vrm';
+  await setK3({ avatar: 'vrm' });
+  await character.use('vrm');
+  $('k3-avatar-note').textContent = character.kind === '3d' ? 'تمام، هذا شكلي الجديد.' : 'ما قدرت أفتح الملف.';
+});
 // ----- how maths is written: digits, direction («كتب عُمان» right to left), the minus sign
 const MATH_SAMPLES = ['حل: ٢س + ٣ = ١١', 'س = (٥ ± √١٣) / ٢', '(س + ١)/٣ + س^٢ = ٧ − ١/٢س', 'س ≥ −٢٫٥ ، ]−∞ ، ٤]'];
 function renderMathSettings() {
@@ -2809,6 +2835,7 @@ async function start() {
   });
 
   voiceOut.setEnabled(!!brain.memory.data.speak);
+  character.use(avatarWanted(brain.memory.data));
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({

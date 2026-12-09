@@ -59,7 +59,7 @@ const bubble = () => page.locator('#bubble-text').textContent();
 const ready = () => page.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 10000 });
 const hear = async (text, wait = 900) => { await page.evaluate((t) => window.__khalfoun.hear(t), text); await page.waitForTimeout(wait); };
 
-await page.goto(base);
+await page.goto(`${base}?avatar=2d&softgl=1`);
 await ready();
 
 await check('first run shows the permission screen with Khalfoun knocking', async () => {
@@ -342,10 +342,37 @@ await check('he makes sounds in a real browser and stays silent when muted', asy
   assert(await page.evaluate(() => window.__khalfoun.sounds.enabled), 'sounds not back on');
 });
 
+await check('the 3D body draws every animation with every emotion and talks, then the 2D one comes back', async () => {
+  const before = problems.length;
+  const r = await page.evaluate(async () => {
+    const k = window.__khalfoun;
+    const { FACES } = await import('/src/renderer/character.js');
+    const { ANIMATIONS } = await import('/src/renderer/animations.js');
+    const kind = await k.character.use('3d');
+    const canvas = document.querySelector('#stage canvas.khalfoun-3d');
+    const errors = [];
+    for (const emotion of Object.keys(FACES)) {
+      k.character.setEmotion({ emotion, intensity: 3 });
+      for (const [name, anim] of Object.entries(ANIMATIONS)) {
+        try { k.character.setTalk(name.length % 2 ? 0.7 : 0); k.character.render(1 / 30, anim.pose(anim.dur * 0.4, 1)); } catch (err) { errors.push(`${emotion}/${name}: ${err.message}`); break; }
+      }
+    }
+    k.character.setTalk(0);
+    k.character.setEmotion({ emotion: 'calm', intensity: 1 });
+    const back = await k.character.use('2d');
+    return { kind, canvas: Boolean(canvas), errors, svg: Boolean(document.querySelector('#stage svg.khalfoun-svg')), left: Boolean(document.querySelector('#stage canvas')) };
+  });
+  assert(r.kind === '3d' && r.canvas, `3D did not start (${r.kind})`);
+  assert(r.errors.length === 0, r.errors.slice(0, 3).join(' | '));
+  assert(r.svg && !r.left, 'the 2D drawing did not come back cleanly');
+  assert(problems.length === before, problems.slice(before).join(' | '));
+});
+
 await check('lip sync from a real voice never breaks his face (the teacher saw NaN errors the moment he spoke)', async () => {
   const before = problems.length;
   const r = await page.evaluate(async () => {
     const k = window.__khalfoun;
+    await k.character.use('2d'); // these checks read the SVG
     const quiet = k.character.el.innerHTML;
     k.character.setTalk(0.8);
     await new Promise((res) => setTimeout(res, 150));
@@ -812,6 +839,8 @@ await check('X: the noise meter listens, shows a gauge and stops', async () => {
 
 await check('X: attendance by voice and the day list', async () => {
   await xhear('غايب أحمد ومريم', 400);
+  // the bubble types its text out: wait for the last name
+  for (let i = 0; i < 20 && !/مريم/.test(await xbubble()); i += 1) await new Promise((r) => setTimeout(r, 150));
   assert(/أحمد/.test(await xbubble()) && /مريم/.test(await xbubble()), await xbubble());
   await xhear('منو غايب اليوم', 400);
   // the bubble types its text out: wait for the whole line
@@ -848,7 +877,7 @@ await check('X: the reading check records a student and marks the words', async 
 const opage = await browser.newPage({ viewport: { width: 1366, height: 768 } });
 opage.on('pageerror', (e) => problems.push(`office page error: ${e.message}`));
 opage.on('console', (m) => { if (m.type() === 'error') problems.push(`office console: ${m.text()}`); });
-await opage.goto(`${base}?fakevoice=1`);
+await opage.goto(`${base}?fakevoice=1&avatar=2d`);
 await opage.evaluate(() => {
   localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
   localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));

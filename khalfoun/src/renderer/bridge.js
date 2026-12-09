@@ -225,6 +225,8 @@ function createPreviewBridge() {
       return queue.length ? { ok: true, ms: 150, ...queue.shift() } : { ok: false, error: 'timeout' };
     },
     async speak() { return { ok: false, error: 'not_configured' }; },
+    // his VRM body in a browser: none (window.__fakeVrm can hold bytes for UI checks)
+    avatar: { pick: async () => ({ ok: false, error: 'canceled' }), load: async () => window.__fakeVrm || null },
     // «صوتي» in a browser: a pretend engine (the real one runs Python on Windows)
     myVoice: (() => {
       const st = { installed: false, recorded: false, library: 0, queued: 0, working: false, making: '', on: false, auto: true, found: false, install: null, error: '', allowed: { run: false, why: 'off' } };

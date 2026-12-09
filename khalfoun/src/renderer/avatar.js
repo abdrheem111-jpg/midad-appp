@@ -1,0 +1,89 @@
+// One character object for overlay.js whatever body draws him: the 3D one (built-in or the
+// teacher's VRM, renderer/character3d.js) or the original 2D SVG rig (renderer/character.js).
+// It keeps what he is showing (emotion, costume, pen colour, facing) so a switch is seamless,
+// and falls back to 2D on its own when WebGL is missing or the graphics process drops it.
+
+import { createCharacter } from './character.js';
+
+export const AVATAR_KINDS = ['3d', 'vrm', '2d'];
+
+/**
+ * container: the stage element. options: { log(msg), loadVrm(): Promise<Uint8Array|null>,
+ * load3d(): Promise<module> (to load three.js only when needed), allowSoftware (tests: 3D even
+ * on software WebGL) }.
+ */
+export function createAvatar(container, options = {}) {
+  const log = options.log || (() => {});
+  const load3d = options.load3d || (() => import('./character3d.js'));
+  let impl = createCharacter(container);
+  let kind = '2d';
+  let wanted = '2d';
+  let switching = Promise.resolve();
+  const state = { emotion: null, costume: undefined, pen: null, facing: 1 };
+
+  function replay(next) {
+    if (state.emotion) next.setEmotion(state.emotion);
+    if (state.costume !== undefined) next.setCostume(state.costume);
+    if (state.pen) next.setPenColor(state.pen);
+    next.setFacing(state.facing);
+  }
+
+  function swap(next, nextKind) {
+    const old = impl;
+    replay(next);
+    impl = next;
+    kind = nextKind;
+    if (old.dispose) old.dispose(); else old.el?.remove();
+    container.dataset.avatar = nextKind;
+  }
+
+  function to2d(why) {
+    if (kind === '2d') return;
+    log(`avatar: 2D (${why})`);
+    swap(createCharacter(container), '2d');
+  }
+
+  /** Switch body: '3d' (built-in), 'vrm' (the teacher's file, built-in if none) or '2d'. */
+  function use(next) {
+    wanted = AVATAR_KINDS.includes(next) ? next : '3d';
+    switching = switching.then(async () => {
+      if (wanted === '2d') { to2d('setting'); return kind; }
+      try {
+        const mod = await load3d();
+        if (!mod.webglAvailable({ allowSoftware: options.allowSoftware === true })) { to2d('no graphics chip for 3D'); return kind; }
+        const vrmBytes = wanted === 'vrm' ? await options.loadVrm?.().catch(() => null) : null;
+        const next3d = mod.createCharacter3d(container, {
+          vrmBytes,
+          onLost: () => to2d('graphics lost'),
+          onVrmError: (err) => log(`avatar: VRM failed: ${err?.message || err}`),
+        });
+        const body = await next3d.ready;
+        swap(next3d, '3d');
+        log(`avatar: 3D (${body})`);
+      } catch (err) {
+        log(`avatar: 3D failed: ${err?.message || err}`);
+        to2d('3D failed');
+      }
+      return kind;
+    }).then((k) => { container.dataset.avatar = k; return k; });
+    return switching;
+  }
+
+  return {
+    use,
+    get kind() { return kind; },
+    get wanted() { return wanted; },
+    get el() { return impl.el; },
+    get emotion() { return impl.emotion; },
+    get costume() { return impl.costume; },
+    render: (dt, pose) => impl.render(dt, pose),
+    setTalk: (v) => impl.setTalk?.(v),
+    setViseme: (w, s) => impl.setViseme?.(w, s),
+    setEmotion: (snap) => { state.emotion = snap; impl.setEmotion(snap); },
+    setCostume: (name) => { state.costume = name; impl.setCostume(name); },
+    setPenColor: (hex) => { state.pen = hex; impl.setPenColor(hex); },
+    setFacing: (dir) => { state.facing = dir; impl.setFacing(dir); },
+    setVelocity: (vx) => impl.setVelocity(vx),
+    lookAt: (x, y, s) => impl.lookAt(x, y, s),
+  };
+}
