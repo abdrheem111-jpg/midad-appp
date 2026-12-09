@@ -75,6 +75,11 @@ test('the executor presses by pattern, clicks the middle when there is none, and
   calls.length = 0;
   await exec.run({ type: 'ui_do', params: { index: 1, op: 'set', text: 'سلام' } });
   assert.deepEqual(calls.map((c) => c[0]), ['ui_do', 'click', 'paste', 'keys']);
+  // a rich text area (Windows 11 Notepad) has no value to set: the hands put the caret there and it is pasted, no click
+  answer = { ok: true, data: 'paste' };
+  calls.length = 0;
+  assert.deepEqual(await exec.run({ type: 'ui_do', params: { index: 0, op: 'set', text: 'خلفون' } }), { ok: true });
+  assert.deepEqual(calls.map((c) => c[0]), ['ui_do', 'paste', 'keys']);
   front = { process: 'powershell', title: 'Windows PowerShell' };
   calls.length = 0;
   assert.deepEqual(await exec.run({ type: 'ui_do', params: { index: 1, op: 'set', text: 'del *' } }), { ok: false, error: 'blocked_window' });
@@ -86,5 +91,6 @@ test('the hands script reads UI Automation with fixed operations only', async ()
   assert.match(ps, /'ui_list' \{ \$data = Ui-List \$a \}/);
   assert.match(ps, /\$op -notin @\('invoke', 'focus', 'set'\)/);
   assert.match(ps, /ValuePattern|InvokePattern|TogglePattern/);
+  assert.match(ps, /TextArea\(c\)\) flags \+= "v"/, 'a rich text area is listed as fillable');
   assert.doesNotMatch(ps, /Invoke-Expression|iex |Start-Process|\[scriptblock\]/i);
 });

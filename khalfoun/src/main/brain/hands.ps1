@@ -125,7 +125,8 @@ public static class KUia {
               if (name.Length == 0) name = Clean(c.HelpText, 80);
               string flags = c.IsEnabled ? "" : "d";
               object pat;
-              if (child.TryGetCurrentPattern(ValuePattern.Pattern, out pat) && !((ValuePattern)pat).Current.IsReadOnly) flags += "v";
+              if (child.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) { if (!((ValuePattern)pat).Current.IsReadOnly) flags += "v"; }
+              else if (TextArea(c)) flags += "v"; // a rich text area (Windows 11 Notepad, WordPad): filled by focus + paste
               if (child.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) flags += ((TogglePattern)pat).Current.ToggleState == ToggleState.On ? " on" : " off";
               if (name.Length > 0 || flags.Contains("v")) {
                 o.Add(cache.Count + "\t" + c.ControlType.ProgrammaticName.Replace("ControlType.", "") + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags.Trim());
@@ -140,6 +141,9 @@ public static class KUia {
     }
     return o;
   }
+  static bool TextArea(AutomationElement.AutomationElementInformation c) {
+    return c.IsEnabled && c.IsKeyboardFocusable && (c.ControlType == ControlType.Document || c.ControlType == ControlType.Edit);
+  }
   // op: invoke (press / tick / choose / open), focus, set (fill a box). Returns "ok", or
   // "click:x,y" when the element has no way to be pressed except by a real click there.
   public static string Do(int i, string op, string text) {
@@ -152,6 +156,8 @@ public static class KUia {
     if (op == "focus") { el.SetFocus(); return "ok"; }
     if (op == "set") {
       if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat) && !((ValuePattern)pat).Current.IsReadOnly) { el.SetFocus(); ((ValuePattern)pat).SetValue(text ?? ""); return "ok"; }
+      // no value to set (a rich text area): put the caret there, and the caller pastes at it
+      if (!el.TryGetCurrentPattern(ValuePattern.Pattern, out pat) && TextArea(el.Current)) { el.SetFocus(); return "paste"; }
       return center;
     }
     if (el.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) { ((InvokePattern)pat).Invoke(); return "ok"; }

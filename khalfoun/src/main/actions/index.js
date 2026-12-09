@@ -252,6 +252,9 @@ export function createExecutor(deps) {
         case 'ui_list': return await hands('ui_list', p.hwnd ? { hwnd: p.hwnd } : {});
         case 'ui_do': {
           const res = await hands('ui_do', { index: p.index, op: p.op, ...(p.op === 'set' ? { text: p.text } : {}) });
+          if (res?.ok && p.op === 'set' && res.data === 'paste') {
+            return await platform.pasteHere?.(p.text, () => hands('keys', { keys: 'ctrl+v' })) ?? { ok: false, error: 'unsupported' };
+          }
           const m = res?.ok && /^click:(-?\d+),(-?\d+)$/.exec(String(res.data || ''));
           if (!m) return res;
           const at = { x: Number(m[1]), y: Number(m[2]) };
