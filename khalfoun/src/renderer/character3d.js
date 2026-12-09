@@ -1,0 +1,536 @@
+// Khalfoun in 3D: the same character API as character.js (setTalk, setEmotion, lookAt,
+// setFacing, setVelocity, setCostume, setPenColor, render), drawn with three.js in a small
+// transparent canvas. Every 2D animation keeps working: core/pose3d.js turns its pose into
+// bone rotations. Two bodies:
+//  - the built-in one: an original low-poly Omani man (dishdasha, kumma, furakha, cane) made
+//    of simple shapes, rigged with the VRM bone names, toon-shaded with an outline;
+//  - a VRM file the teacher picks (made in VRoid Studio / Blender), loaded with @pixiv/three-vrm.
+// Light on purpose for an Intel Iris Xe laptop: WebGL (not WebGPU), pixel ratio ≤ 1.25, no
+// shadows or post-processing, and it only draws when overlay.js calls render().
+
+import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm.bundle.js';
+import { poseToRig, expressionWeights, EXPRESSION_NAMES } from '../core/pose3d.js';
+
+// The 2D stage box is 170×209 px showing SVG units x -110..110, y -258..12. The canvas is
+// bigger than the box so jumps and raised arms are never cut off (the box still takes the clicks).
+const BOX = { w: 170, h: 209 };
+const UNITS_PER_PX = 220 / 170;
+const PAD = { left: 70, right: 70, top: 150, bottom: 12 };
+const CANVAS = { w: BOX.w + PAD.left + PAD.right, h: BOX.h + PAD.top + PAD.bottom };
+const VIEW = {
+  left: -110 - PAD.left * UNITS_PER_PX,
+  right: 110 + PAD.right * UNITS_PER_PX,
+  top: 258 + PAD.top * UNITS_PER_PX,
+  bottom: -12 - PAD.bottom * UNITS_PER_PX,
+};
+// the built-in body is modelled ~210 units tall; the 2D drawing is ~250
+const BUILTIN_SCALE = 1.2;
+export const CANVAS_LAYOUT = { ...CANVAS, pad: PAD, view: VIEW };
+
+const COLORS = {
+  skin: 0xefb78e, skinDark: 0xd99266, cloth: 0xfbfaf6, clothShade: 0xe7e2d8, ink: 0x2c1a10,
+  mouth: 0x4a1611, tongue: 0xe86f6f, white: 0xffffff, iris: 0x3a1e0c, kumma: 0xfaf6ea,
+  embroidery: 0x2d4a7a, gold: 0xc8971c, red: 0xb5352a, green: 0x2d7a4d, wood: 0x8c5a2b,
+  sandal: 0x6a4024, cheek: 0xf27d6c, bisht: 0x4b2e1e,
+};
+
+const FX_GLYPH = { zzz: '💤', question: '❓', exclaim: '❗', sparkles: '✨', hearts: '💕', notes: '🎵', dust: '💨', cast: '✨', puff: '💨', dizzy: '💫', sweat: '💧' };
+const COSTUME_GLYPH = { flag: '🇴🇲', lantern: '🏮' };
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ------------------------------------------------------------------ the built-in body
+
+function toonGradient() {
+  const data = new Uint8Array([90, 90, 90, 255, 185, 185, 185, 255, 255, 255, 255, 255]);
+  const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function kummaTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#FAF6EA'; g.fillRect(0, 0, 256, 64);
+  // the embroidered band of an Omani kumma: small diamonds and dots in two colours
+  g.strokeStyle = '#2D4A7A'; g.lineWidth = 3;
+  for (let x = 0; x < 256; x += 16) {
+    g.beginPath(); g.moveTo(x, 40); g.lineTo(x + 8, 30); g.lineTo(x + 16, 40); g.lineTo(x + 8, 50); g.closePath(); g.stroke();
+  }
+  g.fillStyle = '#B5352A';
+  for (let x = 8; x < 256; x += 16) { g.beginPath(); g.arc(x, 40, 2.5, 0, Math.PI * 2); g.fill(); }
+  g.strokeStyle = '#C8971C'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(0, 24); g.lineTo(256, 24); g.moveTo(0, 56); g.lineTo(256, 56); g.stroke();
+  for (let x = 4; x < 256; x += 12) { g.fillStyle = x % 24 ? '#2D4A7A' : '#2D7A4D'; g.fillRect(x, 8, 4, 4); }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Builds the built-in Khalfoun. Returns { root, bones, face, props }. bones uses VRM humanoid
+ * names and rests in a T-pose (see core/pose3d.js). Works without a DOM (tests run it in Node).
+ */
+export function buildKhalfounBody({ outline = true } = {}) {
+  const gradientMap = toonGradient();
+  const mats = new Map();
+  const mat = (color, extra = {}) => {
+    const key = `${color}:${JSON.stringify(extra)}`;
+    if (!mats.has(key)) mats.set(key, new THREE.MeshToonMaterial({ color, gradientMap, ...extra }));
+    return mats.get(key);
+  };
+  const outlineMat = new THREE.MeshBasicMaterial({ color: COLORS.ink, side: THREE.BackSide });
+  const add = (parent, geo, material, pos = [0, 0, 0], opts = {}) => {
+    const m = new THREE.Mesh(geo, material);
+    m.position.set(...pos);
+    if (opts.rot) m.rotation.set(...opts.rot);
+    if (opts.scale) m.scale.set(...opts.scale);
+    parent.add(m);
+    if (outline && opts.outline !== false) {
+      const o = new THREE.Mesh(geo, outlineMat);
+      const k = opts.outlineK ?? 1.06;
+      o.scale.set(k, k, k);
+      m.add(o);
+    }
+    return m;
+  };
+  const joint = (parent, name, pos) => {
+    const g = new THREE.Group();
+    g.name = name;
+    g.position.set(...pos);
+    parent.add(g);
+    return g;
+  };
+
+  const root = new THREE.Group();
+  root.name = 'khalfoun';
+  const bones = {};
+  bones.hips = joint(root, 'hips', [0, 38, 0]);
+  bones.spine = joint(bones.hips, 'spine', [0, 0, 0]);
+  bones.chest = joint(bones.spine, 'chest', [0, 42, 0]);
+  bones.neck = joint(bones.chest, 'neck', [0, 32, 0]);
+  bones.head = joint(bones.neck, 'head', [0, 7, 0]);
+
+  // dishdasha: one lathe from the ankles to the shoulders, on the spine so it leans with him
+  const robe = [
+    [31, -35], [30, -20], [27.5, 0], [25.5, 25], [25, 45], [24.5, 60], [22, 70], [14, 75], [8, 76],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  add(bones.spine, new THREE.LatheGeometry(robe, 28), mat(COLORS.cloth), [0, 0, 0], { outlineK: 1.035 });
+  // neck and the collar line
+  add(bones.neck, new THREE.CylinderGeometry(7.5, 8.5, 12, 14), mat(COLORS.skin), [0, 3, 0], { outline: false });
+
+  // head: a big round cartoon head, ears, nose
+  const headMesh = add(bones.head, new THREE.SphereGeometry(40, 32, 24), mat(COLORS.skin), [0, 40, 0], { scale: [1, 1.04, 0.94], outlineK: 1.035 });
+  add(bones.head, new THREE.SphereGeometry(7, 12, 10), mat(COLORS.skin), [-39, 40, 0], { scale: [0.6, 1, 0.8] });
+  add(bones.head, new THREE.SphereGeometry(7, 12, 10), mat(COLORS.skin), [39, 40, 0], { scale: [0.6, 1, 0.8] });
+  add(bones.head, new THREE.SphereGeometry(5.5, 12, 10), mat(COLORS.skinDark), [0, 33, 37.5], { scale: [1, 0.8, 0.8], outline: false });
+
+  // face: eyes (white + iris + shine), brows, mouth (open shape + smile line), cheeks
+  const face = { eyes: [], brows: [], irises: [] };
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Group();
+    eye.position.set(side * 15, 42, 33);
+    bones.head.add(eye);
+    add(eye, new THREE.SphereGeometry(8.5, 18, 14), mat(COLORS.white), [0, 0, 0], { scale: [1, 1.18, 0.6], outlineK: 1.08 });
+    const iris = new THREE.Group();
+    eye.add(iris);
+    add(iris, new THREE.CircleGeometry(5, 18), new THREE.MeshBasicMaterial({ color: COLORS.iris }), [0, -0.5, 5.3], { outline: false });
+    add(iris, new THREE.CircleGeometry(1.7, 10), new THREE.MeshBasicMaterial({ color: COLORS.white }), [1.6, 1.6, 5.45], { outline: false });
+    face.eyes.push(eye);
+    face.irises.push(iris);
+    const brow = add(bones.head, new THREE.CapsuleGeometry(2.1, 11, 4, 8), mat(COLORS.ink), [side * 15, 58, 35], { rot: [0, 0, Math.PI / 2], outline: false });
+    face.brows.push({ mesh: brow, side, baseY: 58 });
+  }
+  face.mouthOpen = add(bones.head, new THREE.SphereGeometry(7, 18, 12), new THREE.MeshBasicMaterial({ color: COLORS.mouth }), [0, 20, 36.5], { scale: [1, 0.2, 0.35], outline: false });
+  face.tongue = add(face.mouthOpen, new THREE.SphereGeometry(4.5, 12, 8), new THREE.MeshBasicMaterial({ color: COLORS.tongue }), [0, -3.5, 1.2], { scale: [1, 0.5, 0.6], outline: false });
+  const smile = new THREE.TorusGeometry(8, 1.2, 6, 16, Math.PI);
+  face.smile = add(bones.head, smile, new THREE.MeshBasicMaterial({ color: COLORS.mouth }), [0, 23, 37], { rot: [0, 0, Math.PI], outline: false });
+  face.cheeks = [-1, 1].map((side) => add(bones.head, new THREE.CircleGeometry(6, 16),
+    new THREE.MeshBasicMaterial({ color: COLORS.cheek, transparent: true, opacity: 0.3, depthWrite: false }), [side * 24, 27, 33.5], { rot: [0, side * 0.55, 0], outline: false }));
+  const glasses = new THREE.Group();
+  for (const side of [-1, 1]) add(glasses, new THREE.TorusGeometry(9, 1.1, 6, 20), mat(COLORS.ink), [side * 15, 42, 39], { outline: false });
+  add(glasses, new THREE.CylinderGeometry(0.9, 0.9, 8, 6), mat(COLORS.ink), [0, 44, 40], { rot: [0, 0, Math.PI / 2], outline: false });
+  glasses.visible = false;
+  bones.head.add(glasses);
+
+  // kumma: the embroidered Omani cap, on its own pivot so it can lag, lift and tilt
+  const kumma = joint(bones.head, 'kumma', [0, 62, 0]);
+  const kTex = kummaTexture();
+  const kummaProfile = [[36, -3], [37.5, 0], [36.5, 12], [33, 21], [24, 25], [0, 26]].map(([r, y]) => new THREE.Vector2(r, y));
+  add(kumma, new THREE.LatheGeometry(kummaProfile, 32), kTex ? new THREE.MeshToonMaterial({ map: kTex, gradientMap }) : mat(COLORS.kumma), [0, 0, 0], { outlineK: 1.03 });
+
+  // furakha: the tassel hanging from the collar, swings on a spring
+  const tassel = joint(bones.chest, 'tassel', [5, 30, 23]);
+  add(tassel, new THREE.CylinderGeometry(0.9, 0.9, 24, 6), mat(COLORS.clothShade), [0, -12, 0], { outline: false });
+  add(tassel, new THREE.SphereGeometry(2.6, 10, 8), mat(COLORS.clothShade), [0, -25, 0], { scale: [1, 1.6, 1], outline: false });
+
+  // arms: T-pose, sleeves to the wrist, round hands
+  for (const [name, side] of [['right', -1], ['left', 1]]) {
+    const upper = joint(bones.chest, `${name}UpperArm`, [side * 21, 30, 0]);
+    add(upper, new THREE.CapsuleGeometry(7.6, 18, 4, 10), mat(COLORS.cloth), [side * 13, 0, 0], { rot: [0, 0, Math.PI / 2], outlineK: 1.08 });
+    const lower = joint(upper, `${name}LowerArm`, [side * 27, 0, 0]);
+    add(lower, new THREE.CapsuleGeometry(6.8, 16, 4, 10), mat(COLORS.cloth), [side * 11, 0, 0], { rot: [0, 0, Math.PI / 2], outlineK: 1.08 });
+    const hand = joint(lower, `${name}Hand`, [side * 24, 0, 0]);
+    add(hand, new THREE.SphereGeometry(6.6, 14, 10), mat(COLORS.skin), [side * 3, 0, 0], { outlineK: 1.1 });
+    bones[`${name}UpperArm`] = upper;
+    bones[`${name}LowerArm`] = lower;
+    bones[`${name}Hand`] = hand;
+  }
+  // legs under the dishdasha: only the ankles and sandals show
+  for (const [name, side] of [['right', -1], ['left', 1]]) {
+    const upper = joint(bones.hips, `${name}UpperLeg`, [side * 11, 0, 0]);
+    add(upper, new THREE.CylinderGeometry(6, 6, 20, 10), mat(COLORS.clothShade), [0, -10, 0], { outline: false });
+    const lower = joint(upper, `${name}LowerLeg`, [0, -20, 0]);
+    add(lower, new THREE.CylinderGeometry(5, 4.5, 14, 10), mat(COLORS.skin), [0, -7, 0], { outlineK: 1.1 });
+    add(lower, new THREE.BoxGeometry(13, 4, 22), mat(COLORS.sandal), [0, -15.5, 4], { outlineK: 1.08 });
+    bones[`${name}UpperLeg`] = upper;
+    bones[`${name}LowerLeg`] = lower;
+  }
+
+  // props in the hands. The cane is in his left hand (the screen's right, like the 2D drawing).
+  const cane = joint(bones.leftHand, 'cane', [3, 0, 2]);
+  add(cane, new THREE.CylinderGeometry(2.2, 2.2, 70, 8), mat(COLORS.wood), [31, 0, 0], { rot: [0, 0, Math.PI / 2] });
+  add(cane, new THREE.TorusGeometry(7, 2.2, 6, 14, Math.PI), mat(COLORS.wood), [-4, 7, 0], { rot: [0, 0, Math.PI / 2] });
+  const pen = joint(bones.rightHand, 'pen', [-6, 0, 6]);
+  const penMat = new THREE.MeshToonMaterial({ color: 0x1d70b8, gradientMap });
+  add(pen, new THREE.CylinderGeometry(1.6, 1.6, 22, 8), penMat, [0, 4, 0], { outline: false });
+  pen.visible = false;
+  const cup = joint(bones.rightHand, 'cup', [-6, 4, 6]);
+  add(cup, new THREE.CylinderGeometry(5, 4, 9, 12), mat(COLORS.white), [0, 0, 0]);
+  cup.visible = false;
+  // bisht (Eid): a dark cloak over the dishdasha with a gold edge, open at the front
+  const bishtProfile = [[34, -30], [31, 0], [28.5, 40], [26.5, 62], [20, 72]].map(([r, y]) => new THREE.Vector2(r, y));
+  const bisht = new THREE.Group();
+  add(bisht, new THREE.LatheGeometry(bishtProfile, 28, Math.PI * 0.62, Math.PI * 1.76), new THREE.MeshToonMaterial({ color: COLORS.bisht, gradientMap, side: THREE.DoubleSide }), [0, 0, 0], { outline: false });
+  bisht.visible = false;
+  bones.spine.add(bisht);
+
+  return { root, bones, face, props: { cane, pen, penMat, cup, glasses, kumma, tassel, bisht }, headMesh };
+}
+
+// ------------------------------------------------------------------ VRM
+
+/** Loads a VRM from bytes; returns { vrm, root } scaled to his 2D height, feet at y = 0. */
+export async function loadVrm(bytes) {
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+  const gltf = await new Promise((resolve, reject) => loader.parse(bytes, '', resolve, reject));
+  const vrm = gltf.userData.vrm;
+  if (!vrm) throw new Error('not_vrm');
+  VRMUtils.removeUnnecessaryVertices?.(gltf.scene);
+  VRMUtils.combineSkeletons?.(gltf.scene);
+  VRMUtils.rotateVRM0(vrm); // VRM 0.x faces -Z: turn it to face the camera like VRM 1.0
+  vrm.scene.traverse((o) => { o.frustumCulled = false; });
+  const root = new THREE.Group();
+  const holder = new THREE.Group();
+  holder.add(vrm.scene);
+  root.add(holder);
+  vrm.update(0);
+  const box = new THREE.Box3().setFromObject(vrm.scene);
+  const h = Math.max(1e-3, box.max.y - box.min.y);
+  const k = 245 / h;
+  holder.scale.setScalar(k);
+  holder.position.set(-((box.min.x + box.max.x) / 2) * k, -box.min.y * k, 0);
+  return { vrm, root, holder };
+}
+
+// ------------------------------------------------------------------ the character
+
+/**
+ * Builds the 3D character inside the stage element. Throws if WebGL is not available (the
+ * caller then keeps the 2D one). options: { vrmBytes (ArrayBuffer|Uint8Array), onLost() }.
+ * Returns the character API plus ready (a promise: resolves to 'builtin' or 'vrm'), dispose().
+ */
+export function createCharacter3d(container, options = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'khalfoun-3d';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'خلفون');
+  canvas.style.width = `${CANVAS.w}px`;
+  canvas.style.height = `${CANVAS.h}px`;
+  canvas.style.left = `${-PAD.left}px`;
+  canvas.style.top = `${-PAD.top}px`;
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power', preserveDrawingBuffer: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+  renderer.setSize(CANVAS.w, CANVAS.h, false);
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(canvas);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(VIEW.left, VIEW.right, VIEW.top, VIEW.bottom, 1, 2000);
+  camera.position.set(0, 0, 900); // the frustum bounds are relative to the camera
+  camera.lookAt(0, 0, 0);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a48a, 1.7));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  sun.position.set(-160, 320, 420);
+  scene.add(sun);
+
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(36, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.scale.set(1, 0.32, 1);
+  scene.add(shadow);
+
+  const fxCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  const fxTextures = new Map();
+  const glyphTexture = (glyph) => {
+    if (!fxTextures.has(glyph)) {
+      const c = document.createElement('canvas');
+      c.width = 96; c.height = 96;
+      const g = c.getContext('2d');
+      g.font = '72px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(glyph, 48, 54);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      fxTextures.set(glyph, t);
+    }
+    return fxTextures.get(glyph);
+  };
+  void fxCanvas;
+  const fxSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+  fxSprite.scale.set(46, 46, 1);
+  fxSprite.visible = false;
+  scene.add(fxSprite);
+  const costumeSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+  costumeSprite.scale.set(40, 40, 1);
+  costumeSprite.visible = false;
+  scene.add(costumeSprite);
+
+  let body = buildKhalfounBody();
+  let vrm = null;
+  let current = body.root;
+  scene.add(current);
+  const holder = { offset: new THREE.Group() }; // for a VRM, bodyY moves the whole model
+  const lookTarget = new THREE.Object3D();
+  scene.add(lookTarget);
+
+  // state (the same as the 2D rig keeps)
+  let clock = 0;
+  let talk = 0;
+  let talkSmooth = 0;
+  let emotion = { emotion: 'calm', intensity: 1 };
+  let costume = null;
+  let facing = 1;
+  let velocity = 0;
+  let look = { x: 0, y: 0, until: 0 };
+  let dart = { x: 0, y: 0, next: 0 };
+  let blinkAt = 2;
+  let blinkT = -1;
+  let viseme = null;
+  let visemeUntil = 0;
+  const spring = { tassel: 0, tasselV: 0, kumma: 0, kummaV: 0, prevHead: 0 };
+  const smoothed = Object.fromEntries(EXPRESSION_NAMES.map((n) => [n, 0]));
+  let lost = false;
+
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; options.onLost?.(); }, { once: true });
+
+  const ready = (async () => {
+    if (!options.vrmBytes) return 'builtin';
+    try {
+      const bytes = options.vrmBytes instanceof ArrayBuffer ? options.vrmBytes : options.vrmBytes.buffer.slice(options.vrmBytes.byteOffset, options.vrmBytes.byteOffset + options.vrmBytes.byteLength);
+      const loaded = await loadVrm(bytes);
+      scene.remove(current);
+      vrm = loaded.vrm;
+      holder.offset = loaded.holder;
+      holder.base = loaded.holder.position.y;
+      current = loaded.root;
+      scene.add(current);
+      if (vrm.lookAt) vrm.lookAt.target = lookTarget;
+      return 'vrm';
+    } catch (err) {
+      options.onVrmError?.(err);
+      return 'builtin';
+    }
+  })();
+
+  const tmpQ = new THREE.Quaternion();
+  const tmpP = new THREE.Quaternion();
+  const tmpE = new THREE.Euler();
+  function setRot(node, r) { if (node) node.rotation.set(r.x, r.y, r.z); }
+
+  function applyRig(rig) {
+    current.position.set(rig.root.x, rig.root.y, 0);
+    current.rotation.set(0, rig.root.rotY, rig.root.rotZ);
+    const k = vrm ? 1 : BUILTIN_SCALE;
+    current.scale.set(rig.root.sx * k, rig.root.sy * k, k * (rig.root.sx + rig.root.sy) / 2);
+    shadow.position.set(rig.root.x, 0.5, 0);
+    const s = Math.max(0.4, 1 + Math.min(0, -rig.root.y) / 160);
+    shadow.scale.set(s, 0.32 * s, 1);
+    if (vrm) {
+      const h = vrm.humanoid;
+      for (const [name, r] of Object.entries(rig.bones)) setRot(h.getNormalizedBoneNode(name), r);
+      holder.offset.position.y = (holder.base || 0) + rig.hipsY;
+      return;
+    }
+    const b = body.bones;
+    for (const [name, r] of Object.entries(rig.bones)) setRot(b[name], r);
+    b.hips.position.y = 38 + rig.hipsY;
+    b.head.position.y = 7 + rig.headY;
+  }
+
+  function applyFace(w, pose, dt) {
+    if (vrm) {
+      const em = vrm.expressionManager;
+      if (em) for (const n of EXPRESSION_NAMES) em.setValue(n, w[n]);
+      return;
+    }
+    const f = body.face;
+    const open = clamp(w.aa * 1.0 + w.oh * 0.75 + w.ou * 0.45 + w.surprised * 0.35 + w.ih * 0.25 + w.ee * 0.2, 0, 1);
+    const wide = 1 + w.ee * 0.45 + w.ih * 0.35 + w.happy * 0.25 - w.ou * 0.45 - w.oh * 0.2;
+    f.mouthOpen.visible = open > 0.06;
+    f.mouthOpen.scale.set(wide, 0.18 + open * 0.95, 0.35);
+    f.tongue.visible = open > 0.35;
+    f.smile.visible = !f.mouthOpen.visible;
+    const curve = w.happy * 1 + w.relaxed * 0.4 - w.sad * 1.2 - w.angry * 0.5;
+    f.smile.scale.set(0.55 + w.happy * 0.5, clamp(curve, -1, 1) * 0.75 + (curve >= 0 ? 0.15 : -0.15), 1);
+    f.smile.rotation.z = curve >= 0 ? Math.PI : 0;
+    const lid = clamp(Math.max(w.blink, w.relaxed * 0.35, w.happy * 0.55), 0, 1);
+    const eyeY = (1 - lid * 0.9) * (1 + w.surprised * 0.2);
+    for (const e of f.eyes) e.scale.set(1 + w.surprised * 0.12, eyeY, 1);
+    for (const ir of f.irises) ir.visible = lid < 0.75;
+    for (const b of f.brows) {
+      const tilt = (w.angry * 0.45 - w.sad * 0.4) * -b.side;
+      b.mesh.rotation.z = Math.PI / 2 + tilt;
+      b.mesh.position.y = b.baseY + w.surprised * 5 - w.angry * 2 + w.sad * 1;
+    }
+    for (const c of f.cheeks) c.material.opacity = clamp(0.22 + w.happy * 0.45 + (emotion.emotion === 'shy' ? 0.4 : 0), 0, 0.85);
+    body.props.glasses.visible = Boolean(pose.glasses);
+    body.props.pen.visible = Boolean(pose.pen);
+    body.props.cup.visible = Boolean(pose.cup);
+    void dt;
+  }
+
+  function render(dt = 0, pose = {}) {
+    if (lost) return;
+    if (!Number.isFinite(dt) || dt < 0) dt = 0;
+    const p = pose || {};
+    clock += dt;
+    const step = Math.min(dt, 1 / 30);
+
+    // blinking and little eye darts, like the 2D face
+    if (blinkT < 0 && clock >= blinkAt) blinkT = 0;
+    let blink = 0;
+    if (blinkT >= 0) {
+      blinkT += dt;
+      blink = blinkT < 0.06 ? blinkT / 0.06 : blinkT < 0.16 ? 1 - (blinkT - 0.06) / 0.1 : 0;
+      if (blinkT >= 0.16) { blinkT = -1; blinkAt = clock + 1.8 + Math.random() * 4.2; }
+    }
+    if (clock >= dart.next) dart = { x: (Math.random() * 2 - 1) * 0.3, y: (Math.random() * 2 - 1) * 0.15, next: clock + 1.2 + Math.random() * 2.8 };
+    const following = clock < look.until;
+    const lookX = following ? look.x : dart.x * 0.4;
+    const lookY = following ? look.y : dart.y * 0.4;
+
+    const moving = clamp(Math.abs(velocity) / 220, 0, 1);
+    const rig = poseToRig(p, { facing, moving, lookX, lookY: -lookY });
+
+    // springs: the furakha swings with movement, the kumma lags behind the head
+    const tasselTarget = rig.props.tassel - clamp(velocity * facing * 0.0014, -0.45, 0.45) + rig.root.rotZ * 0.6;
+    spring.tasselV += ((tasselTarget - spring.tassel) * 90 - spring.tasselV * 7) * step;
+    spring.tassel += spring.tasselV * step;
+    const headZ = rig.bones.head.z;
+    const headVel = dt > 0 ? (headZ - spring.prevHead) / dt : 0;
+    spring.prevHead = headZ;
+    spring.kummaV += ((clamp(-headVel * 0.03, -0.18, 0.18) - spring.kumma) * 140 - spring.kummaV * 11) * step;
+    spring.kumma += spring.kummaV * step;
+
+    applyRig(rig);
+    if (!vrm) {
+      body.props.tassel.rotation.set(0.12, 0, clamp(spring.tassel, -0.7, 0.7));
+      body.props.kumma.position.y = 62 + rig.props.kummaY;
+      body.props.kumma.rotation.set(0, 0, rig.props.kummaRot + spring.kumma);
+      // the cane hangs straight down from his hand like a real walking stick (only the
+      // animation's own cane angle and his whole-body tilt turn it)
+      current.updateMatrixWorld(true);
+      tmpQ.setFromEuler(tmpE.set(0, rig.root.rotY, rig.root.rotZ - Math.PI / 2 + rig.props.cane));
+      body.props.cane.parent.getWorldQuaternion(tmpP);
+      body.props.cane.quaternion.copy(tmpP.invert().multiply(tmpQ));
+      for (const [i, ir] of body.face.irises.entries()) ir.position.set(clamp(lookX * 2.6, -2.6, 2.6) + (i ? -0.2 : 0.2), clamp(-lookY * 2.2, -2.2, 2.2), 0);
+    } else {
+      lookTarget.position.set(rig.root.x + lookX * 300, 200 - lookY * 200, 600);
+    }
+
+    // face: emotion + the voice's loudness (or visemes, when the voice reports them)
+    talkSmooth = lerp(talkSmooth, talk, Math.min(1, dt * 22));
+    const useViseme = viseme && clock < visemeUntil ? viseme : null;
+    const target = expressionWeights({ emotion, talk: talkSmooth, blink, pose: p, t: clock, viseme: useViseme });
+    const a = Math.min(1, dt * 14);
+    for (const n of EXPRESSION_NAMES) smoothed[n] = n === 'blink' ? target[n] : lerp(smoothed[n], target[n], a);
+    applyFace(smoothed, p, dt);
+
+    // a floating symbol for the emotion's effect (zzz, ?, !, sparkles...)
+    const fxName = p.fx || (p.eyeMode === 'spiral' ? 'dizzy' : null) || EMOTION_FX[emotion.emotion];
+    const glyph = FX_GLYPH[fxName];
+    fxSprite.visible = Boolean(glyph);
+    if (glyph) {
+      fxSprite.material.map = glyphTexture(glyph);
+      fxSprite.material.needsUpdate = true;
+      fxSprite.position.set(rig.root.x + 58, rig.root.y + 262 + Math.sin(clock * 3) * 4 + (fxName === 'zzz' || fxName === 'notes' || fxName === 'hearts' ? (clock * 10) % 14 : 0), 50);
+      fxSprite.material.opacity = 0.8 + 0.2 * Math.sin(clock * 6);
+    }
+    const cg = COSTUME_GLYPH[costume];
+    costumeSprite.visible = Boolean(cg) && !p.pen && !p.cup;
+    if (costumeSprite.visible) {
+      costumeSprite.material.map = glyphTexture(cg);
+      costumeSprite.position.set(rig.root.x + 60, rig.root.y + 120, 60);
+    }
+
+    if (vrm) vrm.update(dt);
+    renderer.render(scene, camera);
+  }
+
+  function setEmotion(snap) {
+    if (!snap || typeof snap.emotion !== 'string') return;
+    emotion = { emotion: snap.emotion, intensity: Number(snap.intensity) || 1 };
+  }
+  function lookAt(x, y, holdSec = 1.2) { look = { x: clamp(Number(x) || 0, -1, 1), y: clamp(Number(y) || 0, -1, 1), until: clock + holdSec }; }
+  function setFacing(dir) { facing = dir < 0 ? -1 : 1; }
+  function setVelocity(vx) { velocity = Number.isFinite(vx) ? vx : 0; }
+  function setCostume(name) {
+    costume = ['flag', 'bisht', 'lantern'].includes(name) ? name : null;
+    if (!vrm) body.props.bisht.visible = costume === 'bisht';
+  }
+  function setPenColor(hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(String(hex))) return;
+    body.props.penMat.color.set(hex);
+  }
+  /** A voice that reports visemes (e.g. Azure) can drive the mouth directly for a moment. */
+  function setViseme(weights, holdSec = 0.25) { viseme = weights || null; visemeUntil = clock + holdSec; }
+
+  function dispose() {
+    lost = true;
+    renderer.dispose();
+    canvas.remove();
+    for (const t of fxTextures.values()) t.dispose();
+    body = null;
+  }
+
+  return {
+    el: canvas,
+    kind: '3d',
+    ready,
+    setTalk: (v) => { talk = clamp(Number(v) || 0, 0, 1); },
+    setViseme, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, dispose,
+    get emotion() { return emotion; },
+    get costume() { return costume; },
+    get body() { return vrm ? 'vrm' : 'builtin'; },
+  };
+}
+
+/** Effects the 2D face shows on its own for some emotions. */
+const EMOTION_FX = { excited: 'sparkles', amazed: 'exclaim', confused: 'question', grateful: 'hearts', sleepy: 'zzz', scared: 'sweat' };
+
+/** True when this page can make a WebGL context (checked once, before building). */
+export function webglAvailable() {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch { return false; }
+}

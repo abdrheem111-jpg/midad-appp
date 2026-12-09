@@ -108,6 +108,9 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,In
 app.setName('Khalfoun3');
 if (process.env.KHALFOUN_USER_DATA) app.setPath('userData', process.env.KHALFOUN_USER_DATA);
 // First run: copy the teacher's data from Khalfoun 2 (before Chromium reads "Local State").
+// a VRM is a binary glTF: the file starts with «glTF», version 2
+const AVATAR_MAX_BYTES = 80 * 1024 * 1024;
+const isGlb = (b) => b?.length > 20 && b[0] === 0x67 && b[1] === 0x6c && b[2] === 0x54 && b[3] === 0x46 && b[4] === 2;
 const migration = process.env.KHALFOUN_USER_DATA && !process.env.KHALFOUN_MIGRATE_TEST ? { done: false, reason: 'test_folder' } : (() => { try { return migrateFromV2(app.getPath('userData')); } catch (err) { return { done: false, reason: String(err?.message || err) }; } })();
 
 let win = null;
@@ -733,6 +736,7 @@ function sanitizeSettingsPatch(patch) {
   if ('voiceStyle' in patch) out.voiceStyle = String(patch.voiceStyle || '').replace(/[\u0000-\u001f<>{}]/g, ' ').trim().slice(0, 300);
   if ('provider' in patch) out.provider = patch.provider === 'apikey' ? 'apikey' : 'subscription';
   if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
+  if ('avatar' in patch && ['3d', 'vrm', '2d'].includes(patch.avatar)) out.avatar = patch.avatar;
   for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst']) if (k in patch) out[k] = !!patch[k];
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   if ('suggestEvery' in patch) out.suggestEvery = Math.min(60, Math.max(5, Math.round(Number(patch.suggestEvery)) || 10));
@@ -862,6 +866,30 @@ function setupIpc(stores, executor) {
     return [...COMMON_PHRASES.map((l) => prepareForTTS(l)), ...buildCorpus({ name: String(mem.name || '').trim(), students: mem.classroom?.students || [] })].filter(Boolean);
   }
   const myVoiceStatus = () => ({ ...myVoice.status(), on: settings.myVoice === true, auto: settings.myVoiceAuto !== false, found: existsSync(myVoiceFound), install: myVoiceInstall });
+  // His 3D body from the teacher's own VRM file (VRoid Studio / Blender). The file is copied into
+  // his folder once; the page only ever gets its bytes, never a path.
+  const avatarFile = join(app.getPath('userData'), 'avatar', 'khalfoun.vrm');
+  ipcMain.handle('avatar:pick', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const pick = await dialog.showOpenDialog(win, { title: 'اختار شخصية خلفون (VRM)', properties: ['openFile'], filters: [{ name: 'VRM', extensions: ['vrm'] }] });
+    if (pick.canceled || !pick.filePaths?.[0]) return { ok: false, error: 'canceled' };
+    try {
+      const st = await stat(pick.filePaths[0]);
+      if (st.size > AVATAR_MAX_BYTES) return { ok: false, error: 'too_big' };
+      const bytes = await readFile(pick.filePaths[0]);
+      if (!isGlb(bytes)) return { ok: false, error: 'not_vrm' };
+      await mkdir(join(app.getPath('userData'), 'avatar'), { recursive: true });
+      await writeFile(avatarFile, bytes);
+      diag.write(`avatar: VRM chosen (${Math.round(st.size / 1024)} KB)`);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    }
+  });
+  ipcMain.handle('avatar:load', async (event) => {
+    if (!fromApp(event) || !existsSync(avatarFile)) return null;
+    try { const bytes = await readFile(avatarFile); return isGlb(bytes) ? new Uint8Array(bytes) : null; } catch { return null; }
+  });
   ipcMain.handle('myvoice:status', (event) => (fromApp(event) ? myVoiceStatus() : null));
   ipcMain.handle('myvoice:import', async (event) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
@@ -1814,6 +1842,13 @@ async function runSmokeTest(stores) {
       const blocked = await js("typeof window.readingHost === 'undefined'");
       step('the overlay page has no reading bridge', blocked);
     }
+    // his 3D body draws in the real window (or he falls back to the 2D drawing without errors)
+    let avatar = null;
+    for (let i = 0; i < 40 && !avatar?.settled; i += 1) {
+      avatar = await js("(() => { const st = document.getElementById('stage'); const c = st.querySelector('canvas.khalfoun-3d'); return { settled: Boolean(st.dataset.avatar), kind: st.dataset.avatar || null, canvas: Boolean(c), size: c ? [c.width, c.height] : null }; })()");
+      if (!avatar?.settled) await new Promise((r) => setTimeout(r, 250));
+    }
+    step('his body draws: 3D, or the 2D drawing when this computer has no WebGL', avatar?.kind === '3d' ? avatar.canvas && avatar.size?.[0] > 0 : avatar?.kind === '2d', avatar);
     await hear('أسماء الطلاب: أحمد، مريم، سالم');
     await hear('غايب أحمد ومريم');
     const sheetSaid = await hear('صدر كشف الغياب');

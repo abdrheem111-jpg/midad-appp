@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>خلفون 3D: معاينة الحركات</title>
+<style>
+  body { margin: 0; background: #d9e6ef; font-family: sans-serif; }
+  #stage { position: absolute; left: 120px; top: 190px; width: 170px; height: 209px; outline: 1px dashed #7aa; }
+  .khalfoun-3d { position: absolute; pointer-events: none; }
+  #label { position: absolute; left: 10px; top: 8px; font-size: 18px; direction: ltr; }
+</style>
+</head>
+<body>
+<div id="label"></div>
+<div id="stage"></div>
+<script type="module">
+// Dev preview of the 3D character (run: npm run preview, then open /tools/char3d-preview.html).
+// window.show(name, t, emotion, talk) draws one frame of an animation.
+import { createCharacter3d } from '../src/renderer/character3d.js';
+import { ANIMATIONS } from '../src/renderer/animations.js';
+const params = new URLSearchParams(location.search);
+let vrmBytes = null;
+if (params.get('vrm')) vrmBytes = await (await fetch(params.get('vrm'))).arrayBuffer();
+const ch = createCharacter3d(document.getElementById('stage'), { vrmBytes });
+window.body = await ch.ready;
+window.show = (name = 'idle', t = 0.5, emotion = 'calm', talk = 0, intensity = 2) => {
+  const a = ANIMATIONS[name] || ANIMATIONS.idle;
+  ch.setEmotion({ emotion, intensity });
+  ch.setTalk(talk);
+  for (let i = 0; i < 30; i += 1) ch.render(1 / 30, a.pose(Math.min(t, a.dur), 1));
+  document.getElementById('label').textContent = `${name} t=${t} ${emotion} talk=${talk} (${window.body})`;
+};
+window.names = Object.keys(ANIMATIONS);
+window.show();
+window.ready = true;
+</script>
+</body>
+</html>
