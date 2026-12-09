@@ -49,6 +49,7 @@ export class VoiceOut {
     this.enabled = false;
     this.speaking = false;
     this.onStart = null;
+    this.onText = null;
     this.onEnd = null;
     /** @type {null | ((line: string) => Promise<{ok: boolean, audio?: Uint8Array, error?: string}>)} cloud voice */
     this.remote = null;
@@ -107,6 +108,7 @@ export class VoiceOut {
     if (!this.enabled || !this.available) return false;
     if (!speakableText(text, this.lexicon())) return false;
     this.stop();
+    this.onText?.(text); // the words he is about to say (his body language picks a cue from them)
     return this.queue(text);
   }
 
