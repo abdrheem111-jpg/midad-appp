@@ -59,7 +59,7 @@ const bubble = () => page.locator('#bubble-text').textContent();
 const ready = () => page.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 10000 });
 const hear = async (text, wait = 900) => { await page.evaluate((t) => window.__khalfoun.hear(t), text); await page.waitForTimeout(wait); };
 
-await page.goto(`${base}?avatar=2d`);
+await page.goto(`${base}?avatar=2d&softgl=1`);
 await ready();
 
 await check('first run shows the permission screen with Khalfoun knocking', async () => {

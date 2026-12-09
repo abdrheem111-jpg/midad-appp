@@ -9,7 +9,8 @@ export const AVATAR_KINDS = ['3d', 'vrm', '2d'];
 
 /**
  * container: the stage element. options: { log(msg), loadVrm(): Promise<Uint8Array|null>,
- * load3d(): Promise<module> (to load three.js only when needed) }.
+ * load3d(): Promise<module> (to load three.js only when needed), allowSoftware (tests: 3D even
+ * on software WebGL) }.
  */
 export function createAvatar(container, options = {}) {
   const log = options.log || (() => {});
@@ -50,7 +51,7 @@ export function createAvatar(container, options = {}) {
       if (wanted === '2d') { to2d('setting'); return kind; }
       try {
         const mod = await load3d();
-        if (!mod.webglAvailable()) { to2d('no WebGL'); return kind; }
+        if (!mod.webglAvailable({ allowSoftware: options.allowSoftware === true })) { to2d('no graphics chip for 3D'); return kind; }
         const vrmBytes = wanted === 'vrm' ? await options.loadVrm?.().catch(() => null) : null;
         const next3d = mod.createCharacter3d(container, {
           vrmBytes,
