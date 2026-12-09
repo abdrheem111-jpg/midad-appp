@@ -421,7 +421,9 @@ await check('memory survives a reload (no onboarding the second time)', async ()
 const vpage = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 vpage.on('pageerror', (e) => problems.push(`voice page error: ${e.message}`));
 vpage.on('console', (m) => { if (m.type() === 'error') problems.push(`voice console: ${m.text()}`); });
-await vpage.goto(`${base}?fakevoice=1`);
+// (the fake microphone plays tones, not speech: Silero rightly says they are not a voice, so these
+// scenarios run on the loudness detector; the 3.15 check below runs Silero itself)
+await vpage.goto(`${base}?fakevoice=1&vad=energy`);
 await vpage.evaluate(() => {
   localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
   localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', alwaysListen: true, humor: 1 }));
@@ -474,6 +476,68 @@ await check('turning the setting off releases the microphone', async () => {
   await vpage.evaluate(() => { window.__khalfoun.brain.updateSettings({ alwaysListen: false }); window.__khalfoun.updateWake(); });
   assert(!(await vpage.evaluate(() => window.__khalfoun.wake.active)), 'still listening');
   assert(!(await vpage.locator('#ear').isVisible()), 'badge still shown');
+});
+
+await check('3.15: Silero hears through the page; his own echo never interrupts him, the teacher does (barge-in, «اسكت», the smart pause)', async () => {
+  const tpage = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+  tpage.on('pageerror', (e) => problems.push(`3.15 page error: ${e.message}`));
+  await tpage.goto(`${base}?fakevoice=1&avatar=2d`);
+  await tpage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', alwaysListen: true, humor: 1 }));
+  });
+  await tpage.reload();
+  await tpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  const K = (fn, arg) => tpage.evaluate(fn, arg);
+  const until = (src, ms) => untilOn(tpage, src, ms).then(() => true, () => false);
+  assert(await until('window.__khalfoun.turn.ready && window.__khalfoun.wake.neural && window.__khalfoun.wake.neural.stats.frames > 20', 15000), 'Silero not loaded or no mic frames through it');
+  // the real model in the page's WebAssembly runtime: silence is not a voice
+  const quiet = await K(async () => { const m = window.__khalfoun.wake.neural.model; let p = 0; for (let i = 0; i < 8; i += 1) p = await m.prob(new Float32Array(512)); return p; });
+  assert(quiet < 0.2, `silence scored ${quiet}`);
+  await K(() => { window.__notes = []; window.__khalfoun.bridge.note = (t) => window.__notes.push(String(t)); window.__khalfoun.wake.pause(); window.__khalfoun.endFollow(); });
+  // he speaks (Windows voice: no output level, the echo is learned from the mic); his echo is called a voice too
+  const echo = await K(() => {
+    const k = window.__khalfoun; k.voiceOut.speaking = true; k.turn.begin();
+    for (let i = 0; i < 300; i += 1) k.turn.onFrame(0.9, i % 14 < 11 ? 0.05 + 0.02 * Math.abs(Math.sin(i)) : 0.003, 0.003);
+    return { speaking: k.voiceOut.speaking, notes: window.__notes.slice() };
+  });
+  assert(echo.speaking && !echo.notes.some((n) => /barge-in/.test(n)), `his own echo stopped him: ${JSON.stringify(echo)}`);
+  // the teacher talks over him: he stops within ~a third of a second, opens his hand («تفضل») and listens
+  const barge = await K(() => {
+    const k = window.__khalfoun; let n = 0;
+    while (k.voiceOut.speaking && n < 30) { k.turn.onFrame(0.95, 0.3, 0.003); n += 1; }
+    return { n, speaking: k.voiceOut.speaking, status: k.statusNow, anim: k.animator.action?.name, notes: window.__notes.slice() };
+  });
+  assert(!barge.speaking && barge.n * 32 <= 400, `not stopped: ${JSON.stringify(barge)}`);
+  assert(barge.status === 'listening' && barge.anim === 'present', JSON.stringify(barge));
+  assert(barge.notes.some((n) => /^barge-in: voice/.test(n)), barge.notes.join('\n'));
+  await tpage.screenshot({ path: `${outDir}/6b-barge-in.png` });
+  // «اسكت» (too short to stop him by itself): the sentence is read and he stops
+  const stop = await K(async () => {
+    const k = window.__khalfoun; k.voiceOut.speaking = true; k.turn.begin();
+    for (let i = 0; i < 60; i += 1) k.turn.onFrame(0.9, 0.05, 0.003);
+    for (let i = 0; i < 4; i += 1) k.turn.onFrame(0.95, 0.3, 0.003);
+    for (let i = 0; i < 8; i += 1) k.turn.onFrame(0.05, 0.002, 0.003);
+    window.__fakeTranscripts = ['اسكت'];
+    await k.onWakeSentence(new Uint8Array(3244), new Uint8Array(3244), 600);
+    return { speaking: k.voiceOut.speaking, notes: window.__notes.slice() };
+  });
+  assert(!stop.speaking && stop.notes.some((n) => /barge-in: stop words/.test(n)), JSON.stringify(stop));
+  // the smart pause: «افتح» … «الحاسبة» said with a pause becomes one command
+  const opened0 = await K(() => window.__khalfoun.bridge._actions.filter((a) => a.type === 'open_app').length);
+  await K(async () => {
+    const k = window.__khalfoun; k.voiceOut.speaking = false; k.startSession();
+    window.__fakeTranscripts = ['افتح'];
+    await k.onWakeSentence(new Uint8Array(3244), new Uint8Array(3244), 600);
+    window.__fakeTranscripts = ['الحاسبة'];
+    await k.onWakeSentence(new Uint8Array(3244), new Uint8Array(3244), 900);
+  });
+  assert(await until("window.__khalfoun.bridge._actions.filter((a) => a.type === 'open_app' && a.params.app === 'calculator').length > 0", 4000), 'the two halves were not joined into «افتح الحاسبة»');
+  const opened = await K(() => window.__khalfoun.bridge._actions.filter((a) => a.type === 'open_app').length);
+  assert(opened === opened0 + 1, `opened ${opened - opened0} times`);
+  assert((await K(() => window.__notes)).some((n) => /^turn: «افتح» sounds unfinished/.test(n)), 'no turn note');
+  await K(() => { window.__khalfoun.endSession('words'); window.__khalfoun.wake.resume(); });
+  await tpage.close();
 });
 
 // ------------------------------------------------------------- chat brain
