@@ -72,6 +72,114 @@ public static class KWin {
   }
 }
 "@
+# ---- Windows UI Automation: the buttons, boxes, menus and links of a window, read the way a
+# screen reader reads them (faster and more exact than a screenshot), and pressing / filling one
+# of them by its number in the last list. Names come from the programs: they are data only.
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+public static class KUia {
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  static List<AutomationElement> cache = new List<AutomationElement>();
+  static IntPtr cacheWin = IntPtr.Zero;
+  static readonly HashSet<ControlType> Wanted = new HashSet<ControlType> {
+    ControlType.Button, ControlType.Edit, ControlType.CheckBox, ControlType.RadioButton, ControlType.ComboBox,
+    ControlType.ListItem, ControlType.MenuItem, ControlType.TabItem, ControlType.Hyperlink, ControlType.TreeItem,
+    ControlType.SplitButton, ControlType.Slider, ControlType.DataItem, ControlType.Spinner, ControlType.Document, ControlType.MenuBar
+  };
+  static string Clean(string s, int max) {
+    if (s == null) return "";
+    s = s.Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+    return s.Length > max ? s.Substring(0, max) : s;
+  }
+  // index, type, name, x,y,w,h (physical pixels), flags (d = disabled, v = can be filled, on/off = a check box)
+  public static List<string> List(IntPtr win, int max, int budgetMs) {
+    var o = new List<string>();
+    cache.Clear();
+    if (win == IntPtr.Zero) win = GetForegroundWindow();
+    if (win == IntPtr.Zero || !IsWindow(win)) throw new Exception("no_window");
+    cacheWin = win;
+    var root = AutomationElement.FromHandle(win);
+    var walker = TreeWalker.ControlViewWalker;
+    var queue = new Queue<AutomationElement>();
+    queue.Enqueue(root);
+    var clock = Stopwatch.StartNew();
+    int seen = 0;
+    while (queue.Count > 0 && cache.Count < max && clock.ElapsedMilliseconds < budgetMs && seen < 4000) {
+      var el = queue.Dequeue();
+      AutomationElement child = null;
+      try { child = walker.GetFirstChild(el); } catch { }
+      while (child != null) {
+        seen++;
+        queue.Enqueue(child);
+        try {
+          var c = child.Current;
+          if (Wanted.Contains(c.ControlType) && !c.IsOffscreen) {
+            var r = c.BoundingRectangle;
+            if (!r.IsEmpty && r.Width >= 2 && r.Height >= 2) {
+              string name = Clean(c.Name, 80);
+              if (name.Length == 0) name = Clean(c.HelpText, 80);
+              string flags = c.IsEnabled ? "" : "d";
+              object pat;
+              if (child.TryGetCurrentPattern(ValuePattern.Pattern, out pat) && !((ValuePattern)pat).Current.IsReadOnly) flags += "v";
+              if (child.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) flags += ((TogglePattern)pat).Current.ToggleState == ToggleState.On ? " on" : " off";
+              if (name.Length > 0 || flags.Contains("v")) {
+                o.Add(cache.Count + "\t" + c.ControlType.ProgrammaticName.Replace("ControlType.", "") + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags.Trim());
+                cache.Add(child);
+              }
+            }
+          }
+        } catch { }
+        if (cache.Count >= max) break;
+        try { child = walker.GetNextSibling(child); } catch { child = null; }
+      }
+    }
+    return o;
+  }
+  // op: invoke (press / tick / choose / open), focus, set (fill a box). Returns "ok", or
+  // "click:x,y" when the element has no way to be pressed except by a real click there.
+  public static string Do(int i, string op, string text) {
+    if (i < 0 || i >= cache.Count || cacheWin == IntPtr.Zero || !IsWindow(cacheWin)) throw new Exception("stale");
+    var el = cache[i];
+    System.Windows.Rect r;
+    try { r = el.Current.BoundingRectangle; } catch { throw new Exception("stale"); }
+    string center = "click:" + (int)(r.X + r.Width / 2) + "," + (int)(r.Y + r.Height / 2);
+    object pat;
+    if (op == "focus") { el.SetFocus(); return "ok"; }
+    if (op == "set") {
+      if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat) && !((ValuePattern)pat).Current.IsReadOnly) { el.SetFocus(); ((ValuePattern)pat).SetValue(text ?? ""); return "ok"; }
+      return center;
+    }
+    if (el.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) { ((InvokePattern)pat).Invoke(); return "ok"; }
+    if (el.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) { ((TogglePattern)pat).Toggle(); return "ok"; }
+    if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat)) { ((SelectionItemPattern)pat).Select(); return "ok"; }
+    if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat)) {
+      var ec = (ExpandCollapsePattern)pat;
+      if (ec.Current.ExpandCollapseState == ExpandCollapseState.Expanded) ec.Collapse(); else ec.Expand();
+      return "ok";
+    }
+    return center;
+  }
+}
+"@
+function Ui-List($a) {
+  $w = [IntPtr]::Zero
+  if ($a.hwnd) { if ([string]$a.hwnd -notmatch '^\d{1,20}$') { throw 'bad_window' }; $w = [IntPtr][long]$a.hwnd }
+  try { return ([KUia]::List($w, 250, 2500) -join "`n") } catch { throw (Inner-Message $_) }
+}
+# a .NET method's own message («stale», «no_window») rather than PowerShell's wrapper around it
+function Inner-Message($e) { $x = $e.Exception; while ($x.InnerException) { $x = $x.InnerException }; return [string]$x.Message }
+function Ui-Do($a) {
+  $i = [int]$a.index
+  $op = [string]$a.op
+  if ($op -notin @('invoke', 'focus', 'set')) { throw 'bad_op' }
+  try { return [KUia]::Do($i, $op, [string]$a.text) } catch { throw (Inner-Message $_) }
+}
+
 function Win-List {
   $names = @{}
   $lines = foreach ($l in [KWin]::List()) {
@@ -272,13 +380,15 @@ while ($true) {
       'win_list' { $data = Win-List }
       'win_do' { $data = Win-Do $a }
       'ocr_init' { $data = Ocr-Info }
+      'ui_list' { $data = Ui-List $a }
+      'ui_do' { $data = Ui-Do $a }
       'cursor' { $pt = New-Object K.H+POINT; [void][K.H]::GetCursorPos([ref]$pt); $data = @{ x = $pt.X; y = $pt.Y } }
       default { throw 'bad_op' }
     }
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window)$') { $msg = 'input: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window|stale)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

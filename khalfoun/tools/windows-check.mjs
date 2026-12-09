@@ -185,6 +185,53 @@ $bmp.UnlockBits($d)
   } finally { hands.stop(); }
 });
 
+await check('UI Automation: Khalfoun reads Notepad\'s own controls, fills the text box and presses a menu', async () => {
+  kill('notepad.exe');
+  await platform.openApp('notepad');
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = join(tmpdir(), `khalfoun-uia-${Date.now()}`);
+  mkdirSync(dir, { recursive: true });
+  const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands-uia.ps1', sta: false, timeoutMs: 60000 });
+  try {
+    let win = null;
+    for (let i = 0; i < 30 && !win; i += 1) {
+      await sleep(500);
+      const r = await hands.call('win_list', {}, 30000);
+      win = r.ok ? String(r.data || '').split('\n').map((l) => l.split('\t')).find((f) => /^notepad$/i.test(f[1])) : null;
+    }
+    assert(win, 'no Notepad window');
+    await hands.call('win_do', { hwnd: win[0], op: 'focus' }, 30000);
+    const t0 = Date.now();
+    const list = await hands.call('ui_list', { hwnd: win[0] }, 60000);
+    const ms = Date.now() - t0;
+    assert(list.ok, `ui_list: ${JSON.stringify(list)}`);
+    const els = String(list.data || '').split('\n').map((l) => l.split('\t')).filter((f) => f.length >= 4);
+    assert(els.length >= 2, `too few elements: ${list.data}`);
+    const box = els.find((f) => /v/.test(f[4] || '') && /Edit|Document/.test(f[1]));
+    assert(box, `no fillable text box: ${els.map((f) => `${f[1]}:${f[2]}:${f[4]}`).join(' | ')}`);
+    const words = 'Khalfoun UIA خلفون';
+    const set = await hands.call('ui_do', { index: Number(box[0]), op: 'set', text: words }, 30000);
+    assert(set.ok, `ui_do set: ${JSON.stringify(set)}`);
+    await sleep(300);
+    await hands.call('keys', { keys: 'ctrl+a', times: 1 }, 30000);
+    await hands.call('keys', { keys: 'ctrl+c', times: 1 }, 30000);
+    await sleep(300);
+    const got = ps('[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw');
+    assert(got.includes('Khalfoun UIA'), `the box holds: ${JSON.stringify(got)}`);
+    const stale = await hands.call('ui_do', { index: 999, op: 'invoke' }, 30000);
+    assert(!stale.ok && stale.error === 'stale', `an old number must say stale: ${JSON.stringify(stale)}`);
+    const menu = els.find((f) => /MenuItem|Button|TabItem/.test(f[1]) && !/d/.test(f[4] || ''));
+    let pressed = 'no menu here';
+    if (menu) {
+      const r = await hands.call('ui_do', { index: Number(menu[0]), op: 'invoke' }, 30000);
+      assert(r.ok, `ui_do invoke: ${JSON.stringify(r)}`);
+      pressed = `${menu[1]} «${menu[2]}» → ${r.data}`;
+      await hands.call('keys', { keys: 'esc', times: 1 }, 30000);
+    }
+    return `${els.length} elements in ${ms} ms; filled ${box[1]}; pressed ${pressed}`;
+  } finally { hands.stop(); kill('notepad.exe'); }
+});
+
 kill('notepad.exe');
 const failed = results.filter((r) => !r.ok).length;
 console.log(failed ? `\n${failed} فحص فشل على ويندوز.` : '\nكل فحوصات ويندوز الحقيقية نجحت.');

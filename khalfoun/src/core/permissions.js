@@ -58,6 +58,8 @@ export const ACTION_RISK = {
   find_files: 'none', // look for the teacher's files by name (Desktop, Documents, Downloads)
   open_file: 'open', // open one of them (documents, pictures, videos only)
   window_list: 'none', // the windows on the taskbar
+  ui_list: 'none', // the buttons, boxes and menus of a window (read like a screen reader does)
+  ui_do: 'modify', // press / fill one of them
   window_op: 'modify', // bring forward / minimize / maximize / restore / close one of them
   pdf_write: 'modify',
   organize_downloads: 'modify',

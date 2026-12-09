@@ -70,6 +70,10 @@ export function validateAction(action) {
     case 'open_file':
       return typeof p.path === 'string' && p.path.length <= 600 && isAbsolute(p.path) && OPENABLE.has(extname(p.path).toLowerCase()) ? null : 'bad_file';
     case 'window_list': return null;
+    case 'ui_list': return p.hwnd === undefined || (typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd)) ? null : 'bad_window';
+    case 'ui_do':
+      if (!Number.isInteger(p.index) || p.index < 0 || p.index > 999 || !['invoke', 'focus', 'set'].includes(p.op)) return 'bad_element';
+      return p.op !== 'set' || (typeof p.text === 'string' && p.text.length <= 2000) ? null : 'bad_text';
     case 'window_op':
       return typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd) && ['focus', 'minimize', 'maximize', 'restore', 'close'].includes(p.op) ? null : 'bad_window';
     case 'open_web': {
@@ -140,7 +144,7 @@ export function createExecutor(deps) {
     // destructive actions need the teacher's own yes, whoever asked for them (the second check of «confirm»)
     if (verdict.confirm && verdict.reason === 'destructive' && action.confirmed !== true) return { ok: false, error: 'needs_yes' };
     // keys and typing never go into a command line, the Run box or the Start search
-    if (['type_text', 'key_combo', 'press_key'].includes(action.type) && deps.activeWindow) {
+    if ((['type_text', 'key_combo', 'press_key'].includes(action.type) || (action.type === 'ui_do' && action.params?.op === 'set')) && deps.activeWindow) {
       const w = await deps.activeWindow().catch(() => null);
       if (w?.ok && isShellWindow(w.data)) return { ok: false, error: 'blocked_window' };
     }
@@ -244,6 +248,18 @@ export function createExecutor(deps) {
           return err ? { ok: false, error: err } : { ok: true };
         }
         case 'window_list': return await hands('win_list', {});
+        // the window's own buttons and boxes (UI Automation); a button with no other way is clicked
+        case 'ui_list': return await hands('ui_list', p.hwnd ? { hwnd: p.hwnd } : {});
+        case 'ui_do': {
+          const res = await hands('ui_do', { index: p.index, op: p.op, ...(p.op === 'set' ? { text: p.text } : {}) });
+          const m = res?.ok && /^click:(-?\d+),(-?\d+)$/.exec(String(res.data || ''));
+          if (!m) return res;
+          const at = { x: Number(m[1]), y: Number(m[2]) };
+          await deps.beforeClick?.(at);
+          const clicked = await hands('click', { ...at, button: 'left', double: false, triple: false, modifiers: '' });
+          if (!clicked?.ok || p.op !== 'set') return clicked?.ok ? { ok: true, data: { clicked: at } } : clicked;
+          return await platform.pasteHere?.(p.text, () => hands('keys', { keys: 'ctrl+v' })) ?? { ok: false, error: 'unsupported' };
+        }
         case 'window_op': return await hands('win_do', { hwnd: p.hwnd, op: p.op });
         case 'open_web': return platform.openWeb ? await platform.openWeb(p.url) : { ok: false, error: 'unsupported' };
         case 'reminder':
