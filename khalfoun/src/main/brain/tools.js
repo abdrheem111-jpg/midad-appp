@@ -7,6 +7,7 @@
 // `ctx.screen` turns them into physical screen pixels (mouse) and overlay pixels (ink).
 
 import { SOLID_KINDS, buildSolid, formula } from '../../core/solid3d.js';
+import { SCENE_KINDS, SCENE_NAMES, buildScene } from '../../core/live-scenes.js';
 import { z } from 'zod';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -488,6 +489,39 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
         }
         if (op === 'formula') return text(`كتبت تحته: ${(r.lines || []).join(' ')}`);
         return text('سويتها.');
+      },
+    },
+    {
+      name: 'live_explain',
+      description: `A live, playful explanation on a card beside the lesson: little Khalfoun helpers (dishdasha and kumma) act the idea out beat by beat while Khalfoun points and talks, with small surprises (a slip, a crumb, a hop). Use it when the teacher asks to EXPLAIN an idea so the class sees it («اشرح لي حل ٢س + ٣ = ١١ بالميزان», «اشرح الكسور بالخبز», «وريهم ٣ × ٤ بالتمر»). kind: ${SCENE_KINDS.map((k) => `${k} (${SCENE_NAMES[k]})`).join(', ')}. balance: equation (linear, «=»), solved by the maths engine, each step a move on the scale (a term carried across «=» flips its sign mid-air, dividing = equal groups). data for the others: fraction {n, d, add?:{n,d}} | array {rows, cols} | numberline {start, steps:[+3, -5…]} | place {n} (up to 999) | percent {p, of?} | area {shape: rect|parallelogram|triangle, b, h} | story {actors:[names], item («تمرات»), start, events:[{op: give|eat|buy, n, to?}]}. lines: optional sentences to say instead of the built ones (one per beat, in order). ask: false skips the «وين يروح؟» pauses. op: show (default) | next | back | replay | restart | faster | slower | pause | close for the card already open. The teacher drives it by voice too («كمل»، «رجع»، «عيد»، «أسرع»، «وقف»). After showing it, say one short sentence; do not draw the same thing with screen_draw.`,
+      schema: {
+        op: z.enum(['show', 'next', 'back', 'replay', 'restart', 'faster', 'slower', 'pause', 'close']).optional(),
+        kind: z.enum(SCENE_KINDS).optional(),
+        equation: z.string().min(3).max(80).optional(),
+        data: z.record(z.string(), z.any()).optional(),
+        lines: z.array(z.string().max(160)).max(20).optional(),
+        ask: z.boolean().optional(),
+        place: z.enum(['right', 'left', 'center']).optional(),
+      },
+      handler: async (p) => {
+        const op = p.op || 'show';
+        if (op !== 'show') {
+          const r = await ctx.ui('live', { op });
+          return r?.ok ? text(op === 'close' ? 'سكرت الشرح.' : `سويتها (الخطوة ${(r.beat ?? 0) + 1} من ${r.beats ?? '?'}).`) : fail('ما فيه شرح مفتوح.');
+        }
+        if (!p.kind) return fail('قل لي أي شرح (kind).');
+        let steps;
+        if (p.kind === 'balance') {
+          if (!p.equation) return fail('الميزان يحتاج المعادلة (equation).');
+          if (ctx.math) { const m = await ctx.math.solve('solve', p.equation).catch(() => null); if (m?.ok) steps = m.steps; }
+        }
+        // checked here first, so a wrong shape comes back to Claude as words, not as a broken card
+        const data = p.kind === 'balance' ? { steps, equation: p.equation } : (p.data || {});
+        const check = buildScene(p.kind, data, { digits: digitsNow() });
+        if (!check.ok) return fail(check.error || 'ما قدرت أبني هالشرح.');
+        const r = await ctx.ui('live', { op: 'show', kind: p.kind, equation: p.equation, steps, data: p.data, lines: p.lines, ask: p.ask, place: p.place });
+        if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أعرض الشرح.');
+        return text(`بديت «${check.title}»: ${check.beats.length} خطوات. الكلام: ${check.beats.map((b, i) => `${i + 1}) ${b.say}`).join(' ')}`.slice(0, 1500));
       },
     },
     {

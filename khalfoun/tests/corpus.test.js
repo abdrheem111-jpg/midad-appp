@@ -270,6 +270,8 @@ test('«ذكرني الساعة خمس العصر بالاجتماع» sets a re
 // These are said to the board before anything else (core/board-intents.js, after normalize).
 import { normalize as normBoard } from '../src/core/arabic.js';
 import { parseBoard } from '../src/core/board-intents.js';
+import { parseLiveRequest, liveControl } from '../src/core/live-intents.js';
+import { normalize } from '../src/core/arabic.js';
 
 const BOARD_CORPUS = [
   ['قسم الشاشة نصين', { op: 'layout', layout: 'split' }],
@@ -306,4 +308,27 @@ test('the lesson board understands the teacher\'s sentences', () => {
   for (const [s, want] of BOARD_CORPUS) assert.deepEqual(parseBoard(normBoard(s)), want, s);
   // and leaves other commands alone
   for (const s of ['شل السؤال', 'كبر السؤال على السبورة', 'التالي', 'كمل', 'ارجع', 'حل ٢س + ٣ = ١١', 'وين وقفنا', 'امسح الشاشة', 'سكر السبورة']) assert.equal(parseBoard(normBoard(s)), null, s);
+});
+
+// ---- 3.16: live explanations, said the way the teacher says them (core/live-intents.js)
+const LIVE_CORPUS = [
+  ['اشرح لي حل ٢س + ٣ = ١١ بالميزان', 'balance'],
+  ['يا خلفون وريهم ٥س - ٢ = ٣س + ٦ على الميزان', 'balance'],
+  ['اشرح الكسور بالخبز', 'fraction'],
+  ['فهمهم ثلاث ارباع بالخبزه', 'fraction'],
+  ['اشرح ٣ × ٤ بالتمر', 'array'],
+  ['اشرح سالب ٣ زائد ٧ على خط الأعداد', 'numberline'],
+  ['اشرح القيمة المنزلية للعدد ٢٤٣', 'place'],
+  ['اشرح ٢٥٪ من ٨٠ بالكاس', 'percent'],
+  ['اشرح مساحة متوازي الأضلاع', 'area'],
+  ['اشرح القصة: عند أحمد ٨ تمرات وأعطى سالم ٣ وأكل ٢', 'story'],
+];
+const LIVE_CONTROLS = [['كمل', 'next'], ['التالي', 'next'], ['رجع', 'back'], ['عيد', 'replay'], ['عيد من البداية', 'restart'], ['أسرع', 'faster'], ['أبطأ', 'slower'], ['وقف', 'pause'], ['سكر الشرح', 'close'], ['يا خلفون كمل', 'next']];
+
+test('live explanations: the teacher\'s sentences open the right scene, and the controls are understood', () => {
+  for (const [s, kind] of LIVE_CORPUS) assert.equal(parseLiveRequest(s)?.kind, kind, s);
+  for (const [s, op] of LIVE_CONTROLS) assert.equal(liveControl(normalize(s)), op, s);
+  // ordinary commands stay ordinary
+  for (const s of ['حل ٢س + ٣ = ١١', 'افتح الحاسبة', 'اشرح الدرس', 'وقف المؤقت', 'ارسم مكعب طوله ٣']) assert.equal(parseLiveRequest(s), null, s);
+  assert.equal(liveControl(normalize('وقف المؤقت')), null);
 });

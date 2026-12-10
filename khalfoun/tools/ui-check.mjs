@@ -1998,6 +1998,118 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
   await bpage.close();
 }
 
+// ------------------------------------------------- 3.16: live, playful explanations (one card, eight scenes)
+{
+  const lpage = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 2 });
+  lpage.on('pageerror', (e) => problems.push(`live page error: ${e.message}`));
+  lpage.on('console', (m) => { if (m.type() === 'error') problems.push(`live console: ${m.text()}`); });
+  await lpage.goto(`${base}?fakevoice=1&avatar=2d`);
+  await lpage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));
+  });
+  await lpage.reload();
+  await lpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  const L = (fn, arg) => lpage.evaluate(fn, arg);
+  const lhear = async (t, ms = 600) => { await L((s) => window.__khalfoun.hear(s), t); await lpage.waitForTimeout(ms); };
+  const LS = () => L(() => window.__khalfoun.liveExplain.state());
+  // a still picture of beat i at moment u (the clock is held so the picture shows the middle of a move)
+  const still = async (name, i, u) => {
+    await L(({ i, u }) => { const le = window.__khalfoun.liveExplain; le.paused = true; le.go(i, { ask: u < 0 }); le.paused = true; if (u >= 0) { le.phase = 'play'; le.clock = le.beat.ms * u; } le.draw(u < 0 ? 0 : u); }, { i, u });
+    await lpage.waitForTimeout(200);
+    await lpage.screenshot({ path: `${outDir}/live-${name}.png` });
+  };
+  const opsOf = () => L(() => window.__khalfoun.liveExplain.scene.beats.map((b) => b.op));
+
+  await check('Live: «اشرح لي حل ٢س + ٣ = ١١ بالميزان» opens the balance, asks «وين يروح؟», then carries the term across with its sign flipped', async () => {
+    await lhear('اشرح لي حل ٢س + ٣ = ١١ بالميزان', 900);
+    assert(await lpage.locator('.live-card').isVisible(), 'no live card');
+    const st = await LS();
+    assert(st?.kind === 'balance' && st.beats >= 5, JSON.stringify(st));
+    const ops = await opsOf();
+    assert(ops[0] === 'show' && ops.includes('move') && ops.includes('divide') && ops.at(-1) === 'done', ops.join(','));
+    assert(await L(() => Boolean(window.__khalfoun.board.state.objects.find((o) => o.kind === 'live'))), 'the card is not on the lesson board');
+    const mv = ops.indexOf('move');
+    await still('balance-ask', mv, -1);
+    assert(/وين يروح/.test(await lpage.locator('.live-caption').textContent()), 'the «وين يروح؟» pause is not shown');
+    await still('balance-carry', mv, 0.55);
+    await still('balance-divide', ops.indexOf('divide'), 0.6);
+    await still('balance-done', ops.length - 1, 0.9);
+    // Khalfoun's bubble says the beat, with Arabic digits
+    await L(() => { const le = window.__khalfoun.liveExplain; le.paused = false; le.go(1, { ask: false }); });
+    await lpage.waitForTimeout(300);
+    assert(/[٠-٩]/.test(await lpage.locator('#bubble-text').textContent()), 'the beat is not said');
+  });
+
+  await check('Live: «كمل / رجع / عيد / أسرع / أبطأ / وقف» by voice, and a tap on a tile replays its move', async () => {
+    await L(() => { const le = window.__khalfoun.liveExplain; le.paused = false; le.go(0, { ask: false }); });
+    await lhear('كمل', 100); await lhear('كمل', 300);
+    const a = await LS();
+    assert(a.beat >= 1, `«كمل» did not move on: ${JSON.stringify(a)}`);
+    await lhear('رجع', 300);
+    assert((await LS()).beat < a.beat || a.beat === 0, 'رجع did not go back');
+    await lhear('أسرع', 100);
+    assert((await LS()).speed > 1, 'أسرع');
+    await lhear('أبطأ', 100); await lhear('أبطأ', 100);
+    assert((await LS()).speed < 1, 'أبطأ');
+    await lhear('وقف', 200);
+    assert((await LS()).paused, 'وقف did not pause');
+    await lpage.waitForTimeout(400);
+    assert(await L(() => window.__khalfoun.liveExplain.raf === 0), 'a paused card keeps drawing frames');
+    await lhear('وقف', 100);
+    assert(!(await LS()).paused, 'the second «وقف» did not go on');
+    // a tile that a move brought: tapping it plays that move again
+    const ops = await opsOf();
+    const mv = ops.indexOf('move');
+    await L((i) => { const le = window.__khalfoun.liveExplain; le.paused = true; le.go(i, { ask: false }); le.paused = true; le.phase = 'play'; le.clock = le.beat.ms; le.draw(1); }, mv);
+    const hit = await L(() => { const le = window.__khalfoun.liveExplain; const tiles = new Set(le.scene.beats.filter((b) => b.tile).map((b) => b.tile)); const h = (le.hits || []).find((q) => tiles.has(q.tile)); const r = le.canvas.getBoundingClientRect(); return h ? { x: r.left + h.x + h.w / 2, y: r.top + h.y + h.h / 2, tile: h.tile } : null; });
+    assert(hit, 'no tile to tap');
+    await lpage.mouse.click(hit.x, hit.y);
+    await lpage.waitForTimeout(150);
+    const after = await L(() => { const le = window.__khalfoun.liveExplain; return { tile: le.beat.tile, op: le.beat.op, again: le.phase === 'play' && le.clock < le.beat.ms / 2, paused: le.paused }; });
+    assert(after.tile === hit.tile && after.op === 'move' && after.again && !after.paused, `the tap did not replay the tile's move ${JSON.stringify(after)} (${hit.tile})`);
+    // a frame is cheap (it runs on the school laptops' Intel graphics)
+    const ms = await L(() => { const le = window.__khalfoun.liveExplain; const t0 = performance.now(); for (let i = 0; i < 30; i += 1) le.draw(0.5); return (performance.now() - t0) / 30; });
+    assert(ms < 8, `a frame takes ${ms.toFixed(1)} ms`);
+    await lhear('سكر الشرح', 300);
+    assert(!(await lpage.locator('.live-card').count()), '«سكر الشرح» did not close it');
+  });
+
+  const scenes = [
+    ['fraction', 'اشرح ١/٤ + ٢/٤ بالخبز', 'combine'],
+    ['array', 'اشرح ٣ × ٤ بالتمر', 'turn'],
+    ['numberline', 'اشرح سالب ٣ زائد ٧ على خط الأعداد', 'hop'],
+    ['place', 'اشرح القيمة المنزلية للعدد ٢٤٣', 'tie'],
+    ['percent', 'اشرح ٢٥٪ من ٨٠ بالكاس', 'pour'],
+    ['area', 'اشرح مساحة متوازي الأضلاع', 'slide'],
+    ['story', 'اشرح القصة: عند أحمد ٨ تمرات وأعطى سالم ٣ وأكل ٢', 'give'],
+  ];
+  for (const [kind, said, key] of scenes) {
+    await check(`Live: «${said}» plays the ${kind} scene to the end`, async () => {
+      await lhear(said, 700);
+      const st = await LS();
+      assert(st?.kind === kind, `${said} → ${JSON.stringify(st)}`);
+      const ops = await opsOf();
+      assert(ops.includes(key), `${kind}: no ${key} beat (${ops.join(',')})`);
+      await still(`${kind}`, ops.indexOf(key), 0.55);
+      await still(`${kind}-done`, ops.length - 1, 0.9);
+      // played for real at top speed, it reaches the end on its own (the asks wait, then go on)
+      await L(() => { const le = window.__khalfoun.liveExplain; le.speed = 2.5; le.paused = false; le.asked = new Set(le.scene.beats.map((_, i) => i)); le.go(0, { ask: false }); });
+      await lpage.waitForFunction(() => { const le = window.__khalfoun.liveExplain; return le.i === le.last && le.phase !== 'play'; }, null, { timeout: 40000 });
+      await lpage.waitForTimeout(400);
+    });
+  }
+
+  await check('Live: reduced effects keep the scene but drop the surprises; «امسح الشاشة» clears the card', async () => {
+    await L(() => { window.__khalfoun.liveExplain.d.calm = () => true; });
+    await lhear('اشرح ٣ × ٤ بالتمر', 500);
+    assert(await L(() => window.__khalfoun.liveExplain.scene.beats.every((b) => !b.surprise)), 'surprises stay with reduced effects');
+    await lhear('امسح الشاشة', 300);
+    assert(!(await lpage.locator('.live-card').count()), '«امسح الشاشة» left the live card');
+  });
+  await lpage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

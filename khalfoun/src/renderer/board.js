@@ -278,7 +278,7 @@ export class LessonBoard {
   }
 
   /** The cards the board places: kind → view. */
-  cards() { return { solid: this.d.solidView, plane: this.d.planeView }; }
+  cards() { return { solid: this.d.solidView, plane: this.d.planeView, live: this.d.liveExplain }; }
 
   /** A small tag over each previous drawing in the column: a tap brings it back full size. */
   renderThumbTags() {
@@ -737,7 +737,7 @@ export class LessonBoard {
       this.recalls.set(r.id, { el: chip, text: r.text });
     }
     // objects whose panel is not back are dropped when the panels report (graph, question)
-    this.state.objects = this.state.objects.filter((o) => !['question', 'graph', 'solid', 'plane'].includes(o.kind) ? true : o.moved || o.pinned);
+    this.state.objects = this.state.objects.filter((o) => !['question', 'graph', 'solid', 'plane', 'live'].includes(o.kind) ? true : o.moved || o.pinned);
     this.rail.textContent = '';
     if (this.state.layout !== 'free') this.d.toCorner?.(true);
     this.apply();
