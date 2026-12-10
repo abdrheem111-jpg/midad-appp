@@ -21,6 +21,9 @@ import { Effects } from './effects.js';
 import { NameWheel, RaceBoard, NoiseGauge, CameraPanel, VoiceTestPanel } from './classroom-ui.js';
 import { EarTrainerPanel } from './ear-ui.js';
 import { EarStream, EarTrigger } from './ear-model.js';
+import { TurnTaking } from './turn-ui.js';
+import { SILERO_URL } from './silero-vad.js';
+import { isStopWords } from '../core/turn-taking.js';
 import { ScreenFx } from './screen-fx.js';
 import { CameraPick } from './camera-pick.js';
 import { StepsDeck, stepWord } from './steps.js';
@@ -54,6 +57,7 @@ import { LessonMemory, asksWhereWeStopped } from '../core/lesson-memory.js';
 import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
+import { FirstAudio } from '../core/latency.js';
 import { mathCommand } from '../core/spoken-math.js';
 import { presentCommand } from '../core/present.js';
 import { mathDeck } from '../core/math-deck.js';
@@ -142,22 +146,23 @@ let bubbleShownAt = -1e9; // his little chatter sounds follow a new bubble for a
 
 let framesThisSecond = 0; // drawing health, reported in the diagnostics log
 
-function showBubble(text, mood, long = false) {
+/** @param {number} [keep] 3.13: characters already shown (a streamed reply grows: they stay, the rest types on) */
+function showBubble(text, mood, long = false, keep = 0) {
   // «خبّي الفقاعة» from his phone: Khalfoun still acts and talks, without the box of words.
   if (bubbleHidden) { els.bubble.hidden = true; return; }
   clearTimeout(bubbleTimer);
   clearInterval(typeTimer);
   els.bubble.hidden = false;
   els.bubble.className = `bubble mood-${mood || 'calm'}${long ? ' long' : ''}`;
-  // restart the pop animation
-  void els.bubble.offsetWidth;
+  // restart the pop animation (not when a streamed reply just grows)
+  if (!keep) void els.bubble.offsetWidth;
   const chars = Array.from(String(text || ''));
   const full = chars.join('');
   els.bubble.setAttribute('aria-label', full);
   // Typewriter driven by the clock, not by counting timer ticks, so a slowed-down
   // timer can never leave the bubble empty; when the page cannot animate, the
   // whole sentence appears at once.
-  const started = performance.now();
+  const started = performance.now() - Math.max(0, Number(keep) || 0) * 15;
   const reveal = () => {
     const shown = document.hidden ? chars.length : Math.min(chars.length, Math.ceil((performance.now() - started) / 15) + 1);
     els.bubbleText.textContent = shown >= chars.length ? full : chars.slice(0, shown).join('');
@@ -335,8 +340,11 @@ const screenFx = new ScreenFx(document.body, { celebrate: (kind) => { if (kind =
 // Khalfoun 3: when he can tell the teacher apart from his own voice (the phone's microphone near
 // the teacher, or his own ear trained on the teacher's call), he keeps listening so the teacher
 // can interrupt him (barge-in); otherwise listening pauses as before.
-const canBargeIn = () => brain?.memory?.data?.bargeIn !== false && (phoneLive() || ear?.mode === 'on');
-voiceOut.onStart = () => { setStatus('speaking'); if ((wake.active || wake.external) && !canBargeIn()) wake.pause(); };
+// Khalfoun 3.15: with the Silero voice model loaded he also tells the teacher's voice from his own
+// echo on the computer's microphone (renderer/turn-ui.js), so listening stays on while he talks.
+let turn = null;
+const canBargeIn = () => brain?.memory?.data?.bargeIn !== false && (phoneLive() || ear?.mode === 'on' || Boolean(turn?.ready));
+voiceOut.onStart = () => { turn?.begin(); setStatus('speaking'); if ((wake.active || wake.external) && !canBargeIn()) wake.pause(); };
 voiceOut.onEnd = () => { character.setTalk?.(0); if (statusNow === 'speaking') setStatus('idle'); if ((wake.active || wake.external) && wake.paused) wake.resume(); };
 // lip sync: the mouth follows the loudness of his real voice
 let lipCtx = null;
@@ -361,6 +369,16 @@ voiceOut.lipSync = (audio) => {
 voiceOut.onLevel = (v) => character.setTalk?.(v);
 voiceOut.onText = (t) => talkGestures.cue(t);
 voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
+// 3.13: the mouth shapes come from the words he says (core/visemes-ar.js) × loudness, for every voice
+voiceOut.onViseme = (w) => character.setViseme?.(w, 0.2);
+// 3.13: the time from the end of the teacher's sentence to his first sound, in the latency log
+const firstAudio = new FirstAudio();
+voiceOut.onPieceStart = (info) => {
+  const ms = firstAudio.sound(Date.now());
+  if (ms === null) return;
+  noteMetric('first_audio', ms);
+  bridge.note?.(`voice: first sound ${ms} ms after the teacher stopped (${info?.filler ? 'waiting phrase' : 'reply'})`);
+};
 voiceOut.onWord = () => { character.setTalk?.(0.6); setTimeout(() => character.setTalk?.(0.15), 110); setTimeout(() => character.setTalk?.(0), 220); };
 
 // -------------------------------------------------------- classroom joy
@@ -1211,6 +1229,7 @@ function hear(text, opts = {}) {
   const t = String(text || '').trim();
   if (!t) return;
   if (haltedUi && !opts.typed) return; // the emergency stop: he hears nothing until it is let go
+  if (opts.t0 && !opts.local) firstAudio.heard(opts.t0);
   if (statusNow === 'sleeping') setStatus('idle');
   const nt = normalize(t);
   // the yellow countdown: «لا / الغ / وقف / لا تسوي» cancels it
@@ -1386,7 +1405,7 @@ function hear(text, opts = {}) {
       // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
       if (!els.command.hidden) closeCommand({ forceGiveBack: true });
       if (!ink.pen && !panelsOpen()) setInteractive(false);
-      mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent) }).then((took) => { if (!took) hear(t, { ...opts, local: true }); });
+      mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0 }).then((took) => { if (!took) hear(t, { ...opts, local: true }); });
       return;
     }
   }
@@ -1808,8 +1827,13 @@ let wakeBusy = false;
 // Hearing while he talks (Azure streaming, in a voice session): the words show live and are ready when he stops.
 let streaming = null;
 const wake = new WakeListener({
-  onSentence: (wav, ms, head) => { onWakeSentence(wav, head, ms); },
+  onSentence: (wav, ms, head, info) => {
+    if (info?.neural) bridge.note?.(`vad: sentence ${ms} ms (voice ${info.voicedMs} ms), ended ${info.silenceMs} ms after silence${info.cut ? ' (cut at the limit)' : ''}`);
+    onWakeSentence(wav, head, ms);
+  },
+  onFrame: (prob, level, floor) => turn?.onFrame(prob, level, floor),
   onSpeechStart: (pre) => {
+    turn?.speechStarted();
     if (!inSession() || haltedUi || voiceOut.speaking || brain.memory.data.streamStt === false || !cloudHearsNow() || !bridge.stt) return;
     const st = { at: Date.now(), buf: [pre], live: false };
     streaming = st;
@@ -1832,6 +1856,38 @@ const wake = new WakeListener({
     setTimeout(() => updateWake(), Math.min(60000, 5000 * wakeFailures));
   },
 });
+// Khalfoun 3.15: barge-in and the smart pause (renderer/turn-ui.js, core/turn-taking.js)
+const outBuf = new Float32Array(512);
+turn = new TurnTaking({
+  wake, voiceOut,
+  note: (t) => bridge.note?.(t),
+  enabled: () => brain?.memory?.data?.bargeIn !== false,
+  // his voice's loudness as it leaves the speakers (the cloud voice's analyser); the Windows voice
+  // cannot be measured (null): then his echo is learned from the microphone alone
+  outputLevel: () => {
+    const an = voiceOut.reply?.mode === 'cloud' ? voiceOut.analyser : null;
+    if (!an?.getFloatTimeDomainData) return null;
+    an.getFloatTimeDomainData(outBuf);
+    let sum = 0; for (const v of outBuf) sum += v * v;
+    return Math.sqrt(sum / outBuf.length);
+  },
+  onBarge: () => {
+    character.setTalk?.(0);
+    setStatus('listening');
+    try { animator.play('present'); } catch { /* no move */ } // «تفضل»: go ahead, I'm listening
+    followUntil = Math.max(followUntil, Date.now() + 8000); // what he says next needs no name
+  },
+});
+let vadTried = false;
+async function loadVad() {
+  if (vadTried || new URLSearchParams(location.search).get('vad') === 'energy') return;
+  vadTried = true;
+  try {
+    const [ort, res] = await Promise.all([loadOrt(), fetch(new URL(SILERO_URL, import.meta.url))]);
+    if (!res.ok) throw new Error(`model ${res.status}`);
+    await turn.loadVad({ ort, bytes: new Uint8Array(await res.arrayBuffer()) });
+  } catch (err) { bridge.note?.(`vad failed to load: ${String(err?.message || err).slice(0, 200)} (the loudness detector stays)`); }
+}
 let wakeFailures = 0;
 let wakeCloudFails = 0;
 let fallbackToldAt = 0;
@@ -1885,7 +1941,7 @@ function onEarAudio(samples) {
         if (!voiceOut.speaking) setStatus('listening');
         noteMetric('wake', 80 + (performance.now() - t0));
         // the teacher calling him while he talks: he stops to listen (barge-in)
-        if (voiceOut.speaking && brain.memory.data.bargeIn !== false) { voiceOut.stop(); bridge.note?.('barge-in: his name heard while talking'); }
+        if (voiceOut.speaking && brain.memory.data.bargeIn !== false) turn.bargeIn('his name heard while talking');
       }
     }
     if (ear.steps % 3750 === 0) bridge.note?.(`ear: ${(ear.ms / ear.steps).toFixed(1)} ms per batch over ${ear.steps} batches`); // every ~5 min
@@ -1896,6 +1952,7 @@ function onEarAudio(samples) {
 function updateWake() {
   // While dictating, listen all the time (no «يا خلفون» needed) if voice is installed.
   const want = Boolean((brain?.memory.data.alwaysListen || brain?.dictation) && voiceAvailable);
+  if (want) loadVad();
   if (want && !wake.active) wake.start().then(() => { els.ear.hidden = !wake.active; if (wake.active) wakeFailures = 0; });
   if (!want && wake.active) wake.stop();
   els.ear.hidden = !want;
@@ -1960,8 +2017,12 @@ async function onWakeSentence(wav, head = wav, ms = 0) {
     // (through the phone, his own voice from the speakers could reach it too: there the sentence
     // must hold his name — «يا خلفون» — before he stops)
     if (brain.memory.data.bargeIn === false) return;
-    if (meta.earHit) { voiceOut.stop(); bridge.note?.('barge-in: stopped talking to listen'); } else if (phoneLive()) meta.bargeCheck = true; else return;
+    if (meta.earHit) turn.bargeIn('his name while talking (ear)');
+    else if (phoneLive()) meta.bargeCheck = true;
+    else if (turn.takeStopCheck()) meta.stopCheck = true; // a short word over him: «خلاص»? «اسكت»?
+    else return;
   }
+  meta.barged = turn.recentlyBarged();
   if (wakeBusy) { if (wakeQueue.length < 2 && (inSession() || brain.dictation || meta.earHit)) wakeQueue.push([wav, head, meta]); return; }
   wakeBusy = true;
   try {
@@ -1973,13 +2034,20 @@ async function onWakeSentence(wav, head = wav, ms = 0) {
 }
 
 async function readWakeSentence(wav, head = wav, meta = {}) {
+  if (meta.stopCheck) {
+    // Khalfoun 3.15: a short word while he talks: only «خلاص / اسكت / بس…» stops him
+    const res = await bridge.transcribe(head, 'command');
+    if (res?.ok && isStopWords(res.text)) turn.bargeIn(`stop words «${res.text}»`);
+    return;
+  }
   if (brain.dictation) {
     // Dictation: every sentence counts, read with the accurate model.
     const res = await bridge.transcribe(wav, 'command');
     if (res?.ok && res.text) {
       const hit = findWakeWord(res.text);
-      const said = hit.found ? hit.rest : res.text;
-      if (said) hear(said);
+      const said = turn.merge(hit.found ? hit.rest : res.text);
+      // «… ثلاثة زائد» / «رقم ٩٩…»: the rest is coming, it is joined to this
+      if (said && !turn.hold(said, (t) => hear(t), { dictation: true })) hear(said);
     }
     return;
   }
@@ -2035,7 +2103,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   let hit = findWakeWord(res.text, wakeOpts);
   if (meta.bargeCheck) {
     if (!hit.found) return; // his own voice, or the class: he carries on
-    voiceOut.stop(); bridge.note?.('barge-in: his name while talking');
+    turn.bargeIn('his name while talking (phone)');
   }
   if (!session && hit.found && head !== wav) {
     // His name was there and he kept talking: read the whole sentence properly.
@@ -2044,15 +2112,21 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     if (full?.ok && full.text) { res = full; const again = findWakeWord(full.text, wakeOpts); hit = again.found ? again : { found: true, rest: full.text }; }
   }
   if (session) {
-    const said = (hit.found ? hit.rest : res.text).trim();
+    const said = turn.merge((hit.found ? hit.rest : res.text).trim());
     if (!said) { startSession(); return; }
     showHeard(said);
+    // «خلاص / اسكت» right after interrupting him: stop talking (he did), not the end of the session
+    if (meta.barged && isStopWords(said)) { bridge.note?.(`barge-in: «${said}» → quiet`); return; }
     if (SESSION_END.has(normalize(said))) { endSession('words'); return; }
     sessionUntil = Date.now() + SESSION_MS(); // each command keeps the session open
     // He may be talking to the class, not to Khalfoun: Claude is told so, and stays quiet then.
-    hear(said, { quietIfUnknown: true, session: !hit.found, t0: meta.t0 });
+    const opts = { quietIfUnknown: true, session: !hit.found, t0: meta.t0 };
+    // «افتح الوورد و…», «اكتب»: the rest is probably coming — held a moment and joined to it
+    if (!turn.hold(said, (t) => hear(t, opts))) hear(said, opts);
     return;
   }
+  // outside a session: «خلاص / اسكت / بس» after interrupting him only means «be quiet»
+  if (meta.barged && isStopWords(hit.found ? hit.rest || res.text : res.text)) { bridge.note?.(`barge-in: «${res.text}» → quiet`); return; }
   if (!hit.found) {
     // A follow-up right after he answered needs no name; Claude (or the rules) decide
     // whether it was meant for him, and he stays quiet if not.
@@ -2949,7 +3023,7 @@ async function start() {
       case 'phone-moved': showBubble('الجوال اتصل من شبكة جديدة 📱 لو مب جوالك: فك الربط من الإعدادات.', 'happy'); break;
       case 'phone-intruder': showBubble('جهاز ثاني حاول يتصل بخلفون من رمز الجوال، وما خليته 🛡️ (لو هو جوالك الجديد: فك الربط من الإعدادات وامسح الرمز من جديد)', 'happy'); break;
       case 'live': if (ev.kind === 'start') startLive('phone'); else if (livePick.source === 'phone') livePick.close(); break;
-      case 'stt-partial': if (streaming && ev.text) showHeard(String(ev.text)); break;
+      case 'stt-partial': if (streaming && ev.text) { showHeard(String(ev.text)); turn?.partial(String(ev.text)); } break;
       case 'click-marker': safety.marker(ev.x, ev.y); break;
       case 'emergency': setHalted(Boolean(ev.on)); break;
       case 'wake-limit':
@@ -3015,7 +3089,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 

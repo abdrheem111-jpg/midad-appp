@@ -6,6 +6,10 @@
 import { normalize } from '../core/arabic.js';
 import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
+import { createSentenceStream } from '../core/sentence-stream.js';
+import { pickWaiting, waitDelay } from '../core/waiting-phrases.js';
+
+const squash = (t) => String(t || '').replace(/\[[a-z]+\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
 
 /** Claude's feelings → Khalfoun's face and body. */
 export const FEELING_LOOK = {
@@ -43,6 +47,10 @@ export class MindClient {
     this.spoken = '';
     this.mood = 'calm';
     this.live = '';
+    // 3.13: Claude's reply is cut into sentences as it streams (core/sentence-stream.js)
+    this.stream = createSentenceStream();
+    this.blockShown = '';
+    this.lastWait = null;
     this.timer = setInterval(() => this.speakNext(), 200);
   }
 
@@ -64,15 +72,38 @@ export class MindClient {
     if (this.d.voiceOut.enabled && !this.silent) { this.speech.push(t); this.lastSayAt = Date.now(); }
   }
 
-  speakNext() {
+  /** @param {boolean} [now] the first sentence of a reply: no waiting for more */
+  speakNext(now = false) {
     if (!this.speech.length || this.d.recorderActive?.()) return;
     // The pieces of one turn that came close together are said as one (one request, one tune);
     // a piece that has just come waits a moment for the rest.
-    if (this.busy && Date.now() - (this.lastSayAt || 0) < 250) return;
+    if (!now && this.busy && Date.now() - (this.lastSayAt || 0) < 250) return;
     const next = this.speech.splice(0).join('\n');
     if (this.d.voiceOut.queue) this.d.voiceOut.queue(next);
     else if (!this.d.voiceOut.speaking) this.d.voiceOut.speak(next);
     else this.speech.unshift(next);
+  }
+
+  /**
+   * 3.13: one streamed sentence: said at once if he is silent, and added to the bubble (the
+   * words already shown stay, the new ones type on).
+   */
+  sayStreamed(piece) {
+    const { feeling, text: words } = splitFeeling(piece);
+    if (feeling) this.feel(feeling);
+    const t = words.replace(/\[[a-z]+\]\s*/gi, '').trim();
+    if (!t) return;
+    this.spoken += `${t}\n`;
+    if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
+    this.d.setStatus?.('speaking');
+    const shown = stripTashkeel(t);
+    const keep = this.blockShown ? this.blockShown.length + 1 : 0;
+    this.blockShown = keep ? `${this.blockShown} ${shown}` : shown;
+    this.d.showBubble(this.blockShown, this.mood, this.blockShown.length > 140, keep);
+    if (!this.d.voiceOut.enabled || this.silent) return;
+    this.speech.push(t);
+    this.lastSayAt = Date.now();
+    if (!this.d.voiceOut.speaking) this.speakNext(true);
   }
 
   feel(feeling) {
@@ -96,11 +127,15 @@ export class MindClient {
       if (a) { this.answer(a); return true; }
     }
     if (isStop(text)) {
-      if (this.busy) { this.d.bridge.mind.stop(); this.speech = []; this.d.voiceOut.stop?.(); this.feel('calm'); this.say('وقفت.'); return true; }
+      if (this.busy) { this.d.bridge.mind.stop(); this.speech = []; this.stream.reset(); this.d.voiceOut.stop?.(); this.feel('calm'); this.say('وقفت.'); return true; }
       return false;
     }
     this.busy = true;
     this.spoken = '';
+    this.stream.reset();
+    this.blockShown = '';
+    // stream sentence by sentence only when they are spoken (a silent bubble shows whole blocks)
+    this.streaming = Boolean(this.d.voiceOut?.enabled) && !opts.silent;
     this.askedAt = Date.now(); this.firstNoted = false;
     this.d.setStatus?.('thinking');
     this.feel('thinking');
@@ -108,10 +143,16 @@ export class MindClient {
     const FILLERS = ['أبشر 👍', 'لحظة…', 'تم، ثواني', 'همم… خلني أشوف', 'على طول', 'من عيوني'];
     const filler = FILLERS[Math.floor(Math.random() * FILLERS.length)];
     if (!opts.silent) this.d.showBubble(filler, 'focused');
+    // 3.13: no first sentence ~700 ms after the teacher stopped talking: a short waiting phrase
+    // (in his own voice when the library has it; never twice the same in a row)
     const thinking = setTimeout(() => {
-      if (!this.busy || this.spoken || opts.silent) return;
-      if (this.d.voiceOut?.enabled && opts.via !== 'typed') this.d.voiceOut.speak(['لحظة', 'ثواني بس', 'خلني أشوف'][Math.floor(Math.random() * 3)]);
-    }, 1800);
+      const v = this.d.voiceOut;
+      if (!this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
+      const p = pickWaiting(this.lastWait);
+      if (!p) return;
+      this.lastWait = p;
+      if (v.filler ? v.filler(p) : v.speak(p)) this.d.note?.(`voice: waiting phrase «${p}»`);
+    }, waitDelay(opts.t0, Date.now()));
     const m = this.d.brain.memory.data;
     // a whispered command (typed on his phone): the answer is shown, not spoken
     this.silent = Boolean(opts.silent);
@@ -123,13 +164,15 @@ export class MindClient {
     clearTimeout(thinking);
     this.d.voiceOut?.endTurn?.();
     this.busy = false;
+    this.stream.reset();
+    this.blockShown = '';
     this.d.setStatus?.(res?.ok ? 'idle' : 'confused');
     if (res?.ok && !this.firstNoted) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
     this.lastAct = Date.now();
     if (res?.ok) {
       const finalText = String(res.say || '').trim();
       // The last piece is usually what was already spoken while Claude worked.
-      if (finalText && !this.spoken.includes(finalText.slice(0, 40))) this.say(finalText);
+      if (finalText && !squash(this.spoken).includes(squash(finalText).slice(0, 40))) this.say(finalText);
       if (!finalText && !this.spoken) this.d.character.setEmotion({ emotion: 'calm', intensity: 1 });
       this.d.note?.(`claude answered in ${(res.ms / 1000).toFixed(1)} s`);
       return true;
@@ -152,7 +195,14 @@ export class MindClient {
   /** Live events while Claude works. */
   onEvent(e) {
     if (!e) return;
-    if (e.type === 'text') {
+    if (e.type === 'delta') {
+      if (this.busy && this.streaming) for (const piece of this.stream.push(e.text)) this.sayStreamed(piece);
+    } else if (e.type === 'text' && this.busy && this.streaming) {
+      // the block is complete: only the part not said yet (all of it if it never streamed)
+      const rest = this.stream.take(e.text);
+      if (rest) this.sayStreamed(rest);
+      this.blockShown = '';
+    } else if (e.type === 'text') {
       // «[happy] هلا والله»: the feeling plays on his face, the words are said.
       const { feeling, text: words } = splitFeeling(e.text);
       if (feeling) this.feel(feeling);

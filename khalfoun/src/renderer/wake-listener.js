@@ -4,6 +4,7 @@
 
 import { VoiceActivityDetector } from './vad.js';
 import { downsample, encodeWav } from './wav.js';
+import { NeuralVad } from './silero-vad.js';
 
 const TARGET_RATE = 16000;
 const MIN_SENTENCE_MS = 300; // of actual voice (not counting the lead-in and the silence after)
@@ -28,6 +29,10 @@ export class WakeListener {
     // streaming: the sound of a sentence as it is said (with a little from just before it started)
     this.onSpeechStart = opts.onSpeechStart || null;
     this.onSpeechFrame = opts.onSpeechFrame || null;
+    // Khalfoun 3.15: every 32 ms frame's speech probability and loudness (the barge-in check)
+    this.onFrame = opts.onFrame || null;
+    /** @type {NeuralVad|null} Silero, when its model loaded; else the energy detector */
+    this.neural = null;
     this.ring = []; this.speaking = false;
     this.batch = [];
     this.batchLen = 0;
@@ -43,25 +48,20 @@ export class WakeListener {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...micChoice() } });
       this.ctx = new AudioContext();
       await this.ctx.audioWorklet.addModule('recorder-worklet.js');
+      this.neural?.reset();
       // Long enough for a whole question read from the board (was 9 s: questions were cut).
       this.vad = new VoiceActivityDetector({ sampleRate: this.ctx.sampleRate, maxMs: 25000 });
       this.src = this.ctx.createMediaStreamSource(this.stream);
-      this.node = new AudioWorkletNode(this.ctx, 'khalfoun-recorder');
+      // ~32 ms batches from the worklet (a dozen times fewer messages than 128-sample chunks)
+      this.node = new AudioWorkletNode(this.ctx, 'khalfoun-listener');
       this.node.port.onmessage = (e) => {
         if (this.paused || this.external) return; // the phone is the microphone now
-        if (this.onAudio) {
-          this.batch.push(e.data);
-          this.batchLen += e.data.length;
-          if (this.batchLen >= this.ctx.sampleRate * 0.085) {
-            const all = new Float32Array(this.batchLen);
-            let off = 0;
-            for (const c of this.batch) { all.set(c, off); off += c.length; }
-            this.batch = []; this.batchLen = 0;
-            const s16 = downsample(all, this.ctx.sampleRate, TARGET_RATE);
-            this.onAudio(s16);
-            this.stream16(s16);
-          }
+        if (this.neural || this.onAudio) {
+          const s16 = downsample(e.data, this.ctx.sampleRate, TARGET_RATE);
+          this.neural?.push(s16);
+          if (this.onAudio) this.batch16(s16);
         }
+        if (this.neural) return;
         for (const ev of this.vad.push(e.data)) {
           if (ev.type === 'start') this.speechStart();
           if (ev.type === 'segment') this.speaking = false;
@@ -75,6 +75,46 @@ export class WakeListener {
       this.onError(err);
     }
   }
+
+  /** His ear and the streaming hearing take the sound in batches of about 85 ms. */
+  batch16(s16) {
+    this.batch.push(s16);
+    this.batchLen += s16.length;
+    if (this.batchLen < TARGET_RATE * 0.085) return;
+    const all = new Float32Array(this.batchLen);
+    let off = 0;
+    for (const c of this.batch) { all.set(c, off); off += c.length; }
+    this.batch = []; this.batchLen = 0;
+    this.onAudio(all);
+    this.stream16(all);
+  }
+
+  /**
+   * Khalfoun 3.15: the Silero voice model (renderer/silero-vad.js SileroVad, or anything with
+   * prob(frame) and reset()); null goes back to the energy detector.
+   */
+  setVoiceModel(model) {
+    this.neural?.reset();
+    this.neural = model ? new NeuralVad({
+      model,
+      onEvent: (ev) => this.neuralEvent(ev),
+      onFrame: (prob, level) => this.onFrame?.(prob, level, this.neural?.floor ?? 0),
+    }) : null;
+  }
+
+  neuralEvent(ev) {
+    if (this.paused) return;
+    if (ev.type === 'start') this.speechStart();
+    if (ev.type !== 'segment') return;
+    this.speaking = false;
+    if (ev.voicedMs >= MIN_SENTENCE_MS) this.sentence(ev.samples, ev.ms, { neural: true, voicedMs: ev.voicedMs, silenceMs: ev.silenceMs, cut: ev.cut });
+  }
+
+  /** The teacher interrupted him: the sentence starts again from now (his own echo dropped). */
+  restartSegment() { this.neural?.restart(); }
+
+  /** The words so far end hanging (core/turn-taking.js): wait longer before ending the sentence. */
+  holdLonger(ms) { this.neural?.extend(ms); }
 
   /** Keeps the last ~0.7 s, and streams while he is talking. */
   stream16(s16) {
@@ -93,11 +133,11 @@ export class WakeListener {
     this.onSpeechStart(pre);
   }
 
-  sentence(pcm, ms) {
+  sentence(pcm, ms, info = { neural: false }) {
     const wav = encodeWav(pcm, TARGET_RATE);
     const headLen = Math.round((HEAD_MS / 1000) * TARGET_RATE);
     const head = pcm.length > headLen ? encodeWav(pcm.subarray(0, headLen), TARGET_RATE) : wav;
-    this.onSentence(wav, ms, head);
+    this.onSentence(wav, ms, head, info);
   }
 
   /**
@@ -106,6 +146,7 @@ export class WakeListener {
    * @param {boolean} on
    */
   useExternal(on) {
+    if (Boolean(on) !== Boolean(this.external)) this.neural?.reset();
     this.external = Boolean(on);
     if (on && !this.extVad) this.extVad = new VoiceActivityDetector({ sampleRate: TARGET_RATE, maxMs: 25000 });
     if (!on) this.extVad = null;
@@ -116,6 +157,7 @@ export class WakeListener {
     if (!this.external || this.paused) return;
     this.onAudio?.(samples16k);
     this.stream16(samples16k);
+    if (this.neural) { this.neural.push(samples16k); return; }
     for (const ev of this.extVad.push(samples16k)) {
       if (ev.type === 'start') this.speechStart();
       if (ev.type === 'segment') this.speaking = false;
@@ -126,6 +168,7 @@ export class WakeListener {
   /** Stops listening and releases the microphone. */
   stop() {
     this.active = false;
+    this.neural?.reset();
     try { this.src?.disconnect(); } catch { /* already gone */ }
     if (this.node) this.node.port.onmessage = null;
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -139,12 +182,14 @@ export class WakeListener {
   /** Ignores sound for a while (e.g. during a push-to-talk command) without closing the mic. */
   pause() {
     this.paused = true;
+    this.neural?.reset();
     this.vad?.reset();
     this.extVad?.reset();
   }
 
   resume() {
     this.paused = false;
+    this.neural?.reset();
     this.vad?.reset();
     this.extVad?.reset();
   }
