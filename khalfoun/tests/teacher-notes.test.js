@@ -125,3 +125,23 @@ test('learn tool: what Claude learns is kept and shown in settings', async () =>
   assert.equal((await mind.learned()).notes.length, 0);
   mind.close();
 });
+
+test('3.14: every Claude turn carries the long memory\'s profile; remember and recall reach it', async () => {
+  const userData = await tmp();
+  const remembered = [];
+  const mem = { profile: () => 'اللي تعرفه:\n- مدرستي مدرسة الخوض', remember: (f) => { remembered.push(f); return { op: 'add', fact: f }; }, recall: async () => [] };
+  const sdk = fakeSdk(async (text, server) => {
+    await server.tools.find((x) => x.name === 'remember').handler({ fact: 'عاشر ٢ عندهم مشروع', key: 'مشروع عاشر ٢' });
+    return '[happy] تمام.';
+  });
+  const eyes = { look: async () => ({ ok: false }), find: async () => ({ ok: true, boxes: [] }), changed() {}, screen: screenMap({ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0 }, scaleFactor: 1 }) };
+  const mind = createClaudeMind({ userData, exePath: '/tmp/claude.exe', platform: 'linux', sdk, eyes, memory: () => mem,
+    run: async () => ({ ok: true }), hideWhile: (fn) => fn(), send() {}, log() {}, getSettings: () => ({ level: 3, mind: 'claude' }) });
+  await mind.ask('تذكر إن عاشر ٢ عندهم مشروع', { notes: ['ملاحظة قديمة من الصفحة'] });
+  assert.match(sdk.turns[0], /ملفه: اللي تعرفه: - مدرستي مدرسة الخوض/);
+  assert.ok(!sdk.turns[0].includes('ملاحظة قديمة'), 'the old page notes are not sent twice');
+  assert.deepEqual(remembered, [{ text: 'عاشر ٢ عندهم مشروع', key: 'مشروع عاشر ٢', source: 'claude' }]);
+  // the period summary needs Claude linked and signed in; otherwise the memory writes its own
+  assert.equal(await mind.summarize('لخص'), null);
+  mind.close();
+});

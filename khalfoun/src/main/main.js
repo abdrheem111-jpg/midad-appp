@@ -15,7 +15,7 @@ import { watch as watchFolder, existsSync, readFileSync, writeFileSync } from 'n
 import { spawn } from 'node:child_process';
 import { join, extname, normalize, relative, sep, basename } from 'node:path';
 import { tmpdir, cpus, setPriority, constants as osConstants } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
@@ -71,6 +71,11 @@ import {
   setupVoice, pullOllamaModel, ollamaStatus, setupErrorText, packSizeMB,
   VOICE_PACKS, WHISPER_PROGRAM, WHISPER_MODELS, BRAIN_MODELS, OLLAMA_DOWNLOAD_PAGE,
 } from './setup.js';
+import { EMBED_MODEL, setupEmbedModel, embedModelReady } from './setup.js';
+import { openMemoryDb } from './memory-db.js';
+import { registerMemoryIpc } from './memory-ipc.js';
+import { Embedder } from './embedder.js';
+import { summaryPrompt } from '../core/lesson-summary.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ORIGIN = 'app://khalfoun';
@@ -125,6 +130,7 @@ let chatInfo = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
+let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
 let mind = null; // the Claude mind (the teacher's own Claude subscription) // the smoke test's own Downloads/Documents folder
 let visionModel = null; // a local model that understands images (gemma3, qwen2.5vl, llava...)
 let voiceDirs = [];
@@ -966,6 +972,26 @@ function setupIpc(stores, executor) {
     return true;
   });
 
+  // ----- 3.14: the long memory (panel, recall, the teacher's sentences, the meaning model)
+  const memModelDir = join(app.getPath('userData'), 'memory-model');
+  let memModelJob = null;
+  registerMemoryIpc({ ipcMain, fromApp, db: () => memoryDb, model: {
+    status: async () => ({ ready: await embedModelReady(memModelDir), loaded: Boolean(memoryDb?.list().status.model), busy: Boolean(memModelJob), mb: EMBED_MODEL.approxMB, license: EMBED_MODEL.license }),
+    download: async () => {
+      if (memModelJob || setupJob) return { ok: false, error: 'busy' };
+      memModelJob = true;
+      try {
+        await setupEmbedModel({ dir: memModelDir, fetchFn: (url, init) => net.fetch(url, init), headFn: (url, init) => fetch(url, init), onProgress: (p) => send('setup-progress', { kind: 'memory', ...p }) });
+        const ok = await loadMemoryModel(memModelDir);
+        diag.write('memory model download →', ok ? 'ready' : 'downloaded but could not load');
+        return { ok };
+      } catch (err) {
+        diag.write('memory model download failed:', String(err?.message || err));
+        return { ok: false, error: String(err?.message || err), text: setupErrorText(err) };
+      } finally { memModelJob = null; }
+    },
+  } });
+
   // ----- Khalfoun 3: the lesson's state survives a crash, and every answer's time is measured
   const lessonFile = join(app.getPath('userData'), 'lesson-state.json');
   let lessonTimer = null; let lessonPending = null;
@@ -1764,6 +1790,15 @@ async function runSmokeTest(stores) {
     await new Promise((r) => setTimeout(r, 1200));
     const saved = await stores.memory.read();
     step('memory saved to disk without permission fields', saved.name === 'سعيد' && !('level' in saved));
+    // 3.14: the long memory: «تذكر إن …» by voice reaches main, is found again, and is on disk
+    await hear('تذكر ان عدد طلاب عاشر ٢: ٢٥');
+    await hear('تذكر ان عدد طلاب عاشر ٢: ٢٧');
+    await new Promise((r) => setTimeout(r, 600));
+    const ml = await js('window.khalfoun.memory.list()');
+    const found = await js("window.khalfoun.memory.search({ query: 'طلاب العاشر', history: true })");
+    await memoryDb?.flush();
+    const onDisk = await readFile(join(app.getPath('userData'), 'khalfoun-memory.json'), 'utf8').catch(() => '');
+    step('the long memory keeps a changed fact as history, finds it, and saves it', ml?.status?.migrated && ml.facts.length === 2 && ml.facts.filter((f) => f.to === null).length === 1 && found?.length >= 1 && onDisk.includes('٢٧'), { facts: ml?.facts?.length, found: found?.length });
     // One-click setup: the page can see what is installed and what each pack costs.
     const st = await js('window.khalfoun.setup.status()');
     step('setup status over IPC', st && st.voice?.packs?.balanced?.mb > 400 && st.brain?.choices?.standard?.model === 'qwen2.5:3b', st);
@@ -1985,6 +2020,26 @@ async function runSmokeTest(stores) {
   app.exit(ok ? 0 : 1);
 }
 
+/** The meaning model (optional) into the memory; false when it is not there or will not load. */
+async function loadMemoryModel(dir) {
+  if (!memoryDb || !(await embedModelReady(dir))) return false;
+  const e = await Embedder.fromDir(dir, () => import(pathToFileURL(join(ROOT, 'node_modules', 'onnxruntime-web', 'dist', 'ort.wasm.min.mjs')).href).then((ort) => { ort.env.wasm.numThreads = 1; return ort; }), EMBED_MODEL.name);
+  if (e) memoryDb.setEmbedder(e);
+  return Boolean(e);
+}
+
+/** 3.14: the long memory opens (first run: copied from memory.json), and checks the periods every minute. */
+async function openLongMemory(userData, stores) {
+  try {
+    memoryDb = await openMemoryDb({ dir: userData, safeStorage, readLegacy: () => stores.memory.read(), log: (...a) => diag.write(...a),
+      summarize: (ep) => (mind?.summarize ? mind.summarize(summaryPrompt(ep)) : null) });
+  } catch (err) { memoryDb = null; diag.write('memory: the long memory could not open:', String(err?.message || err)); return; }
+  if (!SMOKE) setTimeout(() => loadMemoryModel(join(userData, 'memory-model')).catch(() => {}), 15000).unref?.();
+  setInterval(async () => {
+    try { const m = await stores.memory.read(); await memoryDb.tick({ schedule: m.schedule || [], lessons: m.lessons || {} }); } catch (err) { diag.write('memory tick failed:', String(err?.message || err)); }
+  }, 60000).unref?.();
+}
+
 async function start() {
   serveAppProtocol();
   setupPermissions();
@@ -1999,6 +2054,7 @@ async function start() {
     cloud: new JsonStore(userData, 'cloud.json', DEFAULT_CLOUD),
   };
   secrets = await new CloudSecrets(stores.cloud, safeStorage).load();
+  await openLongMemory(userData, stores);
   settings = { ...DEFAULT_SETTINGS, ...(await stores.settings.read()) };
   // Khalfoun 3.1, once: the teacher asked for his commands to be done directly → full level, no countdown
   if ((settings.direct || 0) < DIRECT_VERSION && !SMOKE) {
@@ -2141,6 +2197,7 @@ async function start() {
     log: (...a) => diag.write(...a),
     getSettings: () => settings,
     getApiKey: () => secrets.claudeKey || null,
+    memory: () => memoryDb,
     math: mathEngine,
     // a lesson prepared from a page: a Word file in Documents\خلفون, opened for the teacher
     saveLesson: async (l) => {
@@ -2237,6 +2294,7 @@ if (!app.requestSingleInstanceLock()) {
     handsHost?.stop();
     phoneMic?.stop();
     mind?.close();
+    memoryDb?.flush().catch(() => {});
     myVoice?.stop();
     if (watcher) watcher.stop();
     if (reminderScheduler) reminderScheduler.stop();

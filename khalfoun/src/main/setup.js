@@ -40,6 +40,57 @@ export const BRAIN_MODELS = {
   vision: { model: 'gemma3:4b', label: 'عقل + عيون ذكية (يفهم الصور)', approxMB: 3300 },
 };
 
+/**
+ * The optional «meaning» model of the memory (3.14): multilingual-e5-small (intfloat, MIT),
+ * the int8 ONNX export by Xenova. 384-number vectors, good Arabic for its size, ~118 MB.
+ * Each file is checked by SHA-256 before it is used: the pinned hash when filled in here
+ * (`node tools/pin-embed-model.mjs` prints them), otherwise the SHA-256 Hugging Face itself
+ * declares for that file (X-Linked-Etag); a file with neither is refused.
+ */
+const E5 = 'https://huggingface.co/Xenova/multilingual-e5-small/resolve';
+const E5_REVISION = 'main';
+export const EMBED_MODEL = {
+  id: 'Xenova/multilingual-e5-small', name: 'e5-small', license: 'MIT', revision: E5_REVISION, approxMB: 135,
+  files: [
+    { name: 'model_quantized.onnx', url: `${E5}/${E5_REVISION}/onnx/model_quantized.onnx`, sha256: null },
+    { name: 'tokenizer.json', url: `${E5}/${E5_REVISION}/tokenizer.json`, sha256: null },
+  ],
+};
+
+/** The SHA-256 the server declares for a large (LFS) file, or throws no_checksum. */
+async function declaredSha(url, fetchFn, signal) {
+  const res = await fetchFn(url, { method: 'HEAD', redirect: 'manual', signal });
+  // the redirect itself carries X-Linked-Etag; some CDNs answer with the hash as the ETag
+  const tag = String(res.headers.get('x-linked-etag') || res.headers.get('etag') || '').replace(/^W\//, '').replace(/"/g, '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(tag)) throw new Error('no_checksum');
+  return tag;
+}
+
+/** True when the meaning model's files are all downloaded and checked. */
+export async function embedModelReady(dir, model = EMBED_MODEL) {
+  try {
+    const m = JSON.parse(await readFile(join(dir, 'model.json'), 'utf8'));
+    if (m.id !== model.id) return false;
+    for (const f of model.files) if ((await fileSize(join(dir, f.name))) <= 0) return false;
+    return true;
+  } catch { return false; }
+}
+
+/** Downloads the meaning model (button in the memory panel). */
+export async function setupEmbedModel({ dir, fetchFn = fetch, headFn = fetchFn, signal, onProgress, model = EMBED_MODEL }) {
+  await mkdir(dir, { recursive: true });
+  const done = {};
+  for (const [i, f] of model.files.entries()) {
+    const sha256 = f.sha256 || (await declaredSha(f.url, headFn, signal));
+    await downloadVerified({ url: f.url, dest: join(dir, f.name), sha256, fetchFn, signal,
+      onProgress: (got, total) => onProgress?.({ step: 'memory', file: i + 1, files: model.files.length, done: got, total }) })
+      .catch((err) => { throw new Error(/checksum/.test(err.message) ? 'checksum_mismatch' : err.message); });
+    done[f.name] = sha256;
+  }
+  await writeFile(join(dir, 'model.json'), JSON.stringify({ id: model.id, revision: model.revision, license: model.license, files: done, at: new Date().toISOString() }, null, 2));
+  return true;
+}
+
 export const OLLAMA_URL = 'http://127.0.0.1:11434';
 export const OLLAMA_DOWNLOAD_PAGE = 'https://ollama.com/download';
 
