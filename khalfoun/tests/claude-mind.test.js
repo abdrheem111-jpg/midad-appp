@@ -926,3 +926,23 @@ test('the brain is told: a coordinate question from the book is drawn on the boo
   assert.match(src, /الحل في الكتاب نفسه/, '«حل» on a book question: solved on the book');
   assert.match(src, /الصفحة البيضاء بس لما المعلم يطلبها/, 'the white page only for «شل السؤال»');
 });
+
+test('Claude\'s live explanation: the balance uses the engine\'s steps, a bad shape comes back as words, controls reach the open card', async () => {
+  const seen = [];
+  const steps = [{ expr: '2*x + 3 = 11', why: '' }, { expr: '2*x = 8', why: 'نطرح 3 من الطرفين' }, { expr: 'x = 4', why: 'نقسم الطرفين على 2' }];
+  const { tools } = toolsWith({ ui: (kind, p) => { seen.push([kind, p]); return { ok: true, beat: 1, beats: 6 }; }, math: { solve: async () => ({ ok: true, answer: 'x = 4', steps }) } });
+  const r = await tools.live_explain.handler({ kind: 'balance', equation: '2x+3=11' });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.equal(seen[0][0], 'live');
+  assert.equal(seen[0][1].op, 'show');
+  assert.deepEqual(seen[0][1].steps, steps, 'the verified steps go to the page');
+  assert.match(r.content[0].text, /الميزان/);
+  const bad = await tools.live_explain.handler({ kind: 'fraction', data: { n: 5, d: 0 } });
+  assert.ok(bad.isError, 'refused before a card opens');
+  assert.equal(seen.length, 1);
+  const none = await tools.live_explain.handler({});
+  assert.ok(none.isError);
+  const n = await tools.live_explain.handler({ op: 'next' });
+  assert.equal(seen.at(-1)[1].op, 'next');
+  assert.match(n.content[0].text, /الخطوة 2 من 6/);
+});

@@ -4,10 +4,10 @@
 // Pure state: rectangles are fractions of the screen (0–1), so one layout fits 1366×768 and
 // 1920×1080 alike. Arabic reads from the right, so the question sits on the right.
 
-export const KINDS = ['question', 'steps', 'answer', 'graph', 'drawing', 'recall', 'rail', 'solid', 'plane'];
+export const KINDS = ['question', 'steps', 'answer', 'graph', 'drawing', 'recall', 'rail', 'solid', 'plane', 'live'];
 export const LAYOUT_NAMES = ['free', 'full', 'split', 'three', 'focus'];
 /** Arabic names, for the move-mode frames and Khalfoun's replies. */
-export const KIND_NAMES = { question: 'السؤال', steps: 'الخطوات', answer: 'الجواب', graph: 'الرسم البياني', drawing: 'الرسمة', recall: 'الجواب المستخدم', rail: 'سجل الحلول', solid: 'المجسم', plane: 'المستوى الإحداثي' };
+export const KIND_NAMES = { question: 'السؤال', steps: 'الخطوات', answer: 'الجواب', graph: 'الرسم البياني', drawing: 'الرسمة', recall: 'الجواب المستخدم', rail: 'سجل الحلول', solid: 'المجسم', plane: 'المستوى الإحداثي', live: 'الشرح الحي' };
 export const LAYOUT_LABELS = { free: 'حر', full: 'شاشة كاملة', split: 'نصين', three: 'ثلاث أعمدة', focus: 'السؤال فوق' };
 
 // The top tenth is the status strip (pen palette, timer, the question board's buttons); the
@@ -52,7 +52,7 @@ function mirror(r) { return { ...r, x: LEFT + (RIGHT - (r.x + r.w)) }; }
 /** Where a kind goes in a layout (null: no zone; it keeps its own place). */
 export function zoneFor(layout, kind, mirrored = false) {
   if (kind === 'rail') return layout === 'free' ? null : { ...RAIL };
-  const z = ZONES[layout]?.[kind] || (kind === 'solid' || kind === 'plane' ? ZONES[layout]?.graph : null); // the cards take the graph's place
+  const z = ZONES[layout]?.[kind] || (kind === 'solid' || kind === 'plane' || kind === 'live' ? ZONES[layout]?.graph : null); // the cards take the graph's place
   if (!z) return null;
   return mirrored ? mirror(z) : { ...z };
 }
