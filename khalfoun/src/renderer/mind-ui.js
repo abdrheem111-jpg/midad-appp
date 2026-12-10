@@ -252,6 +252,7 @@ export class MindClient {
         case 'solid': return reply(this.solid(p));
         case 'plane': return reply(this.plane(p));
         case 'live': return reply(this.d.liveExplain ? this.d.liveExplain.command(p) : { ok: false });
+        case 'lesson': return reply(this.d.lessons ? this.d.lessons.command(p) : { ok: false }); // 3.18 the maths lesson library
         default: return reply({ ok: false });
       }
     } catch (err) {

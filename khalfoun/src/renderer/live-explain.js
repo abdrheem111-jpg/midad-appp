@@ -14,6 +14,8 @@ import { mathBox, drawCanvas, mathPrefs } from './math-render.js';
 import { buildStageScene, createStageBuilder, createScriptStream, sceneOf, beatOfId, withTitle, SUBJECT_NAMES } from '../core/stage-script.js';
 import { lessonScript } from '../core/stage-lessons.js';
 import { StagePainter } from './stage.js';
+// 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
+import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
 
 const FRAME_MS = 33;
 const ASK_MS = 7000;
@@ -436,6 +438,7 @@ export class LiveExplain {
       return;
     }
     const hit = (this.hits || []).find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
+    if (hit && hit.choice !== undefined) { this.pickChoice(hit.choice); return; } // 3.18: a tap on an answer card
     if (hit?.tile) {
       const beats = this.scene.beats;
       let j = -1;
@@ -513,10 +516,14 @@ export class LiveExplain {
     ctx.clearRect(0, 0, cw, ch);
     this.hits = []; this.focus = null;
     this.k = Math.min(cw / 900, ch / 470);
-    const painter = { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage' }[this.scene.kind];
+    const lessonOp = LESSON_OPS[this.beat?.op];
+    const painter = lessonOp || this.painterOf(this.scene.kind);
     try { this[painter](ctx, u); } catch (err) { this.d.note?.(`live draw failed: ${err?.message || err}`); }
-    if (this.phase === 'ask' && this.scene.kind !== 'balance' && this.scene.kind !== 'stage') this.askBadge(ctx, cw / 2, 64 * this.k);
+    if (this.phase === 'ask' && this.scene.kind !== 'balance' && this.scene.kind !== 'stage' && !lessonOp) this.askBadge(ctx, cw / 2, 64 * this.k);
+    else if (this.phase === 'ask' && this.beat?.op === 'worked') this.askBadge(ctx, cw * 0.88, 64 * this.k);
   }
+
+  painterOf(kind) { return { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage', ...MATHS_PAINTERS }[kind]; }
 
   // ------------------------------------------------------------------ drawing helpers
 
@@ -1425,3 +1432,5 @@ export class LiveExplain {
 }
 
 const PARTY = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#8ecae6', '#c77dff', '#43aa8b', '#ff70a6'];
+
+installMathsPainters(LiveExplain);

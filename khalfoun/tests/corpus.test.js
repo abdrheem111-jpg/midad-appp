@@ -345,3 +345,27 @@ test('3.17 stage: the teacher\'s sentences open the right lesson; ordinary ones 
   for (const [s, key] of STAGE_CORPUS) assert.equal(parseStageRequest(s)?.lesson, key, s);
   for (const s of ['وين دورة المياه', 'افتح الحاسبة', 'حل ٢س + ٣ = ١١', 'كمل']) assert.equal(parseStageRequest(s), null, s);
 });
+
+// ---- 3.18: the maths lesson library, said the way the teacher says it (core/lesson-intents.js).
+// The library is asked before the 3.16 live explanation, so the live sentences must stay with 3.16.
+import { parseLessonRequest } from '../src/core/lesson-intents.js';
+
+const LESSON_CORPUS = [
+  ['وريني دروس الصف السابع', { op: 'browse', grade: 7 }],
+  ['يا خلفون وريني دروس الصف الحادي عشر', { op: 'browse', grade: 11 }],
+  ['افتح مكتبة الدروس', { op: 'browse' }],
+  ['اشرح درس نظرية فيثاغورس', { op: 'open', text: 'نظريه فيثاغورس' }],
+  ['خلفون اشرح لهم درس المتباينات للصف التاسع', { op: 'open', text: 'المتباينات', grade: 9 }],
+  ['ابغى درس عن الاحتمال', { op: 'open', text: 'الاحتمال' }],
+  ['درس عشوائي في الكسور', { op: 'random', text: 'الكسور' }],
+  ['اعطني درس عشوائي', { op: 'random' }],
+  ['سكر مكتبة الدروس', { op: 'close' }],
+];
+
+test('the lesson library understands the teacher\'s sentences, and leaves the rest alone', () => {
+  for (const [s, want] of LESSON_CORPUS) assert.deepEqual(parseLessonRequest(s), want, s);
+  assert.deepEqual(parseLessonRequest('الدرس الجاي', { lessonOpen: true }), { op: 'next' });
+  assert.equal(parseLessonRequest('الدرس الجاي'), null, '«next» only while a lesson plays');
+  for (const [s] of LIVE_CORPUS) assert.equal(parseLessonRequest(s), null, s);
+  for (const s of ['اشرح الدرس', 'كمل', 'التالي', 'حل ٢س + ٣ = ١١', 'افتح الحاسبة', 'وين وقفنا', 'افتح لي ملف وورد جديد عشان أكتب الدرس', 'شغل عرض الدرس']) assert.equal(parseLessonRequest(s), null, s);
+});
