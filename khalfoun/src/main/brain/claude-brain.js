@@ -7,6 +7,9 @@
 
 import { providerEnv } from './provider.js';
 const DEFAULT_MODEL = 'sonnet';
+/** Tools whose input goes to the page while Claude writes it (3.17: the stage plays each beat as soon as it is complete). */
+export const STREAMED_TOOLS = new Set(['stage']);
+
 export const MODELS = { fast: 'haiku', smart: 'sonnet', best: 'opus' };
 
 /** Errors as the person should hear about them. */
@@ -121,6 +124,7 @@ export class ClaudeBrain {
 
   async read(session) {
     let text = '';
+    const blocks = new Map(); // streamed tool inputs: content block index → {name, id}
     try {
       for await (const msg of session.q) {
         if (this.session !== session) break;
@@ -135,6 +139,18 @@ export class ClaudeBrain {
             this.emit({ type: 'delta', text: ev.delta.text });
           } else if (ev?.type === 'message_start') {
             text = '';
+            blocks.clear();
+          } else if (ev?.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
+            // 3.17: a tool whose input is worth showing while it is written (the stage's beats)
+            const name = String(ev.content_block.name || '').replace(/^mcp__khalfoun__/, '');
+            if (STREAMED_TOOLS.has(name)) blocks.set(ev.index, { name, id: String(ev.content_block.id || `${name}-${Date.now()}`) });
+          } else if (ev?.type === 'content_block_delta' && ev.delta?.type === 'input_json_delta' && blocks.has(ev.index)) {
+            const b = blocks.get(ev.index);
+            this.emit({ type: 'tool_stream', name: b.name, id: b.id, chunk: String(ev.delta.partial_json || '') });
+          } else if (ev?.type === 'content_block_stop' && blocks.has(ev.index)) {
+            const b = blocks.get(ev.index);
+            blocks.delete(ev.index);
+            this.emit({ type: 'tool_stream', name: b.name, id: b.id, end: true });
           }
         } else if (msg.type === 'assistant') {
           for (const block of msg.message?.content || []) {

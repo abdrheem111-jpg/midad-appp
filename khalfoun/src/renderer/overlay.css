@@ -866,3 +866,15 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .live-dots i { width: 11px; height: 11px; border-radius: 50%; background: rgba(47,111,209,.18); transition: background .3s ease, transform .3s ease; }
 .live-dots i.done { background: #4f9cf9; }
 .live-dots i.now { background: #d57d16; transform: scale(1.35); }
+/* 3.17: the explanation stage (renderer/stage.js) on the same card, coloured by subject */
+.live-card.kind-stage { border-width: 3px; }
+/* the beat's sentence is spoken and in Khalfoun's bubble: no caption under the stage (Mayer: no redundant text); the class question is drawn on the stage */
+.live-card.kind-stage .live-caption { display: none; }
+.live-card.kind-stage .live-title { background: linear-gradient(135deg, #2563c9, #4f8ef0); box-shadow: 0 4px 12px rgba(37,99,201,.3); }
+.live-card.subject-arabic { border-color: rgba(208,52,58,.28); } .live-card.subject-arabic .live-title { background: linear-gradient(135deg, #b8242b, #e0565b); }
+.live-card.subject-islamic, .live-card.subject-geography { border-color: rgba(31,143,85,.28); } .live-card.subject-islamic .live-title, .live-card.subject-geography .live-title { background: linear-gradient(135deg, #1a7a49, #34b072); }
+.live-card.subject-science { border-color: rgba(17,144,138,.3); } .live-card.subject-science .live-title { background: linear-gradient(135deg, #0e7c77, #23b3ab); }
+.live-card.subject-history { border-color: rgba(139,90,54,.3); } .live-card.subject-history .live-title { background: linear-gradient(135deg, #7a4a28, #b07a4c); }
+.live-card.subject-english { border-color: rgba(116,69,209,.28); } .live-card.subject-english .live-title { background: linear-gradient(135deg, #6236c0, #9467ea); }
+.live-card.subject-social { border-color: rgba(224,112,15,.3); } .live-card.subject-social .live-title { background: linear-gradient(135deg, #c95f08, #f08c33); }
+.live-card.kind-stage .live-dots i.now { background: #e0700f; }

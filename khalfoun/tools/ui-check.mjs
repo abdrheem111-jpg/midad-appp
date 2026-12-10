@@ -2255,6 +2255,115 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
   await lpage.close();
 }
 
+// ------------------------------------------------- 3.17: the explanation stage (any lesson, any subject)
+{
+  const gpage = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 2 });
+  gpage.on('pageerror', (e) => problems.push(`stage page error: ${e.message}`));
+  gpage.on('console', (m) => { if (m.type() === 'error') problems.push(`stage console: ${m.text()}`); });
+  await gpage.goto(`${base}?fakevoice=1&avatar=2d`);
+  await gpage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));
+  });
+  await gpage.reload();
+  const G = (fn, arg) => gpage.evaluate(fn, arg);
+  // (no waitForFunction: the page's CSP refuses its string eval on CI's Playwright; poll with evaluate)
+  const gUntil = async (fn, ms = 8000, arg) => { const end = Date.now() + ms; for (;;) { const v = await G(fn, arg); if (v || Date.now() > end) return v; await gpage.waitForTimeout(100); } };
+  assert(await gUntil(() => document.documentElement.dataset.ready === '1', 15000), 'stage page never ready');
+  const ghear = async (t, ms = 300) => { await G((s) => window.__khalfoun.hear(s), t); await gpage.waitForTimeout(ms); };
+  const GS = () => G(() => window.__khalfoun.liveExplain.state());
+  // a still of beat i at moment u: the clock is held and the card paused, one real frame is drawn
+  const gstill = async (name, i, u) => {
+    await G(({ i, u }) => { const le = window.__khalfoun.liveExplain; le.paused = true; le.go(i, { ask: false }); le.paused = true; le.phase = 'play'; le.clock = le.beat.ms * u; le.kick(true); }, { i, u });
+    await gpage.waitForTimeout(250);
+    const drawn = await gUntil(() => { const le = window.__khalfoun.liveExplain; return le.raf === 0 && (le.hits || []).some((h) => h.stageId); }, 3000);
+    assert(drawn, `${name}: nothing drawn on the stage`);
+    await gpage.screenshot({ path: `${outDir}/stage-${name}.png` });
+  };
+  const lessons = [
+    ['irab', 'أعرب ذهب الطالب إلى المدرسة', 'irab_dhahaba'],
+    ['water', 'اشرح دورة الماء', 'water_cycle'],
+    ['earth', 'اشرح طبقات الأرض', 'earth_layers'],
+    ['oman', 'اشرح محافظات عمان', 'oman_map'],
+    ['history', 'اشرح تاريخ عمان', 'oman_history'],
+    ['english', 'علمهم الفواكه بالانجليزي', 'english_fruits'],
+  ];
+  for (const [name, said] of lessons) {
+    await check(`Stage: «${said}» opens the stage, says its first beat, and draws every beat`, async () => {
+      await ghear(said, 200);
+      const st = await gUntil(() => { const s = window.__khalfoun.liveExplain.state(); return s?.kind === 'stage' ? s : null; }, 4000);
+      assert(st && st.beats >= 3, `${said} → ${JSON.stringify(st)}`);
+      const first = await G(() => window.__khalfoun.liveExplain.scene.beats[0].say);
+      // the bubble says the beat (waited for, not after a fixed pause)
+      const said0 = await gUntil((f) => (document.querySelector('#bubble-text')?.textContent || '').includes(f.slice(0, 12)), 5000, first);
+      assert(said0, `${name}: the first beat is not said («${first}»)`);
+      await gstill(`${name}-mid`, Math.floor(st.beats / 2), 0.6);
+      await gstill(name, st.beats - 1, 1);
+      // drawing one frame of the fullest beat is cheap (Iris Xe budget: the card runs at ≤30fps)
+      const ms = await G(() => { const le = window.__khalfoun.liveExplain; const t0 = performance.now(); for (let k = 0; k < 20; k += 1) le.draw(0.5 + k / 40); return (performance.now() - t0) / 20; });
+      assert(ms < 8, `${name}: a frame costs ${ms.toFixed(1)}ms`);
+      assert(await G(() => window.__khalfoun.liveExplain.raf === 0), `${name}: a paused stage keeps drawing frames`);
+    });
+  }
+
+  await check('Stage: «كمل / رجع / وقف / سكر الشرح» by voice, and a tap on a thing replays the beat that brought it', async () => {
+    await ghear('اشرح دورة الماء', 200);
+    await gUntil(() => window.__khalfoun.liveExplain.state()?.kind === 'stage');
+    await G(() => { const le = window.__khalfoun.liveExplain; le.paused = false; le.go(0, { ask: false }); });
+    // the first «كمل» finishes the drawing of the beat at once, the next goes on
+    await ghear('كمل', 100); await ghear('كمل', 300);
+    const a = await GS();
+    assert(a.beat >= 1, `«كمل» did not move on: ${JSON.stringify(a)}`);
+    await ghear('رجع', 300);
+    assert((await GS()).beat < a.beat, '«رجع» did not go back');
+    await ghear('وقف', 300);
+    assert((await GS()).paused, '«وقف» did not pause');
+    // a tap: go to the last beat, tap the first step, its beat (0) plays again
+    await G(() => { const le = window.__khalfoun.liveExplain; le.paused = true; le.go(le.last, { ask: false }); le.phase = 'play'; le.clock = le.beat.ms; le.draw(1); });
+    const hit = await G(() => { const le = window.__khalfoun.liveExplain; const b = le.canvas.getBoundingClientRect(); const h = le.hits.filter((x) => x.stageId).sort((p, q) => p.w * p.h - q.w * q.h)[0]; return { x: b.left + h.x + h.w / 2, y: b.top + h.y + h.h / 2, id: h.stageId, want: le.scene.beats.findIndex((bt) => bt.added.includes(h.stageId)) }; });
+    await G((h) => { const c = window.__khalfoun.liveExplain.canvas; c.dispatchEvent(new PointerEvent('pointerdown', { clientX: h.x, clientY: h.y, bubbles: true })); }, hit);
+    assert((await GS()).beat === hit.want, `tap on ${hit.id} → beat ${(await GS()).beat}, want ${hit.want}`);
+    await ghear('سكر الشرح', 300);
+    assert(!(await gpage.locator('.live-card').count()), '«سكر الشرح» left the stage');
+  });
+
+  await check('Stage: a question to the class pauses the stage and shows it on the picture', async () => {
+    await ghear('اشرح دورة الماء', 200);
+    await gUntil(() => window.__khalfoun.liveExplain.state()?.kind === 'stage');
+    const j = await G(() => window.__khalfoun.liveExplain.scene.beats.findIndex((b) => b.ask));
+    assert(j >= 0, 'the water cycle asks nothing');
+    await G((j) => { const le = window.__khalfoun.liveExplain; le.paused = false; le.asked = new Set(); le.go(j); }, j);
+    const st = await GS();
+    assert(st.phase === 'ask', `no pause on the question: ${JSON.stringify(st)}`);
+    await gpage.waitForTimeout(500);
+    assert((await GS()).phase === 'ask', 'the question pause ended at once');
+    await gpage.screenshot({ path: `${outDir}/stage-ask.png` });
+    await ghear('سكر الشرح', 200);
+  });
+
+  await check('Stage: Claude\'s beats arrive in pieces, each beat plays as soon as it is complete, and the full call keeps it', async () => {
+    const script = { title: 'أجزاء النبات', subject: 'science', beats: [
+      { say: 'النبتة لها أجزاء، نشوفها وحدة وحدة.', add: [{ id: 'f', type: 'flow', slots: 4 }, { id: 'r', type: 'step', in: 'f', text: 'الجذر', icon: '🌱' }], point: 'r', gesture: 'present' },
+      { say: 'الساق ترفع الماء لفوق.', add: [{ id: 's', type: 'step', in: 'f', text: 'الساق', icon: '🌿' }, { id: 'a1', type: 'arrow', from: 'r', to: 's' }], point: 's' },
+      { say: 'الورقة تصنع الغذاء بضوء الشمس.', add: [{ id: 'l', type: 'step', in: 'f', text: 'الورقة', icon: '🍃' }, { id: 'a2', type: 'arrow', from: 's', to: 'l' }], point: 'l', ask: 'منو يعرف وش اسم هالعملية؟' },
+      { say: 'والزهرة تصير ثمرة.', add: [{ id: 'z', type: 'step', in: 'f', text: 'الزهرة', icon: '🌸' }], mark: [{ id: 'l', kind: 'glow' }], point: 'z', gesture: 'celebrate' },
+    ] };
+    const json = JSON.stringify(script);
+    const cut = json.indexOf('"say":"الساق');
+    await G((c) => window.__khalfoun.liveExplain.stageStream({ id: 'tu-ui', chunk: c }), json.slice(0, cut));
+    const one = await gUntil(() => { const s = window.__khalfoun.liveExplain.state(); return s?.kind === 'stage' ? s : null; }, 3000);
+    assert(one && one.beats === 1, `first beat not live: ${JSON.stringify(one)}`);
+    for (let k = cut; k < json.length; k += 37) await G((c) => window.__khalfoun.liveExplain.stageStream({ id: 'tu-ui', chunk: c }), json.slice(k, k + 37));
+    await G(() => window.__khalfoun.liveExplain.stageStream({ id: 'tu-ui', end: true }));
+    assert((await GS()).beats === 4, `streamed beats: ${JSON.stringify(await GS())}`);
+    const r = await G((s) => window.__khalfoun.liveExplain.command({ op: 'stage', script: s }), script);
+    assert(r?.ok && (await GS()).beats === 4, `the full call did not keep the streamed stage: ${JSON.stringify(r)}`);
+    await gstill('streamed', 3, 1);
+    await ghear('سكر الشرح', 200);
+  });
+  await gpage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

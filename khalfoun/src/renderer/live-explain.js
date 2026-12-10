@@ -10,6 +10,10 @@
 
 import { buildScene, layoutBalance, termText } from '../core/live-scenes.js';
 import { mathBox, drawCanvas, mathPrefs } from './math-render.js';
+// 3.17: the explanation stage for any lesson plays on this same card (kind 'stage')
+import { buildStageScene, createStageBuilder, createScriptStream, sceneOf, beatOfId, withTitle, SUBJECT_NAMES } from '../core/stage-script.js';
+import { lessonScript } from '../core/stage-lessons.js';
+import { StagePainter } from './stage.js';
 
 const FRAME_MS = 33;
 const ASK_MS = 7000;
@@ -138,7 +142,8 @@ export class LiveExplain {
   placeOf(place) {
     const W = innerWidth; const H = innerHeight;
     if (place && typeof place === 'object') return place;
-    const w = Math.min(980, W * 0.62); const h = Math.min(660, H * 0.8);
+    const big = this.scene?.kind === 'stage';
+    const w = big ? Math.min(1180, W * 0.7) : Math.min(980, W * 0.62); const h = big ? Math.min(740, H * 0.86) : Math.min(660, H * 0.8);
     if (place === 'right') return { x: W - w - W * 0.03, y: H * 0.07, w, h };
     if (place === 'center') return { x: (W - w) / 2, y: H * 0.06, w, h };
     return { x: Math.max(W * 0.03, (W - w) / 2 - W * 0.1), y: H * 0.06, w, h };
@@ -149,6 +154,7 @@ export class LiveExplain {
    * @returns {{ok: boolean, error?: string, beats?: number, title?: string}}
    */
   explain(p = {}) {
+    if (p.kind === 'stage') return this.stage(p.script || lessonScript(p.lesson), p);
     const data = p.kind === 'balance' ? { steps: p.steps, equation: p.equation } : (p.data || {});
     const scene = buildScene(p.kind, data, { digits: this.digits(), calm: this.calm() });
     if (!scene.ok) return scene;
@@ -166,11 +172,11 @@ export class LiveExplain {
     this.paused = false; this.autoplay = o.autoplay !== false;
     this.asked = new Set(); this.boxes.clear();
     const rect = this.placeOf(o.place);
-    const root = el('section', `live-card fx-ui kind-${scene.kind}`);
+    const root = el('section', `live-card fx-ui kind-${scene.kind}${scene.subject ? ` subject-${scene.subject}` : ''}`);
     root.setAttribute('aria-label', scene.title || 'شرح');
     Object.assign(root.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
     const head = el('div', 'live-head');
-    this.titleEl = el('b', 'live-title', scene.title || 'شرح');
+    this.titleEl = el('b', 'live-title', scene.kind === 'stage' ? SUBJECT_NAMES[scene.subject] || SUBJECT_NAMES.other : scene.title || 'شرح');
     this.countEl = el('span', 'live-count');
     this.speedEl = el('span', 'live-speed');
     head.append(this.titleEl, this.countEl, this.speedEl);
@@ -224,11 +230,115 @@ export class LiveExplain {
     if (this.onResize) window.removeEventListener('resize', this.onResize);
     this.root?.remove();
     this.root = null; this.canvas = null; this.ctx = null;
-    if (!quiet) { this.scene = null; this.spec = null; }
+    if (!quiet) {
+      if (this.streamBuilder && this.scene?.builder === this.streamBuilder) this.streamClosedBy = this.streamBuilder; // the teacher closed it: the rest of the stream stays closed
+      this.scene = null; this.spec = null; this.streamOpen = false;
+    }
     return was;
   }
 
   state() { return this.scene ? { kind: this.scene.kind, beat: this.i, beats: this.scene.beats.length, speed: this.speed, paused: this.paused, phase: this.phase } : null; }
+
+  // ------------------------------------------------------------------ 3.17: the stage
+
+  /** How long the class has to think before the answer (a stage beat can ask for longer). */
+  get askMs() { return this.beat?.askMs || ASK_MS; }
+
+  /**
+   * Plays a stage script (core/stage-script.js) — Claude's or a built-in lesson.
+   * @returns {{ok: boolean, error?: string, beats?: number, title?: string, dropped?: string[]}}
+   */
+  stage(script, o = {}) {
+    if (!script) return { ok: false, error: 'ما لقيت هالدرس.' };
+    const scene = buildStageScene(script, { calm: this.calm() });
+    if (!scene.ok) return scene;
+    this.streamOpen = false; this.streamId = null;
+    const r = this.show(scene, o);
+    return r.ok ? { ...r, dropped: scene.dropped.slice(0, 10) } : r;
+  }
+
+  /**
+   * Claude's stage tool input as it is written: {id, chunk} pieces, then {id, end: true}. The card
+   * opens with the first complete beat and each next beat joins the scene the moment it is complete.
+   * When the tool call itself arrives (stageFinal), beats the stream already played are kept.
+   */
+  stageStream(ev = {}) {
+    if (!ev.id) return false;
+    if (ev.id !== this.streamId) {
+      if (ev.end) return false;
+      this.streamId = ev.id; this.streamer = createScriptStream(); this.streamBuilder = createStageBuilder({ calm: this.calm() });
+      this.streamMeta = { title: '', subject: 'other' }; this.streamShown = false; this.streamOpen = true;
+    }
+    this.streamAt = this.now();
+    if (ev.chunk) {
+      const got = this.streamer.push(ev.chunk);
+      if (got.title) this.streamMeta.title = got.title;
+      if (got.subject) this.streamMeta.subject = got.subject;
+      for (const raw of got.beats) this.streamBuilder.add(withTitle(raw, this.streamMeta.title, this.streamBuilder));
+      this.streamCatchUp();
+    }
+    if (ev.end) { this.streamOpen = false; this.kick(true); }
+    return true;
+  }
+
+  /** Shows the streamed scene once it has a beat, and lets a card waiting at its end go on. */
+  streamCatchUp() {
+    const b = this.streamBuilder;
+    if (!b?.beats.length) return;
+    if (!this.streamShown) {
+      this.streamShown = true;
+      const scene = sceneOf(this.streamMeta, b);
+      this.show(scene, { place: this.streamPlace });
+      this.streamOpen = true; // (show() closed the old card)
+      return;
+    }
+    if (this.scene?.builder !== b) return; // the teacher closed it, or another explanation took the card
+    this.updateUi();
+    if (this.phase === 'wait' && this.i < this.last && !this.paused) this.go(this.i + 1);
+    else this.kick(true);
+  }
+
+  /**
+   * The finished tool call: the same script whole. If the stream already shows it, only beats it
+   * missed are added; otherwise it is played from the start.
+   */
+  stageFinal(script, o = {}) {
+    // the stream that just came is this same call (the tool runs the moment its input is complete)
+    const b = this.streamBuilder && this.now() - (this.streamAt || 0) < 10000 ? this.streamBuilder : null;
+    this.streamBuilder = null;
+    if (b && this.streamClosedBy === b) { this.streamId = null; this.streamOpen = false; return { ok: false, error: 'closed' }; }
+    if (this.open && b && this.scene?.builder === b) {
+      const all = Array.isArray(script?.beats) ? script.beats : [];
+      for (const raw of all.slice(this.streamer?.given || 0)) b.add(raw);
+      this.streamOpen = false; this.streamId = null;
+      if (script?.title) this.scene.title = String(script.title).slice(0, 60);
+      if (script?.subject && SUBJECT_NAMES[script.subject] && this.scene.subject !== script.subject) {
+        this.root.classList.remove(`subject-${this.scene.subject}`); this.scene.subject = script.subject;
+        this.root.classList.add(`subject-${script.subject}`); this.titleEl.textContent = SUBJECT_NAMES[script.subject];
+      }
+      this.updateUi();
+      if (this.phase === 'wait' && this.i < this.last && !this.paused) this.go(this.i + 1);
+      this.kick(true);
+      return { ok: true, beats: b.beats.length, title: this.scene.title, streamed: true, dropped: b.dropped.slice(0, 10) };
+    }
+    return this.stage(script, o);
+  }
+
+  /** Adds beats to the stage already open (Claude continuing the same explanation). */
+  stageAdd(beats = []) {
+    if (!this.open || this.scene?.kind !== 'stage') return { ok: false, error: 'no_stage' };
+    const b = this.scene.builder;
+    const before = b.beats.length;
+    for (const raw of beats) b.add(raw);
+    this.updateUi();
+    if (this.phase === 'wait' && this.i < this.last && !this.paused) this.go(this.i + 1);
+    return { ok: b.beats.length > before, beats: b.beats.length, added: b.beats.length - before };
+  }
+
+  drawStage(ctx, u) {
+    if (!this.stagePainter) this.stagePainter = new StagePainter(this);
+    this.stagePainter.draw(ctx, u);
+  }
 
   // ------------------------------------------------------------------ playing
 
@@ -305,6 +415,8 @@ export class LiveExplain {
   command(p = {}) {
     const op = p.op || 'show';
     if (op === 'show') return this.explain(p);
+    if (op === 'stage') return this.stageFinal(p.script, p);
+    if (op === 'stage_add') return this.stageAdd(p.beats);
     if (!this.open) return { ok: false, error: 'no_scene' };
     const r = this.control(op);
     return { ok: r !== false, ...this.state() };
@@ -315,6 +427,14 @@ export class LiveExplain {
     if (!this.scene || !this.canvas) return;
     const b = this.canvas.getBoundingClientRect();
     const x = e.clientX - b.left; const y = e.clientY - b.top;
+    if (this.scene.kind === 'stage') {
+      // the smallest thing under the finger (an item before its container): its beat plays again
+      const under = (this.hits || []).filter((h) => h.stageId && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h).sort((a, c) => a.w * a.h - c.w * c.h);
+      const j = under.length ? beatOfId(this.scene, under[0].stageId) : -1;
+      if (j >= 0) { this.paused = false; this.go(j, { ask: false }); this.autoplayAfterClick = true; return; }
+      this.replay();
+      return;
+    }
     const hit = (this.hits || []).find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
     if (hit?.tile) {
       const beats = this.scene.beats;
@@ -362,13 +482,13 @@ export class LiveExplain {
     this.t = now / 1000;
     const b = this.beat;
     if (!this.paused) {
-      if (this.phase === 'ask') { this.askClock += dt; if (this.askClock >= ASK_MS) this.startPlay(); } else if (this.phase === 'play') {
+      if (this.phase === 'ask') { this.askClock += dt; if (this.askClock >= this.askMs) this.startPlay(); } else if (this.phase === 'play') {
         this.clock += dt * this.speed;
         const u = this.clock / b.ms;
         if (b.react && !this.reacted && u >= b.react.at) { this.reacted = true; this.d.play?.(b.react.anim); }
         if (u >= 1) { this.phase = 'hold'; }
       } else if (this.phase === 'hold') {
-        if (now - this.phaseAt >= this.readMs(b.say) + b.ms / this.speed && !this.d.talking?.()) {
+        if (now - this.phaseAt >= this.readMs(b.say) + (b.ms + (b.holdMs || 0)) / this.speed && !this.d.talking?.()) {
           if ((this.autoplay || this.autoplayAfterClick) && this.i < this.last) { this.autoplayAfterClick = false; this.go(this.i + 1); return; }
           this.phase = 'wait';
         }
@@ -376,12 +496,13 @@ export class LiveExplain {
     }
     const u = this.phase === 'ask' ? 0 : this.phase === 'play' ? clamp01(this.clock / b.ms) : 1;
     this.draw(u);
-    if (this.needPoint && this.focus && (!b.anim || /point/.test(b.anim))) {
+    if (this.needPoint && this.focus && (this.scene.kind === 'stage' || !b.anim || /point/.test(b.anim))) {
       this.needPoint = false;
       const r = this.canvas.getBoundingClientRect();
-      this.d.pointAt?.(r.left + this.focus.x, r.top + this.focus.y);
+      this.d.pointAt?.(r.left + this.focus.x, r.top + this.focus.y, { gesture: b.anim });
     }
-    const moving = !this.paused && this.phase !== 'wait';
+    // (the stage keeps a few frames going while Claude is still writing the next beats: the «…» moves)
+    const moving = !this.paused && (this.phase !== 'wait' || (this.streamOpen && this.i === this.last));
     if (moving || this.phase === 'hold') this.raf = requestAnimationFrame(() => this.frame());
   }
 
@@ -392,9 +513,9 @@ export class LiveExplain {
     ctx.clearRect(0, 0, cw, ch);
     this.hits = []; this.focus = null;
     this.k = Math.min(cw / 900, ch / 470);
-    const painter = { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory' }[this.scene.kind];
+    const painter = { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage' }[this.scene.kind];
     try { this[painter](ctx, u); } catch (err) { this.d.note?.(`live draw failed: ${err?.message || err}`); }
-    if (this.phase === 'ask' && this.scene.kind !== 'balance') this.askBadge(ctx, cw / 2, 64 * this.k);
+    if (this.phase === 'ask' && this.scene.kind !== 'balance' && this.scene.kind !== 'stage') this.askBadge(ctx, cw / 2, 64 * this.k);
   }
 
   // ------------------------------------------------------------------ drawing helpers
@@ -430,7 +551,7 @@ export class LiveExplain {
   /** «؟» with a countdown ring: the class has a few seconds to guess. */
   askBadge(ctx, x, y) {
     const k = this.k; const r = 30 * k;
-    const left = 1 - this.askClock / ASK_MS;
+    const left = 1 - this.askClock / this.askMs;
     const pulse = 1 + Math.sin(this.t * 5) * 0.06;
     ctx.save();
     ctx.translate(x, y); ctx.scale(pulse, pulse);

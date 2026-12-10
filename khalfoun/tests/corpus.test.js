@@ -332,3 +332,16 @@ test('live explanations: the teacher\'s sentences open the right scene, and the 
   for (const s of ['حل ٢س + ٣ = ١١', 'افتح الحاسبة', 'اشرح الدرس', 'وقف المؤقت', 'ارسم مكعب طوله ٣']) assert.equal(parseLiveRequest(s), null, s);
   assert.equal(liveControl(normalize('وقف المؤقت')), null);
 });
+
+// ---- 3.17 the explanation stage: the teacher's sentences open the built-in lessons
+import { parseStageRequest } from '../src/core/stage-intents.js';
+const STAGE_CORPUS = [
+  ['اشرح دورة الماء', 'water_cycle'], ['يا خلفون وضح لهم الدورة المائية', 'water_cycle'],
+  ['أعرب ذهب الطالب إلى المدرسة', 'irab_dhahaba'], ['اعرب ذهب الطالب الى المدرسه', 'irab_dhahaba'],
+  ['اشرح طبقات الأرض', 'earth_layers'], ['اشرح محافظات عمان', 'oman_map'],
+  ['اشرح تاريخ عمان', 'oman_history'], ['علمهم الفواكه بالانجليزي', 'english_fruits'],
+];
+test('3.17 stage: the teacher\'s sentences open the right lesson; ordinary ones do not', () => {
+  for (const [s, key] of STAGE_CORPUS) assert.equal(parseStageRequest(s)?.lesson, key, s);
+  for (const s of ['وين دورة المياه', 'افتح الحاسبة', 'حل ٢س + ٣ = ١١', 'كمل']) assert.equal(parseStageRequest(s), null, s);
+});

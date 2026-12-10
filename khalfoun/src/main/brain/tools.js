@@ -8,6 +8,8 @@
 
 import { SOLID_KINDS, buildSolid, formula } from '../../core/solid3d.js';
 import { SCENE_KINDS, SCENE_NAMES, buildScene } from '../../core/live-scenes.js';
+import { buildStageScene, SUBJECTS, GESTURES, SLOTS, COLORS as STAGE_COLORS, MARKS as STAGE_MARKS, ROLES } from '../../core/stage-script.js';
+import { OMAN_PLACES } from '../../core/stage-maps.js';
 import { z } from 'zod';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -534,6 +536,41 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
         const r = await ctx.ui('live', { op: 'show', kind: p.kind, equation: p.equation, steps, data: p.data, lines: p.lines, ask: p.ask, place: p.place });
         if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أعرض الشرح.');
         return text(`بديت «${check.title}»: ${check.beats.length} خطوات. الكلام: ${check.beats.map((b, i) => `${i + 1}) ${b.say}`).join(' ')}`.slice(0, 1500));
+      },
+    },
+    {
+      name: 'stage',
+      description: `The explanation stage: explain ANY lesson in any subject (Arabic grammar, science, geography, history, Islamic studies' concepts, English…) as a live animated board beside the lesson, beat by beat, while Khalfoun says each beat's sentence and points at what it brings. Use it for «اشرح / وضّح / فهّمهم / أعرب …» whenever a picture helps (maths with numbers: live_explain or math). The beats play while you are still writing them: write the first beat first and keep each beat small.
+script: {title, subject: ${SUBJECTS.join('|')}, beats: [beat…]} (3–12 beats, max 30).
+beat: {say: ONE short spoken sentence in Omani Arabic (the words are said and shown as the caption, so the board shows only key words — never paste the sentence on the board), add: [things], mark: [{id, style: ${STAGE_MARKS.join('|')}}], point: id (default: the first thing added), gesture: ${GESTURES.join('|')}, emotion: happy|excited|proud|curious|surprised|calm|thinking, ask: "a question to the class" (before the beat's picture; the class gets ~7 s, or {q, wait: seconds}), hold: extra seconds, remove: [ids], clear: true}.
+things (give each an id you can point at; positions are slots, never pixels — the stage lays itself out): title {text} | label {text, size: s|m|l} | card {text, sub, icon} | icon {icon, text} | math {text} | note {text} (a sticky note) | arrow {from: id, to: id, text}.
+containers (then items with in: containerId, added over several beats): list → item {text, icon} | flow (steps in a row) → step {text, sub, icon} | cycle (round, e.g. دورة الماء) → step | timeline → event {when, text, icon} | tree (hierarchy, إعراب tree, classification) → node {text, sub, parent: nodeId} | table {cols: [..]} → row {cells: [..]} | compare {a, b} → point {side: a|b, text} | bars {unit} → bar {text, value} | numberline {min, max, step} → dot {at, text} | map {region: oman|world} → pin {place, text, icon} (Oman places: ${Object.keys(OMAN_PLACES).join('، ')}; world: capitals, Makkah, Zanzibar, continents, seas… or lat/lon) | layers {style: rings|bands} (layers of the Earth, atmosphere) → layer {text, sub} | sentence → word {text, role: ${Object.keys(ROLES).join('|')}, tag: «فاعل مرفوع وعلامة رفعه الضمة»} (give the same word id again with role and tag to colour it; roles have fixed colours).
+any thing: at: ${SLOTS.join('|')}, near: id, color: ${STAGE_COLORS.join('|')}, slots: how many items a container will get (so it does not re-arrange). icon: one emoji.
+Rules: few words on the board (2–6 per thing), one idea per beat, speech and picture together, a question to the class every 3–4 beats, end with a short recap beat. Never put Quran or hadith text on the stage (name the sura and aya only). op: show (default) | add (more beats to the open stage) | next | back | replay | restart | faster | slower | pause | close. The teacher drives it by voice («كمل، رجع، عيد، أسرع، أبطأ، وقف، سكر الشرح»). After show, add at most one very short sentence (the beats are already spoken).`,
+      schema: {
+        op: z.enum(['show', 'add', 'next', 'back', 'replay', 'restart', 'faster', 'slower', 'pause', 'close']).optional(),
+        title: z.string().max(80).optional(),
+        subject: z.enum(SUBJECTS).optional(),
+        beats: z.array(z.object({}).passthrough()).max(30).optional(),
+      },
+      handler: async (p) => {
+        const op = p.op || 'show';
+        if (op === 'add') {
+          const r = await ctx.ui('live', { op: 'stage_add', beats: p.beats || [] });
+          return r?.ok ? text(`أضفت ${r.added} خطوات (الكل ${r.beats}).`) : fail(r?.error === 'no_stage' ? 'ما فيه مسرح مفتوح: استعمل show.' : 'ما انضافت ولا خطوة صالحة.');
+        }
+        if (op !== 'show') {
+          const r = await ctx.ui('live', { op });
+          return r?.ok ? text(op === 'close' ? 'سكرت المسرح.' : `سويتها (الخطوة ${(r.beat ?? 0) + 1} من ${r.beats ?? '?'}).`) : fail('ما فيه شرح مفتوح.');
+        }
+        const script = { title: p.title, subject: p.subject, beats: p.beats || [] };
+        // checked here first, so a wrong script comes back to Claude as words, not as a broken card
+        const check = buildStageScene(script);
+        if (!check.ok) return fail(`${check.error} ${check.dropped?.slice(0, 5).join('، ') || ''}`.trim());
+        const r = await ctx.ui('live', { op: 'stage', script });
+        if (!r?.ok) return fail(r?.error === 'closed' ? 'المعلم سكّر المسرح.' : `ما قدرت أعرض المسرح${r?.error ? `: ${r.error}` : ''}.`);
+        const dropped = check.dropped.length ? ` ما انعرض: ${check.dropped.slice(0, 6).join('، ')}.` : '';
+        return text(`المسرح شغّال: «${check.title}»، ${check.beats.length} خطوات، وكل خطوة تنقال مع رسمتها.${dropped} لا تعيد الكلام.`);
       },
     },
     {

@@ -36,6 +36,8 @@ import { coord as planeCoord, num as planeNum } from '../core/transform2d.js';
 import { parseSolid } from '../core/solid-intents.js';
 import { LiveExplain } from './live-explain.js';
 import { parseLiveRequest, liveControl } from '../core/live-intents.js';
+import { parseStageRequest } from '../core/stage-intents.js';
+import { LESSONS } from '../core/stage-lessons.js';
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
 import { QuizBoard } from './quiz-board.js';
@@ -651,6 +653,13 @@ async function startLiveExplain(lr, said) {
   if (!out.ok) { showBubble(out.error || 'ما قدرت أشرحها كذا.', 'sorry', true); return; }
   remember('topic', `شرح حي: ${out.title || lr.kind}`);
 }
+/** 3.17: a built-in stage lesson (core/stage-lessons.js) on the live card. */
+function startStage(key, said) {
+  bridge.note?.(`heard «${said}» → stage lesson ${key}`);
+  const out = liveExplain.explain({ kind: 'stage', lesson: key });
+  if (!out.ok) { showBubble(out.error || 'ما قدرت أعرض الدرس.', 'sorry', true); return; }
+  remember('topic', `شرح على المسرح: ${LESSONS[key]?.title || key}`);
+}
 /** A maths command solved here: the verified steps go on the screen, the teacher moves through them. */
 async function localMath(mc, said, opts = {}) {
   bridge.note?.(`heard «${said}» → maths engine (${mc.task}: ${mc.expr})`);
@@ -746,12 +755,27 @@ const solidView = new SolidView({ parent: document.body, digits: () => mathDigit
 const planeView = new PlaneView({ parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false });
 // the same drawing on the book's own plane (the PDF on the screen): not a card, the board never moves it
 const bookPlane = new PlaneView({ parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false });
+/**
+ * Khalfoun turns to the thing on the card he is talking about (x, y: screen pixels) and points
+ * there. A body that can aim its arm (character.pointAt, open palm) does; otherwise he looks at it and,
+ * unless the beat has its own gesture, plays the pointing move towards it.
+ */
+function stagePoint(x, y, o = {}) {
+  const r = els.stage?.getBoundingClientRect();
+  if (!r) return;
+  const hx = r.left + r.width / 2; const hy = r.top + r.height * 0.3;
+  try { character.lookAt?.(((x - hx) / 350) * (motion?.facing || 1), (y - hy) / 300, 2.2); } catch { /* no eyes */ }
+  if (typeof character.pointAt === 'function') { try { character.pointAt(x, y, { palm: true }); return; } catch { /* falls back */ } }
+  const own = o.gesture && !/^point|^present$|^teacher_point$/.test(o.gesture);
+  if (own) return; // the beat's own gesture (a celebration, a shrug…) is already playing
+  try { animator.play(y < r.top - 80 ? 'point_up' : x < hx ? 'point_left' : 'point_right'); } catch { /* no move */ }
+}
 // 3.16: live explanations (core/live-scenes.js + renderer/live-explain.js); Khalfoun talks, points and reacts with each beat
 const liveExplain = new LiveExplain({
   parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   say: (text, mood) => { showBubble(text, mood || 'happy', true); if (voiceOut.enabled) voiceOut.speak(text); },
   play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
-  pointAt: (x) => { const r = els.stage?.getBoundingClientRect(); if (r) { try { animator.play(x < r.left + r.width / 2 ? 'point_left' : 'point_right'); } catch { /* no move */ } } },
+  pointAt: (x, y, o = {}) => stagePoint(x, y, o),
   sound: (n) => sounds.now?.(n),
   talking: () => Boolean(voiceOut.enabled && voiceOut.speaking),
   note: (t) => bridge.note?.(t),
@@ -1310,6 +1334,10 @@ function hear(text, opts = {}) {
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); liveExplain.control(lc); return; } }
   const lr = !opts.viaAgent ? parseLiveRequest(t) : null;
   if (lr) { startLiveExplain(lr, t); return; }
+  // 3.17 the explanation stage: built-in lessons («اشرح دورة الماء»، «أعرب ذهب الطالب إلى المدرسة»); any other lesson goes to Claude's stage
+  const sr = !opts.viaAgent ? parseStageRequest(t) : null;
+  if (sr?.lesson) { startStage(sr.lesson, t); return; }
+  if (sr?.irab && !mind?.on) { bridge.note?.(`heard «${t}» → irab (needs Claude)`); showBubble('هذي الجملة أعربها لك على المسرح لما يكون مخ Claude شغّال 🌳 وبدونه أعرف: «أعرب ذهب الطالب إلى المدرسة» و«أعرب كتب الطالب الدرس».', 'calm', true); return; }
   // the live camera pick: «اختار طالب بالكاميرا المباشرة» / «بث مباشر» — and while it is on: «اختار طالب» / «غيره» / «سكر البث»
   if (/^(يا خلفون )?((اختار|اختر) (طالب|واحد) (بالكاميرا المباشره|بالبث|بالبث المباشر|من البث|بالكاميرا مباشر)|(افتح |شغل )?(البث المباشر|الكاميرا المباشره|بث مباشر|كاميرا مباشره))$/.test(nt)) { startLive(); return; }
   if (livePick.open) {

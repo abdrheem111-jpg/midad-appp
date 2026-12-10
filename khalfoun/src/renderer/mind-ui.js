@@ -218,6 +218,9 @@ export class MindClient {
       this.d.onTool?.(e.name, e.input);
       if (['click', 'type_text', 'press_keys', 'drag', 'scroll'].includes(e.name)) this.d.animator.play('point');
       if (e.name === 'look_screen' || e.name === 'find_text') this.d.animator.play('look_around');
+    } else if (e.type === 'tool_stream') {
+      // 3.17: the stage tool's input as Claude writes it: each beat plays the moment it is complete
+      if (e.name === 'stage') this.d.liveExplain?.stageStream(e);
     } else if (e.type === 'login' || e.type === 'install') {
       this.d.onSetup?.(e);
     }
