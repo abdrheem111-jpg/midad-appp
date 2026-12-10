@@ -2095,7 +2095,14 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
       await still(`${kind}-done`, ops.length - 1, 0.9);
       // played for real at top speed, it reaches the end on its own (the asks wait, then go on)
       await L(() => { const le = window.__khalfoun.liveExplain; le.speed = 2.5; le.paused = false; le.asked = new Set(le.scene.beats.map((_, i) => i)); le.go(0, { ask: false }); });
-      await lpage.waitForFunction(() => { const le = window.__khalfoun.liveExplain; return le.i === le.last && le.phase !== 'play'; }, null, { timeout: 40000 });
+      // (the page's CSP refuses waitForFunction's string eval on CI's Playwright, so poll with evaluate)
+      const end = Date.now() + 40000;
+      let done = false;
+      while (!done && Date.now() < end) {
+        done = await L(() => { const le = window.__khalfoun.liveExplain; return le.i === le.last && le.phase !== 'play'; });
+        if (!done) await lpage.waitForTimeout(100);
+      }
+      assert(done, `${kind}: never reached the end on its own`);
       await lpage.waitForTimeout(400);
     });
   }
