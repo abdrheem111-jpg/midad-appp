@@ -4,11 +4,12 @@
 
 import { readFile, writeFile, readdir, stat, unlink, utimes, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { waitingPhrases } from '../../core/waiting-phrases.js';
 
 const KEY_RE = /^[a-f0-9]{16,64}$/;
 
 /** Short things he says often, made ahead of time (the same text the page sends, see voice-text.js). */
-export const COMMON_PHRASES = ['لحظة', 'ثواني بس', 'خلني أشوف', 'أبشر', 'حاضر', 'تم', 'وقفت.', 'من عيوني', 'أحسنت!', 'ممتاز!'];
+export const COMMON_PHRASES = ['لحظة', 'ثواني بس', 'خلني أشوف', 'أبشر', 'حاضر', 'تم', 'وقفت.', 'من عيوني', 'أحسنت!', 'ممتاز!', ...waitingPhrases()];
 
 export class VoiceCache {
   /** @param {string} dir @param {{maxFiles?: number, maxBytes?: number}} [opts] */
