@@ -1956,6 +1956,18 @@ async function runSmokeTest(stores) {
       step('Khalfoun\'s own ear loads in the app and scores sound like the training code', typeof best === 'number' && Math.abs(best - expected) < 2e-3, { best, expected, error: await js('window.__khalfoun.earError') });
       await rm(earDir, { recursive: true, force: true });
     }
+    // Khalfoun 3.15: the Silero voice detector loads from assets/vad inside the real app (CSP,
+    // app:// protocol, WebAssembly) and calls silence silence.
+    {
+      await js('window.__khalfoun.loadVad()');
+      const vad = await js(`(async () => {
+        const t = window.__khalfoun.turn; const m = window.__khalfoun.wake.neural?.model;
+        if (!t?.ready || !m) return { ready: Boolean(t?.ready) };
+        let p = 1; for (let i = 0; i < 6; i += 1) p = await m.prob(new Float32Array(512));
+        return { ready: true, p };
+      })()`);
+      step('the Silero voice detector (3.15) loads in the app and hears silence as silence', vad?.ready && vad.p < 0.2, vad);
+    }
     // A playful effect through Claude's own tool: a real picture of a piece of the screen, sent
     // to the page and animated there.
     {
