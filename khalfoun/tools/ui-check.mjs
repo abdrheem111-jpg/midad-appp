@@ -1074,7 +1074,7 @@ await check('3.13: Claude\'s streamed reply: the first sentence is said and show
   await opage.waitForTimeout(450);
   const early = await obubble();
   assert(/^هلا يا أستاذ\.?$/.test(early.trim()), `first sentence not shown at once: «${early}»`);
-  assert((await opage.evaluate(() => window.__said.join('|'))) === 'هلا يا أستاذ.', 'first sentence not said at once');
+  assert((await opage.evaluate(() => window.__said.join('|'))) === 'هلا يا أستاذ.', 'first sentence not said at once: ' + (await opage.evaluate(() => JSON.stringify(window.__said))));
   await opage.waitForTimeout(1300);
   const full = await obubble();
   assert(/هلا يا أستاذ\. اليوم بنحل المسألة مع بعض/.test(full), full);
@@ -1716,6 +1716,44 @@ await check('K3: maths solved on the PC (steps on screen), quiz board, memory sc
   await K(() => window.__khalfoun.setStatus('thinking'));
   assert(await K(() => document.querySelector('.status-dot')?.dataset.s) === 'thinking', 'status dot');
   await K(() => window.__khalfoun.setStatus('idle'));
+});
+
+await check('3.14: the long memory: «تذكر إن …», a changed fact keeps its history, «وش قلت لك عن العاشر الأسبوع الماضي؟», the panel (search, pin, delete)', async () => {
+  const K = (f, a) => opage.evaluate(f, a);
+  await K(() => { localStorage.removeItem('khalfoun.long-memory'); });
+  await K(() => window.__khalfoun.hear('تذكر ان عدد طلاب عاشر ٢: ٢٥'));
+  for (let i = 0, end = Date.now() + 8000; Date.now() < end && !/حفظتها/.test(await opage.locator('#bubble').textContent()); i += 1) await opage.waitForTimeout(100); // (no waitForFunction: the page's CSP)
+  assert(/حفظتها/.test(await opage.locator('#bubble').textContent()), 'not kept');
+  await K(() => window.__khalfoun.hear('تذكر ان عدد طلاب عاشر ٢: ٢٧'));
+  for (let i = 0, end = Date.now() + 8000; Date.now() < end && !/حدّثتها/.test(await opage.locator('#bubble').textContent()); i += 1) await opage.waitForTimeout(100); // (no waitForFunction: the page's CSP)
+  assert(/حدّثتها/.test(await opage.locator('#bubble').textContent()), 'not updated');
+  // a lesson of last week, as the main process would have saved it at the end of the period
+  await K(() => { const d = new Date(); d.setDate(d.getDate() - d.getDay() - 4); d.setHours(8, 0, 0, 0); return window.__khalfoun.bridge.memory.addEpisode({ kind: 'lesson', period: 'عاشر ٢ ٨:٠٠ الصبح', start: d.getTime(), end: d.getTime() + 2700000, topics: ['الكسور العشرية'], students: ['مريم'], snippets: ['الواجب صفحة ٣٤'], summary: 'شرحنا الكسور العشرية، والواجب صفحة ٣٤' }); });
+  await K(() => window.__khalfoun.hear('وش قلت لك عن الصف العاشر الاسبوع الماضي'));
+  // the bubble writes itself letter by letter: wait for the whole answer
+  for (let i = 0, end = Date.now() + 15000; Date.now() < end && !/الكسور العشرية/.test(await opage.locator('#bubble').textContent()); i += 1) await opage.waitForTimeout(100); // (no waitForFunction: the page's CSP)
+  const said = await opage.locator('#bubble').textContent();
+  assert(/الأسبوع الماضي/.test(said) && /الكسور العشرية/.test(said), said.slice(0, 200));
+  await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
+  await opage.waitForTimeout(300);
+  await opage.click('#k3-memory');
+  await opage.waitForTimeout(300);
+  await opage.locator('.memory-panel .mp-head button', { hasText: 'اللي يتذكره' }).click();
+  await opage.waitForTimeout(400);
+  const txt = await opage.locator('.memory-panel').textContent();
+  assert(/٢٧/.test(txt) && /قديمة/.test(txt) && /الكسور العشرية/.test(txt), txt.slice(0, 300));
+  await opage.screenshot({ path: `${outDir}/314-memory.png` });
+  await opage.fill('.mp-search', 'الواجب');
+  await opage.press('.mp-search', 'Enter');
+  await opage.waitForTimeout(300);
+  assert(/نتائج «الواجب»/.test(await opage.locator('.memory-panel').textContent()), 'search');
+  await opage.locator('.memory-panel .mp-row').first().locator('button', { hasText: '📌' }).click();
+  await opage.waitForTimeout(300);
+  assert(await K(() => JSON.parse(localStorage.getItem('khalfoun.long-memory')).episodes[0].pinned) === true, 'pin');
+  await opage.locator('.memory-panel .mp-row').first().locator('button.del').click();
+  await opage.waitForTimeout(300);
+  assert(await K(() => JSON.parse(localStorage.getItem('khalfoun.long-memory')).episodes.length) === 0, 'delete');
+  await opage.keyboard.press('Escape');
 });
 
 await check('K3.4: Arabic maths typeset like the Omani book: stacked fractions, «=» in one column, the change coloured, right to left (or left to right), quiz and question board', async () => {

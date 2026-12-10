@@ -101,6 +101,19 @@ contextBridge.exposeInMainWorld('khalfoun', {
     model: (m) => ipcRenderer.send('mind:model', String(m)),
     reply: (id, result) => ipcRenderer.send('mind:ui-reply', { id: Number(id), result }),
   },
+  // 3.14: the long memory (main/memory-ipc.js)
+  memory: {
+    list: () => ipcRenderer.invoke('memory:list'),
+    search: (q) => ipcRenderer.invoke('memory:search', q && typeof q === 'object' ? { query: String(q.query || '').slice(0, 200), from: Number(q.from) || undefined, to: Number(q.to) || undefined, limit: Number(q.limit) || undefined, history: q.history === true } : {}),
+    remember: (text) => ipcRenderer.invoke('memory:remember', String(text || '').slice(0, 300)),
+    forget: (text) => ipcRenderer.invoke('memory:forget', String(text || '').slice(0, 200)),
+    edit: (id, text) => ipcRenderer.invoke('memory:edit', String(id), String(text || '').slice(0, 600)),
+    pin: (id, on) => ipcRenderer.invoke('memory:pin', String(id), Boolean(on)),
+    remove: (id) => ipcRenderer.invoke('memory:delete', String(id)),
+    encrypt: (on) => ipcRenderer.invoke('memory:encrypt', Boolean(on)),
+    downloadModel: () => ipcRenderer.invoke('memory:model'),
+    said: (text, period) => ipcRenderer.send('memory:said', String(text || '').slice(0, 200), String(period || '').slice(0, 60)),
+  },
   transcribe: (wav, purpose) => ipcRenderer.invoke('voice:transcribe', wav, purpose === 'wake' ? 'wake' : 'command'),
   setup: {
     status: () => ipcRenderer.invoke('setup:status'),

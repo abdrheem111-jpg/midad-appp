@@ -73,6 +73,7 @@ import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
 import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js';
 import { VoiceLab } from './voice-lab.js';
 import { MyVoicePanel } from './my-voice-ui.js';
+import { memoryVoice } from './memory-voice.js';
 
 const CHAR_W = 170;
 const CHAR_H = 209;
@@ -1264,6 +1265,7 @@ function hear(text, opts = {}) {
     const m = momentFromWords(t) || lessonWatch.command();
     if (m) setTimeout(() => offerSuggestion(m), m === 'lesson_start' ? 20000 : 4000);
     rememberCommand(t);
+    bridge.memory?.said?.(t, periodNow()); // 3.14: his own words go into the lesson's episode
   }
   // his pronunciation, taught by the teacher: «انطق الطابعة كذا: الطّابِعَة» / «كيف تنطق المعادلة؟»
   const pc = pronounceCommand(t);
@@ -1287,6 +1289,8 @@ function hear(text, opts = {}) {
     if (w && voiceOut.enabled) voiceOut.speak(w);
     return;
   }
+  // 3.14: «تذكر إن …» / «انسَ إن …» / «وش قلت لك عن العاشر الأسبوع الماضي؟» (core/recall.js)
+  if (memoryVoice(t, { memory: bridge.memory, claudeOn: claudeOnly, show: (x, mood) => showBubble(x, mood, true), speak: (x) => { if (voiceOut.enabled) voiceOut.speak(x); } })) return;
   // the library by voice: «حط إشارة ممتاز»، «هدوء»، «انتبهوا»، «خلص الوقت»، «عد للثلاثه»، «طبله»، «سو حركة الصقر»
   {
     const sg = /^(?:يا خلفون )?(?:حط|اعرض|طلع|سو|ابي) (?:لي )?(?:اشاره|ختم|علامه|لوحه) (.{2,30})$/.exec(nt);

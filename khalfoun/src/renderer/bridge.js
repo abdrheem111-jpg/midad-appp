@@ -5,6 +5,7 @@
 
 const MEM_KEY = 'khalfoun.memory';
 const SET_KEY = 'khalfoun.settings';
+const LONG_KEY = 'khalfoun.long-memory';
 
 function readJSON(key) {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
@@ -260,6 +261,26 @@ function createPreviewBridge() {
       async set(patch) { return { ok: true, status: { claude: fakeAgent || Boolean(patch?.claudeKey), azure: Boolean(patch?.azureKey), azureRegion: patch?.azureRegion || '', use: { hear: true, brain: true, voice: true }, encryption: true } }; },
       async test() { return {}; },
     },
+    // 3.14: the long memory in the preview, with the real store (keyword search; no model here)
+    memory: (() => {
+      let store = null;
+      const ready = import('../core/memory-store.js').then(({ MemoryStore }) => { store = new MemoryStore(readJSON(LONG_KEY) || {}); return store; });
+      const save = () => writeJSON(LONG_KEY, store.toJSON());
+      const strip = (r) => { if (!r) return r; const { vec, vecModel, ...x } = r; return x; };
+      return {
+        async list() { await ready; return { facts: store.facts.map(strip), episodes: [...store.episodes].reverse().map(strip), status: { facts: store.current().length, episodes: store.episodes.length, model: null, encrypt: false, encryptAvailable: false, migrated: true }, model: { ready: false, busy: false, mb: 135, license: 'MIT' } }; },
+        async search(q) { await ready; return store.search(q?.query || '', q || {}).map((h) => ({ ...h, item: strip(h.item) })); },
+        async remember(text) { await ready; const r = store.remember({ text, source: 'teacher' }); save(); return { op: r.op, fact: strip(r.fact), closed: strip(r.closed) }; },
+        async forget(text) { await ready; const n = store.forget(text).length; save(); return n; },
+        async edit(id, text) { await ready; const ok = store.edit(id, text); save(); return ok; },
+        async pin(id, on) { await ready; const ok = store.pin(id, on); save(); return ok; },
+        async remove(id) { await ready; const ok = store.remove(id); save(); return ok; },
+        async encrypt() { return false; },
+        async downloadModel() { return { ok: false, error: 'preview' }; },
+        said(text) { window.__memorySaid = [...(window.__memorySaid || []), text]; }, // not __said: the 3.13 check uses that name
+        async addEpisode(e) { await ready; const ep = store.addEpisode(e); save(); return ep; }, // for the UI check
+      };
+    })(),
     // The Claude mind in the preview: a scripted Claude (window.__fakeMind(text) → steps) so the
     // page side (speaking, feelings, ink, questions, classroom) is checked in a browser.
     mind: {

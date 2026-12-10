@@ -109,3 +109,16 @@ export function currentClass(schedule, now, len = 45) {
   const c = classesOn(schedule, d).filter((x) => x.hour * 60 + x.minute <= nowMin && nowMin < x.hour * 60 + x.minute + len).pop();
   return c ? `${c.subject} ${classTime(c)}` : '';
 }
+
+/**
+ * Periods that ended in the last `within` minutes and were not handled yet (the lesson summary
+ * at the end of each class). `done` maps keys already handled → true; a key is per day.
+ * @returns {{entry: object, key: string, start: number, end: number, period: string}[]}
+ */
+export function endedClasses(schedule, now, { len = 45, within = 30, done = {} } = {}) {
+  const d = new Date(now);
+  return classesOn(schedule, d).map((c) => {
+    const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), c.hour, c.minute).getTime();
+    return { entry: c, key: `${d.toDateString()}|${c.id ?? `${c.subject}@${c.hour}:${c.minute}`}`, start, end: start + len * 60000, period: `${c.subject} ${classTime(c)}` };
+  }).filter((x) => x.end <= now && now - x.end <= within * 60000 && !done[x.key]);
+}

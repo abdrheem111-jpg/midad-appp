@@ -17,7 +17,7 @@ export class MemoryPanel {
     this.close();
     this.root = el('section', 'memory-panel fx-ui');
     const head = el('div', 'mp-head');
-    const tabs = [['memory', '🧠 الذاكرة'], ['log', '📜 السجل']];
+    const tabs = [['memory', '🧠 الذاكرة'], ...(this.d.bridge.memory ? [['long', '🗂 اللي يتذكره']] : []), ['log', '📜 السجل']];
     for (const [id, label] of tabs) {
       const b = el('button', id === tab ? 'on' : '', label); b.type = 'button';
       b.addEventListener('click', () => this.show(id));
@@ -29,7 +29,7 @@ export class MemoryPanel {
     this.root.append(head, this.body);
     this.parent.append(this.root);
     this.d.onOpen?.();
-    if (tab === 'log') await this.renderLog(); else await this.renderMemory();
+    if (tab === 'log') await this.renderLog(); else if (tab === 'long') await this.renderLong(); else await this.renderMemory();
   }
 
   section(title, rows, empty) {
@@ -73,6 +73,60 @@ export class MemoryPanel {
       const v = prompt(`«${from}» يعني:`, to);
       if (v && v.trim()) { this.d.setData({ dictionary: { ...(this.d.getData().dictionary || {}), [from]: v.trim().slice(0, 40) } }); this.show('memory'); }
     })), 'فاضي. قل «لما أقول … أقصد …».');
+  }
+
+  // ----- 3.14: the long memory: what he remembers (facts with their history, lessons), searchable;
+  // each row can be edited, pinned (always told to Claude) or deleted for real.
+  async renderLong(query = '') {
+    const m = this.d.bridge.memory;
+    const l = await m.list().catch(() => null);
+    this.body.textContent = '';
+    if (!l) { this.body.append(el('p', 'mp-empty', 'الذاكرة الطويلة مو متاحة الحين.')); return; }
+    const st = l.status || {}; const model = l.model || {};
+    const info = el('div', 'mp-info');
+    info.append(el('span', '', `يتذكر ${Number(st.facts || 0).toLocaleString('ar-EG')} معلومة و ${Number(st.episodes || 0).toLocaleString('ar-EG')} حصة · البحث: ${st.model ? 'بالكلمات والمعنى' : 'بالكلمات'}`));
+    if (!st.model && !model.ready) {
+      const dl = el('button', 'mp-dl', model.busy ? 'ينزّل…' : `نزّل البحث بالمعنى (~${Number(model.mb || 135).toLocaleString('ar-EG')} MB)`); dl.type = 'button';
+      dl.title = 'نموذج صغير يشتغل على جهازك (multilingual-e5-small، رخصة MIT): يلقى الكلام بمعناه مو بس بحروفه.';
+      dl.addEventListener('click', async () => {
+        dl.disabled = true; dl.textContent = 'ينزّل…';
+        const r = await m.downloadModel().catch(() => null);
+        dl.textContent = r?.ok ? 'جاهز ✓' : `ما زبط${r?.text ? `: ${r.text}` : ''}`;
+        if (!r?.ok) dl.disabled = false;
+      });
+      info.append(dl);
+    }
+    const lock = el('label', 'mp-lock'); const box = document.createElement('input'); box.type = 'checkbox'; box.checked = Boolean(st.encrypt); box.disabled = !st.encryptAvailable && !st.encrypt;
+    box.addEventListener('change', async () => { const ok = await m.encrypt(box.checked).catch(() => false); if (!ok) box.checked = !box.checked; });
+    lock.append(box, el('span', '', st.encryptAvailable ? ' اقفل الذاكرة بتشفير ويندوز (ما تنفتح إلا من حسابك)' : ' التشفير مو متاح في هالجهاز'));
+    info.append(lock);
+    if (st.locked) info.append(el('p', 'mp-empty', 'ذاكرة مشفّرة من جهاز أو حساب ثاني ما انفتحت؛ محفوظة جنب بدون ما تنمسح.'));
+    const search = document.createElement('input'); search.type = 'search'; search.className = 'mp-search'; search.placeholder = 'دوّر في ذاكرته… (مثلاً: العاشر، الواجب)'; search.value = query;
+    search.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.renderLong(search.value.trim()); });
+    this.body.append(info, search);
+    const day = (t) => new Date(t).toLocaleDateString('ar-OM', { day: 'numeric', month: 'short' });
+    const factRow = (f) => this.longRow(`${f.pinned ? '📌 ' : ''}${f.text}${f.to !== null && f.to !== undefined ? ` (قديمة: لين ${day(f.to)})` : ''}`, f, f.to !== null && f.to !== undefined, query);
+    const epRow = (e) => this.longRow(`${e.pinned ? '📌 ' : ''}${day(e.start)}${e.cls ? ` · ${e.cls}` : ''}: ${e.summary || e.topics.join('، ')}`, e, false, query);
+    if (query) {
+      const hits = await m.search({ query, limit: 20, history: true }).catch(() => []);
+      this.section(`نتائج «${query}»`, hits.map((h) => (h.type === 'episode' ? epRow(h.item) : factRow(h.item))), 'ما لقيت شي.');
+      return;
+    }
+    this.section('اللي قلته له', l.facts.map(factRow), 'ما قلت له شي بعد. قل «تذكر إن …».');
+    this.section('الحصص اللي يتذكرها', l.episodes.slice(0, 60).map(epRow), 'ما فيه حصص محفوظة بعد. بعد كل حصة في الجدول يكتب ملخصها لحاله.');
+  }
+
+  longRow(text, item, old, query) {
+    const m = this.d.bridge.memory;
+    const r = this.row(text, () => m.remove(item.id), () => {
+      const v = prompt('عدّلها:', item.text ?? item.summary ?? '');
+      if (v && v.trim()) m.edit(item.id, v.trim()).then(() => this.renderLong(query));
+    });
+    if (old) r.classList.add('old');
+    const pin = el('button', item.pinned ? 'on' : '', '📌'); pin.type = 'button'; pin.title = item.pinned ? 'شيل التثبيت' : 'ثبّتها (تنقال لـClaude كل مرة)';
+    pin.addEventListener('click', () => m.pin(item.id, !item.pinned).then(() => this.renderLong(query)));
+    r.insertBefore(pin, r.querySelector('button'));
+    return r;
   }
 
   async renderLog() {
