@@ -1010,7 +1010,7 @@ await check('3.13: Claude\'s streamed reply: the first sentence is said and show
   await opage.waitForTimeout(450);
   const early = await obubble();
   assert(/^هلا يا أستاذ\.?$/.test(early.trim()), `first sentence not shown at once: «${early}»`);
-  assert((await opage.evaluate(() => window.__said.join('|'))) === 'هلا يا أستاذ.', 'first sentence not said at once');
+  assert((await opage.evaluate(() => window.__said.join('|'))) === 'هلا يا أستاذ.', 'first sentence not said at once: ' + (await opage.evaluate(() => JSON.stringify(window.__said))));
   await opage.waitForTimeout(1300);
   const full = await obubble();
   assert(/هلا يا أستاذ\. اليوم بنحل المسألة مع بعض/.test(full), full);

@@ -277,7 +277,7 @@ function createPreviewBridge() {
         async remove(id) { await ready; const ok = store.remove(id); save(); return ok; },
         async encrypt() { return false; },
         async downloadModel() { return { ok: false, error: 'preview' }; },
-        said(text) { window.__said = [...(window.__said || []), text]; },
+        said(text) { window.__memorySaid = [...(window.__memorySaid || []), text]; }, // not __said: the 3.13 check uses that name
         async addEpisode(e) { await ready; const ep = store.addEpisode(e); save(); return ep; }, // for the UI check
       };
     })(),
