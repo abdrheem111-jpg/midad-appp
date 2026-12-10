@@ -6,8 +6,28 @@ export const TARGETS = Object.freeze({
   local: { ms: 1000, name: 'الأمر السريع (بدون Claude)' },
   claude_first: { ms: 2500, name: 'بداية رد Claude' },
   stt: { ms: 1500, name: 'تحويل الكلام لنص' },
+  first_audio: { ms: 1500, name: 'أول صوت بعد ما تخلص كلامك' },
 });
 const KEEP = 200;
+/** A sentence older than this is not what his voice answers (no voice reply came for it). */
+const STALE_MS = 30000;
+
+/**
+ * Khalfoun 3.13: time from the end of the teacher's sentence to the first sound of Khalfoun's
+ * voice (a waiting phrase or the reply), measured once per sentence.
+ */
+export class FirstAudio {
+  constructor() { this.endedAt = 0; }
+  /** The teacher stopped talking at this time (Date.now()). */
+  heard(endedAt) { this.endedAt = Number(endedAt) || 0; }
+  /** His voice made its first sound now: the milliseconds since, or null (nothing to measure). */
+  sound(now = Date.now()) {
+    const t = this.endedAt;
+    this.endedAt = 0;
+    if (!t || now < t || now - t > STALE_MS) return null;
+    return now - t;
+  }
+}
 
 export class LatencyMeter {
   constructor(data = {}) {
