@@ -2255,6 +2255,97 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
   await lpage.close();
 }
 
+// ------------------------------------------------- 3.18: the maths lesson library (1000+ lessons)
+{
+  const mpage = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 2 });
+  mpage.on('pageerror', (e) => problems.push(`lessons page error: ${e.message}`));
+  mpage.on('console', (m) => { if (m.type() === 'error') problems.push(`lessons console: ${m.text()}`); });
+  await mpage.goto(`${base}?fakevoice=1&avatar=2d`);
+  await mpage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));
+  });
+  await mpage.reload();
+  // poll (no waitForFunction)
+  const poll = async (fn, ms = 8000, arg) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await mpage.evaluate(fn, arg); if (v) return v; await mpage.waitForTimeout(100); } return null; };
+  await poll(() => document.documentElement.dataset.ready === '1', 15000);
+  const M = (fn, arg) => mpage.evaluate(fn, arg);
+  const mhear = async (t, ms = 500) => { await M((s) => window.__khalfoun.hear(s), t); await mpage.waitForTimeout(ms); };
+  const mstill = async (name, i, u) => {
+    await M(({ i, u }) => { const le = window.__khalfoun.liveExplain; le.paused = true; le.go(i, { ask: u < 0 }); le.paused = true; if (u >= 0) { le.phase = 'play'; le.clock = le.beat.ms * u; } le.draw(u < 0 ? 0 : u); }, { i, u });
+    await mpage.waitForTimeout(200);
+    await mpage.screenshot({ path: `${outDir}/maths-${name}.png` });
+  };
+  const mops = () => M(() => window.__khalfoun.liveExplain.scene.beats.map((b) => b.op));
+
+  await check('Lessons: «وريني دروس الصف السابع» opens the panel on grade 7, and searching finds Pythagoras', async () => {
+    await mhear('وريني دروس الصف السابع', 400);
+    assert(await poll(() => Boolean(document.querySelector('.lesson-lib'))), 'no lesson panel');
+    const g = await M(() => ({ on: document.querySelector('.ll-grade.on')?.textContent, n: document.querySelectorAll('.ll-lesson').length, count: document.querySelector('.ll-count').textContent }));
+    assert(g.on === '٧' && g.n > 10, JSON.stringify(g));
+    assert(/[٠-٩]{4}/.test(g.count), `the count is not shown: ${g.count}`);
+    const bubble = await poll(() => /الصف السابع/.test(document.querySelector('#bubble-text')?.textContent || ''), 4000);
+    assert(bubble, 'Khalfoun did not say which grade');
+    await mpage.screenshot({ path: `${outDir}/maths-panel-grade7.png` });
+    await mpage.locator('.ll-search').fill('فيثاغورس');
+    const titles = await poll(() => { const t = [...document.querySelectorAll('.ll-ltitle')].map((e) => e.textContent); return t.length ? t : null; });
+    assert(titles && titles.length > 5, 'search found nothing');
+    assert(!(await M(() => [...document.querySelectorAll('.ll-ltitle')].some((e) => /[0-9]/.test(e.textContent)))), 'Latin digits in the lesson list');
+    await mpage.screenshot({ path: `${outDir}/maths-panel-search.png` });
+    // a click on a lesson plays it and closes the panel
+    await mpage.locator('.ll-lesson').first().click();
+    assert(await poll(() => Boolean(window.__khalfoun.liveExplain.scene?.lessonId) && !document.querySelector('.lesson-lib')), 'the clicked lesson did not open');
+  });
+
+  await check('Lessons: «اشرح درس نظرية فيثاغورس» plays intro → squares → worked → quiz; the engine stamp appears; a tap on the right card reveals', async () => {
+    await mhear('اشرح درس نظرية فيثاغورس', 600);
+    assert(await poll(() => /pyth/.test(window.__khalfoun.liveExplain.scene?.lessonId || '')), 'the Pythagoras lesson did not open');
+    const ops = await mops();
+    assert(ops[0] === 'intro' && ops.includes('worked') && ops.at(-2) === 'quiz' && ops.at(-1) === 'reveal', ops.join(','));
+    // the worked answers go to the real engine: the stamp shows when SymPy agrees (skipped when the page has no engine)
+    const hasEngine = await M(() => Boolean(window.khalfoun?.math?.solve));
+    if (hasEngine) assert(await poll(() => window.__khalfoun.liveExplain.scene?.verified === true, 60000), 'the engine did not verify the lesson');
+    await mstill('pyth-intro', 0, 0.8);
+    await mstill('pyth-squares', ops.indexOf('pour'), 0.6);
+    const wk = ops.lastIndexOf('worked');
+    await mstill('pyth-worked-ask', wk, -1);
+    assert(/كم الجواب/.test(await mpage.locator('.live-caption').textContent()), 'the «كم الجواب؟» pause is not shown');
+    const qi = ops.indexOf('quiz');
+    await mstill('pyth-quiz', qi, 0.9);
+    const pick = await M(() => { const le = window.__khalfoun.liveExplain; const ans = le.beat.lesson.answer; const hits = (le.hits || []).filter((h) => h.choice !== undefined); const r = le.canvas.getBoundingClientRect(); const toXY = (h) => ({ x: r.left + h.x + h.w / 2, y: r.top + h.y + h.h / 2 }); const right = hits.find((h) => h.choice === ans); const wrong = hits.find((h) => h.choice !== ans); return right && wrong ? { right: toXY(right), wrong: toXY(wrong) } : null; });
+    assert(pick, 'the four choice cards are not clickable');
+    await mpage.mouse.click(pick.wrong.x, pick.wrong.y);
+    await mpage.waitForTimeout(250);
+    assert(await M(() => window.__khalfoun.liveExplain.beat.op === 'quiz'), 'a wrong pick moved on');
+    await mpage.mouse.click(pick.right.x, pick.right.y);
+    assert(await poll(() => window.__khalfoun.liveExplain.beat.op === 'reveal', 3000), 'the right pick did not reveal');
+    await mpage.waitForTimeout(500);
+    await mpage.screenshot({ path: `${outDir}/maths-pyth-reveal.png` });
+  });
+
+  await check('Lessons: «درس عشوائي في الكسور», «الدرس التالي», new scene kinds draw fast, and «سكر مكتبة الدروس» closes', async () => {
+    await mhear('درس عشوائي في الكسور', 500);
+    const id = await poll(() => window.__khalfoun.liveExplain.scene?.lessonId);
+    const topicName = await M(() => window.__khalfoun.lessons.current?.topicName || '');
+    assert(id && /كسر|كسور/.test(topicName), `${id} ${topicName}`);
+    await mhear('الدرس التالي', 500);
+    const id2 = await M(() => window.__khalfoun.liveExplain.scene?.lessonId);
+    assert(id2 && id2 !== id && id2.split('-').slice(0, -1).join('-') === id.split('-').slice(0, -1).join('-'), `${id} → ${id2}`);
+    // each new kind once: open, draw the middle of every beat, time it
+    for (const [lid, name] of [['g9-factor-03', 'tiles'], ['g7-circle-area-05', 'circle-area'], ['g9-two-events-05', 'dice'], ['g11-matrix-mul-03', 'matrix'], ['g8-cuboid-04', 'volume'], ['g8-proportion-02', 'ratio']]) {
+      const r = await M((x) => window.__khalfoun.lessons.openLesson(x), lid);
+      if (!r?.ok) { assert(false, `${lid}: ${r?.error}`); continue; }
+      const ms = await M(() => { const le = window.__khalfoun.liveExplain; const n = le.scene.beats.length; let worst = 0; for (let i = 0; i < n; i += 1) { le.paused = true; le.go(i, { ask: false }); le.paused = true; le.phase = 'play'; le.clock = le.beat.ms * 0.6; const t0 = performance.now(); le.draw(0.6); worst = Math.max(worst, performance.now() - t0); } return worst; });
+      assert(ms < 33, `${lid}: a frame took ${ms.toFixed(1)} ms`);
+      const sc = await mops();
+      await mstill(name, Math.max(1, sc.indexOf('worked') - 1), 0.85);
+    }
+    await mhear('سكر مكتبة الدروس', 400);
+    assert(await poll(() => !document.querySelector('.live-card') && !document.querySelector('.lesson-lib'), 3000), 'the lesson did not close');
+  });
+  await mpage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

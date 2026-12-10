@@ -8,6 +8,7 @@
 
 import { SOLID_KINDS, buildSolid, formula } from '../../core/solid3d.js';
 import { SCENE_KINDS, SCENE_NAMES, buildScene } from '../../core/live-scenes.js';
+import { allLessons, searchLessons, lessonById } from '../../core/maths-lessons.js';
 import { z } from 'zod';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -505,7 +506,7 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
     },
     {
       name: 'live_explain',
-      description: `A live, playful explanation on a card beside the lesson: little Khalfoun helpers (dishdasha and kumma) act the idea out beat by beat while Khalfoun points and talks, with small surprises (a slip, a crumb, a hop). Use it when the teacher asks to EXPLAIN an idea so the class sees it («اشرح لي حل ٢س + ٣ = ١١ بالميزان», «اشرح الكسور بالخبز», «وريهم ٣ × ٤ بالتمر»). kind: ${SCENE_KINDS.map((k) => `${k} (${SCENE_NAMES[k]})`).join(', ')}. balance: equation (linear, «=»), solved by the maths engine, each step a move on the scale (a term carried across «=» flips its sign mid-air, dividing = equal groups). data for the others: fraction {n, d, add?:{n,d}} | array {rows, cols} | numberline {start, steps:[+3, -5…]} | place {n} (up to 999) | percent {p, of?} | area {shape: rect|parallelogram|triangle, b, h} | story {actors:[names], item («تمرات»), start, events:[{op: give|eat|buy, n, to?}]}. lines: optional sentences to say instead of the built ones (one per beat, in order). ask: false skips the «وين يروح؟» pauses. op: show (default) | next | back | replay | restart | faster | slower | pause | close for the card already open. The teacher drives it by voice too («كمل»، «رجع»، «عيد»، «أسرع»، «وقف»). After showing it, say one short sentence; do not draw the same thing with screen_draw.`,
+      description: `A live, playful explanation on a card beside the lesson: little Khalfoun helpers (dishdasha and kumma) act the idea out beat by beat while Khalfoun points and talks, with small surprises (a slip, a crumb, a hop). Use it when the teacher asks to EXPLAIN an idea so the class sees it («اشرح لي حل ٢س + ٣ = ١١ بالميزان», «اشرح الكسور بالخبز», «وريهم ٣ × ٤ بالتمر»). kind: ${SCENE_KINDS.map((k) => `${k} (${SCENE_NAMES[k]})`).join(', ')}. balance: equation (linear, «=»), solved by the maths engine, each step a move on the scale (a term carried across «=» flips its sign mid-air, dividing = equal groups). data for the others: fraction {n, d, add?:{n,d}} | array {rows, cols} | numberline {start, steps:[+3, -5…]} | place {n} (up to 999) | percent {p, of?} | area {shape: rect|parallelogram|triangle, b, h} | story {actors:[names], item («تمرات»), start, events:[{op: give|eat|buy, n, to?}]} | angle {deg, mode: measure|line|point|vertical} | triangle {mode: pyth {a, b} | leg {a, c} | sum {A, B} | trig {a, b, fn: sin|cos|tan}} | circle {r, mode: circumference|area|arc, deg?} | graph {mode: line {m, c} | quad {a, b, c} | two {m, c, m2, c2} | tangent {a, b, c, x0} | area {a, b, c, from, to} | ray {at, op: < > <= >=} | exp {base, k}} | chance {mode: spinner {parts:[n…], target} | dice {faces:[…], label} | two-dice {sum} | coins {n, heads}} | chart {mode: bar|pie|mean, values, labels?, topic?} | pattern {mode: arith {a, d} | geo {a, r} | square {c}, n} | transform {points:[[x,y]…], t: {kind: translate {dx, dy} | reflect {line: x|y|y=x|origin} | rotate {angle} | dilate {k}}} | volume {l, w, h} | ratio {a, b, k} | tiles {mode: collect {xs, ns} | expand {a, p} | factor {p, q}} | venn {a, b, both, A, B} | matrix {A:[[..],[..]], B, op: add|sub|mul}. For a whole ready lesson (scene + worked example + check question) use maths_lesson instead. lines: optional sentences to say instead of the built ones (one per beat, in order). ask: false skips the «وين يروح؟» pauses. op: show (default) | next | back | replay | restart | faster | slower | pause | close for the card already open. The teacher drives it by voice too («كمل»، «رجع»، «عيد»، «أسرع»، «وقف»). After showing it, say one short sentence; do not draw the same thing with screen_draw.`,
       schema: {
         op: z.enum(['show', 'next', 'back', 'replay', 'restart', 'faster', 'slower', 'pause', 'close']).optional(),
         kind: z.enum(SCENE_KINDS).optional(),
@@ -534,6 +535,29 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
         const r = await ctx.ui('live', { op: 'show', kind: p.kind, equation: p.equation, steps, data: p.data, lines: p.lines, ask: p.ask, place: p.place });
         if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أعرض الشرح.');
         return text(`بديت «${check.title}»: ${check.beats.length} خطوات. الكلام: ${check.beats.map((b, i) => `${i + 1}) ${b.say}`).join(' ')}`.slice(0, 1500));
+      },
+    },
+    {
+      name: 'maths_lesson',
+      description: `Khalfoun's library of ${allLessons().length} ready, interactive maths lessons for Omani school maths (grades 1–12), display only. Each lesson plays in the live card: an opening card, the little helpers act the idea out (protractor, Pythagoras squares, π unrolled, graphs, spinner and dice, bars and pie, growing patterns, transformations, stacking cubes, mango juice ratios, algebra tiles, Venn, matrices, the balance…), then a worked example line by line (its answers checked by the maths engine), then a check question with four choices and a pause for the class. Use it when the teacher asks for a LESSON («اشرح درس نظرية فيثاغورس»، «وريني دروس الصف السابع»، «درس عشوائي في الكسور»). op: search (returns matching lessons: id, grade, title; shows nothing), browse (opens the searchable panel at a grade/topic), open (by id, or the first lesson of the topic in text), random (in text/grade), next (the next lesson of the same topic), close. text: topic words in Arabic («فيثاغورس»، «المتباينات»، «الكسور المتكافئة»); grade: 1–12. The teacher drives the playing lesson with «كمل، رجع، عيد، أسرع، وقف» like any live explanation. After opening, say one short sentence.`,
+      schema: {
+        op: z.enum(['search', 'browse', 'open', 'random', 'next', 'close']),
+        text: z.string().max(80).optional(),
+        grade: z.number().int().min(1).max(12).optional(),
+        id: z.string().max(40).optional(),
+      },
+      handler: async (p) => {
+        if (p.op === 'search') {
+          const list = searchLessons({ text: p.text || '', grade: p.grade || null, limit: 12 });
+          if (!list.length) return fail('ما لقيت دروس بهالكلمات.');
+          return text(list.map((l) => `${l.id} | الصف ${l.gradeName} | ${l.topicName}: ${l.title}`).join('\n'));
+        }
+        if (p.op === 'open' && p.id && !lessonById(p.id)) return fail('ما فيه درس بهالرقم. ابحث أول (op: search).');
+        const r = await ctx.ui('lesson', { op: p.op, text: p.text, grade: p.grade, id: p.id });
+        if (!r?.ok) return fail(r?.error || 'ما قدرت أفتح الدرس.');
+        if (p.op === 'browse') return text(`فتحت مكتبة الدروس${r.grade ? ` على الصف ${r.grade}` : ''} (${r.lessons ?? ''} درس ظاهر).`);
+        if (p.op === 'close') return text('سكرت الدرس.');
+        return text(`بديت الدرس «${r.title}» (الصف ${r.grade}، ${r.topic}): ${r.beats} خطوات.`);
       },
     },
     {
