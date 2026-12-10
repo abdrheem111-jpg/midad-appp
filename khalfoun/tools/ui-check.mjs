@@ -1722,16 +1722,16 @@ await check('3.14: the long memory: «تذكر إن …», a changed fact keeps 
   const K = (f, a) => opage.evaluate(f, a);
   await K(() => { localStorage.removeItem('khalfoun.long-memory'); });
   await K(() => window.__khalfoun.hear('تذكر ان عدد طلاب عاشر ٢: ٢٥'));
-  await opage.waitForFunction(() => /حفظتها/.test(document.getElementById('bubble')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
+  for (let i = 0, end = Date.now() + 8000; Date.now() < end && !/حفظتها/.test(await opage.locator('#bubble').textContent()); i += 1) await opage.waitForTimeout(100); // (no waitForFunction: the page's CSP)
   assert(/حفظتها/.test(await opage.locator('#bubble').textContent()), 'not kept');
   await K(() => window.__khalfoun.hear('تذكر ان عدد طلاب عاشر ٢: ٢٧'));
-  await opage.waitForFunction(() => /حدّثتها/.test(document.getElementById('bubble')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
+  for (let i = 0, end = Date.now() + 8000; Date.now() < end && !/حدّثتها/.test(await opage.locator('#bubble').textContent()); i += 1) await opage.waitForTimeout(100); // (no waitForFunction: the page's CSP)
   assert(/حدّثتها/.test(await opage.locator('#bubble').textContent()), 'not updated');
   // a lesson of last week, as the main process would have saved it at the end of the period
   await K(() => { const d = new Date(); d.setDate(d.getDate() - d.getDay() - 4); d.setHours(8, 0, 0, 0); return window.__khalfoun.bridge.memory.addEpisode({ kind: 'lesson', period: 'عاشر ٢ ٨:٠٠ الصبح', start: d.getTime(), end: d.getTime() + 2700000, topics: ['الكسور العشرية'], students: ['مريم'], snippets: ['الواجب صفحة ٣٤'], summary: 'شرحنا الكسور العشرية، والواجب صفحة ٣٤' }); });
   await K(() => window.__khalfoun.hear('وش قلت لك عن الصف العاشر الاسبوع الماضي'));
   // the bubble writes itself letter by letter: wait for the whole answer
-  await opage.waitForFunction(() => /الكسور العشرية/.test(document.getElementById('bubble')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+  for (let i = 0, end = Date.now() + 15000; Date.now() < end && !/الكسور العشرية/.test(await opage.locator('#bubble').textContent()); i += 1) await opage.waitForTimeout(100); // (no waitForFunction: the page's CSP)
   const said = await opage.locator('#bubble').textContent();
   assert(/الأسبوع الماضي/.test(said) && /الكسور العشرية/.test(said), said.slice(0, 200));
   await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
