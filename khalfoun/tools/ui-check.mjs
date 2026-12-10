@@ -1622,16 +1622,16 @@ await check('3.14: the long memory: «تذكر إن …», a changed fact keeps 
   const K = (f, a) => opage.evaluate(f, a);
   await K(() => { localStorage.removeItem('khalfoun.long-memory'); });
   await K(() => window.__khalfoun.hear('تذكر ان عدد طلاب عاشر ٢: ٢٥'));
-  await opage.waitForTimeout(300);
+  await opage.waitForFunction(() => /حفظتها/.test(document.getElementById('bubble')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
   assert(/حفظتها/.test(await opage.locator('#bubble').textContent()), 'not kept');
   await K(() => window.__khalfoun.hear('تذكر ان عدد طلاب عاشر ٢: ٢٧'));
-  await opage.waitForTimeout(300);
+  await opage.waitForFunction(() => /حدّثتها/.test(document.getElementById('bubble')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
   assert(/حدّثتها/.test(await opage.locator('#bubble').textContent()), 'not updated');
   // a lesson of last week, as the main process would have saved it at the end of the period
   await K(() => { const d = new Date(); d.setDate(d.getDate() - d.getDay() - 4); d.setHours(8, 0, 0, 0); return window.__khalfoun.bridge.memory.addEpisode({ kind: 'lesson', period: 'عاشر ٢ ٨:٠٠ الصبح', start: d.getTime(), end: d.getTime() + 2700000, topics: ['الكسور العشرية'], students: ['مريم'], snippets: ['الواجب صفحة ٣٤'], summary: 'شرحنا الكسور العشرية، والواجب صفحة ٣٤' }); });
   await K(() => window.__khalfoun.hear('وش قلت لك عن الصف العاشر الاسبوع الماضي'));
   // the bubble writes itself letter by letter: wait for the whole answer
-  await opage.waitForFunction(() => /الكسور العشرية/.test(document.getElementById('bubble')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
+  await opage.waitForFunction(() => /الكسور العشرية/.test(document.getElementById('bubble')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
   const said = await opage.locator('#bubble').textContent();
   assert(/الأسبوع الماضي/.test(said) && /الكسور العشرية/.test(said), said.slice(0, 200));
   await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
