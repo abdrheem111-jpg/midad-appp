@@ -102,6 +102,7 @@ function sayWord(w, mine) {
  */
 export function prepareForTTS(text, lexicon = {}) {
   let t = expandShortForms(String(text || ''))
+    .replace(/\[\s*(?:gesture|look)\s*:[^\]]*\]\s*/gi, ' ') // 3.19 body tags are never read out
     .replace(/\[[a-z]+\]\s*/gi, ' ')
     .replace(/\((?:قول|اكتب|مثلاً|مثلا)[^)]*\)/g, ' ');
   t = spokenMath(t.replace(/\r/g, '').replace(/[ \t]*\n[ \t\n]*/g, ' \u0001 ')); // paragraphs survive spokenMath

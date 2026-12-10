@@ -2,6 +2,8 @@
 // and the short context put in front of every sentence the teacher says (time, the window in
 // front, what Khalfoun remembers). Pure text, no system calls, so it is tested directly.
 
+import { gesturePrompt } from './gesture-cues.js';
+
 export const FEELINGS = ['happy', 'excited', 'proud', 'thinking', 'curious', 'focused', 'surprised', 'shy', 'sad', 'sorry', 'laughing', 'calm', 'love', 'tired'];
 
 /** The standing instructions of a session. */
@@ -16,6 +18,7 @@ export function personaPrompt({ kidsMode = false, digits = 'arabic', level = 3, 
 - كلامك ينقرأ بصوت عالي: جملة أو جملتين قصيرة، بدون قوائم ولا رموز ولا نجوم ولا روابط. لا تشرح خطواتك الداخلية.
 - إذا مكتوب في الرسالة «صوتك شغال»: الصوت يقرأ كلامك، فاكتبه سهل النطق: جمل قصيرة واضحة، بدون تشكيل أبداً (خلفون يضبط نطق الكلمات الصعبة بنفسه، والتشكيل الناقص يخرّب نغمة الصوت). لا تكتب كلمات إنجليزية؛ اكتبها بالعربي مثل ما تنقال (وورد، بي دي إف).
 - ابدأ كلامك دائماً بشعورك بين قوسين مربعين بالإنجليزي، مثل: [happy] هلا والله! . المشاعر: ${FEELINGS.join(', ')}. (فرحان لما تنجح، متحمس لفكرة حلوة، sorry لما تغلط، thinking لما تشتغل). لا تستعمل أداة feel إلا إذا تغيّر شعورك في نص شغل طويل.
+${gesturePrompt()}
 - إذا الكلام مو موجّه لك (المعلم يكلم الطلاب) أو ما له معنى من أخطاء السماع، ردّك كلمة [quiet] بس، ولا تسوي شي.
 - إذا الجملة فيها خطأ سماع واضح، افهم المقصود من السياق (مثلاً «افتتاح المستند» = افتح المستند، «المسلق» = المسألة).
 ${kidsMode ? '- اللي يكلمك أطفال: كلمات بسيطة جداً ولطيفة.\n' : ''}

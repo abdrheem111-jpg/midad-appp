@@ -7,6 +7,7 @@ import { normalize } from '../core/arabic.js';
 import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
 import { createSentenceStream } from '../core/sentence-stream.js';
+import { extractBodyTags } from '../core/gesture-cues.js';
 import { pickWaiting, waitDelay } from '../core/waiting-phrases.js';
 
 const squash = (t) => String(t || '').replace(/\[[a-z]+\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -91,7 +92,7 @@ export class MindClient {
   sayStreamed(piece) {
     const { feeling, text: words } = splitFeeling(piece);
     if (feeling) this.feel(feeling);
-    const t = words.replace(/\[[a-z]+\]\s*/gi, '').trim();
+    const t = this.bodyCue(words.replace(/\[[a-z]+\]\s*/gi, ''));
     if (!t) return;
     this.spoken += `${t}\n`;
     if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
@@ -104,6 +105,12 @@ export class MindClient {
     this.speech.push(t);
     this.lastSayAt = Date.now();
     if (!this.d.voiceOut.speaking) this.speakNext(true);
+  }
+
+  /** 3.19: [gesture:…] / [look:…] tags go to his body (timed with the voice); the words come back clean. */
+  bodyCue(text) {
+    const spoken = Boolean(this.d.voiceOut?.enabled) && !this.silent;
+    return (this.d.body ? this.d.body.sentence(text, { spoken }) : extractBodyTags(text).text).trim();
   }
 
   feel(feeling) {
@@ -206,7 +213,7 @@ export class MindClient {
       // «[happy] هلا والله»: the feeling plays on his face, the words are said.
       const { feeling, text: words } = splitFeeling(e.text);
       if (feeling) this.feel(feeling);
-      const t = words.replace(/\[[a-z]+\]\s*/gi, '').trim();
+      const t = this.bodyCue(words.replace(/\[[a-z]+\]\s*/gi, ''));
       if (!t) return;
       this.spoken += `${t}\n`;
       if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }

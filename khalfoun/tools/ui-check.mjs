@@ -2255,6 +2255,125 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
   await lpage.close();
 }
 
+const B0 = (p, fn, arg) => p.evaluate(fn, arg);
+// ---- 3.19: a body that speaks (gestures, pointing with IK, gaze) on 3D and 2D
+{
+  const bpage = await browser.newPage({ viewport: { width: 1280, height: 760 }, deviceScaleFactor: 2 });
+  bpage.on('console', (m) => { if (m.type() === 'error') problems.push(`body console: ${m.text()}`); });
+  bpage.on('pageerror', (e) => problems.push(`body page error: ${e.message}`));
+  await bpage.goto(`${base}?avatar=3d&softgl=1`);
+  await B0(bpage, () => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 0 }));
+  });
+  await bpage.reload();
+  // (no waitForFunction: CI's Playwright cannot run it under the page CSP)
+  for (let i = 0; i < 100 && (await bpage.evaluate(() => document.documentElement.dataset.ready)) !== '1'; i += 1) await bpage.waitForTimeout(100);
+  const B = (fn, arg) => bpage.evaluate(fn, arg);
+  const quiet = () => B(() => { const b = document.getElementById('bubble'); if (b) b.hidden = true; });
+  const stageClip = async (extra = {}) => {
+    const r = await B(() => { const b = document.getElementById('stage').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; });
+    const left = extra.left ?? 110; const right = extra.right ?? 110;
+    const x = Math.max(0, r.x - left); const y = Math.max(0, r.y - (extra.top ?? 180));
+    return { x, y, width: Math.min(1280 - x, r.w + left + right), height: Math.min(760 - y, r.h + (extra.top ?? 180) + 20) };
+  };
+  /** n frames at 30 fps, drawn by hand so the picture is the moment we want. */
+  const frames = (n) => B((k) => { const c = window.__khalfoun.character; for (let i = 0; i < k; i += 1) c.render(1 / 30, {}, { free: true }); }, n);
+
+  await check('Body 3.19: the 3D Khalfoun plays meaningful gestures (welcome, counting, present, wait, think, this big)', async () => {
+    const kind = await B(async () => { const k = window.__khalfoun; const kd = await k.character.use('3d'); k.motion.stay?.(); k.character.setEmotion({ emotion: 'happy', intensity: 1 }); return kd; });
+    assert(kind === '3d', `3D did not start (${kind})`);
+    for (const [name, at, file] of [['welcome', 21, 'body-welcome-heart'], ['welcome', 56, 'body-welcome-open'], ['count_3', 30, 'body-count-3'], ['present', 27, 'body-present'], ['wait', 30, 'body-wait'], ['think', 36, 'body-think'], ['this_big', 30, 'body-this-big']]) {
+      const ok = await B((n) => window.__khalfoun.character.gesture(n), name);
+      assert(ok, `${name} was refused`);
+      await frames(at);
+      assert(await B(() => window.__khalfoun.character.gesturing) === name, `${name} is not playing`);
+      await quiet();
+      await bpage.screenshot({ path: `${outDir}/${file}.png`, clip: await stageClip() });
+      await frames(120);
+    }
+    assert(await B(() => window.__khalfoun.character.gesture('point_finger_at_student')) === false, 'an unknown gesture was accepted');
+  });
+
+  await check('Body 3.19: he points at a spot on the board with an open hand (IK), looks at it, then comes back; the cane on his other side', async () => {
+    const r = await B(async () => {
+      const k = window.__khalfoun;
+      const st = document.getElementById('stage').getBoundingClientRect();
+      // a little board card with a step of a solution: he points at it
+      const mark = (x, y) => { const d = document.createElement('div'); d.className = 'body-target'; d.textContent = '٢س + ٣ = ١١'; Object.assign(d.style, { position: 'fixed', left: `${x - 90}px`, top: `${y - 28}px`, width: '180px', height: '56px', lineHeight: '56px', textAlign: 'center', font: 'bold 28px sans-serif', background: '#fff', borderRadius: '12px', border: '3px solid #2d7a4d', boxShadow: '0 4px 14px #0003', zIndex: 99999 }); document.body.appendChild(d); };
+      const draw = (n) => { for (let i = 0; i < n; i += 1) k.character.render(1 / 30, {}, { free: true }); };
+      const target = { x: Math.max(110, st.left - 260), y: st.top - 40 };
+      mark(target.x, target.y);
+      draw(60);
+      const rest = k.character.handPoint('R');
+      const hand = k.character.pointAt(target.x, target.y, { hold: 4 });
+      draw(24);
+      const pointing = k.character.handPoint('R');
+      return { hand, rest, pointing, target, by: k.character.pointing };
+    });
+    assert(r.hand === 'R' && r.by === 'R', `pointed with ${r.hand}`);
+    const d0 = Math.hypot(r.rest.x - r.target.x, r.rest.y - r.target.y);
+    const d1 = Math.hypot(r.pointing.x - r.target.x, r.pointing.y - r.target.y);
+    assert(d1 < d0 - 25, `the hand did not reach toward the spot (${d0.toFixed(0)} → ${d1.toFixed(0)} px)`);
+    await quiet();
+    await bpage.screenshot({ path: `${outDir}/body-point-open-hand.png`, clip: await stageClip({ left: 380, top: 160 }) });
+    await frames(200);
+    const back = await B(() => window.__khalfoun.character.pointing);
+    assert(back === null, 'he kept pointing after the hold');
+    const r2 = await B(() => {
+      const k = window.__khalfoun;
+      const st = document.getElementById('stage').getBoundingClientRect();
+      const x = Math.min(st.right + 260, innerWidth - 90); const y = st.top + 10;
+      const d = document.createElement('div'); d.className = 'body-target'; d.textContent = 'س = ٤'; Object.assign(d.style, { position: 'fixed', left: `${x - 70}px`, top: `${y - 28}px`, width: '140px', height: '56px', lineHeight: '56px', textAlign: 'center', font: 'bold 28px sans-serif', background: '#fff', borderRadius: '12px', border: '3px solid #2d4a7a', boxShadow: '0 4px 14px #0003', zIndex: 99999 }); document.body.appendChild(d);
+      return k.character.pointAt(x, y, { hold: 3 });
+    });
+    assert(r2 === 'L', `the far right spot should get the cane (${r2})`);
+    await frames(24);
+    await quiet();
+    await bpage.screenshot({ path: `${outDir}/body-point-cane.png`, clip: await stageClip({ right: 400, top: 160 }) });
+    await frames(200);
+    await B(() => document.querySelectorAll('.body-target').forEach((e) => e.remove()));
+  });
+
+  await check('Body 3.19: Claude\'s [gesture:…] tag plays and is never shown or said; the words alone choose a gesture', async () => {
+    const r = await B(() => {
+      const k = window.__khalfoun;
+      const clean = k.bodyLanguage.sentence('[gesture:count_2] عندنا خطوتين [look:board] بس.', { spoken: false });
+      return { clean, playing: k.character.gesturing };
+    });
+    assert(r.clean === 'عندنا خطوتين بس.', `tag left in: ${r.clean}`);
+    assert(r.playing === 'count_2', `tag gesture not playing (${r.playing})`);
+    await frames(120);
+    await B(() => window.__khalfoun.mind?.onEvent?.({ type: 'text', text: '[happy] [gesture:welcome] هلا والله بالشباب' }));
+    let text = '';
+    for (let i = 0; i < 40 && !/هلا والله بالشباب/.test(text); i += 1) { await bpage.waitForTimeout(100); text = await bpage.locator('#bubble-text').textContent(); }
+    if (await B(() => Boolean(window.__khalfoun.mind))) {
+      assert(/هلا والله بالشباب/.test(text), `bubble: ${text}`);
+      assert(!/gesture|\[/.test(text), `the tag shows in the bubble: ${text}`);
+    }
+  });
+
+  await check('Body 3.19: the flat 2D body falls back to its own moves for the same calls', async () => {
+    const r = await B(async () => {
+      const k = window.__khalfoun;
+      await k.character.use('2d');
+      k.animator.stop?.();
+      const g = k.character.gesture('count_3');
+      const anim = k.animator.playing;
+      const st = document.getElementById('stage').getBoundingClientRect();
+      const hand = k.character.pointAt(st.left - 300, st.top + 40, { hold: 1 });
+      return { g, anim, hand, after: k.animator.playing, svg: Boolean(document.querySelector('#stage svg')) };
+    });
+    assert(r.svg && r.g === true, 'no 2D body or gesture refused');
+    assert(/count_fingers/.test(String(r.anim?.name || r.anim)), `count_3 did not play count_fingers (${JSON.stringify(r.anim)})`);
+    assert(/point_left/.test(String(r.after?.name || r.after)), `pointing left did not play point_left (${JSON.stringify(r.after)})`);
+    await bpage.waitForTimeout(500);
+    await quiet();
+    await bpage.screenshot({ path: `${outDir}/body-2d-point.png`, clip: await stageClip() });
+  });
+  await bpage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

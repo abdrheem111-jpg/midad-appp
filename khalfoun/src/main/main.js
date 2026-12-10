@@ -50,6 +50,7 @@ import { EAR_KINDS, EAR_VOICES, earTtsPlan, earModeFor } from '../core/ear-plan.
 import { createPhoneMic } from './phone-mic.js';
 import { VOICE_IDS } from '../core/speech-text.js';
 import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } from './voice/providers.js';
+import { VOICE_MOODS } from '../core/prosody.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
@@ -739,6 +740,7 @@ function sanitizeSettingsPatch(patch) {
   if ('myVoice' in patch) out.myVoice = patch.myVoice === true;
   if ('myVoiceAuto' in patch) out.myVoiceAuto = patch.myVoiceAuto !== false;
   if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
+  if ('voiceMood' in patch && VOICE_MOODS.includes(patch.voiceMood)) out.voiceMood = patch.voiceMood; // 3.19
   if ('voiceStyle' in patch) out.voiceStyle = String(patch.voiceStyle || '').replace(/[\u0000-\u001f<>{}]/g, ' ').trim().slice(0, 300);
   if ('provider' in patch) out.provider = patch.provider === 'apikey' ? 'apikey' : 'subscription';
   if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
@@ -855,10 +857,11 @@ function setupIpc(stores, executor) {
       diag.write('voice: kept the voice that works here', name);
     },
   });
-  ipcMain.handle('voice:speak', async (event, text, turn) => {
+  ipcMain.handle('voice:speak', async (event, text, turn, opts) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     if (voice.provider() === 'windows' && !voice.mineOn()) return { ok: false, error: 'not_configured' };
-    return voice.speakTurn(String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined);
+    const feeling = /^[a-z]{2,16}$/.test(String(opts?.feeling || '')) ? opts.feeling : ''; // 3.19: his emotion colours the voice
+    return voice.speakTurn(String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling });
   });
   // ----- «صوتي» in settings
   const myVoiceFound = join(app.getPath('downloads'), 'Khalfoun-voice', 'my-voice.wav'); // the first test recording

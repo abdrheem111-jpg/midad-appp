@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { speakAzure, AZURE_VOICES } from '../cloud.js';
 import { VOICE_IDS } from '../../core/speech-text.js';
 import { CHUNK_MAX } from '../../core/voice-text.js';
+import { buildAzureSsml, geminiStyle, elevenSettings, moodOf, feelingOf } from '../../core/prosody.js';
 
 export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'windows'];
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -103,11 +104,11 @@ export async function speakGemini(cfg, text, { fetchFn = fetch, timeoutMs = 2500
 }
 
 /** ElevenLabs speech (his key and voice id). Returns WAV. */
-export async function speakEleven(cfg, text, { fetchFn = fetch, timeoutMs = 20000, retryMs = [500, 1500], sleep = pause, model = 'eleven_multilingual_v2' } = {}) {
+export async function speakEleven(cfg, text, { fetchFn = fetch, timeoutMs = 20000, retryMs = [500, 1500], sleep = pause, model = 'eleven_multilingual_v2', settings = null } = {}) {
   if (!cfg?.key || !/^[A-Za-z0-9]{10,40}$/.test(cfg.voice || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, 2500).trim();
   if (!line) return { ok: false, error: 'empty' };
-  const body = JSON.stringify({ text: line, model_id: model, voice_settings: { stability: 0.6, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } });
+  const body = JSON.stringify({ text: line, model_id: model, voice_settings: settings || { stability: 0.6, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } });
   for (let attempt = 0; ; attempt += 1) {
     let res;
     try {
@@ -185,7 +186,7 @@ export function createVoiceRouter(d) {
    * @param {string} text prepared for a voice
    * @param {string|number} [turn] the reply it belongs to (the page's)
    */
-  async function speakTurn(text, turn) {
+  async function speakTurn(text, turn, opts = {}) {
     if (mineOn()) {
       const was = turn === undefined || turn === null ? undefined : turns.get(String(turn));
       const audio = was === 'other' ? null : await d.mine.lookup(text).catch(() => null);
@@ -194,39 +195,44 @@ export function createVoiceRouter(d) {
       turnVoice(turn, was || 'other');
       if (provider() === 'windows') return { ok: false, error: 'use_windows', provider: 'mine' };
     }
-    return speak(text);
+    return speak(text, {}, opts);
   }
 
   /**
    * One piece of speech.
    * @param {string} text already prepared for a voice (core/voice-text.js)
    * @param {{provider?: string, voice?: string}} [want] a fixed service and voice (the voice test)
+   * @param {{feeling?: string}} [opts] 3.19: his emotion now (the sentence's colour)
    */
-  async function speak(text, want = {}) {
+  async function speak(text, want = {}, opts = {}) {
     const p = want.provider || provider();
     if (p === 'windows' || !available[p]?.()) return { ok: false, error: 'local' };
     const voice = want.voice || voiceFor(p);
     const s = d.settings();
-    const style = String(s.voiceStyle || DEFAULT_STYLE);
+    // 3.19: the voice style (هادئ/حماسي/قصصي) and the feeling on his face shape every request
+    const mood = moodOf(s.voiceMood);
+    const feeling = feelingOf(String(opts.feeling || ''));
+    const style = geminiStyle({ custom: s.voiceStyle, mood, feeling });
     const rate = s.voiceRate ?? -5;
     const line = String(text || '').trim();
     if (!line) return { ok: false, error: 'empty' };
-    const key = audioKey(p, voice, p === 'gemini' ? style : '', p === 'azure' ? rate : '', line);
+    const tone = p === 'gemini' ? style : `${mood}/${feeling}`;
+    const key = audioKey(p, voice, tone, p === 'azure' ? rate : '', line);
     const hit = await d.cache?.get(key).catch?.(() => null);
     if (hit) return { ok: true, audio: hit, format: 'wav', provider: p, voice, cached: true };
     let res;
     if (p === 'azure') {
-      res = await speakAzure(d.secrets.azure, line, { fetchFn, format: 'wav', maxChars: CHUNK_MAX.azure + 100, voices: [...new Set([voice, ...AZURE_VOICES])], rate, sleep: d.sleep });
+      res = await speakAzure(d.secrets.azure, line, { fetchFn, format: 'wav', maxChars: CHUNK_MAX.azure + 100, voices: [...new Set([voice, ...AZURE_VOICES])], rate, sleep: d.sleep, ssml: (v, l) => buildAzureSsml(l, { voice: v, mood, feeling, rate }) });
       if (res.ok && res.voice !== voice && !want.voice) d.saveVoice?.('azure', res.voice); // the voice that works here is kept for next time
     } else if (p === 'gemini') {
       const model = await findGeminiModel();
       res = model ? await speakGemini({ key: d.secrets.geminiKey, model, voice, style }, line, { fetchFn, sleep: d.sleep }) : { ok: false, error: 'no_model' };
       if (res.error === 'no_model') geminiModel = null; // looked up again next time
     } else {
-      res = await speakEleven({ key: d.secrets.eleven.key, voice }, line, { fetchFn, sleep: d.sleep });
+      res = await speakEleven({ key: d.secrets.eleven.key, voice }, line, { fetchFn, sleep: d.sleep, settings: elevenSettings({ mood, feeling }) });
     }
     if (!res.ok) { log('voice failed', p, res.error); return { ...res, provider: p }; }
-    await d.cache?.put(audioKey(p, res.voice, p === 'gemini' ? style : '', p === 'azure' ? rate : '', line), res.audio).catch?.(() => {});
+    await d.cache?.put(audioKey(p, res.voice, tone, p === 'azure' ? rate : '', line), res.audio).catch?.(() => {});
     return { ok: true, audio: res.audio, format: 'wav', provider: p, voice: res.voice };
   }
 
