@@ -996,6 +996,42 @@ await check('M: every sentence goes to Claude with its context; Claude\'s words 
   assert(mood === 'excited', mood);
 });
 
+await check('3.13: Claude\'s streamed reply: the first sentence is said and shown at once, the bubble grows, nothing twice', async () => {
+  await opage.evaluate(() => {
+    const v = window.__khalfoun.voiceOut;
+    window.__said = []; window.__fillers = [];
+    window.__voiceWas = { enabled: v.enabled, queue: v.queue, filler: v.filler };
+    v.enabled = true;
+    v.queue = (t) => { window.__said.push(t); return true; };
+    v.filler = (t) => { window.__fillers.push(t); return true; };
+    window.__fakeMind = () => [{ delta: '[happy] هلا يا أستاذ. اليوم ' }, { wait: 900 }, { delta: 'بنحل المسألة مع بعض.' }, { text: '[happy] هلا يا أستاذ. اليوم بنحل المسألة مع بعض.' }];
+  });
+  await opage.evaluate(() => window.__khalfoun.hear('اشرح لي المسألة الأولى', { t0: Date.now() }));
+  await opage.waitForTimeout(450);
+  const early = await obubble();
+  assert(/^هلا يا أستاذ\.?$/.test(early.trim()), `first sentence not shown at once: «${early}»`);
+  assert((await opage.evaluate(() => window.__said.join('|'))) === 'هلا يا أستاذ.', 'first sentence not said at once');
+  await opage.waitForTimeout(1300);
+  const full = await obubble();
+  assert(/هلا يا أستاذ\. اليوم بنحل المسألة مع بعض/.test(full), full);
+  const said = await opage.evaluate(() => window.__said.join('\n'));
+  assert(said === 'هلا يا أستاذ.\nاليوم بنحل المسألة مع بعض.', said);
+  assert((await opage.evaluate(() => window.__fillers.length)) === 0, 'a waiting phrase although the reply was ready');
+});
+
+await check('3.13: no first sentence ~700 ms after the teacher stopped: one short waiting phrase', async () => {
+  await opage.evaluate(() => {
+    window.__said = []; window.__fillers = [];
+    window.__fakeMind = () => [{ wait: 1500 }, { text: 'لقيت الملف.' }];
+  });
+  await opage.evaluate(() => window.__khalfoun.hear('دور لي ملف درس الكسور', { t0: Date.now() }));
+  await opage.waitForTimeout(1100);
+  const f = await opage.evaluate(() => window.__fillers);
+  assert(f.length === 1 && /لحظة|دقيقة|خلني|ثواني/.test(f[0]), JSON.stringify(f));
+  await opage.waitForTimeout(900);
+  await opage.evaluate(() => { const v = window.__khalfoun.voiceOut; Object.assign(v, window.__voiceWas); });
+});
+
 await check('M: Claude writes and circles exactly where it decided on the screen; Khalfoun holds his pen', async () => {
   await opage.evaluate(() => {
     window.__fakeMind = () => [

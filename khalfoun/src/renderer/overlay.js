@@ -52,6 +52,7 @@ import { LessonMemory, asksWhereWeStopped } from '../core/lesson-memory.js';
 import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
+import { FirstAudio } from '../core/latency.js';
 import { mathCommand } from '../core/spoken-math.js';
 import { presentCommand } from '../core/present.js';
 import { mathDeck } from '../core/math-deck.js';
@@ -141,22 +142,23 @@ let bubbleShownAt = -1e9; // his little chatter sounds follow a new bubble for a
 
 let framesThisSecond = 0; // drawing health, reported in the diagnostics log
 
-function showBubble(text, mood, long = false) {
+/** @param {number} [keep] 3.13: characters already shown (a streamed reply grows: they stay, the rest types on) */
+function showBubble(text, mood, long = false, keep = 0) {
   // «خبّي الفقاعة» from his phone: Khalfoun still acts and talks, without the box of words.
   if (bubbleHidden) { els.bubble.hidden = true; return; }
   clearTimeout(bubbleTimer);
   clearInterval(typeTimer);
   els.bubble.hidden = false;
   els.bubble.className = `bubble mood-${mood || 'calm'}${long ? ' long' : ''}`;
-  // restart the pop animation
-  void els.bubble.offsetWidth;
+  // restart the pop animation (not when a streamed reply just grows)
+  if (!keep) void els.bubble.offsetWidth;
   const chars = Array.from(String(text || ''));
   const full = chars.join('');
   els.bubble.setAttribute('aria-label', full);
   // Typewriter driven by the clock, not by counting timer ticks, so a slowed-down
   // timer can never leave the bubble empty; when the page cannot animate, the
   // whole sentence appears at once.
-  const started = performance.now();
+  const started = performance.now() - Math.max(0, Number(keep) || 0) * 15;
   const reveal = () => {
     const shown = document.hidden ? chars.length : Math.min(chars.length, Math.ceil((performance.now() - started) / 15) + 1);
     els.bubbleText.textContent = shown >= chars.length ? full : chars.slice(0, shown).join('');
@@ -360,6 +362,16 @@ voiceOut.lipSync = (audio) => {
 voiceOut.onLevel = (v) => character.setTalk?.(v);
 voiceOut.onText = (t) => talkGestures.cue(t);
 voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
+// 3.13: the mouth shapes come from the words he says (core/visemes-ar.js) × loudness, for every voice
+voiceOut.onViseme = (w) => character.setViseme?.(w, 0.2);
+// 3.13: the time from the end of the teacher's sentence to his first sound, in the latency log
+const firstAudio = new FirstAudio();
+voiceOut.onPieceStart = (info) => {
+  const ms = firstAudio.sound(Date.now());
+  if (ms === null) return;
+  noteMetric('first_audio', ms);
+  bridge.note?.(`voice: first sound ${ms} ms after the teacher stopped (${info?.filler ? 'waiting phrase' : 'reply'})`);
+};
 voiceOut.onWord = () => { character.setTalk?.(0.6); setTimeout(() => character.setTalk?.(0.15), 110); setTimeout(() => character.setTalk?.(0), 220); };
 
 // -------------------------------------------------------- classroom joy
@@ -1184,6 +1196,7 @@ function hear(text, opts = {}) {
   const t = String(text || '').trim();
   if (!t) return;
   if (haltedUi && !opts.typed) return; // the emergency stop: he hears nothing until it is let go
+  if (opts.t0 && !opts.local) firstAudio.heard(opts.t0);
   if (statusNow === 'sleeping') setStatus('idle');
   const nt = normalize(t);
   // the yellow countdown: «لا / الغ / وقف / لا تسوي» cancels it
@@ -1358,7 +1371,7 @@ function hear(text, opts = {}) {
       // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
       if (!els.command.hidden) closeCommand({ forceGiveBack: true });
       if (!ink.pen && !panelsOpen()) setInteractive(false);
-      mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent) }).then((took) => { if (!took) hear(t, { ...opts, local: true }); });
+      mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0 }).then((took) => { if (!took) hear(t, { ...opts, local: true }); });
       return;
     }
   }

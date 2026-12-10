@@ -302,6 +302,8 @@ function createPreviewBridge() {
         for (const st of steps) {
           await new Promise((r) => setTimeout(r, 60));
           if (st.error) return { ok: false, error: st.error };
+          if (st.wait) await new Promise((r) => setTimeout(r, st.wait)); // 3.13: Claude thinking a while
+          if (st.delta) emit({ type: 'mind', data: { type: 'delta', text: st.delta } }); // 3.13: streamed words
           if (st.text) { last = st.text; emit({ type: 'mind', data: { type: 'text', text: st.text } }); }
           if (st.ui) {
             const id = ++mindUiId;
