@@ -126,6 +126,8 @@ function createPreviewBridge() {
     },
     math: { async solve() { return { ok: false, error: 'preview' }; } },
     screen: {
+      // 3.20 a made-up screen state (window.__fakeScreenState), as main's screen watch gives it
+      async state(o) { (window.__screenStateAsked ||= []).push(o || {}); return window.__fakeScreenState ? { ok: true, state: { ...window.__fakeScreenState, at: Date.now() } } : { ok: false, error: 'unsupported' }; },
       async region(r) { // a made-up question, the size of the rectangle
         const c = document.createElement('canvas'); c.width = Math.max(40, r.w * 2); c.height = Math.max(30, r.h * 2);
         const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#111'; x.font = `${Math.round(c.height / 3)}px Tahoma`; x.textAlign = 'center'; x.direction = 'rtl';

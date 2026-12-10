@@ -319,6 +319,35 @@ export function createEyes(deps) {
     return hit ? { ok: true, ...hit, source: t.source } : { ok: false, error: 'not_found' };
   }
 
+  /**
+   * 3.20 a cheap look for the screen state: no blink (Khalfoun is not hidden — his own places are
+   * left out of the diff by the caller), the camera/call windows still covered. small: a quarter
+   * size picture, enough to see what changed.
+   */
+  async function glance({ small = false } = {}) {
+    const display = screen.getPrimaryDisplay();
+    const map = screenMap(display);
+    const size = small ? { width: Math.max(64, Math.round(map.picture.width / 4)), height: Math.max(36, Math.round(map.picture.height / 4)) } : map.physical;
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    const source = sources.find((x) => x.display_id === String(display.id)) || sources[0];
+    const shot = source?.thumbnail;
+    if (!shot || shot.isEmpty?.()) return null;
+    const safe = await masked(shot);
+    return safe ? { shot: safe, map, display } : null;
+  }
+
+  /** 3.20 OCR lines of a full-size glance (all of it, or one region in picture pixels), boxes in picture pixels. */
+  async function ocrLines(g, region = null) {
+    if (platform !== 'win32' || !g?.shot) return [];
+    const { shot, map } = g;
+    let words;
+    if (region) {
+      const p1 = map.toPhysical(region.x, region.y); const p2 = map.toPhysical(region.x + region.w, region.y + region.h);
+      words = await ocrWords(shot, { region: { x: p1.x, y: p1.y, width: Math.max(8, p2.x - p1.x), height: Math.max(8, p2.y - p1.y) }, hash: hashOf(shot) });
+    } else words = await screenWords(shot, hashOf(shot));
+    return numberLines(words, { scale: map.scale, max: 160 }).map((l) => ({ text: l.text, box: l.rect, source: 'ocr' }));
+  }
+
   const screenApi = {
     toPhysical: (x, y) => current().toPhysical(x, y),
     toOverlay: (x, y) => current().toOverlay(x, y),
@@ -329,7 +358,7 @@ export function createEyes(deps) {
     size: () => current().size(),
   };
   return {
-    look, find, snap, read, resolve, screen: screenApi,
+    look, find, snap, read, resolve, glance, ocrLines, current, screen: screenApi,
     changed: (kind) => { changes += 1; if (kind !== 'ink') acts += 1; },
     setOcrInfo: (info) => { ocrInfo = { langs: Array.isArray(info?.langs) ? info.langs.map(String) : null, max: Number(info?.max) || 0 }; cache.clear(); },
   };

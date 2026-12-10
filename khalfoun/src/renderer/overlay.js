@@ -74,6 +74,7 @@ import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js'
 import { VoiceLab } from './voice-lab.js';
 import { MyVoicePanel } from './my-voice-ui.js';
 import { memoryVoice } from './memory-voice.js';
+import { createScreenUi } from './screen-ui.js';
 
 const CHAR_W = 170;
 const CHAR_H = 209;
@@ -303,7 +304,7 @@ function handle(reply) {
   }
   if (reply.penStyle?.color) character.setPenColor(`#${COLORS[reply.penStyle.color]?.hex || '1D70B8'}`);
   if (reply.ink) {
-    if (reply.ink.clear) { ink.clear(); screenFx.clear(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
+    if (reply.ink.clear) { ink.clear(); screenFx.clear(); screenUi.clear(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
     else if (reply.ink.marks) ink.mark(reply.ink.marks, reply.ink);
     else if (reply.ink.text) ink.write(reply.ink.text);
     else if (reply.ink.shape) ink.draw(reply.ink);
@@ -756,6 +757,15 @@ const liveExplain = new LiveExplain({
   talking: () => Boolean(voiceOut.enabled && voiceOut.speaking),
   note: (t) => bridge.note?.(t),
 });
+// 3.20 the screen state: explaining on the page itself, «هذا», and knowing when to offer (renderer/screen-ui.js)
+const screenUi = createScreenUi({
+  bridge, get brain() { return brain; }, showBubble: (...a) => showBubble(...a), voiceOut, animator, motion, character, charW: CHAR_W,
+  stage: () => els.stage?.getBoundingClientRect() || null, bubble: () => (els.bubble && !els.bubble.hidden ? els.bubble.getBoundingClientRect() : null),
+  showChoices: (...a) => showChoices(...a), hideChoices: () => hideChoices(), hear: (t, o) => hear(t, o), mind: () => mind,
+  busy: () => Boolean(mind?.busy || liveExplain.open || stepsDeck.active || panelsOpen() || ink.pen),
+  speaking: () => Boolean(voiceOut.speaking || recorder.active || wake?.speaking), // never while the teacher (or Khalfoun) talks
+  note: (t) => bridge.note?.(t),
+});
 lessonBoard = new LessonBoard(document.body, {
   ink, graphPanel, questionBoard, stepsDeck, solidView, planeView, liveExplain,
   // where Khalfoun stands now (he can be moved anywhere): drawings keep clear of him and his bubble
@@ -823,7 +833,7 @@ function onPhoneCommand(name) {
     case 'timer_5': handle(brain.hear('مؤقت ٥ دقايق')); break;
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
-    case 'clear': ink.clear(); screenFx.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
+    case 'clear': ink.clear(); screenFx.clear(); screenUi.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
     case 'stop': safety.cancel(); mind?.busy && bridge.mind?.stop?.(); voiceOut.stop(); cameraPick.close(); break;
     default: break;
   }
@@ -1235,6 +1245,8 @@ function hear(text, opts = {}) {
   const nt = normalize(t);
   // the yellow countdown: «لا / الغ / وقف / لا تسوي» cancels it
   if (safety.counting && /^(لا|الغ|الغيه|الغي|كنسل|وقف|لا تسوي|لا تسويها|خلها|اتركها|لا لا)( يا خلفون)?$/.test(nt)) { safety.cancel(); return; }
+  // 3.20 the suggestion chip / «تقصد هذا ولا هذا؟» answered by voice; «وش هذا» shown on the page when Claude is off
+  if (screenUi.hearHook(t, opts)) return;
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
@@ -1409,7 +1421,8 @@ function hear(text, opts = {}) {
       // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
       if (!els.command.hidden) closeCommand({ forceGiveBack: true });
       if (!ink.pen && !panelsOpen()) setInteractive(false);
-      mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0 }).then((took) => { if (!took) hear(t, { ...opts, local: true }); });
+      // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
+      screenUi.withDeixis(t, (deixis) => mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, deixis }).then((took) => { if (!took) hear(t, { ...opts, local: true }); }));
       return;
     }
   }
@@ -1711,6 +1724,7 @@ function renderK3() {
   if ($('k3-avatar')) $('k3-avatar').value = avatarWanted(d);
   $('k3-suggest').checked = d.suggestions !== false;
   $('k3-every').value = String(d.suggestEvery || 10);
+  if ($('k3-proactive')) $('k3-proactive').value = ['silent', 'suggest', 'act'].includes(d.proactivity) ? d.proactivity : 'suggest';
   renderMathSettings();
   bridge.metrics?.report?.().then((r) => {
     const ul = $('k3-metrics'); ul.textContent = '';
@@ -1726,6 +1740,8 @@ async function setK3(patch) {
 for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
+// 3.20 the proactivity dial: ساكت / يقترح / ينفذ
+$('k3-proactive')?.addEventListener('change', () => { setK3({ proactivity: $('k3-proactive').value }); if ($('k3-proactive').value === 'silent') screenUi.chip.close(); });
 // ----- his body: 3D (built-in), 3D from the teacher's VRM file, or the classic 2D drawing
 $('k3-avatar')?.addEventListener('change', async () => {
   const v = $('k3-avatar').value;
@@ -2009,6 +2025,7 @@ async function onWakeSentence(wav, head = wav, ms = 0) {
     useCommandWav(wav);
     return;
   }
+  screenUi.intent.teacherSpoke(); // 3.20: no suggestion right after the teacher spoke (to anyone)
   if (recorder.active || panelsOpen() || haltedUi) return;
   // the teacher explaining to the class (not to Khalfoun): after a long stretch, a quiet idea
   if (!inSession() && !voiceOut.speaking) { const lt = lessonWatch.talk(ms || 0); if (lt) offerSuggestion(lt); }
@@ -2954,7 +2971,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(),
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -2987,6 +3004,7 @@ async function start() {
       if (['click', 'drag', 'scroll', 'move_mouse'].includes(name) && !ink.pen) setInteractive(false);
     },
   });
+  screenUi.start(); // 3.20: the screen state, «هذا» and the proactive gate
   if (bridge.mind) mind.refresh().then(() => renderMind());
   brain.setChatAvailable(chatOn() || agentOn());
   brain.setVisionAvailable((Boolean(chatInfo.vision) && chatOn()) || agentOn());
@@ -3093,7 +3111,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, screenUi, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 

@@ -186,6 +186,92 @@ function Ui-Do($a) {
   try { return [KUia]::Do($i, $op, [string]$a.text) } catch { throw (Inner-Message $_) }
 }
 
+# ---- 3.20 a document's own text through UI Automation (Word, Edge/Chrome pages and PDFs):
+# the visible lines with their boxes and the teacher's selection, for the screen state. Built on
+# first use only, apart from KUia, so a problem here can never break the other hands.
+$script:KTextSource = @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows.Automation;
+using System.Windows.Automation.Text;
+public static class KText {
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  static string Clean(string s, int max) {
+    if (s == null) return "";
+    s = s.Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+    return s.Length > max ? s.Substring(0, max) : s;
+  }
+  static string Box(System.Windows.Rect[] rs) {
+    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    foreach (var q in rs) {
+      if (q.IsEmpty || q.Width < 1 || q.Height < 1) continue;
+      x0 = Math.Min(x0, q.X); y0 = Math.Min(y0, q.Y); x1 = Math.Max(x1, q.X + q.Width); y1 = Math.Max(y1, q.Y + q.Height);
+    }
+    if (x1 <= x0 || y1 <= y0) return null;
+    return (int)x0 + "," + (int)y0 + "," + (int)(x1 - x0) + "," + (int)(y1 - y0);
+  }
+  static AutomationElement FindText(AutomationElement root) {
+    try {
+      var f = AutomationElement.FocusedElement;
+      object p;
+      if (f != null && f.Current.ProcessId == root.Current.ProcessId && f.TryGetCurrentPattern(TextPattern.Pattern, out p)) return f;
+    } catch { }
+    try { return root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty, true)); } catch { return null; }
+  }
+  // "S\ttext\tx,y,w,h" for the selection, "L\ttext\tx,y,w,h" for each visible line (physical pixels)
+  public static List<string> Read(int maxLines, int budgetMs) {
+    var task = Task.Run<List<string>>(() => {
+      var res = new List<string>();
+      IntPtr w = GetForegroundWindow();
+      if (w == IntPtr.Zero) return res;
+      var root = AutomationElement.FromHandle(w);
+      var el = FindText(root);
+      if (el == null) return res;
+      var tp = (TextPattern)el.GetCurrentPattern(TextPattern.Pattern);
+      var clock = Stopwatch.StartNew();
+      try {
+        foreach (var sel in tp.GetSelection()) {
+          string t = Clean(sel.GetText(400), 400);
+          if (t.Length == 0) continue;
+          string b = Box(sel.GetBoundingRectangles());
+          if (b != null) res.Add("S\t" + t + "\t" + b);
+        }
+      } catch { }
+      TextPatternRange[] vis;
+      try { vis = tp.GetVisibleRanges(); } catch { vis = new TextPatternRange[0]; }
+      foreach (var vr in vis) {
+        var r = vr.Clone();
+        r.MoveEndpointByRange(TextPatternRangeEndpoint.End, r, TextPatternRangeEndpoint.Start);
+        int guard = 0;
+        while (res.Count < maxLines && clock.ElapsedMilliseconds < budgetMs && guard++ < maxLines * 2) {
+          var line = r.Clone();
+          line.ExpandToEnclosingUnit(TextUnit.Line);
+          if (line.CompareEndpoints(TextPatternRangeEndpoint.Start, vr, TextPatternRangeEndpoint.End) >= 0) break;
+          string t = Clean(line.GetText(300), 300);
+          string b = Box(line.GetBoundingRectangles());
+          if (t.Length > 0 && b != null) res.Add("L\t" + t + "\t" + b);
+          if (r.Move(TextUnit.Line, 1) == 0) break;
+        }
+      }
+      return res;
+    });
+    if (!task.Wait(budgetMs + 500)) throw new Exception("timeout");
+    return task.Result;
+  }
+}
+'@
+$script:ktext = 0 # 0 not built yet, 1 ready, -1 failed to build (never tried again)
+function Ui-Text($a) {
+  if ($script:ktext -eq -1) { throw 'unsupported' }
+  if ($script:ktext -eq 0) {
+    try { Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition $script:KTextSource; $script:ktext = 1 } catch { $script:ktext = -1; throw 'unsupported' }
+  }
+  try { return ([KText]::Read(140, 1200) -join "`n") } catch { throw (Inner-Message $_) }
+}
+
 function Win-List {
   $names = @{}
   $lines = foreach ($l in [KWin]::List()) {
@@ -388,13 +474,14 @@ while ($true) {
       'ocr_init' { $data = Ocr-Info }
       'ui_list' { $data = Ui-List $a }
       'ui_do' { $data = Ui-Do $a }
+      'ui_text' { $data = Ui-Text $a }
       'cursor' { $pt = New-Object K.H+POINT; [void][K.H]::GetCursorPos([ref]$pt); $data = @{ x = $pt.X; y = $pt.Y } }
       default { throw 'bad_op' }
     }
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window|stale)$') { $msg = 'input: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window|stale|unsupported|timeout)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

@@ -11,6 +11,7 @@ import { ClaudeBrain, MODELS } from './claude-brain.js';
 import { providerEnv, providerKind } from './provider.js';
 import { khalfounTools, khalfounServer } from './tools.js';
 import { createEyes } from './eyes.js';
+import { createScreenWatch } from '../screen-watch.js';
 import { installClaude, claudeExePath, claudeInstalled, CLAUDE_PROGRAM } from './claude-setup.js';
 import { personaPrompt, userTurn, speakable, needsScreen } from '../../core/claude-persona.js';
 import { TeacherNotes } from './teacher-notes.js';
@@ -84,6 +85,9 @@ export function createClaudeMind(deps) {
     const r = await deps.activeWindow?.();
     return r?.ok ? r.data : null;
   }, platform, log });
+  // 3.20 the screen state (cheapest first; main/screen-watch.js), for «هذا» and the proactive gate
+  const screenWatch = deps.screenWatch || createScreenWatch({ eyes, hands: deps.hands, platform, log, activeWindow: async () => { const r = await deps.activeWindow?.(); return r?.ok ? r.data : null; } });
+  let lastStudents = []; // the class list from the page, for redacting names in screen text sent to Claude
   // Anything done on the screen makes the last reading of it stale.
   const runAction = async (action) => { eyes.changed(); return deps.run(action); };
   // What Khalfoun has learned about the teacher (notes + habits), on his computer.
@@ -93,6 +97,7 @@ export function createClaudeMind(deps) {
   const tools = khalfounTools({
     digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
     ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
+    screenState: (o) => screenWatch.get(o), students: () => lastStudents,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
     // 3.14: the long memory (main/memory-db.js), when main opened it
     memory: deps.memory ? { remember: (f) => deps.memory().remember(f), recall: (q) => deps.memory().recall(q), now: () => Date.now() } : undefined,
@@ -269,6 +274,7 @@ export function createClaudeMind(deps) {
       brain = makeBrain();
     }
     const t0 = Date.now();
+    if (Array.isArray(ctx.students)) lastStudents = ctx.students.map(String).slice(0, 60);
     // «اكتب هنا», «كمل وراي», «حل هذي»: the screen goes with the sentence (one round trip less).
     // 3.14: a short profile from the long memory goes with every turn (instead of the page's old notes)
     const mem = deps.memory?.();
@@ -340,6 +346,8 @@ export function createClaudeMind(deps) {
     // the screen's text as numbered lines (PowerPoint itself, else OCR), and where a line is
     read: (o) => eyes.read(o),
     resolve: (spec) => eyes.resolve(spec),
+    // 3.20 the screen state for the page (deixis, the proactive gate)
+    screenState: (o) => screenWatch.get(o),
     toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },
