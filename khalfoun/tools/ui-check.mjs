@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeWav } from '../src/renderer/wav.js';
 import { startServer } from './serve.mjs';
+import { buildScreenState } from '../src/core/screen-state.js';
+import { TEXTBOOK_OCR, TEXTBOOK_FIGURE, SLIDE_TEXT } from '../tests/fixtures/screen-pages.js';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -2572,6 +2574,215 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
     await bpage.screenshot({ path: `${outDir}/body-2d-point.png`, clip: await stageClip() });
   });
   await bpage.close();
+}
+
+// ------------------------------------------------- 3.20: explaining on the page itself, «هذا», knowing when to offer
+{
+  const spage = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 2 });
+  spage.on('pageerror', (e) => problems.push(`screen page error: ${e.message}`));
+  spage.on('console', (m) => { if (m.type() === 'error') problems.push(`screen console: ${m.text()}`); });
+  await spage.goto(`${base}?fakevoice=1&avatar=2d&vad=energy`);
+  await spage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1, classroom: { students: ['مريم', 'سالم'] } }));
+  });
+  await spage.reload();
+  await spage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  const S = (fn, arg) => spage.evaluate(fn, arg);
+  const shear = async (t, ms = 600) => { await S((x) => window.__khalfoun.hear(x), t); await spage.waitForTimeout(ms); };
+  const withOb = (st) => ({ ...st, items: st.items.map((i) => ({ ...i, ob: { ...i.box } })) });
+  const pageState = withOb(buildScreenState({ app: 'msedge', window: 'كتاب الرياضيات - الصف السادس.pdf', ocr: TEXTBOOK_OCR, figures: [TEXTBOOK_FIGURE] }));
+  const slideState = withOb(buildScreenState({ app: 'powerpnt', window: 'الكسور.pptx', slide: { index: 4, count: 12 }, text: SLIDE_TEXT }));
+  // a picture of the page under the overlay, every line exactly where the screen state says it is
+  const paint = (kind) => S(({ kind, lines, fig }) => {
+    document.getElementById('fake-page')?.remove();
+    window.__khalfoun.preview?.setEnabled(false); // the preview's made-up windows off: the page is the screen
+    const mk = (tag, style, text) => { const e = document.createElement(tag); Object.assign(e.style, style); if (text) e.textContent = text; return e; };
+    const pg = mk('div', { position: 'fixed', inset: '0', zIndex: '0', pointerEvents: 'none', direction: 'rtl', fontFamily: 'Tajawal, Tahoma, sans-serif', color: '#1c2430' });
+    pg.id = 'fake-page';
+    if (kind === 'book') {
+      pg.style.background = 'linear-gradient(90deg, #e9e6dc 0 18%, #fffdf7 18% 82%, #e9e6dc 82%)';
+      const band = mk('div', { position: 'absolute', left: '18%', right: '18%', top: '0', height: '40px', background: '#2f7d6d', color: '#fff', font: '700 16px Tajawal, Tahoma', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 18px' });
+      band.append(mk('span', {}, 'الرياضيات · الصف السادس · الجزء الأول'), mk('span', {}, 'الوحدة ٣'));
+      pg.append(band);
+    } else {
+      pg.style.background = 'radial-gradient(circle at 80% 10%, #fff6dd, #fde9b8 60%, #f7d68f)';
+      pg.append(mk('div', { position: 'absolute', left: '260px', right: '260px', top: '96px', bottom: '150px', borderRadius: '18px', background: '#fffef9', boxShadow: '0 10px 30px rgba(0,0,0,.18)' }));
+    }
+    for (const l of lines) {
+      const title = l.kind === 'title';
+      pg.append(mk('div', { position: 'absolute', left: `${l.box.x}px`, top: `${l.box.y}px`, width: `${l.box.w}px`, height: `${l.box.h}px`, font: `${title ? 800 : 600} ${Math.round(l.box.h * (title ? 0.62 : 0.72))}px/1.1 Tajawal, Tahoma, sans-serif`, whiteSpace: 'nowrap', textAlign: 'right', color: title ? '#1f5f52' : '#1c2430' }, l.text));
+    }
+    if (fig) {
+      const box = mk('div', { position: 'absolute', left: `${fig.x}px`, top: `${fig.y}px`, width: `${fig.w}px`, height: `${fig.h}px` });
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', fig.w); svg.setAttribute('height', fig.h);
+      const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text) e.textContent = text; svg.append(e); };
+      add('rect', { x: 30, y: 30, width: fig.w - 60, height: fig.h - 70, fill: '#e7f1fb', stroke: '#1d4f86', 'stroke-width': 3 });
+      add('text', { x: fig.w / 2, y: fig.h - 14, 'text-anchor': 'middle', 'font-size': 18, 'font-family': 'Tajawal,Tahoma' }, '٨ سم');
+      add('text', { x: 16, y: fig.h / 2, 'font-size': 18, 'font-family': 'Tajawal,Tahoma', transform: `rotate(-90 16 ${fig.h / 2})`, 'text-anchor': 'middle' }, '٥ سم');
+      box.append(svg); pg.append(box);
+    }
+    document.body.prepend(pg);
+  }, { kind, lines: kind === 'book' ? TEXTBOOK_OCR.map((l) => ({ ...l, text: l.text === '2x + 3 = 11' ? '٢س + ٣ = ١١' : l.text, kind: l.box.h > 40 ? 'title' : '' })) /* the book's own glyphs (OCR read them as 2x) */ : SLIDE_TEXT.map((l) => ({ ...l, kind: l.title ? 'title' : '' })), fig: kind === 'book' ? TEXTBOOK_FIGURE.box : null });
+  // the gate's clocks fast-forwarded (it waits for a thing to stay and for a calm moment), polled until it offers
+  const offer = async () => {
+    for (let k = 0; k < 40; k += 1) {
+      const d = await S(() => { const si = window.__khalfoun.screenUi.intent; const g = si.gate; g.current = null; if (!g.pending) g.screen(si.state); if (g.pending) g.pending.since -= 5000; g.lastSpeech = -Infinity; g.lastOfferAt = -Infinity; return si.tick(); });
+      if (d) return d;
+      await spage.waitForTimeout(150);
+    }
+    return null;
+  };
+  const useState = (st) => S((x) => { window.__fakeScreenState = x; window.__khalfoun.screenUi.intent.setState({ ...x, at: Date.now() }); }, st);
+  // the checks drive the gate themselves (its own one-second tick would offer in the middle of them)
+  await S(() => { window.__khalfoun.screenUi.intent.stop(); window.__khalfoun.bridge.note ||= (t) => { (window.__notes ||= []).push(String(t)); }; });
+  await paint('book');
+  await useState(pageState);
+  // the Claude mind on (scripted in the preview)
+  await S(async () => { const k = window.__khalfoun; await k.bridge.mind.signIn(); await k.bridge.updateSettings({ mind: 'claude' }); k.brain.memory.set({ mind: 'claude' }); await k.mind.refresh(); });
+
+  await check('3.20: «وضّح السؤال الثالث» — Claude gets «هذا = q3», and explains on the page itself: circle, givens underlined with a note, an arrow to the figure, numbered steps', async () => {
+    await S((st) => {
+      window.__fakeMind = () => [{ ui: 'onscreen', payload: { op: 'show', state: st, steps: [
+        { op: 'circle', target: 'q3', say: 'شوفوا السؤال الثالث معي' },
+        { op: 'underline', target: 'p2', text: 'المعطيات: الطول ٨ والعرض ٥', say: 'هذي المعطيات' },
+        { op: 'arrow', target: 'f1', text: 'هذا المستطيل', color: 'orange', say: 'وهذا الشكل اللي يتكلم عنه' },
+        { op: 'note', target: 'q1', text: 'المساحة = الطول × العرض', color: 'green', say: 'نتذكر القانون' },
+      ] } }, { text: 'شرحته لكم على الصفحة نفسها 👆' }];
+    }, pageState);
+    await shear('وضّح السؤال الثالث', 1500);
+    const ask = await S(() => window.__khalfoun.bridge._mindAsks.at(-1));
+    assert(/q3/.test(ask.context.deixis || '') && /السؤال ٣/.test(ask.context.deixis), `deixis: ${ask.context.deixis}`);
+    assert(await spage.locator('.onscreen-layer').count() === 1, 'no layer on the page');
+    // the steps play by themselves; jump to the end for the picture
+    await S(() => { const l = window.__khalfoun.screenUi.layer; while (l.next()) { /* draw all */ } });
+    await spage.waitForTimeout(1600);
+    const st = await S(() => window.__khalfoun.screenUi.layer.state());
+    assert(st.steps === 4 && st.step === 3 && st.ids.join() === 'q3,p2,f1,q1', JSON.stringify(st));
+    const notes = await spage.locator('.os-note').allTextContents();
+    assert(notes.length === 3, `notes ${notes.join(' | ')}`);
+    const pe = await spage.locator('.onscreen-layer').evaluate((e) => getComputedStyle(e).pointerEvents);
+    assert(pe === 'none', 'the layer blocks clicks on the page');
+    // no note sits on the page's own text
+    const over = await S((items) => [...document.querySelectorAll('.os-note')].flatMap((n) => { const r = n.getBoundingClientRect(); return items.filter((b) => r.left < b.x + b.w - 4 && r.right > b.x + 4 && r.top < b.y + b.h - 4 && r.bottom > b.y + 4).map((b) => `${n.textContent} over ${b.id} ${JSON.stringify([r.left, r.top, r.width, r.height])}`); }), pageState.items.filter((i) => !i.in).map((i) => ({ ...i.ob, id: i.id })));
+    await spage.screenshot({ path: `${outDir}/screen-explain-on-page.png` });
+    assert(!over.length, `a note covers the page text: ${over.join(' | ')}`);
+    await spage.screenshot({ path: `${outDir}/screen-explain-on-page.png` });
+  });
+
+  await check('3.20: «اشرح هذا» with the mouse resting on an equation → «هذا» is that equation', async () => {
+    await S(() => window.__khalfoun.screenUi.clear());
+    await S(() => { window.__fakeMind = () => [{ text: 'تمام.' }]; });
+    const m1 = pageState.items.find((i) => i.kind === 'equation' && i.in === 'q1');
+    await spage.mouse.move(m1.ob.x + 20, m1.ob.y + 10);
+    await spage.mouse.move(m1.ob.x + 24, m1.ob.y + 12);
+    await spage.waitForTimeout(800);
+    await shear('اشرح هذا', 900);
+    const ask = await S(() => window.__khalfoun.bridge._mindAsks.at(-1));
+    assert(new RegExp(`= ${m1.id} `).test(ask.context.deixis || '') && /الماوس/.test(ask.context.deixis), `deixis: ${ask.context.deixis}`);
+  });
+
+  await check('3.20: two close guesses → «تقصد … ولا …؟» with two buttons; the pick goes to Claude', async () => {
+    await spage.mouse.move(20, 300); // away from the page (the old rest fades)
+    await spage.waitForTimeout(200);
+    const now = await S(() => Date.now());
+    const q1 = pageState.items.find((i) => i.id === 'q1');
+    const q3 = pageState.items.find((i) => i.id === 'q3');
+    // the mouse rested on exercise ١ a moment ago, and exercise ٣ just appeared
+    await S(({ q1, q3, now }) => {
+      const si = window.__khalfoun.screenUi.intent;
+      si.lastDrawn = null; // (the first check's drawing is not part of this)
+      si.state = { ...si.state, at: Date.now(), changes: [{ box: q3.ob, ob: q3.ob, at: now - 1000 }] };
+      si.dwell.last = { x: q1.ob.x + 40, y: q1.ob.y + 10, dwellMs: 600, at: now - 2500 };
+      si.dwell.anchor = null;
+    }, { q1, q3, now });
+    const before = await S(() => window.__khalfoun.bridge._mindAsks.length);
+    await shear('حل هذا', 900);
+    const b = await spage.locator('#bubble-text').textContent();
+    assert(/^تقصد .+ ولا .+؟$/.test(b.trim()), `bubble: ${b}`);
+    const buttons = await spage.locator('#bubble-choices button').allTextContents();
+    assert(buttons.length === 2, buttons.join('|'));
+    await spage.screenshot({ path: `${outDir}/screen-which-one.png` });
+    assert(await S(() => window.__khalfoun.bridge._mindAsks.length) === before, 'went to Claude before the teacher chose');
+    await spage.locator('#bubble-choices button').nth(1).click();
+    await spage.waitForTimeout(900);
+    const ask = await S(() => window.__khalfoun.bridge._mindAsks.at(-1));
+    assert(ask.text === 'حل هذا' && /= q\d/.test(ask.context.deixis || ''), JSON.stringify(ask));
+  });
+
+  await check('3.20: a new exercise appears and the teacher is quiet → a small chip with three choices; a pick goes to Claude and is learned', async () => {
+    const st2 = withOb(buildScreenState({ app: 'msedge', ocr: [...TEXTBOOK_OCR, { text: '٤) اكتب سؤالاً عن مساحة المربع', box: { x: 700, y: 500, w: 480, h: 26 } }] }));
+    await useState(st2);
+    // fast-forward the gate's clocks (it waits for the exercise to stay and for a calm moment)
+    await S(() => { const g = window.__khalfoun.screenUi.intent.gate; g.seen.clear(); g.pending = null; });
+    const shown = await offer();
+    assert(shown?.type === 'chip', JSON.stringify(shown));
+    await spage.waitForTimeout(500);
+    const opts = await spage.locator('.suggest-chip .sc-opt').allTextContents();
+    assert(opts.length === 3 && /أشرح السؤال/.test(opts[0]) && opts[1] === 'أحلّه خطوة خطوة؟' && opts[2] === 'أسوي سؤال شبيه؟', opts.join(' | '));
+    await spage.screenshot({ path: `${outDir}/screen-suggest-chip.png` });
+    const before = await S(() => window.__khalfoun.bridge._mindAsks.length);
+    await spage.locator('.suggest-chip .sc-opt').nth(2).click();
+    await spage.waitForTimeout(900);
+    const asks = await S((n) => window.__khalfoun.bridge._mindAsks.slice(n), before);
+    assert(asks.length === 1 && /شبيه/.test(asks[0].text), JSON.stringify(asks) + JSON.stringify(await S(() => (window.__notes || []).slice(-6))));
+    const stats = await S(() => window.__khalfoun.brain.memory.data.proactiveStats);
+    assert(stats?.kinds?.exercise?.similar?.accepted === 1, JSON.stringify(stats));
+    assert(!(await spage.locator('.suggest-chip').count()), 'the chip stayed');
+  });
+
+  await check('3.20: never while the teacher speaks; ساكت turns it off; the chip answered by voice («الثاني»)', async () => {
+    const prep = () => S(() => { const si = window.__khalfoun.screenUi.intent; const g = si.gate; g.seen.clear(); g.current = null; g.screen(si.state); if (g.pending) g.pending.since -= 5000; g.lastSpeech = -Infinity; g.lastOfferAt = -Infinity; });
+    await prep();
+    assert(await S(() => { const g = window.__khalfoun.screenUi.intent.gate; return g.tick({ speaking: true }); }) === null, 'offered while he spoke');
+    await S(() => window.__khalfoun.brain.memory.set({ proactivity: 'silent' }));
+    await prep();
+    assert(await S(() => window.__khalfoun.screenUi.intent.tick()) === null, 'ساكت still offered');
+    await S(() => window.__khalfoun.brain.memory.set({ proactivity: 'suggest' }));
+    await prep();
+    assert((await offer())?.type === 'chip', 'no chip');
+    const before = await S(() => window.__khalfoun.bridge._mindAsks.length);
+    await shear('الثاني', 900);
+    const asks = await S((n) => window.__khalfoun.bridge._mindAsks.slice(n), before);
+    assert(asks.length === 1 && /خطوة خطوة/.test(asks[0].text), JSON.stringify(asks.map((a) => a.text)));
+  });
+
+  await check('3.20: a PowerPoint slide: the chip offers «أشرح الشريحة؟», and the explanation goes on the slide', async () => {
+    await paint('slide');
+    await useState(slideState);
+    const shown = await offer();
+    assert(shown?.type === 'chip' && shown.options[0].label === 'أشرح الشريحة؟', JSON.stringify(shown?.options));
+    await spage.waitForTimeout(400);
+    await spage.screenshot({ path: `${outDir}/screen-slide-chip.png` });
+    await S(() => window.__khalfoun.screenUi.chip.ignore());
+    assert(await S(() => window.__khalfoun.screenUi.intent.gate.stats.streak) === 1, 'the ignore was not counted');
+    const r = await S((st) => window.__khalfoun.screenUi.command({ op: 'show', state: st, steps: [{ op: 'highlight', target: 't1', say: 'عنوان الدرس' }, { op: 'circle', target: 'm1', text: 'نفس الجزء من الكل', color: 'purple' }, { op: 'connect', target: 'p1', to: 'm1' }] }), slideState);
+    assert(r.ok && r.drawn === 3, JSON.stringify(r));
+    await S(() => { const l = window.__khalfoun.screenUi.layer; while (l.next()) { /* all */ } });
+    await spage.waitForTimeout(1500);
+    await spage.screenshot({ path: `${outDir}/screen-explain-slide.png` });
+    await shear('امسح الشاشة', 400);
+    assert(!(await spage.locator('.onscreen-layer').count()), '«امسح الشاشة» left the explanation');
+  });
+
+  await check('3.20: Claude off — «وش هذا» with the mouse on the figure: circled on the page and named', async () => {
+    await paint('book');
+    await useState(pageState);
+    await S(async () => { const k = window.__khalfoun; await k.bridge.updateSettings({ mind: 'classic' }); k.brain.memory.set({ mind: 'classic' }); await k.mind.refresh(); });
+    const f = TEXTBOOK_FIGURE.box;
+    await spage.mouse.move(f.x + 100, f.y + 80);
+    await spage.mouse.move(f.x + 104, f.y + 82);
+    await spage.waitForTimeout(800);
+    await shear('وش هذا', 700);
+    const st = await S(() => window.__khalfoun.screenUi.layer.state());
+    assert(st.open && st.ids[0] === 'f1', JSON.stringify(st));
+    const b = await spage.locator('#bubble-text').textContent();
+    assert(/الشكل/.test(b), b);
+    await spage.waitForTimeout(900);
+    await spage.screenshot({ path: `${outDir}/screen-local-this.png` });
+  });
+  await spage.close();
 }
 
 await browser.close();

@@ -745,6 +745,7 @@ function sanitizeSettingsPatch(patch) {
   if ('provider' in patch) out.provider = patch.provider === 'apikey' ? 'apikey' : 'subscription';
   if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
   if ('avatar' in patch && ['3d', 'vrm', '2d'].includes(patch.avatar)) out.avatar = patch.avatar;
+  if ('proactivity' in patch && ['silent', 'suggest', 'act'].includes(patch.proactivity)) out.proactivity = patch.proactivity;
   for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst']) if (k in patch) out[k] = !!patch[k];
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   if ('suggestEvery' in patch) out.suggestEvery = Math.min(60, Math.max(5, Math.round(Number(patch.suggestEvery)) || 10));
@@ -1063,6 +1064,13 @@ function setupIpc(stores, executor) {
   });
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text (PowerPoint
   // itself, else OCR of the masked screen) → what to say, or where to mark (overlay pixels)
+  // 3.20 the screen state (cheapest first, main/screen-watch.js): the page's «هذا» and its proactive gate.
+  // own = the page's own things (Khalfoun, his bubble, his drawings), left out of «what changed».
+  ipcMain.handle('screen:state', async (event, o) => {
+    if (!fromApp(event) || !mind?.screenState) return { ok: false, error: 'forbidden' };
+    const own = Array.isArray(o?.own) ? o.own.slice(0, 12).map((r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, w: Math.max(0, Number(r?.w) || 0), h: Math.max(0, Number(r?.h) || 0) })) : [];
+    return mind.screenState({ maxAge: Math.max(0, Math.min(10000, Number(o?.maxAge) || 2000)), own });
+  });
   ipcMain.handle('screen:present', async (event, p) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     const c = cleanPresent(p);
@@ -1338,6 +1346,7 @@ function setupIpc(stores, executor) {
       notes: Array.isArray(c.notes) ? c.notes.map((x) => String(x).slice(0, 200)).slice(-12) : [],
       lesson: String(c.lesson || '').slice(0, 600),
       period: String(c.period || '').slice(0, 80),
+      deixis: String(c.deixis || '').replace(/[<>]/g, ' ').slice(0, 400), // 3.20 what «هذا» was resolved to on the PC
       window: fg?.ok ? fg.data.title : '', app: fg?.ok ? fg.data.process : '',
     }, image);
   });

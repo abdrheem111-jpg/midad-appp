@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
   },
   live: { state: (o) => ipcRenderer.send('live:state', { open: o?.open === true, hires: o?.hires === true }), onFrame: (fn) => { ipcRenderer.removeAllListeners('khalfoun:live-frame'); ipcRenderer.on('khalfoun:live-frame', (_e, bytes) => fn(bytes)); } },
   screen: {
+    state: (o) => ipcRenderer.invoke('screen:state', o && typeof o === 'object' ? { maxAge: Number(o.maxAge) || 0, own: Array.isArray(o.own) ? o.own.slice(0, 12) : [] } : {}),
     region: (r) => ipcRenderer.invoke('screen:region', r && typeof r === 'object' ? { x: Number(r.x), y: Number(r.y), w: Number(r.w), h: Number(r.h) } : {}),
     present: (p) => ipcRenderer.invoke('screen:present', p && typeof p === 'object' ? { op: String(p.op || ''), style: String(p.style || ''), target: String(p.target || '').slice(0, 60) } : {}),
   },

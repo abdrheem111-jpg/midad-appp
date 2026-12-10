@@ -166,7 +166,7 @@ export class MindClient {
     this.d.voiceOut?.beginTurn?.();
     const res = await this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], notes: m.claudeNotes || [],
-      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '',
+      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
     }, opts.image || null);
     clearTimeout(thinking);
     this.d.voiceOut?.endTurn?.();
@@ -260,6 +260,7 @@ export class MindClient {
         case 'plane': return reply(this.plane(p));
         case 'live': return reply(this.d.liveExplain ? this.d.liveExplain.command(p) : { ok: false });
         case 'lesson': return reply(this.d.lessons ? this.d.lessons.command(p) : { ok: false }); // 3.18 the maths lesson library
+        case 'onscreen': return reply(this.d.onScreen ? await this.d.onScreen(p) : { ok: false }); // 3.20 explaining on the page itself
         default: return reply({ ok: false });
       }
     } catch (err) {
@@ -330,7 +331,7 @@ export class MindClient {
   ink(p) {
     const { ink, character, animator } = this.d;
     const hexOf = (c) => (c && /^[a-z]+$/.test(c) ? c : 'blue');
-    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.bookPlane?.close(); this.d.liveExplain?.close(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
+    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.bookPlane?.close(); this.d.liveExplain?.close(); this.d.screenClear?.(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
     const before = ink.items?.length ?? 0;
     if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: hexOf(p.color), raw: typeof p.raw === 'string' ? p.raw.slice(0, 300) : '' });
     else if (p.op === 'shape') ink.draw({ shape: p.shape, color: p.color, box: p.box, text: p.label || '' });
