@@ -5,6 +5,7 @@
 import { Brain } from '../core/brain.js';
 import { createAvatar } from './avatar.js';
 import { createTalkGestures } from '../core/talk-gestures.js';
+import { createBodyLanguage } from './body-language.js';
 import { Animator, EMOTION_ANIMATION } from './animations.js';
 import { Motion } from './motion.js';
 import { visiblePlatforms } from './platforms.js';
@@ -109,6 +110,7 @@ const character = createAvatar(els.stage, {
   log: (t) => bridge.note?.(t),
   loadVrm: () => (bridge.avatar?.load ? bridge.avatar.load() : Promise.resolve(null)),
   allowSoftware: new URLSearchParams(location.search).has('softgl'), // browser UI checks only
+  play: (n) => animator.play(n), // 3.19: gestures on the flat body play the nearest animation
 });
 const avatarWanted = (d) => {
   const forced = new URLSearchParams(location.search).get('avatar');
@@ -117,6 +119,26 @@ const avatarWanted = (d) => {
 const animator = new Animator();
 // body language while he speaks: hand beats on his voice, a nod, a sway, a cue per sentence
 const talkGestures = createTalkGestures();
+// 3.19: a meaningful gesture per sentence (Claude's [gesture:…] tags or the words) and [look:…]
+const bodyLanguage = createBodyLanguage({ character, note: (t) => bridge.note?.(t), lookPoint: (id) => lookPoint(id) });
+/** Where a [look:…] target is on the screen (CSS px). */
+function lookPoint(id) {
+  const st = els.stage?.getBoundingClientRect();
+  const cx = st ? st.left + st.width / 2 : innerWidth / 2;
+  const cy = st ? st.top + st.height * 0.3 : innerHeight / 2;
+  if (id === 'board') {
+    const o = lessonBoard?.state?.objects?.filter((x) => x.rect && !x.hidden && !x.thumb).pop();
+    if (o) { const r = lessonBoard.px(o.rect); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; }
+    return { x: innerWidth / 2, y: innerHeight * 0.4 };
+  }
+  if (id === 'screen') return { x: innerWidth / 2, y: innerHeight / 2 };
+  if (id === 'teacher') return { x: innerWidth / 2, y: innerHeight - 20 };
+  if (id === 'up') return { x: cx + 60, y: cy - 400 };
+  if (id === 'down') return { x: cx, y: cy + 400 };
+  if (id === 'left') return { x: cx - 500, y: cy };
+  if (id === 'right') return { x: cx + 500, y: cy };
+  return null;
+}
 const motion = new Motion(workArea(), { width: CHAR_W, height: CHAR_H });
 const recorder = new Recorder();
 const sounds = new SoundPlayer({ enabled: false });
@@ -372,7 +394,8 @@ voiceOut.lipSync = (audio) => {
 };
 // the cloud voice plays through one analyser (voice-out.js): the mouth follows it
 voiceOut.onLevel = (v) => character.setTalk?.(v);
-voiceOut.onText = (t) => talkGestures.cue(t);
+voiceOut.onText = (t) => { talkGestures.cue(t); bodyLanguage.speaking(t); };
+voiceOut.feelingNow = () => character.emotion?.emotion || ''; // 3.19: the feeling on his face colours the voice
 voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
 // 3.13: the mouth shapes come from the words he says (core/visemes-ar.js) × loudness, for every voice
 voiceOut.onViseme = (w) => character.setViseme?.(w, 0.2);
@@ -2355,11 +2378,11 @@ function radio(name, value) {
 
 /** Uses the cloud voice when the person set up Azure (falls back to Windows' voice). */
 function applyCloud() {
-  voiceOut.remote = cloudInfo.azure && cloudInfo.use?.voice !== false && typeof bridge.speak === 'function' ? (line, turn) => bridge.speak(line, turn) : null;
+  voiceOut.remote = cloudInfo.azure && cloudInfo.use?.voice !== false && typeof bridge.speak === 'function' ? (line, turn, o) => bridge.speak(line, turn, o) : null;
   // main decides the voice service (Azure, Gemini, ElevenLabs or none) and how much one request carries
   bridge.voiceInfo?.().then((v) => {
     if (!v) return;
-    voiceOut.remote = (v.provider !== 'windows' || v.mine) && typeof bridge.speak === 'function' ? (line, turn) => bridge.speak(line, turn) : null;
+    voiceOut.remote = (v.provider !== 'windows' || v.mine) && typeof bridge.speak === 'function' ? (line, turn, o) => bridge.speak(line, turn, o) : null;
     voiceOut.maxChunk = v.max || 1500;
   }).catch(() => {});
   if ((cloudInfo.azure || cloudInfo.gemini) && cloudInfo.use?.hear !== false) voiceAvailable = true;
@@ -2690,6 +2713,7 @@ function renderVoiceService() {
   if (!gv) return;
   if (!gv.options.length) gv.replaceChildren(...GEMINI_VOICE_CHOICES.map(([id, label]) => new Option(label, id)));
   $('voice-provider').value = voiceSettings.voiceProvider || 'auto';
+  if ($('voice-mood')) $('voice-mood').value = voiceSettings.voiceMood || 'calm';
   gv.value = voiceSettings.geminiVoice || 'Achird';
   $('gemini-voice-wrap').hidden = $('voice-provider').value !== 'gemini';
   $('voice-style-wrap').hidden = $('voice-provider').value !== 'gemini';
@@ -2706,6 +2730,8 @@ async function saveVoiceSettings(patch) {
 }
 $('voice-provider')?.addEventListener('change', () => saveVoiceSettings({ voiceProvider: $('voice-provider').value }));
 $('gemini-voice')?.addEventListener('change', () => saveVoiceSettings({ geminiVoice: $('gemini-voice').value }));
+// 3.19: هادئ / حماسي / قصصي (core/prosody.js), said once so the teacher hears it
+$('voice-mood')?.addEventListener('change', async () => { await saveVoiceSettings({ voiceMood: $('voice-mood').value }); voiceOut.speak('هلا يا شباب، هذا أسلوبي الجديد. شو رايكم؟'); });
 $('voice-style')?.addEventListener('change', () => saveVoiceSettings({ voiceStyle: $('voice-style').value }));
 const voiceLab = new VoiceLab({ bridge, el: $('voice-lab'), before: () => voiceOut.stop(), onChoose: (patch) => patch && saveVoiceSettings(patch) });
 $('voice-lab-go')?.addEventListener('click', () => voiceLab.open());
@@ -2963,7 +2989,7 @@ function frame(now) {
   animator.setBase(motion.baseAnimation);
   if (motion.mode === 'walk' || motion.mode === 'run') character.setFacing(motion.facing);
   const freeBody = !animator.playing && motion.mode === 'idle';
-  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody }));
+  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody }), { free: freeBody });
   layout();
   frameCount += 1;
   requestAnimationFrame(frame);
@@ -2985,7 +3011,7 @@ async function start() {
   renderCloud();
   remoteKey = loaded?.settings?.remoteKey || null;
   sysVoice = loaded?.settings?.voiceName || null;
-  voiceSettings = { voiceProvider: loaded?.settings?.voiceProvider, geminiVoice: loaded?.settings?.geminiVoice, voiceStyle: loaded?.settings?.voiceStyle };
+  voiceSettings = { voiceProvider: loaded?.settings?.voiceProvider, geminiVoice: loaded?.settings?.geminiVoice, voiceStyle: loaded?.settings?.voiceStyle, voiceMood: loaded?.settings?.voiceMood };
   const memoryData = { ...(loaded?.memory || {}), ...(loaded?.settings || {}) };
   let saveTimer = null;
   brain = new Brain({
@@ -3001,7 +3027,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, lessons: mathsLessons,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -3140,7 +3166,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, lessons: mathsLessons, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 

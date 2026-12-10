@@ -173,7 +173,9 @@ export class VoiceOut {
 
   fetch(item) {
     const turn = this.reply?.id;
-    if (!item.audio) item.audio = Promise.resolve().then(() => this.remote(item.text, turn)).catch(() => null);
+    // 3.19: the feeling on his face when the piece is asked for colours its voice (core/prosody.js)
+    const feeling = typeof this.feelingNow === 'function' ? String(this.feelingNow() || '') : '';
+    if (!item.audio) item.audio = Promise.resolve().then(() => this.remote(item.text, turn, { feeling })).catch(() => null);
     return item.audio;
   }
 

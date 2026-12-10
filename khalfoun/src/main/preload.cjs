@@ -64,7 +64,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
   compose: (req) => ipcRenderer.invoke('office:compose', req && typeof req === 'object' ? { kind: String(req.kind || ''), topic: String(req.topic || ''), count: Number(req.count) || null, raw: String(req.raw || ''), digits: req.digits === 'latin' ? 'latin' : 'arabic' } : {}),
   camera: (payload) => ipcRenderer.invoke('vision:camera', { image: String(payload?.image || ''), mode: payload?.mode === 'look' ? 'look' : 'solve' }),
   agent: (payload) => ipcRenderer.invoke('agent:respond', payload),
-  speak: (text, turn) => ipcRenderer.invoke('voice:speak', String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined),
+  speak: (text, turn, opts) => ipcRenderer.invoke('voice:speak', String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling: String(opts?.feeling || '').slice(0, 16) }),
   avatar: {
     pick: () => ipcRenderer.invoke('avatar:pick'),
     load: () => ipcRenderer.invoke('avatar:load'),

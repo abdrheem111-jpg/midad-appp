@@ -10,6 +10,8 @@
 
 import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm.bundle.js';
 import { poseToRig, expressionWeights, EXPRESSION_NAMES } from '../core/pose3d.js';
+import { addHand, createGestureBody } from './gesture-body.js';
+import { screenToWorld } from '../core/arm-ik.js';
 
 // The 2D stage box is 170×209 px showing SVG units x -110..110, y -258..12. The canvas is
 // bigger than the box so jumps and raised arms are never cut off (the box still takes the clicks).
@@ -38,6 +40,7 @@ const FX_GLYPH = { zzz: '💤', question: '❓', exclaim: '❗', sparkles: '✨'
 const COSTUME_GLYPH = { flag: '🇴🇲', lantern: '🏮' };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 const lerp = (a, b, t) => a + (b - a) * t;
 
 // ------------------------------------------------------------------ the built-in body
@@ -178,7 +181,8 @@ export function buildKhalfounBody({ outline = true } = {}) {
     const lower = joint(upper, `${name}LowerArm`, [side * 27, 0, 0]);
     add(lower, new THREE.CapsuleGeometry(6.8, 16, 4, 10), mat(COLORS.cloth), [side * 11, 0, 0], { rot: [0, 0, Math.PI / 2], outlineK: 1.08 });
     const hand = joint(lower, `${name}Hand`, [side * 24, 0, 0]);
-    add(hand, new THREE.SphereGeometry(6.6, 14, 10), mat(COLORS.skin), [side * 3, 0, 0], { outlineK: 1.1 });
+    // 3.19: a palm with fingers (VRM finger bone names) so he can count, present and pinch «wait»
+    for (const f of Object.values(addHand(hand, side, { mesh: add, skin: mat(COLORS.skin) }))) bones[f.name] = f;
     bones[`${name}UpperArm`] = upper;
     bones[`${name}LowerArm`] = lower;
     bones[`${name}Hand`] = hand;
@@ -309,6 +313,8 @@ export function createCharacter3d(container, options = {}) {
   let current = body.root;
   scene.add(current);
   const holder = { offset: new THREE.Group() }; // for a VRM, bodyY moves the whole model
+  // 3.19: gestures, pointing and gaze on top of the 2D animation's pose (renderer/gesture-body.js)
+  let gestures = createGestureBody({ bone: (n) => body.bones[n] || null, root: current, cane: true });
   const lookTarget = new THREE.Object3D();
   scene.add(lookTarget);
 
@@ -346,6 +352,7 @@ export function createCharacter3d(container, options = {}) {
       current = loaded.root;
       scene.add(current);
       if (vrm.lookAt) vrm.lookAt.target = lookTarget;
+      gestures = createGestureBody({ bone: (n) => vrm.humanoid.getNormalizedBoneNode(n), root: current, ownsHipsY: true });
       return 'vrm';
     } catch (err) {
       options.onVrmError?.(err);
@@ -410,7 +417,7 @@ export function createCharacter3d(container, options = {}) {
     void dt;
   }
 
-  function render(dt = 0, pose = {}) {
+  function render(dt = 0, pose = {}, opts = {}) {
     if (lost) return;
     if (!Number.isFinite(dt) || dt < 0) dt = 0;
     const p = pose || {};
@@ -444,6 +451,7 @@ export function createCharacter3d(container, options = {}) {
     spring.kumma += spring.kummaV * step;
 
     applyRig(rig);
+    const gx = gestures.apply(dt, { talk, free: opts?.free !== false });
     if (!vrm) {
       body.props.tassel.rotation.set(0.12, 0, clamp(spring.tassel, -0.7, 0.7));
       body.props.kumma.position.y = 62 + rig.props.kummaY;
@@ -451,10 +459,15 @@ export function createCharacter3d(container, options = {}) {
       // the cane hangs straight down from his hand like a real walking stick (only the
       // animation's own cane angle and his whole-body tilt turn it)
       current.updateMatrixWorld(true);
-      tmpQ.setFromEuler(tmpE.set(0, rig.root.rotY, rig.root.rotZ - Math.PI / 2 + rig.props.cane));
+      if (gx.cane) tmpQ.setFromUnitVectors(X_AXIS, gx.cane); // pointing with the cane like a teacher's stick
+      else tmpQ.setFromEuler(tmpE.set(0, rig.root.rotY, rig.root.rotZ - Math.PI / 2 + rig.props.cane));
       body.props.cane.parent.getWorldQuaternion(tmpP);
       body.props.cane.quaternion.copy(tmpP.invert().multiply(tmpQ));
-      for (const [i, ir] of body.face.irises.entries()) ir.position.set(clamp(lookX * 2.6, -2.6, 2.6) + (i ? -0.2 : 0.2), clamp(-lookY * 2.2, -2.2, 2.2), 0);
+      const ex = gx.look.active ? gx.look.x : lookX;
+      const ey = gx.look.active ? gx.look.y : lookY;
+      for (const [i, ir] of body.face.irises.entries()) ir.position.set(clamp(ex * 2.6, -2.6, 2.6) + (i ? -0.2 : 0.2), clamp(-ey * 2.2, -2.2, 2.2), 0);
+    } else if (gx.look.active) {
+      lookTarget.position.copy(gx.look.world);
     } else {
       lookTarget.position.set(rig.root.x + lookX * 300, 200 - lookY * 200, 600);
     }
@@ -463,6 +476,7 @@ export function createCharacter3d(container, options = {}) {
     talkSmooth = lerp(talkSmooth, talk, Math.min(1, dt * 22));
     const useViseme = viseme && clock < visemeUntil ? viseme : null;
     const target = expressionWeights({ emotion, talk: talkSmooth, blink, pose: p, t: clock, viseme: useViseme });
+    if (gx.face) for (const [n, w] of Object.entries(gx.face)) if (n in target) target[n] = clamp(Math.max(target[n], w), 0, 1); // the gesture's face
     const a = Math.min(1, dt * 14);
     for (const n of EXPRESSION_NAMES) smoothed[n] = n === 'blink' ? target[n] : lerp(smoothed[n], target[n], a);
     applyFace(smoothed, p, dt);
@@ -508,6 +522,35 @@ export function createCharacter3d(container, options = {}) {
     if (!/^#[0-9a-f]{6}$/i.test(String(hex))) return;
     body.props.penMat.color.set(hex);
   }
+  /** 3.19: a gesture from core/gestures.js by name (false if unknown). */
+  function gesture(name) { return gestures.play(name); }
+  /** 3.19: a screen point (CSS px) as a point in front of him in the 3D view. */
+  function screenPoint(x, y) {
+    const r = canvas.getBoundingClientRect();
+    return new THREE.Vector3(...screenToWorld(x, y, r, VIEW, 40));
+  }
+  /** 3.19: points at a screen point (open right hand, or the cane on his left side), looks at it, then back to the class. */
+  function pointAt(x, y, { hold = 1.6, hand = null } = {}) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return gestures.pointAt(screenPoint(x, y), { hold, hand });
+  }
+  /** 3.19: turns his head and eyes to a screen point for a while. */
+  function lookAtPoint(x, y, { hold = 1.5 } = {}) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    gestures.lookAtWorld(screenPoint(x, y), hold);
+  }
+
+  /** Where one hand is on the screen (CSS px): for checks and for placing things in his hand. */
+  function handPoint(key = 'R') {
+    const name = key === 'L' ? 'leftHand' : 'rightHand';
+    const node = vrm ? vrm.humanoid.getNormalizedBoneNode(name) : body?.bones[name];
+    if (!node) return null;
+    current.updateMatrixWorld(true);
+    const v = node.getWorldPosition(new THREE.Vector3()).project(camera);
+    const r = canvas.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
   /** A voice that reports visemes (e.g. Azure) can drive the mouth directly for a moment. */
   function setViseme(weights, holdSec = 0.25) { viseme = weights || null; visemeUntil = clock + holdSec; }
 
@@ -525,6 +568,9 @@ export function createCharacter3d(container, options = {}) {
     ready,
     setTalk: (v) => { talk = clamp(Number(v) || 0, 0, 1); },
     setViseme, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, dispose,
+    gesture, pointAt, lookAtPoint, handPoint,
+    get gesturing() { return gestures.playing; },
+    get pointing() { return gestures.pointing; },
     get emotion() { return emotion; },
     get costume() { return costume; },
     get body() { return vrm ? 'vrm' : 'builtin'; },
