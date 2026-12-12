@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
   },
   live: { state: (o) => ipcRenderer.send('live:state', { open: o?.open === true, hires: o?.hires === true }), onFrame: (fn) => { ipcRenderer.removeAllListeners('khalfoun:live-frame'); ipcRenderer.on('khalfoun:live-frame', (_e, bytes) => fn(bytes)); } },
   screen: {
+    state: (o) => ipcRenderer.invoke('screen:state', o && typeof o === 'object' ? { maxAge: Number(o.maxAge) || 0, own: Array.isArray(o.own) ? o.own.slice(0, 12) : [] } : {}),
     region: (r) => ipcRenderer.invoke('screen:region', r && typeof r === 'object' ? { x: Number(r.x), y: Number(r.y), w: Number(r.w), h: Number(r.h) } : {}),
     present: (p) => ipcRenderer.invoke('screen:present', p && typeof p === 'object' ? { op: String(p.op || ''), style: String(p.style || ''), target: String(p.target || '').slice(0, 60) } : {}),
   },
@@ -64,7 +65,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
   compose: (req) => ipcRenderer.invoke('office:compose', req && typeof req === 'object' ? { kind: String(req.kind || ''), topic: String(req.topic || ''), count: Number(req.count) || null, raw: String(req.raw || ''), digits: req.digits === 'latin' ? 'latin' : 'arabic' } : {}),
   camera: (payload) => ipcRenderer.invoke('vision:camera', { image: String(payload?.image || ''), mode: payload?.mode === 'look' ? 'look' : 'solve' }),
   agent: (payload) => ipcRenderer.invoke('agent:respond', payload),
-  speak: (text, turn) => ipcRenderer.invoke('voice:speak', String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined),
+  speak: (text, turn, opts) => ipcRenderer.invoke('voice:speak', String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling: String(opts?.feeling || '').slice(0, 16) }),
   avatar: {
     pick: () => ipcRenderer.invoke('avatar:pick'),
     load: () => ipcRenderer.invoke('avatar:load'),

@@ -7,6 +7,7 @@ import { normalize } from '../core/arabic.js';
 import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
 import { createSentenceStream } from '../core/sentence-stream.js';
+import { extractBodyTags } from '../core/gesture-cues.js';
 import { pickWaiting, waitDelay } from '../core/waiting-phrases.js';
 
 const squash = (t) => String(t || '').replace(/\[[a-z]+\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -91,7 +92,7 @@ export class MindClient {
   sayStreamed(piece) {
     const { feeling, text: words } = splitFeeling(piece);
     if (feeling) this.feel(feeling);
-    const t = words.replace(/\[[a-z]+\]\s*/gi, '').trim();
+    const t = this.bodyCue(words.replace(/\[[a-z]+\]\s*/gi, ''));
     if (!t) return;
     this.spoken += `${t}\n`;
     if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
@@ -104,6 +105,12 @@ export class MindClient {
     this.speech.push(t);
     this.lastSayAt = Date.now();
     if (!this.d.voiceOut.speaking) this.speakNext(true);
+  }
+
+  /** 3.19: [gesture:…] / [look:…] tags go to his body (timed with the voice); the words come back clean. */
+  bodyCue(text) {
+    const spoken = Boolean(this.d.voiceOut?.enabled) && !this.silent;
+    return (this.d.body ? this.d.body.sentence(text, { spoken }) : extractBodyTags(text).text).trim();
   }
 
   feel(feeling) {
@@ -159,7 +166,7 @@ export class MindClient {
     this.d.voiceOut?.beginTurn?.();
     const res = await this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], notes: m.claudeNotes || [],
-      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '',
+      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
     }, opts.image || null);
     clearTimeout(thinking);
     this.d.voiceOut?.endTurn?.();
@@ -206,7 +213,7 @@ export class MindClient {
       // «[happy] هلا والله»: the feeling plays on his face, the words are said.
       const { feeling, text: words } = splitFeeling(e.text);
       if (feeling) this.feel(feeling);
-      const t = words.replace(/\[[a-z]+\]\s*/gi, '').trim();
+      const t = this.bodyCue(words.replace(/\[[a-z]+\]\s*/gi, ''));
       if (!t) return;
       this.spoken += `${t}\n`;
       if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
@@ -218,6 +225,9 @@ export class MindClient {
       this.d.onTool?.(e.name, e.input);
       if (['click', 'type_text', 'press_keys', 'drag', 'scroll'].includes(e.name)) this.d.animator.play('point');
       if (e.name === 'look_screen' || e.name === 'find_text') this.d.animator.play('look_around');
+    } else if (e.type === 'tool_stream') {
+      // 3.17: the stage tool's input as Claude writes it: each beat plays the moment it is complete
+      if (e.name === 'stage') this.d.liveExplain?.stageStream(e);
     } else if (e.type === 'login' || e.type === 'install') {
       this.d.onSetup?.(e);
     }
@@ -249,6 +259,8 @@ export class MindClient {
         case 'solid': return reply(this.solid(p));
         case 'plane': return reply(this.plane(p));
         case 'live': return reply(this.d.liveExplain ? this.d.liveExplain.command(p) : { ok: false });
+        case 'lesson': return reply(this.d.lessons ? this.d.lessons.command(p) : { ok: false }); // 3.18 the maths lesson library
+        case 'onscreen': return reply(this.d.onScreen ? await this.d.onScreen(p) : { ok: false }); // 3.20 explaining on the page itself
         default: return reply({ ok: false });
       }
     } catch (err) {
@@ -319,7 +331,7 @@ export class MindClient {
   ink(p) {
     const { ink, character, animator } = this.d;
     const hexOf = (c) => (c && /^[a-z]+$/.test(c) ? c : 'blue');
-    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.bookPlane?.close(); this.d.liveExplain?.close(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
+    if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.bookPlane?.close(); this.d.liveExplain?.close(); this.d.screenClear?.(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
     const before = ink.items?.length ?? 0;
     if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: hexOf(p.color), raw: typeof p.raw === 'string' ? p.raw.slice(0, 300) : '' });
     else if (p.op === 'shape') ink.draw({ shape: p.shape, color: p.color, box: p.box, text: p.label || '' });

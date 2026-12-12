@@ -76,7 +76,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
  * the next voice, so one reply is never read in two voices.
  * @returns {Promise<{ok: true, audio: Uint8Array, voice: string, format: string} | {ok: false, error: string}>}
  */
-export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, voices = AZURE_VOICES, rate = -5, pitch = 2, format = 'mp3', maxChars = 600, retryMs = [500, 1500], sleep = pause } = {}) {
+export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, voices = AZURE_VOICES, rate = -5, pitch = 2, format = 'mp3', maxChars = 600, retryMs = [500, 1500], sleep = pause, ssml: build = null } = {}) {
   if (!cfg?.key || !AZURE_REGION_RE.test(cfg.region || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, maxChars).trim();
   if (!line) return { ok: false, error: 'empty' };
@@ -85,7 +85,9 @@ export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000,
     const lang = voice.slice(0, 5);
     // A calm, clear teacher's pace (a touch slower than the voice's own) and its own natural pitch.
     const r = Math.max(-25, Math.min(15, Math.round(Number(rate) || 0))); const p = Math.max(-10, Math.min(10, Math.round(Number(pitch) || 0)));
-    const ssml = `<speak version="1.0" xml:lang="${lang}"><voice name="${voice}"><prosody rate="${r >= 0 ? '+' : ''}${r}%" pitch="${p >= 0 ? '+' : ''}${p}%">${withPauses(line)}</prosody></voice></speak>`;
+    const plainSsml = `<speak version="1.0" xml:lang="${lang}"><voice name="${voice}"><prosody rate="${r >= 0 ? '+' : ''}${r}%" pitch="${p >= 0 ? '+' : ''}${p}%">${withPauses(line)}</prosody></voice></speak>`;
+    // 3.19: sentence-level prosody (core/prosody.js) when given; if Azure refuses it, the plain form once
+    let ssml = build ? build(voice, line) : plainSsml;
     for (let attempt = 0; ; attempt += 1) {
       let res;
       try {
@@ -100,6 +102,7 @@ export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000,
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
       if (res.ok) return { ok: true, audio: new Uint8Array(await res.arrayBuffer()), voice, format: AZURE_FORMATS[format] ? format : 'mp3' };
       if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; } // busy: the same voice again
+      if (res.status === 400 && ssml !== plainSsml) { ssml = plainSsml; attempt -= 1; continue; } // the richer SSML refused: plain, same voice
       if (res.status === 400 || res.status === 404) { last = `http_${res.status}`; break; } // not offered in this region: the next voice
       return { ok: false, error: res.status === 429 ? 'quota' : `http_${res.status}` };
     }

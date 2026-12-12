@@ -15,11 +15,14 @@
 // term (linearSteps, the solver's own wording) so every carry can be seen.
 
 import { mathPlain } from './math-layout.js';
+import { MATHS_KINDS, MATHS_NAMES, buildMathsScene } from './maths-scenes.js';
 
-export const SCENE_KINDS = ['balance', 'fraction', 'array', 'numberline', 'place', 'percent', 'area', 'story'];
+// 3.18: the maths lesson library adds thirteen more kinds (core/maths-scenes.js) after the first eight
+export const SCENE_KINDS = ['balance', 'fraction', 'array', 'numberline', 'place', 'percent', 'area', 'story', ...MATHS_KINDS];
 export const SCENE_NAMES = {
   balance: 'الميزان', fraction: 'الكسور بالخبز', array: 'الضرب بالتمر', numberline: 'خط الأعداد',
   place: 'القيمة المنزلية', percent: 'النسبة المئوية', area: 'المساحة', story: 'قصة المسألة',
+  ...MATHS_NAMES,
 };
 
 const EPS = 1e-9;
@@ -543,7 +546,7 @@ export function buildScene(kind, data = {}, o = {}) {
     case 'percent': return percentScene(data, o);
     case 'area': return areaScene(data, o);
     case 'story': return storyScene(data, o);
-    default: return fail('ما أعرف هالنوع من الشرح.');
+    default: return MATHS_KINDS.includes(kind) ? buildMathsScene(kind, data, o) : fail('ما أعرف هالنوع من الشرح.');
   }
 }
 

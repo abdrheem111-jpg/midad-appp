@@ -946,3 +946,55 @@ test('Claude\'s live explanation: the balance uses the engine\'s steps, a bad sh
   assert.equal(seen.at(-1)[1].op, 'next');
   assert.match(n.content[0].text, /الخطوة 2 من 6/);
 });
+
+test('3.17 the stage tool: a checked script opens the stage, a bad one comes back as words, add and controls reach the open card', async () => {
+  const seen = [];
+  const { tools } = toolsWith({ ui: (kind, p) => { seen.push([kind, p]); return p.op === 'stage_add' ? { ok: true, added: 1, beats: 3 } : { ok: true, beat: 1, beats: 3 }; } });
+  assert.ok(tools.stage, 'the stage tool exists');
+  const script = { title: 'دورة الماء', subject: 'science', beats: [
+    { say: 'الشمس تسخّن البحر.', add: [{ id: 'c', type: 'cycle', slots: 4 }, { id: 's1', type: 'step', in: 'c', text: 'تبخر', icon: '☀️' }], point: 's1' },
+    { say: 'يصير غيم.', add: [{ id: 's2', type: 'step', in: 'c', text: 'تكاثف' }], ask: 'وين يروح البخار؟' },
+  ] };
+  const r = await tools.stage.handler(script);
+  assert.ok(!r.isError, r.content[0].text);
+  assert.deepEqual([seen[0][0], seen[0][1].op], ['live', 'stage']);
+  assert.equal(seen[0][1].script.beats.length, 2);
+  assert.match(r.content[0].text, /لا تعيد الكلام/);
+  const empty = await tools.stage.handler({ title: 'x', beats: [] });
+  assert.ok(empty.isError, 'nothing to show: refused before a card opens');
+  const junk = await tools.stage.handler({ beats: [{ add: [{ type: 'rocket', x: 50 }] }] });
+  assert.ok(junk.isError, 'only invalid parts: refused');
+  assert.equal(seen.length, 1);
+  const a = await tools.stage.handler({ op: 'add', beats: [{ say: 'ينزل مطر.', add: [{ id: 's3', type: 'step', in: 'c', text: 'هطول' }] }] });
+  assert.equal(seen.at(-1)[1].op, 'stage_add');
+  assert.match(a.content[0].text, /أضفت 1/);
+  await tools.stage.handler({ op: 'pause' });
+  assert.equal(seen.at(-1)[1].op, 'pause');
+});
+
+test('3.17 the stage streams: the stage tool\'s input reaches the page piece by piece while Claude writes it', async () => {
+  const events = [];
+  const json = JSON.stringify({ title: 'ت', beats: [{ say: 'أ' }, { say: 'ب' }] });
+  const sdk = fakeSdk(async () => [
+    { type: 'stream_event', event: { type: 'message_start' } },
+    { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } },
+    { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'تفضلوا' } } },
+    { type: 'stream_event', event: { type: 'content_block_stop', index: 0 } },
+    { type: 'stream_event', event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tu1', name: 'mcp__khalfoun__stage', input: {} } } },
+    { type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: json.slice(0, 20) } } },
+    { type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: json.slice(20) } } },
+    { type: 'stream_event', event: { type: 'content_block_stop', index: 1 } },
+    { type: 'stream_event', event: { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'tu2', name: 'mcp__khalfoun__click', input: {} } } },
+    { type: 'stream_event', event: { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"x":1}' } } },
+    { type: 'stream_event', event: { type: 'content_block_stop', index: 2 } },
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'تفضلوا' }] } },
+    { type: 'result', subtype: 'success', is_error: false, result: 'تفضلوا', total_cost_usd: 0, duration_ms: 10 },
+  ]);
+  const b = brainWith(sdk, { onEvent: (e) => events.push(e) });
+  await b.ask('اشرح');
+  const st = events.filter((e) => e.type === 'tool_stream');
+  assert.ok(st.length >= 3, 'two pieces and the end');
+  assert.ok(st.every((e) => e.name === 'stage' && e.id === 'tu1'), 'only the stage streams (not other tools)');
+  assert.equal(st.filter((e) => e.chunk).map((e) => e.chunk).join(''), json);
+  assert.equal(st.at(-1).end, true);
+});

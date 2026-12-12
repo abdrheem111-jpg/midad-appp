@@ -5,6 +5,7 @@
 import { Brain } from '../core/brain.js';
 import { createAvatar } from './avatar.js';
 import { createTalkGestures } from '../core/talk-gestures.js';
+import { createBodyLanguage } from './body-language.js';
 import { Animator, EMOTION_ANIMATION } from './animations.js';
 import { Motion } from './motion.js';
 import { visiblePlatforms } from './platforms.js';
@@ -36,6 +37,10 @@ import { coord as planeCoord, num as planeNum } from '../core/transform2d.js';
 import { parseSolid } from '../core/solid-intents.js';
 import { LiveExplain } from './live-explain.js';
 import { parseLiveRequest, liveControl } from '../core/live-intents.js';
+import { parseStageRequest } from '../core/stage-intents.js';
+import { LESSONS } from '../core/stage-lessons.js';
+import { LessonLibrary } from './lesson-library.js';
+import { parseLessonRequest } from '../core/lesson-intents.js';
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
 import { QuizBoard } from './quiz-board.js';
@@ -74,6 +79,7 @@ import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js'
 import { VoiceLab } from './voice-lab.js';
 import { MyVoicePanel } from './my-voice-ui.js';
 import { memoryVoice } from './memory-voice.js';
+import { createScreenUi } from './screen-ui.js';
 
 const CHAR_W = 170;
 const CHAR_H = 209;
@@ -105,6 +111,7 @@ const character = createAvatar(els.stage, {
   log: (t) => bridge.note?.(t),
   loadVrm: () => (bridge.avatar?.load ? bridge.avatar.load() : Promise.resolve(null)),
   allowSoftware: new URLSearchParams(location.search).has('softgl'), // browser UI checks only
+  play: (n) => animator.play(n), // 3.19: gestures on the flat body play the nearest animation
 });
 const avatarWanted = (d) => {
   const forced = new URLSearchParams(location.search).get('avatar');
@@ -113,6 +120,26 @@ const avatarWanted = (d) => {
 const animator = new Animator();
 // body language while he speaks: hand beats on his voice, a nod, a sway, a cue per sentence
 const talkGestures = createTalkGestures();
+// 3.19: a meaningful gesture per sentence (Claude's [gesture:…] tags or the words) and [look:…]
+const bodyLanguage = createBodyLanguage({ character, note: (t) => bridge.note?.(t), lookPoint: (id) => lookPoint(id) });
+/** Where a [look:…] target is on the screen (CSS px). */
+function lookPoint(id) {
+  const st = els.stage?.getBoundingClientRect();
+  const cx = st ? st.left + st.width / 2 : innerWidth / 2;
+  const cy = st ? st.top + st.height * 0.3 : innerHeight / 2;
+  if (id === 'board') {
+    const o = lessonBoard?.state?.objects?.filter((x) => x.rect && !x.hidden && !x.thumb).pop();
+    if (o) { const r = lessonBoard.px(o.rect); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; }
+    return { x: innerWidth / 2, y: innerHeight * 0.4 };
+  }
+  if (id === 'screen') return { x: innerWidth / 2, y: innerHeight / 2 };
+  if (id === 'teacher') return { x: innerWidth / 2, y: innerHeight - 20 };
+  if (id === 'up') return { x: cx + 60, y: cy - 400 };
+  if (id === 'down') return { x: cx, y: cy + 400 };
+  if (id === 'left') return { x: cx - 500, y: cy };
+  if (id === 'right') return { x: cx + 500, y: cy };
+  return null;
+}
 const motion = new Motion(workArea(), { width: CHAR_W, height: CHAR_H });
 const recorder = new Recorder();
 const sounds = new SoundPlayer({ enabled: false });
@@ -303,7 +330,7 @@ function handle(reply) {
   }
   if (reply.penStyle?.color) character.setPenColor(`#${COLORS[reply.penStyle.color]?.hex || '1D70B8'}`);
   if (reply.ink) {
-    if (reply.ink.clear) { ink.clear(); screenFx.clear(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
+    if (reply.ink.clear) { ink.clear(); screenFx.clear(); screenUi.clear(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
     else if (reply.ink.marks) ink.mark(reply.ink.marks, reply.ink);
     else if (reply.ink.text) ink.write(reply.ink.text);
     else if (reply.ink.shape) ink.draw(reply.ink);
@@ -368,7 +395,8 @@ voiceOut.lipSync = (audio) => {
 };
 // the cloud voice plays through one analyser (voice-out.js): the mouth follows it
 voiceOut.onLevel = (v) => character.setTalk?.(v);
-voiceOut.onText = (t) => talkGestures.cue(t);
+voiceOut.onText = (t) => { talkGestures.cue(t); bodyLanguage.speaking(t); };
+voiceOut.feelingNow = () => character.emotion?.emotion || ''; // 3.19: the feeling on his face colours the voice
 voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
 // 3.13: the mouth shapes come from the words he says (core/visemes-ar.js) × loudness, for every voice
 voiceOut.onViseme = (w) => character.setViseme?.(w, 0.2);
@@ -651,6 +679,13 @@ async function startLiveExplain(lr, said) {
   if (!out.ok) { showBubble(out.error || 'ما قدرت أشرحها كذا.', 'sorry', true); return; }
   remember('topic', `شرح حي: ${out.title || lr.kind}`);
 }
+/** 3.17: a built-in stage lesson (core/stage-lessons.js) on the live card. */
+function startStage(key, said) {
+  bridge.note?.(`heard «${said}» → stage lesson ${key}`);
+  const out = liveExplain.explain({ kind: 'stage', lesson: key });
+  if (!out.ok) { showBubble(out.error || 'ما قدرت أعرض الدرس.', 'sorry', true); return; }
+  remember('topic', `شرح على المسرح: ${LESSONS[key]?.title || key}`);
+}
 /** A maths command solved here: the verified steps go on the screen, the teacher moves through them. */
 async function localMath(mc, said, opts = {}) {
   bridge.note?.(`heard «${said}» → maths engine (${mc.task}: ${mc.expr})`);
@@ -746,14 +781,45 @@ const solidView = new SolidView({ parent: document.body, digits: () => mathDigit
 const planeView = new PlaneView({ parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false });
 // the same drawing on the book's own plane (the PDF on the screen): not a card, the board never moves it
 const bookPlane = new PlaneView({ parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false });
+/**
+ * Khalfoun turns to the thing on the card he is talking about (x, y: screen pixels) and points
+ * there. A body that can aim its arm (character.pointAt, open palm) does; otherwise he looks at it and,
+ * unless the beat has its own gesture, plays the pointing move towards it.
+ */
+function stagePoint(x, y, o = {}) {
+  const r = els.stage?.getBoundingClientRect();
+  if (!r) return;
+  const hx = r.left + r.width / 2; const hy = r.top + r.height * 0.3;
+  try { character.lookAt?.(((x - hx) / 350) * (motion?.facing || 1), (y - hy) / 300, 2.2); } catch { /* no eyes */ }
+  if (typeof character.pointAt === 'function') { try { character.pointAt(x, y, { palm: true }); return; } catch { /* falls back */ } }
+  const own = o.gesture && !/^point|^present$|^teacher_point$/.test(o.gesture);
+  if (own) return; // the beat's own gesture (a celebration, a shrug…) is already playing
+  try { animator.play(y < r.top - 80 ? 'point_up' : x < hx ? 'point_left' : 'point_right'); } catch { /* no move */ }
+}
 // 3.16: live explanations (core/live-scenes.js + renderer/live-explain.js); Khalfoun talks, points and reacts with each beat
 const liveExplain = new LiveExplain({
   parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   say: (text, mood) => { showBubble(text, mood || 'happy', true); if (voiceOut.enabled) voiceOut.speak(text); },
   play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
-  pointAt: (x) => { const r = els.stage?.getBoundingClientRect(); if (r) { try { animator.play(x < r.left + r.width / 2 ? 'point_left' : 'point_right'); } catch { /* no move */ } } },
+  pointAt: (x, y, o = {}) => stagePoint(x, y, o),
   sound: (n) => sounds.now?.(n),
   talking: () => Boolean(voiceOut.enabled && voiceOut.speaking),
+  note: (t) => bridge.note?.(t),
+});
+// 3.18: the maths lesson library (core/maths-lessons.js + renderer/lesson-library.js), played in the live card
+const mathsLessons = new LessonLibrary({
+  liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
+  note: (t) => bridge.note?.(t), solve: (task, expr) => (bridge.math?.solve ? bridge.math.solve(task, expr) : Promise.resolve(null)),
+});
+// 3.20 the screen state: explaining on the page itself, «هذا», and knowing when to offer (renderer/screen-ui.js)
+const screenUi = createScreenUi({
+  bridge, get brain() { return brain; }, showBubble: (...a) => showBubble(...a), voiceOut, animator, motion, character, charW: CHAR_W,
+  stage: () => els.stage?.getBoundingClientRect() || null, bubble: () => (els.bubble && !els.bubble.hidden ? els.bubble.getBoundingClientRect() : null),
+  showChoices: (...a) => showChoices(...a), hideChoices: () => hideChoices(), hear: (t, o) => hear(t, o), mind: () => mind,
+  // while dictating, the page changes with every word he says: nothing to offer, and his words are the dictation's
+  busy: () => Boolean(mind?.busy || liveExplain.open || stepsDeck.active || panelsOpen() || ink.pen || brain?.dictation),
+  dictating: () => Boolean(brain?.dictation),
+  speaking: () => Boolean(voiceOut.speaking || recorder.active || wake?.speaking), // never while the teacher (or Khalfoun) talks
   note: (t) => bridge.note?.(t),
 });
 lessonBoard = new LessonBoard(document.body, {
@@ -823,7 +889,7 @@ function onPhoneCommand(name) {
     case 'timer_5': handle(brain.hear('مؤقت ٥ دقايق')); break;
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
-    case 'clear': ink.clear(); screenFx.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
+    case 'clear': ink.clear(); screenFx.clear(); screenUi.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
     case 'stop': safety.cancel(); mind?.busy && bridge.mind?.stop?.(); voiceOut.stop(); cameraPick.close(); break;
     default: break;
   }
@@ -1235,6 +1301,8 @@ function hear(text, opts = {}) {
   const nt = normalize(t);
   // the yellow countdown: «لا / الغ / وقف / لا تسوي» cancels it
   if (safety.counting && /^(لا|الغ|الغيه|الغي|كنسل|وقف|لا تسوي|لا تسويها|خلها|اتركها|لا لا)( يا خلفون)?$/.test(nt)) { safety.cancel(); return; }
+  // 3.20 the suggestion chip / «تقصد هذا ولا هذا؟» answered by voice; «وش هذا» shown on the page when Claude is off
+  if (screenUi.hearHook(t, opts)) return;
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
@@ -1308,8 +1376,24 @@ function hear(text, opts = {}) {
   }
   // 3.16 live explanations: «اشرح حل ٢س + ٣ = ١١ بالميزان»، «اشرح الكسور بالخبز»; while one plays: «كمل / رجع / عيد / أسرع / أبطأ / وقف»
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); liveExplain.control(lc); return; } }
+  // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
+  const lq = !opts.viaAgent ? parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) }) : null;
+  // a topic the library does not have goes on to the brain (it may be the teacher's own lesson)
+  if (lq && (lq.op === 'open' || lq.op === 'random') && lq.text && !mathsLessons.has(lq.text, lq.grade)) bridge.note?.(`heard «${t}» → lessons: no topic «${lq.text}», passed on`);
+  else if (lq) {
+    bridge.note?.(`heard «${t}» → lessons ${lq.op}${lq.text ? ` «${lq.text}»` : ''}${lq.grade ? ` grade ${lq.grade}` : ''}`);
+    const r = mathsLessons.command(lq);
+    if (!r?.ok) showBubble(r?.error || 'ما لقيت درس بهالاسم. قول «افتح مكتبة الدروس» وتدوّر فيها.', 'sorry', true);
+    else if (lq.op === 'browse') { showBubble(`هذي دروس ${lq.grade ? `الصف ${['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'][lq.grade]}` : 'الرياضيات'} 📚 اختار درس.`, 'happy'); animator.play('present'); }
+    else remember('topic', `درس: ${r.title || ''}`);
+    return;
+  }
   const lr = !opts.viaAgent ? parseLiveRequest(t) : null;
   if (lr) { startLiveExplain(lr, t); return; }
+  // 3.17 the explanation stage: built-in lessons («اشرح دورة الماء»، «أعرب ذهب الطالب إلى المدرسة»); any other lesson goes to Claude's stage
+  const sr = !opts.viaAgent ? parseStageRequest(t) : null;
+  if (sr?.lesson) { startStage(sr.lesson, t); return; }
+  if (sr?.irab && !mind?.on) { bridge.note?.(`heard «${t}» → irab (needs Claude)`); showBubble('هذي الجملة أعربها لك على المسرح لما يكون مخ Claude شغّال 🌳 وبدونه أعرف: «أعرب ذهب الطالب إلى المدرسة» و«أعرب كتب الطالب الدرس».', 'calm', true); return; }
   // the live camera pick: «اختار طالب بالكاميرا المباشرة» / «بث مباشر» — and while it is on: «اختار طالب» / «غيره» / «سكر البث»
   if (/^(يا خلفون )?((اختار|اختر) (طالب|واحد) (بالكاميرا المباشره|بالبث|بالبث المباشر|من البث|بالكاميرا مباشر)|(افتح |شغل )?(البث المباشر|الكاميرا المباشره|بث مباشر|كاميرا مباشره))$/.test(nt)) { startLive(); return; }
   if (livePick.open) {
@@ -1409,7 +1493,8 @@ function hear(text, opts = {}) {
       // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
       if (!els.command.hidden) closeCommand({ forceGiveBack: true });
       if (!ink.pen && !panelsOpen()) setInteractive(false);
-      mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0 }).then((took) => { if (!took) hear(t, { ...opts, local: true }); });
+      // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
+      screenUi.withDeixis(t, (deixis) => mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, deixis }).then((took) => { if (!took) hear(t, { ...opts, local: true }); }));
       return;
     }
   }
@@ -1711,6 +1796,7 @@ function renderK3() {
   if ($('k3-avatar')) $('k3-avatar').value = avatarWanted(d);
   $('k3-suggest').checked = d.suggestions !== false;
   $('k3-every').value = String(d.suggestEvery || 10);
+  if ($('k3-proactive')) $('k3-proactive').value = ['silent', 'suggest', 'act'].includes(d.proactivity) ? d.proactivity : 'suggest';
   renderMathSettings();
   bridge.metrics?.report?.().then((r) => {
     const ul = $('k3-metrics'); ul.textContent = '';
@@ -1726,6 +1812,8 @@ async function setK3(patch) {
 for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
+// 3.20 the proactivity dial: ساكت / يقترح / ينفذ
+$('k3-proactive')?.addEventListener('change', () => { setK3({ proactivity: $('k3-proactive').value }); if ($('k3-proactive').value === 'silent') screenUi.chip.close(); });
 // ----- his body: 3D (built-in), 3D from the teacher's VRM file, or the classic 2D drawing
 $('k3-avatar')?.addEventListener('change', async () => {
   const v = $('k3-avatar').value;
@@ -2009,6 +2097,7 @@ async function onWakeSentence(wav, head = wav, ms = 0) {
     useCommandWav(wav);
     return;
   }
+  screenUi.intent.teacherSpoke(); // 3.20: no suggestion right after the teacher spoke (to anyone)
   if (recorder.active || panelsOpen() || haltedUi) return;
   // the teacher explaining to the class (not to Khalfoun): after a long stretch, a quiet idea
   if (!inSession() && !voiceOut.speaking) { const lt = lessonWatch.talk(ms || 0); if (lt) offerSuggestion(lt); }
@@ -2308,11 +2397,11 @@ function radio(name, value) {
 
 /** Uses the cloud voice when the person set up Azure (falls back to Windows' voice). */
 function applyCloud() {
-  voiceOut.remote = cloudInfo.azure && cloudInfo.use?.voice !== false && typeof bridge.speak === 'function' ? (line, turn) => bridge.speak(line, turn) : null;
+  voiceOut.remote = cloudInfo.azure && cloudInfo.use?.voice !== false && typeof bridge.speak === 'function' ? (line, turn, o) => bridge.speak(line, turn, o) : null;
   // main decides the voice service (Azure, Gemini, ElevenLabs or none) and how much one request carries
   bridge.voiceInfo?.().then((v) => {
     if (!v) return;
-    voiceOut.remote = (v.provider !== 'windows' || v.mine) && typeof bridge.speak === 'function' ? (line, turn) => bridge.speak(line, turn) : null;
+    voiceOut.remote = (v.provider !== 'windows' || v.mine) && typeof bridge.speak === 'function' ? (line, turn, o) => bridge.speak(line, turn, o) : null;
     voiceOut.maxChunk = v.max || 1500;
   }).catch(() => {});
   if ((cloudInfo.azure || cloudInfo.gemini) && cloudInfo.use?.hear !== false) voiceAvailable = true;
@@ -2643,6 +2732,7 @@ function renderVoiceService() {
   if (!gv) return;
   if (!gv.options.length) gv.replaceChildren(...GEMINI_VOICE_CHOICES.map(([id, label]) => new Option(label, id)));
   $('voice-provider').value = voiceSettings.voiceProvider || 'auto';
+  if ($('voice-mood')) $('voice-mood').value = voiceSettings.voiceMood || 'calm';
   gv.value = voiceSettings.geminiVoice || 'Achird';
   $('gemini-voice-wrap').hidden = $('voice-provider').value !== 'gemini';
   $('voice-style-wrap').hidden = $('voice-provider').value !== 'gemini';
@@ -2659,6 +2749,8 @@ async function saveVoiceSettings(patch) {
 }
 $('voice-provider')?.addEventListener('change', () => saveVoiceSettings({ voiceProvider: $('voice-provider').value }));
 $('gemini-voice')?.addEventListener('change', () => saveVoiceSettings({ geminiVoice: $('gemini-voice').value }));
+// 3.19: هادئ / حماسي / قصصي (core/prosody.js), said once so the teacher hears it
+$('voice-mood')?.addEventListener('change', async () => { await saveVoiceSettings({ voiceMood: $('voice-mood').value }); voiceOut.speak('هلا يا شباب، هذا أسلوبي الجديد. شو رايكم؟'); });
 $('voice-style')?.addEventListener('change', () => saveVoiceSettings({ voiceStyle: $('voice-style').value }));
 const voiceLab = new VoiceLab({ bridge, el: $('voice-lab'), before: () => voiceOut.stop(), onChoose: (patch) => patch && saveVoiceSettings(patch) });
 $('voice-lab-go')?.addEventListener('click', () => voiceLab.open());
@@ -2916,7 +3008,7 @@ function frame(now) {
   animator.setBase(motion.baseAnimation);
   if (motion.mode === 'walk' || motion.mode === 'run') character.setFacing(motion.facing);
   const freeBody = !animator.playing && motion.mode === 'idle';
-  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody }));
+  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody }), { free: freeBody });
   layout();
   frameCount += 1;
   requestAnimationFrame(frame);
@@ -2938,7 +3030,7 @@ async function start() {
   renderCloud();
   remoteKey = loaded?.settings?.remoteKey || null;
   sysVoice = loaded?.settings?.voiceName || null;
-  voiceSettings = { voiceProvider: loaded?.settings?.voiceProvider, geminiVoice: loaded?.settings?.geminiVoice, voiceStyle: loaded?.settings?.voiceStyle };
+  voiceSettings = { voiceProvider: loaded?.settings?.voiceProvider, geminiVoice: loaded?.settings?.geminiVoice, voiceStyle: loaded?.settings?.voiceStyle, voiceMood: loaded?.settings?.voiceMood };
   const memoryData = { ...(loaded?.memory || {}), ...(loaded?.settings || {}) };
   let saveTimer = null;
   brain = new Brain({
@@ -2954,7 +3046,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -2987,6 +3079,7 @@ async function start() {
       if (['click', 'drag', 'scroll', 'move_mouse'].includes(name) && !ink.pen) setInteractive(false);
     },
   });
+  screenUi.start(); // 3.20: the screen state, «هذا» and the proactive gate
   if (bridge.mind) mind.refresh().then(() => renderMind());
   brain.setChatAvailable(chatOn() || agentOn());
   brain.setVisionAvailable((Boolean(chatInfo.vision) && chatOn()) || agentOn());
@@ -3093,7 +3186,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, screenUi, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 
