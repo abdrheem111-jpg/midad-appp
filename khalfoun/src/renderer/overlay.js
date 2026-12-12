@@ -3104,7 +3104,11 @@ async function start() {
       case 'mind_ui': mind?.onUi(ev.data); break;
       case 'windows': lastWindows = Array.isArray(ev.list) ? ev.list : []; applyWindows(); noticeWindows(lastWindows); break;
       case 'download': if (!panelsOpen()) handle(brain.event('download_new', { name: ev.name, kind: ev.kind })); break;
-      case 'resume': handle(brain.event('resume')); motion.come(); break;
+      case 'resume':
+        handle(brain.event('resume')); motion.come();
+        // after sleep the microphone stream is often dead: listening starts again fresh
+        if (wake.active) { wake.stop(); updateWake(); }
+        break;
       case 'tool-closed': handle(brain.event('tool_closed', { tool: ev.tool })); break;
       case 'tool-busy': handle(brain.event('tool_busy', { tool: ev.tool, mode: ev.mode })); break;
       case 'tool-done': handle(brain.event('tool_done', { tool: ev.tool, mode: ev.mode, ok: !!ev.ok })); break;

@@ -45,7 +45,17 @@ export class WakeListener {
     if (this.active) return;
     this.active = true;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...micChoice() } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...micChoice() } });
+      this.stream = stream;
+      // The microphone went away under him (a headset switched off, the laptop slept): without
+      // this he would stay «listening» and hear nothing for the rest of the lesson.
+      for (const track of stream.getAudioTracks?.() || []) {
+        track.addEventListener?.('ended', () => {
+          if (this.stream !== stream || !this.active) return;
+          this.stop();
+          this.onError(new Error('mic_ended'));
+        });
+      }
       this.ctx = new AudioContext();
       await this.ctx.audioWorklet.addModule('recorder-worklet.js');
       this.neural?.reset();
