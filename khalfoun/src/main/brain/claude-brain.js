@@ -53,7 +53,7 @@ export class ClaudeBrain {
    * @param {{sdk: {query: Function}, exePath?: string, 
    *   makeServer: () => object, toolNames: string[], persona: () => string, model?: string,
    *   effort?: string, cwd: string, log?: (...a: any[]) => void, onEvent?: (e: object) => void,
-   *   env?: object, idleResetMs?: number, turnTimeoutMs?: number, now?: () => number}} o
+   *   env?: object, idleResetMs?: number, turnTimeoutMs?: number, firstWordMs?: number, now?: () => number}} o
    */
   constructor(o) {
     this.o = o;
@@ -128,6 +128,8 @@ export class ClaudeBrain {
     try {
       for await (const msg of session.q) {
         if (this.session !== session) break;
+        // Claude answered something: the network and the subscription work (init alone is local)
+        if (msg.type !== 'system') this.heard();
         if (msg.type === 'system' && msg.subtype === 'init') {
           this.sessionId = msg.session_id || this.sessionId;
           this.status = 'ready';
@@ -184,13 +186,13 @@ export class ClaudeBrain {
     const all = [this.current, ...this.turns].filter(Boolean);
     this.current = null;
     this.turns = [];
-    for (const t of all) { clearTimeout(t.timer); t.resolve({ ok: false, error }); }
+    for (const t of all) { clearTimeout(t.timer); clearTimeout(t.quiet); t.resolve({ ok: false, error }); }
   }
 
   finish(result) {
     const t = this.current;
     this.current = null;
-    if (t) { clearTimeout(t.timer); t.resolve(result); }
+    if (t) { clearTimeout(t.timer); clearTimeout(t.quiet); t.resolve(result); }
     this.next();
   }
 
@@ -202,6 +204,9 @@ export class ClaudeBrain {
     this.status = 'busy';
     const ms = this.o.turnTimeoutMs || 180000;
     this.current.timer = setTimeout(() => this.stop('timeout'), ms);
+    // No internet: Claude's program keeps retrying for minutes while the class waits. No first word
+    // within this time and the classic engine takes the sentence instead.
+    this.current.quiet = setTimeout(() => this.stop('timeout'), this.o.firstWordMs ?? 30000);
     session.inbox.push({
       type: 'user',
       message: { role: 'user', content: this.current.content },
@@ -228,6 +233,11 @@ export class ClaudeBrain {
     });
   }
 
+  /** The first sign that Claude is answering this sentence. */
+  heard() {
+    if (this.current?.quiet) { clearTimeout(this.current.quiet); this.current.quiet = null; }
+  }
+
   get busy() { return Boolean(this.current) || this.turns.length > 0; }
 
   /** «وقف»: stops what Claude is doing now. */
@@ -248,7 +258,7 @@ export class ClaudeBrain {
     const s = this.session;
     this.session = null;
     if (s) { s.inbox.close(); try { s.q.close?.(); } catch { /* gone */ } }
-    if (this.current) this.turns.unshift({ ...this.current, timer: null });
+    if (this.current) { clearTimeout(this.current.timer); clearTimeout(this.current.quiet); this.turns.unshift({ ...this.current, timer: null, quiet: null }); }
     this.current = null;
     if (this.turns.length) this.next(); else this.status = 'off';
   }

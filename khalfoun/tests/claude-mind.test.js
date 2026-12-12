@@ -104,6 +104,62 @@ test('not signed in, out of usage, overloaded and offline are told apart', async
   assert.equal(brainError('spawn C:\\x\\claude.exe ENOENT'), 'no_program');
 });
 
+test('no internet: no first word within the wait and the sentence goes back to the classic engine at once', async () => {
+  let interrupted = 0;
+  const sdk = {
+    calls: [],
+    query({ prompt, options }) {
+      sdk.calls.push(options);
+      const it = prompt[Symbol.asyncIterator]();
+      let n = 0;
+      const gen = (async function* () {
+        yield { type: 'system', subtype: 'init', session_id: 's-off' };
+        for (;;) {
+          const { done } = await it.next();
+          if (done) return;
+          n += 1;
+          if (n === 1) await new Promise(() => {}); // Claude's program retrying with no network: silence
+        }
+      }());
+      gen.interrupt = async () => { interrupted += 1; };
+      gen.close = () => {};
+      return gen;
+    },
+  };
+  const b = brainWith(sdk, { firstWordMs: 40, turnTimeoutMs: 60000 });
+  const t0 = Date.now();
+  const r = await b.ask('افتح الحاسبة');
+  assert.deepEqual(r, { ok: false, error: 'timeout' });
+  assert.ok(Date.now() - t0 < 2000, 'the class does not wait minutes');
+  assert.equal(interrupted, 1);
+  b.close();
+});
+
+test('a slow tool after the first word is not cut by the first-word wait', async () => {
+  const sdk = {
+    query({ prompt }) {
+      const it = prompt[Symbol.asyncIterator]();
+      const gen = (async function* () {
+        yield { type: 'system', subtype: 'init', session_id: 's-slow' };
+        for (;;) {
+          const { done } = await it.next();
+          if (done) return;
+          yield* say('لحظة').slice(0, 2); // the first word comes quickly
+          await new Promise((r) => setTimeout(r, 80)); // then a tool that takes a while
+          yield* say('رسمته');
+        }
+      }());
+      gen.interrupt = async () => {};
+      gen.close = () => {};
+      return gen;
+    },
+  };
+  const b = brainWith(sdk, { firstWordMs: 30 });
+  const r = await b.ask('ارسم مثلث');
+  assert.equal(r.ok, true);
+  b.close();
+});
+
 test('the session dying fails the sentence; the next one starts again where it was (resume)', async () => {
   let n = 0;
   const sdk = {
