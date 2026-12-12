@@ -816,7 +816,9 @@ const screenUi = createScreenUi({
   bridge, get brain() { return brain; }, showBubble: (...a) => showBubble(...a), voiceOut, animator, motion, character, charW: CHAR_W,
   stage: () => els.stage?.getBoundingClientRect() || null, bubble: () => (els.bubble && !els.bubble.hidden ? els.bubble.getBoundingClientRect() : null),
   showChoices: (...a) => showChoices(...a), hideChoices: () => hideChoices(), hear: (t, o) => hear(t, o), mind: () => mind,
-  busy: () => Boolean(mind?.busy || liveExplain.open || stepsDeck.active || panelsOpen() || ink.pen),
+  // while dictating, the page changes with every word he says: nothing to offer, and his words are the dictation's
+  busy: () => Boolean(mind?.busy || liveExplain.open || stepsDeck.active || panelsOpen() || ink.pen || brain?.dictation),
+  dictating: () => Boolean(brain?.dictation),
   speaking: () => Boolean(voiceOut.speaking || recorder.active || wake?.speaking), // never while the teacher (or Khalfoun) talks
   note: (t) => bridge.note?.(t),
 });

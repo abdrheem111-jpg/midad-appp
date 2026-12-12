@@ -161,7 +161,13 @@ function normStats(s) {
  * The teacher answering the chip by voice: «الأول/الثاني/الثالث», «اشرحه», «حله», «شبيه»,
  * «اقراه»; «لا / خلاص / مو الحين» closes it. Returns an option id, 'dismiss', or null.
  */
-export function chipAnswer(text, optionIds = []) {
+/**
+ * The chip's answer to a sentence. While the teacher dictates, his words belong to the dictation
+ * («خلاص» ends it, any other sentence is typed): 'yield' = close the chip quietly, the sentence goes on.
+ * @param {{dictating?: boolean}} [o]
+ */
+export function chipAnswer(text, optionIds = [], o = {}) {
+  if (o.dictating) return 'yield';
   const t = normalize(String(text || '')).replace(/^يا خلفون /, '').trim();
   if (/^(لا|لا شكرا|خلاص|مو الحين|بعدين|اتركه|اتركها|سكر|سكرها|لا تسوي)$/.test(t)) return 'dismiss';
   const ord = [/^(الاول|الاولي|اول واحد|واحد)$/, /^(الثاني|الثانيه|ثاني واحد|اثنين)$/, /^(الثالث|الثالثه|ثالث واحد|ثلاثه)$/];

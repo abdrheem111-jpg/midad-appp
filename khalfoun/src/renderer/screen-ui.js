@@ -17,7 +17,7 @@ const READ_VERBS = /^(?:يا خلفون )?(?:اقرا|اقرالي|اقرا لي
 /**
  * @param {{bridge, brain, showBubble, voiceOut, animator, motion, character, charW: number, stage: () => DOMRect|null,
  *   bubble: () => DOMRect|null, showChoices, hideChoices, hear: (t: string, o?: object) => void, mind: () => object|null,
- *   busy: () => boolean, speaking: () => boolean, note: (s: string) => void}} d
+ *   busy: () => boolean, speaking: () => boolean, dictating?: () => boolean, note: (s: string) => void}} d
  */
 export function createScreenUi(d) {
   const students = () => d.brain?.memory?.data?.classroom?.students || [];
@@ -161,9 +161,10 @@ export function createScreenUi(d) {
       if (opts.fromChip) return false;
       const nt = normalize(t);
       if (chip.open) {
-        const a = chipAnswer(nt, chip.optionIds);
-        if (a === 'dismiss') { chip.dismiss(); d.showBubble('تمام 👍', 'calm'); return true; }
-        if (a) { chip.pick(a); return true; }
+        const a = chipAnswer(nt, chip.optionIds, { dictating: Boolean(d.dictating?.()) });
+        if (a === 'yield') chip.close(); // dictation owns his words: the chip goes, the sentence goes on
+        else if (a === 'dismiss') { chip.dismiss(); d.showBubble('تمام 👍', 'calm'); return true; }
+        else if (a) { chip.pick(a); return true; }
       }
       if (intent.pendingAsk) {
         const p = intent.pendingAsk;

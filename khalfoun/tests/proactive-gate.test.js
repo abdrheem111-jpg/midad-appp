@@ -119,3 +119,17 @@ test('answering the chip by voice', () => {
   assert.equal(chipAnswer('اقرأه', ids), null, 'not one of the choices shown');
   assert.equal(chipAnswer('افتح الحاسبة', ids), null);
 });
+
+// Found by the Windows real-use check (3.20): during dictation a chip appeared for the words just
+// typed into Notepad, and the teacher's «خلاص» (end dictation) was taken as «no thanks» to the
+// chip, so dictation stayed on and the next commands were typed into the page.
+test('while dictating, the chip never takes the teacher\'s words, and no chip is offered', () => {
+  const ids = ['explain', 'steps', 'similar'];
+  assert.equal(chipAnswer('خلاص', ids, { dictating: true }), 'yield', '«خلاص» belongs to dictation');
+  assert.equal(chipAnswer('الثاني', ids, { dictating: true }), 'yield');
+  assert.equal(chipAnswer('خلاص', ids), 'dismiss', 'outside dictation it still closes the chip');
+  const { g, at } = clocked('suggest');
+  g.screen(page);
+  at(20000);
+  assert.equal(g.tick({ busy: true }), null, 'dictation counts as busy: nothing is offered');
+});
