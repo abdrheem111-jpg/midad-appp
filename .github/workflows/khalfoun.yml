@@ -71,6 +71,8 @@ jobs:
     name: Windows installer
     needs: test
     runs-on: windows-latest
+    permissions:
+      contents: write # 3.21: publishing a new version to the project's releases (Khalfoun's branch only)
     defaults:
       run:
         working-directory: khalfoun
@@ -84,6 +86,13 @@ jobs:
       - run: npm ci
       - name: Build installer
         run: npm run dist:win
+      - name: Update files are made (latest.yml beside the installer, app-update.yml inside the app)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist\latest.yml)) { Write-Error 'dist\latest.yml is missing'; exit 1 }
+          if (-not (Test-Path dist\win-unpacked\resources\app-update.yml)) { Write-Error 'app-update.yml is missing from the app'; exit 1 }
+          Get-Content dist\latest.yml
+          Get-Content dist\win-unpacked\resources\app-update.yml
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
@@ -96,6 +105,8 @@ jobs:
         run: npm run smoke
       - name: Install silently, then self-test the installed app
         shell: pwsh
+        env:
+          KHALFOUN_NO_UPDATE: '1' # the test copy never looks for updates
         run: |
           $setup = Get-ChildItem dist\*.exe | Select-Object -First 1
           $candidates = @(
@@ -128,3 +139,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           # Then use the installed copy the way a person does, with the real keyboard.
           node tools/real-use-check.mjs
+      # 3.21: a version that passed everything above on Khalfoun's branch becomes a release, and
+      # installed copies update themselves from it. Once per version: an existing one is left alone.
+      - name: Publish the new version (Khalfoun's branch only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/claude/omani-cartoon-ai-assistant-f2oxcq'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "release $tag already there"; exit 0 }
+          $files = @(Get-ChildItem dist\*.exe, dist\*.exe.blockmap, dist\latest.yml | ForEach-Object { $_.FullName })
+          # the Arabic notes are written by node (UTF-8 for sure), not typed on the Windows command line
+          node -e "require('fs').writeFileSync('release-notes.md', 'خلفون ' + process.argv[1] + '\n\nنزّل ملف Khalfoun3-Setup-' + process.argv[1] + '.exe وثبّته. النسخ المثبتة من ٣.٢١ وطالع تتحدث لحالها، وتتثبت لما تسكّر خلفون.\n')" $version
+          gh release create $tag @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Khalfoun $version" --notes-file release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit 1 }

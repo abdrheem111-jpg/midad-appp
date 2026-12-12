@@ -1,7 +1,7 @@
 {
   "name": "khalfoun3",
   "productName": "خلفون ٣",
-  "version": "3.20.4",
+  "version": "3.21.0",
   "description": "خلفون ٣: مساعد كرتوني عُماني يعيش على سطح المكتب، يسمع الأوامر الصوتية وينفذها ويتفاعل بالمشاعر.",
   "type": "module",
   "main": "src/main/main.js",
@@ -37,6 +37,14 @@
     "directories": {
       "output": "dist"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "abdrheem111-jpg",
+        "repo": "midad-appp",
+        "releaseType": "release"
+      }
+    ],
     "files": [
       "src/**/*",
       "assets/**/*",
@@ -104,6 +112,7 @@
     "@anthropic-ai/sdk": "^1.12.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "docx": "^9.16.0",
+    "electron-updater": "6.3.9",
     "jszip": "^3.10.1",
     "microsoft-cognitiveservices-speech-sdk": "1.53.0",
     "onnxruntime-web": "1.20.1",

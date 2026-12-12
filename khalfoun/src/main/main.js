@@ -6,6 +6,7 @@
 // again here.
 
 import { watchPage } from './page-trouble.js';
+import { createUpdater, readyText } from './updater.js';
 import {
   app, BrowserWindow, ipcMain, protocol, screen, shell, clipboard, desktopCapturer, Tray, Menu,
   nativeImage, globalShortcut, dialog, Notification, session, net, powerMonitor, safeStorage,
@@ -121,6 +122,8 @@ const migration = process.env.KHALFOUN_USER_DATA && !process.env.KHALFOUN_MIGRAT
 
 let win = null;
 let tray = null;
+let updates = null; // 3.21: self-updating from the project's releases (installed copies only)
+let settingsStore = null; // for the tray's «تحديث تلقائي» switch
 let settings = { ...DEFAULT_SETTINGS };
 let voice = null; // the speaking-voice router (main/voice/providers.js)
 let myVoice = null; // «صوتي»: his own voice made on this PC (main/voice/my-voice.js)
@@ -371,12 +374,45 @@ function trayIcon() {
   return img.isEmpty() ? img : img.resize({ width: 20, height: 20 });
 }
 
+/**
+ * 3.21: only an installed copy on Windows updates itself (not «npm start», not the self-test).
+ * New versions come from the project's GitHub releases (package.json build.publish).
+ */
+async function startUpdates(stores) {
+  settingsStore = stores.settings;
+  if (!app.isPackaged || SMOKE || process.platform !== 'win32' || process.env.KHALFOUN_NO_UPDATE === '1') return;
+  try {
+    const mod = await import('electron-updater');
+    const autoUpdater = mod.autoUpdater || mod.default?.autoUpdater;
+    updates = createUpdater({
+      updater: autoUpdater,
+      log: (...a) => diag.write(...a),
+      enabled: () => settings.autoUpdate !== false,
+      onReady: (version) => { refreshTray(); send('notice', { text: readyText(version) }); },
+    });
+    updates.start();
+  } catch (err) {
+    updates = null;
+    diag.write('updates unavailable:', String(err?.message || err).slice(0, 200));
+  }
+}
+
 function buildTray() {
   tray = new Tray(trayIcon());
   tray.setToolTip('خلفون');
   const showAnd = (type) => () => { if (win) { win.showInactive(); send(type); } };
   const canAutoStart = process.platform === 'win32' || process.platform === 'darwin';
-  const menu = Menu.buildFromTemplate([
+  // (after resting from repeated crashes, the page comes back when he is opened from the tray)
+  const wake = () => { if (!win) return; if (win.webContents.isCrashed?.()) win.webContents.reload(); win.showInactive(); };
+  tray.on('click', () => { if (win) { wake(); send('come'); } });
+  refreshTray = () => tray.setContextMenu(Menu.buildFromTemplate(trayItems(showAnd, canAutoStart, wake)));
+  refreshTray();
+}
+
+/** Built again when an update is ready, so «ثبّت التحديث الحين» shows only then. */
+let refreshTray = () => {};
+function trayItems(showAnd, canAutoStart, wake) {
+  return [
     { label: 'خلفون', enabled: false },
     { type: 'separator' },
     { label: 'اكتب أمراً  (Ctrl+Shift+K)', click: () => { if (win) { focusOverlay(); send('open-command'); } } },
@@ -387,12 +423,10 @@ function buildTray() {
     { label: 'سجل خلفون (لو في مشكلة)', click: () => { shell.openPath(diag.file || '').catch(() => {}); } },
     { label: 'إخفاء / إظهار', click: () => { if (!win) return; if (win.isVisible()) win.hide(); else wake(); } },
     ...(canAutoStart ? [{ label: 'تشغيل مع بدء الجهاز', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) }] : []),
+    ...(updates ? [{ label: 'تحديث تلقائي', type: 'checkbox', checked: settings.autoUpdate !== false, click: (item) => { settings = { ...settings, autoUpdate: item.checked }; settingsStore?.write(settings).catch(() => {}); } }] : []),
+    ...(updates?.ready ? [{ label: 'ثبّت التحديث الحين', click: () => updates.installNow() }] : []),
     { label: 'خروج', click: () => app.quit() },
-  ]);
-  tray.setContextMenu(menu);
-  // (after resting from repeated crashes, the page comes back when he is opened from the tray)
-  const wake = () => { if (!win) return; if (win.webContents.isCrashed?.()) win.webContents.reload(); win.showInactive(); };
-  tray.on('click', () => { if (win) { wake(); send('come'); } });
+  ];
 }
 
 function registerShortcuts() {
@@ -2278,6 +2312,7 @@ async function start() {
   if (!SMOKE) {
     watchDownloads(downloadsDir);
     powerMonitor.on('resume', () => send('resume'));
+    await startUpdates(stores);
     buildTray();
     registerShortcuts();
     foregroundPid().catch(() => {}); // warm up the helper so the first Ctrl+Shift+K is instant
