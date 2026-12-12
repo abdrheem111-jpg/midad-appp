@@ -127,9 +127,17 @@ test('while dictating, the chip never takes the teacher\'s words, and no chip is
   const ids = ['explain', 'steps', 'similar'];
   assert.equal(chipAnswer('خلاص', ids, { dictating: true }), 'yield', '«خلاص» belongs to dictation');
   assert.equal(chipAnswer('الثاني', ids, { dictating: true }), 'yield');
-  assert.equal(chipAnswer('خلاص', ids), 'dismiss', 'outside dictation it still closes the chip');
+  assert.equal(chipAnswer('خلاص', ids), 'yield', '«خلاص» also ends a voice session: the chip goes, the sentence goes on');
   const { g, at } = clocked('suggest');
   g.screen(page);
   at(20000);
   assert.equal(g.tick({ busy: true }), null, 'dictation counts as busy: nothing is offered');
+});
+
+// Found by the Windows real-use check (3.20.1): a chip was open when the teacher said «سكرها» to close
+// Notepad; the chip took it as «no thanks», and Notepad stayed open.
+test('a command that sounds like «no» is never swallowed by the chip', () => {
+  const ids = ['explain', 'steps', 'similar'];
+  for (const w of ['سكرها', 'يا خلفون سكرها', 'سكره', 'اقفلها', 'وقف', 'بس']) assert.equal(chipAnswer(w, ids), 'yield', w);
+  for (const w of ['لا', 'لا شكرا', 'مو الحين', 'بعدين']) assert.equal(chipAnswer(w, ids), 'dismiss', w);
 });

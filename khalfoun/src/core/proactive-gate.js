@@ -159,7 +159,8 @@ function normStats(s) {
 
 /**
  * The teacher answering the chip by voice: «الأول/الثاني/الثالث», «اشرحه», «حله», «شبيه»,
- * «اقراه»; «لا / خلاص / مو الحين» closes it. Returns an option id, 'dismiss', or null.
+ * «اقراه»; «لا / مو الحين» closes it. Returns an option id, 'dismiss', 'yield' (close it quietly and
+ * let the sentence go on: it is a command of its own), or null.
  */
 /**
  * The chip's answer to a sentence. While the teacher dictates, his words belong to the dictation
@@ -169,7 +170,10 @@ function normStats(s) {
 export function chipAnswer(text, optionIds = [], o = {}) {
   if (o.dictating) return 'yield';
   const t = normalize(String(text || '')).replace(/^يا خلفون /, '').trim();
-  if (/^(لا|لا شكرا|خلاص|مو الحين|بعدين|اتركه|اتركها|سكر|سكرها|لا تسوي)$/.test(t)) return 'dismiss';
+  // words that are also commands («سكرها» closes the program, «خلاص» ends dictation or the voice
+  // session, «وقف/بس» stop him): the chip goes quietly and the command still runs
+  if (/^(خلاص|خلاص يا خلفون|سكر|سكره|سكرها|سكرهم|اقفله|اقفلها|وقف|بس|اسكت)$/.test(t)) return 'yield';
+  if (/^(لا|لا شكرا|مو الحين|بعدين|اتركه|اتركها|لا تسوي)$/.test(t)) return 'dismiss';
   const ord = [/^(الاول|الاولي|اول واحد|واحد)$/, /^(الثاني|الثانيه|ثاني واحد|اثنين)$/, /^(الثالث|الثالثه|ثالث واحد|ثلاثه)$/];
   for (let i = 0; i < ord.length; i += 1) if (ord[i].test(t) && optionIds[i]) return optionIds[i];
   const words = [['explain', /^(اشرح|اشرحه|اشرحها|ايه اشرح|ايه اشرحه|وضحه)$/], ['steps', /^(حل|حله|حلها|خطوه خطوه|حله خطوه خطوه)$/], ['similar', /^(شبيه|سوال شبيه|سو شبيه|مثله|واحد مثله)$/], ['read', /^(اقرا|اقراه|اقراها|اقرا السوال)$/], ['quiz', /^(سوال|سوالين|اسئله|سو سوالين)$/]];
