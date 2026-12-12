@@ -194,7 +194,17 @@ export class MindClient {
       this.feel('tired'); this.say('خلص رصيد Claude لهالفترة. الأدوات السريعة (المؤقت والطالب العشوائي والقلم) شغّالة عادي.'); return false;
     }
     if (res?.error === 'no_program') { this.feel('sorry'); this.say('برنامج Claude مو منزّل. من الإعدادات اضغط «نزّل مخ Claude».'); return true; }
-    return false; // offline, busy, failed: the classic engine answers
+    if (res?.error === 'offline' || res?.error === 'timeout') {
+      // said once in a while, so the teacher knows why the answers got simpler; the classic engine answers
+      if (!this.slowSaidAt || Date.now() - this.slowSaidAt > 10 * 60 * 1000) {
+        this.slowSaidAt = Date.now();
+        this.d.note?.('claude unreachable: the classic engine answers');
+        // after the classic engine's own answer, so one does not hide the other
+        setTimeout(() => this.d.showBubble('Claude ما يرد الحين (يمكن النت ضعيف). أكمل معك بالأوامر السريعة.', 'sorry', true), 4000);
+      }
+      return false;
+    }
+    return false; // busy, failed: the classic engine answers
   }
 
   // ---------------------------------------------------------------- what Claude sends

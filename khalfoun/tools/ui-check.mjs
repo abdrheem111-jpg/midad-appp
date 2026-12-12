@@ -111,9 +111,12 @@ await check('dictation: badge, every sentence typed with punctuation, «خلاص
   const before = await page.evaluate(() => window.__khalfoun.bridge._actions.length);
   await page.evaluate(() => window.__khalfoun.hear('السلام عليكم فاصلة كيف حالك علامة استفهام'));
   await page.evaluate(() => window.__khalfoun.hear('افتح الحاسبة'));
+  // 3.20.2: sentences other features know (sign words) are typed too while dictating
+  await page.evaluate(() => window.__khalfoun.hear('عد للثلاثه'));
+  await page.evaluate(() => window.__khalfoun.hear('اقلام فوق'));
   await page.waitForTimeout(800);
   const acts = await page.evaluate((n) => window.__khalfoun.bridge._actions.slice(n), before);
-  assert(acts.length === 2 && acts[0].params.text === 'السلام عليكم، كيف حالك؟ ' && acts[1].type === 'type_text', JSON.stringify(acts));
+  assert(acts.length === 4 && acts[0].params.text === 'السلام عليكم، كيف حالك؟ ' && acts.slice(1).every((a) => a.type === 'type_text'), JSON.stringify(acts));
   await page.evaluate(() => window.__khalfoun.hear('خلاص'));
   await page.waitForTimeout(400);
   assert(await page.evaluate(() => document.getElementById('dictation').hidden), 'badge still shown');

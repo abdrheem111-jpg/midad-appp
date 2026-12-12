@@ -1303,6 +1303,10 @@ function hear(text, opts = {}) {
   if (safety.counting && /^(لا|الغ|الغيه|الغي|كنسل|وقف|لا تسوي|لا تسويها|خلها|اتركها|لا لا)( يا خلفون)?$/.test(nt)) { safety.cancel(); return; }
   // 3.20 the suggestion chip / «تقصد هذا ولا هذا؟» answered by voice; «وش هذا» shown on the page when Claude is off
   if (screenUi.hearHook(t, opts)) return;
+  // While dictating, his words are the dictation's: typed as they are («خلاص», «امسح آخر جملة» and
+  // «الغ الإملاء» are handled there). No other feature or Claude may take a sentence meant for the page
+  // («تراجع», a sum, «اشرح…», a sign word…).
+  if (brain.dictation && !opts.viaAgent && !opts.routineStep) { localHear(t, opts); return; }
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
@@ -1498,6 +1502,11 @@ function hear(text, opts = {}) {
       return;
     }
   }
+  localHear(t, opts);
+}
+
+/** The local brain's turn (core/brain.js): the rules, then Claude or the local model for what they miss. */
+function localHear(t, opts = {}) {
   const reply = brain.hear(t);
   bridge.note?.(`heard «${t}» → ${reply?.situation || 'nothing'}${reply?.action ? ` (action ${reply.action.type})` : ''}${reply?.awaitingConfirm ? ' (asks to confirm)' : ''}`);
   followUntil = Date.now() + 9000;

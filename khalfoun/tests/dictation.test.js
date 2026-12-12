@@ -35,6 +35,8 @@ test('dictation into the active window: each sentence typed, «امسح آخر �
   const undo = brain.hear('امسح آخر جملة');
   assert.deepEqual([undo.action.type, undo.action.params.key], ['press_key', 'undo']);
   assert.equal(brain.hear('سطر جديد').action.params.text, '\n');
+  // 3.20.2 «تراجع» while dictating takes back the last sentence (it is the teacher's undo word elsewhere)
+  assert.deepEqual(brain.hear('تراجع').action.params, { key: 'undo' });
   const end = brain.hear('خلاص');
   assert.equal(end.situation, 'dictation_done');
   assert.equal(end.behavior, 'dictation_off');
