@@ -48,6 +48,9 @@ import { parseLessonRequest } from '../core/lesson-intents.js';
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
 import { QuizBoard } from './quiz-board.js';
+import { GameShowBoard } from './game-show.js';
+import { mathsRound } from '../core/class-quiz.js';
+import { parseQuizCommand } from '../core/quiz-show.js';
 import { QuestionBoard } from './question-board.js';
 import { LessonBoard } from './board.js';
 import { parseBoard } from '../core/board-intents.js';
@@ -529,6 +532,36 @@ const quizBoard = new QuizBoard(document.body, {
   onOpen: () => { closeCommand(); setInteractive(true); },
   onClose: () => { if (!panelsOpen()) setInteractive(false); },
 });
+// 3.28 «مسابقة خلفون»: the game show that collects answers (teams or raised hands)
+const gameShow = new GameShowBoard(document.body, {
+  say: (t) => { if (voiceOut.enabled) voiceOut.speak(t); showBubble(t, 'happy'); },
+  sound: (n) => { if (!phoneMuted && fxOn()) sounds.now(n); },
+  celebrate: () => effects.play('confetti'),
+  react: (r) => { const look = FEELING_LOOK[r.emotion]; if (look) character.setEmotion({ emotion: look[0], intensity: 2 }); if (r.gesture) character.gesture?.(r.gesture); },
+  explain: (x) => {
+    gameShow.close();
+    if (!mind?.on) { showBubble(`الجواب الصح «${x.right}»${x.wrong ? `، مو «${x.wrong}»` : ''}. خلونا نراجعها مع المعلم 💡`, 'calm', true); return; }
+    mind.ask(`[مسابقة: أكثر الصف اختار جواب غلط] اشرح للصف بالمسرح (stage، خطوات قصيرة، وحركات إذا تفيد) ليش الجواب الصح «${x.right}» في السؤال «${x.q}»${x.wrong ? `، وليش «${x.wrong}» غلط${x.why ? ` (${x.why})` : ''}` : ''}.`, { via: 'typed' });
+  },
+  onRight: () => {},
+  onDone: (r) => { remember('topic', `مسابقة: ${r.title}${r.average !== null ? ` (معدل الصح ${r.average}٪)` : ''}`); lastQuizResults = r; },
+  write: (t) => mathHTML(String(t ?? ''), { digits: mathDigits() }),
+  calm: () => character.motionLevel === 'low' || matchMedia('(prefers-reduced-motion: reduce)').matches,
+  onOpen: () => { closeCommand(); setInteractive(true); },
+  onClose: () => { if (!panelsOpen()) setInteractive(false); },
+});
+let lastQuizResults = null;
+const fxOn = () => brain?.memory?.data?.fxEnabled !== false;
+/** «ابدأ مسابقة فرق»: a maths round here (no Claude), or Claude writes one from the lesson. */
+function startGame(cmd, said) {
+  bridge.note?.(`heard «${said}» → game show (${cmd.teams ? `${cmd.teams} teams` : 'hands'}${cmd.subject ? `, ${cmd.subject}` : ''})`);
+  if (cmd.subject !== 'maths' && mind?.on) {
+    mind.ask(`[مسابقة للصف] سو مسابقة ${cmd.about ? `عن «${cmd.about}»` : 'من الدرس الحالي'} (٥ أسئلة) بأداة quiz_make مع mode: "collect"${cmd.teams ? ` و teams: ${cmd.teams}` : ' و teams: 0 (برفع الإيد)'}، ولكل خيار غلط why قصير يقول ليش ممكن الطالب يختاره.`, { via: 'typed' });
+    return;
+  }
+  const level = cmd.level || brain.memory.data.quizLevel || 2;
+  gameShow.show({ title: 'مسابقة رياضيات ⚡', questions: mathsRound({ level, n: 5 }), teams: cmd.teams, seconds: level >= 4 ? 30 : 20 });
+}
 // the big library: signs and stamps, marks on the screen, and Khalfoun's many moves
 const signs = new Signs(document.body, { sound: (n) => { if (!phoneMuted) sounds.now(n); } });
 /** «سو حركة الصقر» / «حركة روبوت»: a move found by its Arabic words or its name. */
@@ -562,7 +595,7 @@ async function pickQuestion() {
 async function toInbox(it) { const r = await bridge.inbox?.add?.(it); return r?.id || null; }
 function onInboxAct(ev) {
   bridge.note?.(`inbox: ${ev.kind} → ${ev.action}`);
-  if (ev.kind === 'quiz' && ev.action === 'show') quizBoard.show(ev.data);
+  if (ev.kind === 'quiz' && ev.action === 'show') { if (ev.data?.mode === 'collect') gameShow.show(ev.data); else quizBoard.show(ev.data); }
   else if (ev.kind === 'grade' && ev.action === 'approve' && ev.data) {
     const room = brain.room();
     if (ev.data.student) room.note(ev.data.student, 'grade', Date.now(), { score: ev.data.score, total: ev.data.total });
@@ -1493,6 +1526,20 @@ function hear(text, opts = {}) {
   if (questionBoard.open && /^(اكتبه|اكتبها|اكتب السوال) (نظيف|واضح|بخط واضح)$/.test(nt)) { if (questionBoard.image) questionBoard.d.retype(questionBoard.image); return; }
   if (questionBoard.open && /^(سكر|اقفل|شيل|خلاص) (ال)?سبوره$/.test(nt)) { questionBoard.close(); return; }
   // a quiz on the screen: «كمل / ارجع / الجواب»
+  // 3.28 the game show: «ابدأ مسابقة فرق»، «الفريق الثاني ب»، «ب ١٢»، «اقفل الأجوبة»، «الترتيب»
+  const qc = !opts.viaAgent ? parseQuizCommand(t, { open: gameShow.open }) : null;
+  if (qc) {
+    if (qc.op === 'start') { startGame(qc, t); return; }
+    bridge.note?.(`heard «${t}» → game show ${qc.op}`);
+    if (qc.op === 'answer') { const r = gameShow.answer(qc.team, qc.choice); if (!r.ok && r.why === 'already') showBubble('هالفريق جاوب خلاص 🙂', 'calm'); else if (!r.ok && r.why === 'closed') showBubble('الأجوبة مقفلة الحين.', 'calm'); return; }
+    if (qc.op === 'count') { if (!gameShow.count(qc.choice, qc.n)) showBubble('العد للأجوبة يكون وهي مفتوحة.', 'calm'); return; }
+    if (qc.op === 'lock') { gameShow.lock(); return; }
+    if (qc.op === 'board') { gameShow.board(); return; }
+    if (qc.op === 'next') { gameShow.next(); return; }
+    if (qc.op === 'stop') { gameShow.close(); return; }
+  }
+  if (gameShow.open && /^(الجواب|اظهر الجواب|وش الجواب|شو الجواب|ايش الجواب)( يا خلفون)?$/.test(nt)) { gameShow.reveal(); return; }
+  if (gameShow.open && /^(ابدا|ابدأ|يلا|كمل|التالي)( يا خلفون)?$/.test(nt)) { gameShow.next(); return; }
   if (quizBoard.open) {
     if (/^(الجواب|اظهر الجواب|وش الجواب|شو الجواب|ايش الجواب)( يا خلفون)?$/.test(nt)) { quizBoard.reveal(); return; }
     const qw = stepWord(nt);
@@ -2341,7 +2388,7 @@ function setInteractive(on) {
   bridge.setInteractive(on);
 }
 
-const panelsOpen = () => !els.onboarding.hidden || !els.settings.hidden || !$('guide').hidden || cameraPanel.open || voiceTest.open || earTrainer.open || cameraPick.open || quizBoard.open || memoryPanel.open || safety.counting || questionBoard.picking || livePick.open || pronFix.open || Boolean(lessonBoard?.moving);
+const panelsOpen = () => !els.onboarding.hidden || !els.settings.hidden || !$('guide').hidden || cameraPanel.open || voiceTest.open || earTrainer.open || cameraPick.open || quizBoard.open || gameShow.open || memoryPanel.open || safety.counting || questionBoard.picking || livePick.open || pronFix.open || Boolean(lessonBoard?.moving);
 
 let lastMouseX = null;
 document.addEventListener('mousemove', (e) => {
@@ -2401,6 +2448,8 @@ els.stage.addEventListener('pointerup', endPress);
 els.stage.addEventListener('pointercancel', endPress);
 
 document.addEventListener('keydown', (e) => {
+  // 3.28: while the game show is up, its keys (team number then a/b/c/d, Enter, Space) are the game's
+  if (gameShow.open && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement) && gameShow.key(e.key)) { e.preventDefault(); return; }
   if (e.key === 'Escape') {
     if (ink.pen) handle(brain.hear('وقف القلم'));
     else if (cameraPanel.open) cameraPanel.close();
@@ -2412,6 +2461,7 @@ document.addEventListener('keydown', (e) => {
     else if (questionBoard.picking) questionBoard.cancelPick();
     else if (questionBoard.open) questionBoard.close();
     else if (quizBoard.open) quizBoard.close();
+    else if (gameShow.open) gameShow.close();
     else if (memoryPanel.open) memoryPanel.close();
     else if (!$('guide').hidden) hideGuide();
     else if (!els.settings.hidden) closeSettings();
@@ -3174,7 +3224,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), body: bodyLanguage, lessons: mathsLessons,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -3318,7 +3368,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, screenUi, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, gameShow, get lastQuizResults() { return lastQuizResults; }, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, screenUi, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 

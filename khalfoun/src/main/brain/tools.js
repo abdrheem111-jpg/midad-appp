@@ -825,12 +825,35 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
     },
     {
       name: 'quiz_make',
-      description: 'Make a quick multiple-choice quiz from the lesson (what is on the screen or what the teacher said). It goes to the teacher\'s phone first; he taps «اعرضها» to show it big to the class, one question at a time. 2–4 choices each; answer is the index of the right choice. Check any maths with the math tool first.',
-      schema: { title: z.string().max(60).optional(), questions: z.array(z.object({ q: z.string().min(1).max(300), choices: z.array(z.string().min(1).max(120)).min(2).max(4), answer: z.number().int().min(0).max(3) })).min(1).max(15) },
+      description: 'Make a quick multiple-choice quiz from the lesson (what is on the screen or what the teacher said). It goes to the teacher\'s phone first; he taps «اعرضها» to show it big to the class. 2–4 choices each; answer is the index of the right choice. Check any maths with the math tool first. mode "collect" (3.28 «مسابقة خلفون») is the class game show: a clock per question, teams (2–6) answering by keyboard or voice, or with teams 0 the teacher counting raised hands; it shows how many chose each answer, points, a leaderboard and a podium. For collect, give why[i] for each wrong choice (the misconception behind it, one short line) so Khalfoun can explain the most common wrong answer, and topic for the skill tested.',
+      schema: {
+        title: z.string().max(60).optional(),
+        mode: z.enum(['show', 'collect']).optional(),
+        teams: z.number().int().min(0).max(6).optional(),
+        seconds: z.number().int().min(5).max(120).optional(),
+        questions: z.array(z.object({ q: z.string().min(1).max(300), choices: z.array(z.string().min(1).max(120)).min(2).max(4), answer: z.number().int().min(0).max(3), why: z.array(z.string().max(160)).max(4).optional(), topic: z.string().max(60).optional() })).min(1).max(20),
+      },
       handler: async (quiz) => {
         if (quiz.questions.some((q) => q.answer >= q.choices.length)) return fail('رقم الجواب أكبر من عدد الخيارات.');
+        if (quiz.mode !== 'collect' && quiz.questions.length > 15) return fail('المسابقة العادية لين ١٥ سؤال.');
         const r = await ctx.ui('quiz', quiz);
-        return r?.ok ? text(`جهزت ${quiz.questions.length} أسئلة، وطلعت على جوال المعلم يعتمدها ويعرضها.`) : fail('ما قدرت أرسلها للجوال.');
+        if (!r?.ok) return fail('ما قدرت أرسلها للجوال.');
+        if (quiz.mode === 'collect') {
+          const who = quiz.teams >= 2 ? `${quiz.teams} فرق` : 'برفع الإيد';
+          return text(`جهزت مسابقة ${who} فيها ${quiz.questions.length} أسئلة، وطلعت على جوال المعلم يعتمدها ويعرضها.`);
+        }
+        return text(`جهزت ${quiz.questions.length} أسئلة، وطلعت على جوال المعلم يعتمدها ويعرضها.`);
+      },
+    },
+    {
+      name: 'quiz_results',
+      description: 'Read the results of the last class game show («مسابقة خلفون»): how many questions, the class average, the hardest question and the most common wrong answer, and the teams\' scores. Class-level only: no student names. Use it to plan a re-teach or a follow-up question.',
+      schema: {},
+      handler: async () => {
+        const r = await ctx.ui('quiz_results', {});
+        const res = r?.ok ? r.results : null;
+        if (!res) return text('ما فيه نتائج مسابقة لين الحين.');
+        return text(JSON.stringify(res));
       },
     },
     {
