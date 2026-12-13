@@ -3,6 +3,8 @@
 // tongue, kumma, cane, tassel) so any body animation can be mixed with any
 // facial expression. Secondary motion (tassel swing, kumma lag) uses springs.
 
+import { profileFor, nextBlink, blinkLid, nextDart } from '../core/idle-profile.js';
+
 const svgNS = 'http://www.w3.org/2000/svg';
 let instances = 0;
 
@@ -432,6 +434,9 @@ export function createCharacter(container) {
   let dart = { x: 0, y: 0, next: 2 };
   let blinkAt = 1.5;
   let blinkT = -1;
+  let blinkDouble = false;
+  let motionLevel = 'normal'; // 3.26: «الحركة» in settings
+  let listening = false; // 3.26: the teacher is talking to him
   let facing = 1;
   let clock = 0;
   let velocity = 0;
@@ -532,12 +537,14 @@ export function createCharacter(container) {
     const f = FACES[emotion.emotion] || FACES.calm;
 
     // blinking
+    // 3.26: blink rate, doubles and darts from his feeling and the motion setting (core/idle-profile.js)
+    const prof = profileFor(emotion.emotion, { level: motionLevel, talking: talk > 0.05, listening });
     if (blinkT < 0 && clock >= blinkAt) blinkT = 0;
     let blink = 0;
     if (blinkT >= 0) {
       blinkT += dt;
-      blink = blinkT < 0.06 ? blinkT / 0.06 : blinkT < 0.16 ? 1 - (blinkT - 0.06) / 0.1 : 0;
-      if (blinkT >= 0.16) { blinkT = -1; blinkAt = clock + 1.8 + Math.random() * 4.2; }
+      const lid = blinkLid(blinkT, blinkDouble);
+      if (lid < 0) { blinkT = -1; const nb = nextBlink(prof); blinkAt = clock + nb.in; blinkDouble = nb.double; } else blink = lid;
     }
 
     // eye mode: pose override first, then the emotion's special eyes at enough intensity
@@ -548,7 +555,7 @@ export function createCharacter(container) {
     P.xEyes.setAttribute('opacity', mode === 'x' ? 1 : 0);
 
     // small eye darts make him look alive when nothing holds his gaze
-    if (clock >= dart.next) dart = { x: (Math.random() * 2 - 1) * 0.35, y: (Math.random() * 2 - 1) * 0.2, next: clock + 1.2 + Math.random() * 2.8 };
+    if (clock >= dart.next) { const d = nextDart(prof, Math.random, { listening }); dart = { x: d.x * 1.15, y: d.y * 0.7, next: clock + d.in }; }
     const following = clock < look.until;
     const lx = (following ? look.x : face.lookX + dart.x) * 4.2;
     const ly = (following ? look.y : face.lookY + dart.y) * 3.6;
@@ -650,7 +657,7 @@ export function createCharacter(container) {
     P.kumma.setAttribute('transform', `translate(0 ${f2(pose.kummaY || 0)}) rotate(${f2((pose.kummaRot || 0) + spring.kumma)} 0 -205)`);
   }
 
-  return { el: svg, setTalk: (v) => { const nv = Math.max(0, Math.min(1, Number(v) || 0)); talk = nv; }, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, get emotion() { return emotion; }, get costume() { return costume; } };
+  return { el: svg, setMotionLevel: (l) => { motionLevel = ['light', 'normal', 'lively'].includes(l) ? l : 'normal'; }, setListening: (on) => { listening = Boolean(on); }, setTalk: (v) => { const nv = Math.max(0, Math.min(1, Number(v) || 0)); talk = nv; }, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, get emotion() { return emotion; }, get costume() { return costume; } };
 }
 
 export const MOUTH_SHAPES = Object.keys(MOUTHS);

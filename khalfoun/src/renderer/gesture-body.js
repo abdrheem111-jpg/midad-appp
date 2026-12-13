@@ -9,6 +9,7 @@
 import { THREE } from './vendor/three-vrm.bundle.js';
 import { GesturePlayer, HAND_SHAPES } from '../core/gestures.js';
 import { solveArm, handTwist, handAim, pointTarget, gazeAngles, curlAxis, quatSlerp, clamp } from '../core/arm-ik.js';
+import { motionScale } from '../core/idle-profile.js';
 
 const FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Little'];
 const CHAIN = {
@@ -107,6 +108,7 @@ export function createGestureBody({ bone, root, cane = false, ownsHipsY = false 
   let gaze = null; // {world: Vector3, until, w}
   let gazeW = 0;
   let idleW = 0;
+  let levelK = 1; // 3.26: «الحركة» setting
   let beat = 0;
   let prevLevel = 0;
   let sinceBeat = 9;
@@ -157,6 +159,7 @@ export function createGestureBody({ bone, root, cane = false, ownsHipsY = false 
   }
 
   return {
+    setLevel(l) { levelK = motionScale(l); },
     get playing() { return player.playing; },
     get pointing() { return point ? point.key : null; },
     play: (name) => player.play(name),
@@ -200,10 +203,10 @@ export function createGestureBody({ bone, root, cane = false, ownsHipsY = false 
       idleW += ((free && !g && !point ? 1 : 0) - idleW) * Math.min(1, step * 2);
       if (idleW > 0.01) {
         const s = Math.sin(clock * (Math.PI * 2) / 8.5);
-        if (hips && hipsBase) hips.position.x = hipsBase.x + s * 1.1 * idleW;
-        turn(spine, 0, 0, -s * 0.018, idleW);
-        turn(chest, Math.sin(clock * (Math.PI * 2) / 4.2) * 0.012, 0, 0, idleW);
-        turn(head, 0, 0, s * 0.02, idleW);
+        if (hips && hipsBase) hips.position.x = hipsBase.x + s * 1.1 * idleW * levelK;
+        turn(spine, 0, 0, -s * 0.018 * levelK, idleW);
+        turn(chest, Math.sin(clock * (Math.PI * 2) / 4.2) * 0.012 * levelK, 0, 0, idleW);
+        turn(head, 0, 0, s * 0.02 * levelK, idleW);
       } else if (hips && hipsBase) hips.position.x = hipsBase.x;
 
       let face = null;

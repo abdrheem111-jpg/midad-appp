@@ -92,7 +92,7 @@ export class MindClient {
   sayStreamed(piece) {
     const { feeling, text: words } = splitFeeling(piece);
     if (feeling) this.feel(feeling);
-    const t = this.bodyCue(words.replace(/\[[a-z]+\]\s*/gi, ''));
+    const t = this.bodyCue(words);
     if (!t) return;
     this.spoken += `${t}\n`;
     if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
@@ -110,7 +110,9 @@ export class MindClient {
   /** 3.19: [gesture:…] / [look:…] tags go to his body (timed with the voice); the words come back clean. */
   bodyCue(text) {
     const spoken = Boolean(this.d.voiceOut?.enabled) && !this.silent;
-    return (this.d.body ? this.d.body.sentence(text, { spoken }) : extractBodyTags(text).text).trim();
+    // 3.26: the body layer reads feelings, actions and emojis anywhere in the sentence (core/acts.js)
+    if (this.d.body) return this.d.body.sentence(text, { spoken }).trim();
+    return extractBodyTags(String(text || '').replace(/\[[a-z]+\]\s*/gi, '')).text.trim();
   }
 
   feel(feeling) {
@@ -223,7 +225,7 @@ export class MindClient {
       // «[happy] هلا والله»: the feeling plays on his face, the words are said.
       const { feeling, text: words } = splitFeeling(e.text);
       if (feeling) this.feel(feeling);
-      const t = this.bodyCue(words.replace(/\[[a-z]+\]\s*/gi, ''));
+      const t = this.bodyCue(words);
       if (!t) return;
       this.spoken += `${t}\n`;
       if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }

@@ -12,6 +12,7 @@ import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm
 import { poseToRig, expressionWeights, EXPRESSION_NAMES } from '../core/pose3d.js';
 import { addHand, createGestureBody } from './gesture-body.js';
 import { screenToWorld } from '../core/arm-ik.js';
+import { profileFor, nextBlink, blinkLid, nextDart, canChangeFace } from '../core/idle-profile.js';
 
 // The 2D stage box is 170×209 px showing SVG units x -110..110, y -258..12. The canvas is
 // bigger than the box so jumps and raised arms are never cut off (the box still takes the clicks).
@@ -330,6 +331,10 @@ export function createCharacter3d(container, options = {}) {
   let dart = { x: 0, y: 0, next: 0 };
   let blinkAt = 2;
   let blinkT = -1;
+  let blinkDouble = false;
+  let motionLevel = 'normal'; // 3.26: «الحركة» in settings
+  let listening = false; // 3.26: the teacher is talking to him
+  let pendingEmotion = null; // waits for open eyes
   let viseme = null;
   let visemeUntil = 0;
   const spring = { tassel: 0, tasselV: 0, kumma: 0, kummaV: 0, prevHead: 0 };
@@ -353,6 +358,7 @@ export function createCharacter3d(container, options = {}) {
       scene.add(current);
       if (vrm.lookAt) vrm.lookAt.target = lookTarget;
       gestures = createGestureBody({ bone: (n) => vrm.humanoid.getNormalizedBoneNode(n), root: current, ownsHipsY: true });
+      gestures.setLevel(motionLevel);
       return 'vrm';
     } catch (err) {
       options.onVrmError?.(err);
@@ -425,14 +431,17 @@ export function createCharacter3d(container, options = {}) {
     const step = Math.min(dt, 1 / 30);
 
     // blinking and little eye darts, like the 2D face
-    if (blinkT < 0 && clock >= blinkAt) blinkT = 0;
+    // 3.26: blink rate, doubles and darts from his feeling and the motion setting (core/idle-profile.js)
+    const prof = profileFor(emotion.emotion, { level: motionLevel, talking: talk > 0.05, listening });
+    if (blinkT < 0 && clock >= blinkAt) { blinkT = 0; }
     let blink = 0;
     if (blinkT >= 0) {
       blinkT += dt;
-      blink = blinkT < 0.06 ? blinkT / 0.06 : blinkT < 0.16 ? 1 - (blinkT - 0.06) / 0.1 : 0;
-      if (blinkT >= 0.16) { blinkT = -1; blinkAt = clock + 1.8 + Math.random() * 4.2; }
+      const lid = blinkLid(blinkT, blinkDouble);
+      if (lid < 0) { blinkT = -1; const nb = nextBlink(prof); blinkAt = clock + nb.in; blinkDouble = nb.double; } else blink = lid;
     }
-    if (clock >= dart.next) dart = { x: (Math.random() * 2 - 1) * 0.3, y: (Math.random() * 2 - 1) * 0.15, next: clock + 1.2 + Math.random() * 2.8 };
+    if (pendingEmotion && canChangeFace(blink)) { emotion = pendingEmotion; pendingEmotion = null; }
+    if (clock >= dart.next) { const d = nextDart(prof, Math.random, { listening }); dart = { x: d.x, y: d.y * 0.55, next: clock + d.in }; }
     const following = clock < look.until;
     const lookX = following ? look.x : dart.x * 0.4;
     const lookY = following ? look.y : dart.y * 0.4;
@@ -509,7 +518,8 @@ export function createCharacter3d(container, options = {}) {
 
   function setEmotion(snap) {
     if (!snap || typeof snap.emotion !== 'string') return;
-    emotion = { emotion: snap.emotion, intensity: Number(snap.intensity) || 1 };
+    const next = { emotion: snap.emotion, intensity: Number(snap.intensity) || 1 };
+    if (blinkT >= 0) pendingEmotion = next; else { emotion = next; pendingEmotion = null; }
   }
   function lookAt(x, y, holdSec = 1.2) { look = { x: clamp(Number(x) || 0, -1, 1), y: clamp(Number(y) || 0, -1, 1), until: clock + holdSec }; }
   function setFacing(dir) { facing = dir < 0 ? -1 : 1; }
@@ -567,6 +577,8 @@ export function createCharacter3d(container, options = {}) {
     kind: '3d',
     ready,
     setTalk: (v) => { talk = clamp(Number(v) || 0, 0, 1); },
+    setMotionLevel: (l) => { motionLevel = ['light', 'normal', 'lively'].includes(l) ? l : 'normal'; gestures.setLevel?.(motionLevel); },
+    setListening: (on) => { listening = Boolean(on); },
     setViseme, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, dispose,
     gesture, pointAt, lookAtPoint, handPoint,
     get gesturing() { return gestures.playing; },

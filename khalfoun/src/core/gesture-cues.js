@@ -108,5 +108,6 @@ export function createGestureChooser({ minGapSec = 3.2, chance = 0.75, random = 
 
 /** The persona line for Claude: the tags he may use (kept short; the list is the real check). */
 export function gesturePrompt() {
-  return `- حركات جسمك (اختياري، مرة أو مرتين بالرد بس): حط قبل الجملة [gesture:اسم] من: ${GESTURE_NAMES.join(', ')}. ونظرتك [look:مكان] من: ${LOOK_TARGETS.join(', ')}. مثال: [gesture:count_3] عندنا ثلاث خطوات. ما تأشر على الطلاب أبداً.`;
+  return `- حركات جسمك (اختياري، مرة أو مرتين بالرد بس): حط قبل الجملة [gesture:اسم] من: ${GESTURE_NAMES.join(', ')}. ونظرتك [look:مكان] من: ${LOOK_TARGETS.join(', ')}. مثال: [gesture:count_3] عندنا ثلاث خطوات. ما تأشر على الطلاب أبداً.
+- 3.26: تقدر تحط شعورك في نص الكلام لما يتغير، مثل: … [laughing] صدق! . وحركة قصيرة بين نجمتين ما تنقرا بالصوت، مثل: *يحك راسه* أو *يصفق* أو *يضحك* (مرة بالرد بس). والإيموجي 👍 😂 🤔 👏 🎉 💡 يتحول لحركة ووجه.`;
 }
