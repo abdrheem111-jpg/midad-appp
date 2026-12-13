@@ -136,6 +136,11 @@ export class VisemePlayer {
     if (track.length) this.pieces.push({ start, end: start + duration, track });
   }
 
+  /** 3.29: a piece whose mouth track is already timed (core/speech-timing.js timedVisemeTrack). */
+  addTrack(track, start, duration) {
+    if (Array.isArray(track) && track.length && duration > 0) this.pieces.push({ start, end: start + duration, track });
+  }
+
   /** The mouth at this moment, or null when nothing is being said. */
   at(now) {
     while (this.pieces.length && this.pieces[0].end <= now) this.pieces.shift();

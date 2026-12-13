@@ -26,6 +26,7 @@ import { sentenceChunks } from '../core/speech-text.js';
 import { prepareForTTS, voiceChunks } from '../core/voice-text.js';
 import { VisemePlayer, blendLoudness, wordAt, estimateSeconds } from '../core/visemes-ar.js';
 import { soundBounds, fadeEdges, gapAfter } from '../core/audio-join.js';
+import { alignLite, shiftTiming, timedVisemeTrack, captionMarks } from '../core/speech-timing.js';
 import { speechHygiene } from '../core/style-guard.js';
 
 /**
@@ -293,6 +294,7 @@ export class VoiceOut {
         if (!res?.ok || !res.audio) { this.cloudFailed(token, item, res?.error || 'failed'); return; }
         item.started = true;
         if (!item.filler) this.reply.played = true;
+        item.timing = res.timing || null; // 3.29: ElevenLabs' real word timings, when it gave them
         await this.play(res.audio, token, item);
       }
     } finally {
@@ -342,22 +344,37 @@ export class VoiceOut {
     if (token !== this.seq) return undefined;
     // 3.22: the service's own silence at both ends is cut, the edges faded (no click), and the
     // pause after it fits its punctuation, so the joins sound like one person talking
+    this.trimmed = 0;
     const joined = this.smooth(ctx, buffer);
     if (joined) buffer = joined;
+    const timing = item.text && !item.filler ? this.timingOf(item, buffer) : null;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(this.analyser || ctx.destination);
     const at = Math.max(ctx.currentTime + 0.02, this.nextTime);
     this.nextTime = at + buffer.duration + (joined && !item.filler ? gapAfter(item.text) : 0);
-    if (item.text) this.visemes.add(item.text, at, buffer.duration);
+    if (timing) this.visemes.addTrack(timedVisemeTrack(timing), at, buffer.duration);
+    else if (item.text) this.visemes.add(item.text, at, buffer.duration);
     const inSec = Math.max(0, at - ctx.currentTime);
-    if (item.text && !item.filler) this.onWindow?.({ text: item.text, inMs: inSec * 1000, dur: buffer.duration * 1000 });
+    if (item.text && !item.filler) this.onWindow?.({ text: item.text, inMs: inSec * 1000, dur: buffer.duration * 1000, ...(timing ? { marks: captionMarks(timing) } : {}) });
     this.pieceStarts(item, inSec);
     this.sources.add(src);
     src.onended = () => { this.sources.delete(src); if (token === this.seq) this.maybeFinish(); };
     src.start(at);
     this.watchLevel();
     return undefined;
+  }
+
+  /**
+   * 3.29 «فم صادق»: when each word of the piece is said. ElevenLabs' own timings (moved by the
+   * silence cut from the start), else the pauses found in the audio itself; null when neither works.
+   */
+  timingOf(item, buffer) {
+    try {
+      if (item.timing?.words?.length) return shiftTiming(item.timing, -(this.trimmed || 0), buffer.duration);
+      if (typeof buffer?.getChannelData !== 'function') return null;
+      return alignLite(item.text, buffer.getChannelData(0), buffer.sampleRate);
+    } catch { return null; }
   }
 
   /** A copy of the piece without its silent edges, faded in and out; null when it cannot be made. */
@@ -368,6 +385,7 @@ export class VoiceOut {
       const first = buffer.getChannelData(0);
       const { start, end } = soundBounds(first, rate);
       if (end - start < rate * 0.05) return null; // (almost) nothing to say: kept as it came
+      this.trimmed = start / rate; // the timings move with the cut
       const out = ctx.createBuffer(buffer.numberOfChannels, end - start, rate);
       for (let c = 0; c < buffer.numberOfChannels; c += 1) {
         const part = buffer.getChannelData(c).slice(start, end);
