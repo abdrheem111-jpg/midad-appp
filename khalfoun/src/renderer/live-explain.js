@@ -16,9 +16,15 @@ import { lessonScript } from '../core/stage-lessons.js';
 import { StagePainter } from './stage.js';
 // 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
 import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
+// 3.23 «اللقطة»: springs and squash for the balance, big captions that follow the voice
+import { springStep, anticipate, landing, squash } from '../core/ease.js';
+import { captionTrack, wordIndexAt, spokenProgress } from '../core/caption-words.js';
+import { speakableText } from './voice-out.js';
 
 const FRAME_MS = 33;
 const ASK_MS = 7000;
+/** A beat's motion waits this long at most for his voice to start (a slow network never freezes the scene). */
+export const VOICE_WAIT_MS = 1200;
 const FONT = "Tajawal, 'Segoe UI', Tahoma, sans-serif";
 const TAU = Math.PI * 2;
 const AR = '٠١٢٣٤٥٦٧٨٩';
@@ -124,7 +130,9 @@ export class LiveExplain {
   /**
    * @param {{parent?: HTMLElement, digits?: () => string, calm?: () => boolean, now?: () => number,
    *   say?: (text: string, mood?: string) => void, play?: (anim: string) => void, pointAt?: (x: number, y: number) => void,
-   *   sound?: (name: string) => void, talking?: () => boolean, note?: (t: string) => void}} d
+   *   sound?: (name: string) => void, talking?: () => boolean, note?: (t: string) => void,
+   *   prefetch?: (lines: string[]) => void}} d
+   * 3.23: `say` may return a promise that resolves when his voice starts (the beat moves with it).
    */
   constructor(d = {}) {
     this.d = d;
@@ -232,6 +240,7 @@ export class LiveExplain {
     if (this.onResize) window.removeEventListener('resize', this.onResize);
     this.root?.remove();
     this.root = null; this.canvas = null; this.ctx = null;
+    this.onDone = null; this.voiceGate = 0; this.capSpans = null; this.capWindows = [];
     if (!quiet) {
       if (this.streamBuilder && this.scene?.builder === this.streamBuilder) this.streamClosedBy = this.streamBuilder; // the teacher closed it: the rest of the stream stays closed
       this.scene = null; this.spec = null; this.streamOpen = false;
@@ -254,6 +263,7 @@ export class LiveExplain {
     if (!script) return { ok: false, error: 'ما لقيت هالدرس.' };
     const scene = buildStageScene(script, { calm: this.calm() });
     if (!scene.ok) return scene;
+    if (o.ask === false) for (const b of scene.beats) delete b.ask;
     this.streamOpen = false; this.streamId = null;
     const r = this.show(scene, o);
     return r.ok ? { ...r, dropped: scene.dropped.slice(0, 10) } : r;
@@ -360,6 +370,14 @@ export class LiveExplain {
       this.d.say?.(b.ask, 'calm'); this.d.play?.('think');
       this.setCaption(b.ask, true);
     } else this.startPlay();
+    // 3.23: the next beats' voice is fetched while this one plays, so they start without a wait
+    const ahead = [];
+    for (let k = this.i + 1; k <= Math.min(this.last, this.i + 2); k += 1) {
+      const nb = this.scene.beats[k];
+      if (nb.ask && !this.asked.has(k)) ahead.push(nb.ask);
+      if (nb.say) ahead.push(nb.say);
+    }
+    if (ahead.length) this.d.prefetch?.(ahead);
     this.updateUi();
     this.kick(true);
     return true;
@@ -368,7 +386,16 @@ export class LiveExplain {
   startPlay() {
     const b = this.beat;
     this.phase = 'play'; this.clock = 0; this.phaseAt = this.now(); this.reacted = false; this.popped = false;
-    if (b.say) this.d.say?.(b.say, b.emotion || 'happy');
+    this.voiceGate = 0;
+    const started = b.say ? this.d.say?.(b.say, b.emotion || 'happy') : null;
+    // 3.23: the motion starts with his voice (never later than VOICE_WAIT_MS)
+    if (started && typeof started.then === 'function') {
+      const gate = this.now() + VOICE_WAIT_MS; this.voiceGate = gate;
+      started.then(() => {
+        if (this.voiceGate !== gate) return;
+        this.voiceGate = 0; this.phaseAt = this.now(); this.capAt = this.now(); this.kick(true);
+      }, () => {});
+    }
     if (b.anim) this.d.play?.(b.anim);
     this.setCaption(b.say || '', false);
     this.needPoint = true;
@@ -381,7 +408,7 @@ export class LiveExplain {
     if (!this.scene) return false;
     this.paused = false;
     if (this.phase === 'ask') this.startPlay();
-    else if (this.phase === 'play') { this.clock = this.beat.ms; this.kick(true); }
+    else if (this.phase === 'play') { this.voiceGate = 0; this.clock = this.beat.ms; this.kick(true); }
     else if (this.i < this.last) this.go(this.i + 1);
     else { this.d.say?.('خلصنا الشرح 👏 قول «عيد من البداية» لو تبغاه مرة ثانية.', 'happy'); return false; }
     this.updateUi();
@@ -449,10 +476,62 @@ export class LiveExplain {
     this.replay();
   }
 
+  /** The scene reached its end: whoever waits for it (the show) goes on. One shot. */
+  finished() {
+    const f = this.onDone; this.onDone = null;
+    if (typeof f === 'function') { try { f(); } catch (err) { this.d.note?.(`live done hook: ${err?.message || err}`); } }
+  }
+
+  /**
+   * 3.23: the caption is the beat's words, big, and each one lights up as his voice says it (like the
+   * reel the owner sent). Without a voice the words light up at reading pace.
+   */
   setCaption(text, asking) {
     if (!this.caption) return;
-    this.caption.textContent = text || '';
+    const line = String(text || '');
     this.caption.classList.toggle('asking', Boolean(asking));
+    this.capText = line;
+    this.capTrack = captionTrack(line);
+    this.capFlat = speakableText(line).replace(/\s+/g, '');
+    this.capWindows = []; this.capAt = this.now(); this.capIdx = -2;
+    this.caption.textContent = '';
+    const words = this.capTrack.words;
+    this.capSpans = words.map((w, i) => {
+      const sp = el('span', 'cw', w.text);
+      this.caption.append(sp);
+      if (i < words.length - 1) this.caption.append(document.createTextNode(' '));
+      return sp;
+    });
+    if (!words.length && line) this.caption.textContent = line;
+    this.caption.classList.toggle('karaoke', words.length > 1);
+    this.captionTick(this.capAt);
+  }
+
+  /** A piece of his voice is about to sound ({text, inMs, dur}); the caption follows it when it is this line. */
+  voiceWindow(w = {}) {
+    if (!this.capTrack?.words.length || !w.text) return false;
+    const flat = speakableText(String(w.text)).replace(/\s+/g, '');
+    if (!flat || !this.capFlat.includes(flat.slice(0, 12))) return false;
+    this.capWindows.push({ chars: flat.length, at: this.now() + (Number(w.inMs) || 0), dur: Math.max(1, Number(w.dur) || 1) });
+    this.kick();
+    return true;
+  }
+
+  /** Lights the word being said now; said words stay solid, the rest wait dimmed. */
+  captionTick(now = this.now()) {
+    if (!this.capSpans?.length) return;
+    const n = this.capSpans.length;
+    let idx;
+    if (this.phase === 'wait') idx = n;
+    else if (this.capWindows?.length) idx = wordIndexAt(this.capTrack, spokenProgress(this.capWindows, this.capFlat.length, now));
+    else if (this.voiceGate) idx = -1; // his voice is about to start
+    else {
+      const pace = Math.max(400, this.readMs(this.capText) * 0.85);
+      idx = (now - this.capAt) >= pace ? n : wordIndexAt(this.capTrack, (now - this.capAt) / pace);
+    }
+    if (idx === this.capIdx) return;
+    this.capIdx = idx;
+    this.capSpans.forEach((sp, i) => { sp.className = i < idx ? 'cw said' : i === idx ? 'cw now' : 'cw'; });
   }
 
   updateUi() {
@@ -486,7 +565,8 @@ export class LiveExplain {
     const b = this.beat;
     if (!this.paused) {
       if (this.phase === 'ask') { this.askClock += dt; if (this.askClock >= this.askMs) this.startPlay(); } else if (this.phase === 'play') {
-        this.clock += dt * this.speed;
+        if (this.voiceGate && now >= this.voiceGate) this.voiceGate = 0;
+        if (!this.voiceGate) this.clock += dt * this.speed;
         const u = this.clock / b.ms;
         if (b.react && !this.reacted && u >= b.react.at) { this.reacted = true; this.d.play?.(b.react.anim); }
         if (u >= 1) { this.phase = 'hold'; }
@@ -494,11 +574,13 @@ export class LiveExplain {
         if (now - this.phaseAt >= this.readMs(b.say) + (b.ms + (b.holdMs || 0)) / this.speed && !this.d.talking?.()) {
           if ((this.autoplay || this.autoplayAfterClick) && this.i < this.last) { this.autoplayAfterClick = false; this.go(this.i + 1); return; }
           this.phase = 'wait';
+          if (this.i >= this.last && !this.streamOpen) this.finished();
         }
       }
     }
     const u = this.phase === 'ask' ? 0 : this.phase === 'play' ? clamp01(this.clock / b.ms) : 1;
     this.draw(u);
+    this.captionTick(now);
     if (this.needPoint && this.focus && (this.scene.kind === 'stage' || !b.anim || /point/.test(b.anim))) {
       this.needPoint = false;
       const r = this.canvas.getBoundingClientRect();
@@ -646,9 +728,10 @@ export class LiveExplain {
     if (b.op === 'move') {
       const s = screenSide(b.from);
       const amp = (11 + (b.surprise ? 4 : 0)) * (calm ? 0.7 : 1);
-      const up = ease(sub(u, 0.16, 0.32)); const down = ease(sub(u, 0.8, 0.94));
+      // 3.23: the beam swings on a spring (overshoots, comes back) like the reel; calm mode keeps it gentle
+      const swing = calm ? ease : springStep;
+      const up = swing(sub(u, 0.16, 0.34)); const down = swing(sub(u, 0.8, 0.97));
       tilt = -s * amp * (up - down);
-      if (!calm && u > 0.9) tilt += -s * 3.5 * Math.sin(sub(u, 0.9, 1) * Math.PI * 3) * (1 - sub(u, 0.9, 1));
       carrying = u > 0.16 && u < 0.92;
     } else if (b.op === 'show' && !calm) tilt = Math.sin(u * Math.PI * 3) * 6 * (1 - u);
     else if (b.op === 'done' && !calm) tilt = Math.sin(u * Math.PI * 4) * 2 * (1 - u);
@@ -681,7 +764,7 @@ export class LiveExplain {
       const w = Math.max(fs * 1.6, this.mathW(label, fs) + fs * 0.84);
       const [fill, stroke] = TILE[tile.raw ? '?' : tile.v] || TILE[''];
       ctx.save();
-      ctx.translate(cx, cy); ctx.rotate(o.rot ?? rad); ctx.scale((o.sx ?? 1) * (o.s ?? 1), o.s ?? 1);
+      ctx.translate(cx, cy); ctx.rotate(o.rot ?? rad); ctx.scale((o.sx ?? 1) * (o.s ?? 1) * (o.wx ?? 1), (o.s ?? 1) * (o.wy ?? 1));
       ctx.globalAlpha = o.alpha ?? 1;
       if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = 22 * k; }
       ctx.fillStyle = o.fill || fill; ctx.strokeStyle = stroke; ctx.lineWidth = 3 * k;
@@ -699,7 +782,7 @@ export class LiveExplain {
         ctx.restore();
       }
       if ((o.sx ?? 1) > 0.15) {
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(o.rot ?? rad); ctx.scale(o.sx ?? 1, 1); ctx.globalAlpha = o.alpha ?? 1;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(o.rot ?? rad); ctx.scale((o.sx ?? 1) * (o.wx ?? 1), o.wy ?? 1); ctx.globalAlpha = o.alpha ?? 1;
         this.maths(ctx, label, 0, 0, fs * (o.s ?? 1), stroke === TILE[''][1] ? '#8a4a00' : stroke, { halo: false });
         ctx.restore();
       }
@@ -814,7 +897,8 @@ export class LiveExplain {
       const ask = this.phase === 'ask';
       const cross = clamp01(0.32 + 0.46 * (Math.abs(pa.x) / (Math.abs(pa.x) + Math.abs(pb.x) || 1)));
       let tx = pa.x; let ty = top; let sx = 1; let label = termText(before, { first: true }); let rot = rad; let sign = before.c >= 0 ? '+' : '';
-      const walkTo = sub(u, 0, 0.16); const lift = ease(sub(u, 0.16, 0.3)); const carry = ease(sub(u, 0.3, 0.78)); const land = ease(sub(u, 0.8, 0.92)); const leave = sub(u, 0.92, 1);
+      // 3.23: he bends a little before he lifts (anticipation), unless calm
+      const walkTo = sub(u, 0, 0.16); const lift = calm ? ease(sub(u, 0.16, 0.3)) : anticipate(sub(u, 0.16, 0.3), 0.06); const carry = ease(sub(u, 0.3, 0.78)); const land = ease(sub(u, 0.8, 0.92)); const leave = sub(u, 0.92, 1);
       if (ask) ty = top - (8 + Math.sin(t * 4) * 6) * k;
       const up = lift * (1 - land);
       if (u > 0.16) tx = lerp(pa.x, pb.x, carry);
@@ -834,7 +918,7 @@ export class LiveExplain {
       const cxNow = u <= 0.16 ? lerp(idleX, pa.x - Math.sign(pa.x || 1) * 0, walkTo) : u < 0.92 ? tx + slipX : lerp(pb.x, idleX, leave);
       const face = u <= 0.16 ? Math.sign(pa.x - idleX) || 1 : u < 0.92 ? Math.sign(pb.x - pa.x) || 1 : Math.sign(idleX - pb.x) || 1;
       carrier = { bx: ask ? idleX : cxNow, pose: ask ? 'point' : carrying ? (slipRot && Math.abs(slipRot) > 0.05 ? 'slip' : 'carry') : u < 0.16 || u > 0.92 ? 'walk' : 'stand', face: ask ? Math.sign(pa.x - idleX) || 1 : face, walk: !ask && (u < 0.16 || (u > 0.3 && u < 0.78) || u > 0.92), rot: slipRot };
-      carried = { tile, label, sign, tx: tx + (u > 0.16 && u < 0.92 ? slipX : 0), ty, up, sx, rot: lerp(rot, rot - rad * 0.8, up), cross, u, flip };
+      carried = { tile, label, sign, tx: tx + (u > 0.16 && u < 0.92 ? slipX : 0), ty, up, sx, rot: lerp(rot, rot - rad * 0.8, up), cross, u, flip, thud: calm ? 0 : sub(u, 0.91, 1) };
       if (ask) carried = { tile, label, sign, tx, ty, up: 0, sx: 1, rot, glow: '#ffcc33', ask: true };
     }
     // ---- the second helper at the far end: holds on when the beam tilts
@@ -865,7 +949,10 @@ export class LiveExplain {
       const rest = toWorld(carried.tx, carried.ty); const feet = toWorld(carried.tx, -beamT / 2);
       const head = { x: feet.x, y: feet.y - helperH * 1.12 - th * 0.5 };
       const p = { x: lerp(rest.x, head.x, carried.up), y: lerp(rest.y, head.y, carried.up) };
-      const w = drawTile(carried.tile, carried.label, p.x, p.y, { sign: carried.sign, sx: carried.sx, rot: carried.rot, glow: carried.glow || (carried.flip > 0 && carried.flip < 1 ? '#ff6b6b' : null) });
+      // 3.23: it lands with a squash and a puff of dust
+      const thud = carried.thud > 0 && carried.thud < 1 ? squash(0.45 * landing(carried.thud)) : null;
+      if (thud) this.dust(ctx, p.x, p.y + th * 0.5, carried.thud, th);
+      const w = drawTile(carried.tile, carried.label, p.x, p.y, { sign: carried.sign, sx: carried.sx, rot: carried.rot, wx: thud?.sx, wy: thud?.sy, glow: carried.glow || (carried.flip > 0 && carried.flip < 1 ? '#ff6b6b' : null) });
       if (!carried.ask && carried.u >= carried.cross && carried.u < carried.cross + 0.18) {
         const v = sub(carried.u, carried.cross, carried.cross + 0.18);
         ctx.save(); ctx.strokeStyle = `rgba(210,59,59,${1 - v})`; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.arc(p.x, p.y, th * (0.6 + v * 1.1), 0, TAU); ctx.stroke(); ctx.restore();
@@ -891,11 +978,25 @@ export class LiveExplain {
     this.hud(ctx, tilt);
   }
 
+  /** 3.23: a small puff of dust where a tile lands (v 0..1 through the landing). */
+  dust(ctx, x, y, v, size) {
+    const a = (1 - v) * 0.5; if (a <= 0.01) return;
+    ctx.save(); ctx.fillStyle = `rgba(160,140,110,${a})`;
+    for (const d of [-1, 1]) for (let i = 0; i < 3; i += 1) {
+      const r = size * (0.12 + i * 0.05) * (0.6 + v);
+      ctx.beginPath(); ctx.arc(x + d * size * (0.5 + i * 0.35) * (0.4 + v), y - r * 0.4 - i * size * 0.04 * v, r, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   hud(ctx, tilt) {
     const k = this.k;
     const ok = Math.abs(tilt) < 0.8;
     const status = ok ? 'متوازن' : 'غير متوازن';
     const x = this.cw / 2; const y = 26 * k;
+    // 3.23: while it leans, the readout pulses (the reel's «غير متوازن» that throbs)
+    const pulse = ok || this.calm() ? 1 : 1 + 0.06 * Math.max(0, Math.sin(this.t * 9));
+    ctx.save(); ctx.translate(x, y); ctx.scale(pulse, pulse); ctx.translate(-x, -y);
     ctx.save();
     ctx.font = `900 ${Math.round(19 * k)}px ${FONT}`; ctx.direction = 'rtl';
     const w = ctx.measureText(status).width + 54 * k;
@@ -904,6 +1005,7 @@ export class LiveExplain {
     ctx.fillStyle = ok ? '#23935a' : '#d23b3b'; if (blink) { ctx.beginPath(); ctx.arc(x + w / 2 - 18 * k, y, 6 * k, 0, TAU); ctx.fill(); }
     ctx.restore();
     this.words(ctx, `${ok ? '✓' : '⚠'} ${status}`, x - 6 * k, y + 1, 19 * k, ok ? '#1d7a4b' : '#b02a2a', { weight: 900 });
+    ctx.restore();
     const deg = ok ? 0 : Math.round(-tilt * 10) / 10;
     const s = `${deg > 0 ? '+' : deg < 0 ? '−' : ''}${this.num(Math.abs(deg))}°`;
     const side = this.dir === 'rtl' ? 26 * k : this.cw - 26 * k;

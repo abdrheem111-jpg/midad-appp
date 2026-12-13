@@ -37,6 +37,9 @@ import { coord as planeCoord, num as planeNum } from '../core/transform2d.js';
 import { parseSolid } from '../core/solid-intents.js';
 import { LiveExplain } from './live-explain.js';
 import { parseLiveRequest, liveControl } from '../core/live-intents.js';
+// 3.23 «اللقطة»: «عرض خلفون», his short show for the class
+import { isShowcaseAsk } from '../core/showcase.js';
+import { ShowcasePlayer } from './showcase-player.js';
 import { parseStageRequest } from '../core/stage-intents.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
@@ -802,11 +805,23 @@ function stagePoint(x, y, o = {}) {
 // 3.16: live explanations (core/live-scenes.js + renderer/live-explain.js); Khalfoun talks, points and reacts with each beat
 const liveExplain = new LiveExplain({
   parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
-  say: (text, mood) => { showBubble(text, mood || 'happy', true); if (voiceOut.enabled) voiceOut.speak(text); },
+  // 3.23: the beat's motion waits for his voice to start (the promise), so they move together
+  say: (text, mood) => { showBubble(text, mood || 'happy', true); return voiceOut.enabled && voiceOut.speak(text) ? voiceOut.started() : null; },
+  prefetch: (lines) => { if (voiceOut.enabled) voiceOut.prefetch(lines); },
   play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
   pointAt: (x, y, o = {}) => stagePoint(x, y, o),
   sound: (n) => sounds.now?.(n),
   talking: () => Boolean(voiceOut.enabled && voiceOut.speaking),
+  note: (t) => bridge.note?.(t),
+});
+// 3.23: the big captions light up with each piece of his voice
+voiceOut.onWindow = (w) => { try { liveExplain.voiceWindow(w); } catch { /* the card is closed */ } };
+const showcase = new ShowcasePlayer({
+  liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
+  say: (text, mood) => { showBubble(text, mood || 'happy', true); return Boolean(voiceOut.enabled && voiceOut.speak(text)); },
+  play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
+  speaking: () => Boolean(voiceOut.enabled && voiceOut.speaking),
+  prefetch: (lines) => { if (voiceOut.enabled) voiceOut.prefetch(lines); },
   note: (t) => bridge.note?.(t),
 });
 // 3.18: the maths lesson library (core/maths-lessons.js + renderer/lesson-library.js), played in the live card
@@ -1382,6 +1397,9 @@ function hear(text, opts = {}) {
     if (mv) { const n = moveFromWords(mv[1]); if (n) { animator.play(n); return; } }
   }
   // 3.16 live explanations: «اشرح حل ٢س + ٣ = ١١ بالميزان»، «اشرح الكسور بالخبز»; while one plays: «كمل / رجع / عيد / أسرع / أبطأ / وقف»
+  // 3.23 «عرض خلفون»: the show; «سكر العرض» / «وقف العرض» stops it
+  if (showcase.running && /^(?:يا خلفون )?(?:سكر|اقفل|وقف|خلاص|بس|طفي|كفايه) (?:ال)?عرض$/.test(nt)) { bridge.note?.(`heard «${t}» → showcase stop`); showcase.stop(); showBubble('تمام، وقفت العرض 👍', 'calm'); return; }
+  if (!opts.viaAgent && isShowcaseAsk(nt)) { bridge.note?.(`heard «${t}» → showcase`); showcase.start(); remember('topic', 'عرض خلفون'); return; }
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); liveExplain.control(lc); return; } }
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
   const lq = !opts.viaAgent ? parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) }) : null;

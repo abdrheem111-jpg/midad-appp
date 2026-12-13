@@ -855,6 +855,13 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .live-canvas { flex: 1 1 auto; min-height: 0; width: 100%; display: block; cursor: pointer; touch-action: none; }
 .live-caption { min-height: 2.6em; padding: 4px 22px 2px; font: 800 24px/1.35 Tajawal, Tahoma, sans-serif; color: #173257; text-align: center; direction: rtl; }
 .live-caption.asking { color: #9a4d00; animation: live-ask 1.2s ease-in-out infinite; }
+/* 3.23 «اللقطة»: big words that light up with his voice */
+.live-caption.karaoke { font-size: 28px; }
+.live-caption .cw { display: inline-block; opacity: 0.38; transition: opacity 0.14s ease-out, transform 0.16s ease-out, color 0.16s ease-out; }
+.live-caption .cw.said { opacity: 1; }
+.live-caption .cw.now { opacity: 1; color: #d2691e; transform: scale(1.15); }
+.live-caption.asking .cw { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .live-caption .cw { transition: none; } .live-caption .cw.now { transform: none; } }
 @keyframes live-ask { 50% { transform: scale(1.04); } }
 .live-bar { display: flex; align-items: center; gap: 8px; padding: 4px 14px 12px; }
 .live-btn { width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer; font-size: 17px; background: #fff; color: #173257; box-shadow: 0 3px 10px rgba(15,40,80,.18); transition: transform .15s ease, background .15s ease; }
@@ -946,3 +953,11 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 @keyframes sc-in { from { transform: translateY(10px) scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes sc-out { to { transform: translateY(6px); opacity: 0; } }
 @keyframes sc-bulb { 50% { transform: scale(1.25) rotate(-8deg); } }
+
+/* 3.23 «اللقطة»: the curtain before «عرض خلفون» */
+.showcase-curtain { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(circle at 50% 45%, rgba(23, 50, 87, 0.55), rgba(10, 20, 40, 0.82)); pointer-events: none; direction: rtl; }
+.showcase-title { font: 900 44px Tajawal, Tahoma, sans-serif; color: #ffd166; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.45); }
+.showcase-count { font: 900 150px/1 Tajawal, Tahoma, sans-serif; color: #fff; text-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+.showcase-count.tick { animation: showcase-tick 0.7s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes showcase-tick { from { transform: scale(0.4); opacity: 0; } 55% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .showcase-count.tick { animation: none; } }
