@@ -252,6 +252,9 @@ const recentSituations = []; // for automated checks
 let lastPickAt = 0;
 let liveStateNow = 'off'; // the live camera pick's state, for the phone's buttons
 let conceptTimer = null;
+/** 3.22: a reply that waits for Khalfoun to finish talking instead of cutting him (a reminder). */
+const politely = (reply) => (reply ? { ...reply, polite: true } : reply);
+
 function handle(reply) {
   if (!reply) return;
   if (['pick_result', 'pick_new_round', 'wheel_result'].includes(reply.situation)) { lastPickAt = Date.now(); const who = brain.room().picked.at(-1); if (who) remember('student', who); }
@@ -273,7 +276,7 @@ function handle(reply) {
   if (reply.costume !== undefined) character.setCostume(reply.costume);
   if (reply.say) {
     showBubble(reply.say, reply.emotion?.emotion, reply.long);
-    if (voiceOut.enabled && !recorder.active) voiceOut.speak(reply.say);
+    if (voiceOut.enabled && !recorder.active) voiceOut.speak(reply.say, { priority: reply.polite ? 'polite' : 'normal' });
   }
   const anim = reply.animation || EMOTION_ANIMATION[reply.emotion?.emotion];
   if (anim && anim !== 'sleep') animator.play(anim);
@@ -3095,7 +3098,7 @@ async function start() {
   bridge.onEvent((ev) => {
     switch (ev?.type) {
       case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;
-      case 'reminder': sounds.effect('chime'); handle(brain.event('reminder_fire', { note: ev.note })); motion.come(); break;
+      case 'reminder': sounds.effect('chime'); handle(politely(brain.event('reminder_fire', { note: ev.note }))); motion.come(); break;
       case 'open-command': openCommand(); break;
       case 'ptt': listen(); break;
       case 'open-settings': openSettings(); break;
@@ -3103,7 +3106,7 @@ async function start() {
       case 'mind': mind?.onEvent(ev.data); break;
       case 'mind_ui': mind?.onUi(ev.data); break;
       case 'windows': lastWindows = Array.isArray(ev.list) ? ev.list : []; applyWindows(); noticeWindows(lastWindows); break;
-      case 'download': if (!panelsOpen()) handle(brain.event('download_new', { name: ev.name, kind: ev.kind })); break;
+      case 'download': if (!panelsOpen()) handle(politely(brain.event('download_new', { name: ev.name, kind: ev.kind }))); break;
       case 'resume':
         handle(brain.event('resume')); motion.come();
         // after sleep the microphone stream is often dead: listening starts again fresh

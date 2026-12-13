@@ -14,10 +14,16 @@
 //   • 3.13: a short waiting phrase (filler) can play while the mind thinks: its own little reply
 //     (it never chooses the reply's voice), dropped if the reply is ready before its audio; the
 //     mouth shapes come from the words (core/visemes-ar.js) times the loudness.
+//   • 3.22 «ما يتقطع»: a piece that never arrives gives up after a while and is asked for once
+//     more; a reminder waits for the end of a reply instead of cutting it; each piece is trimmed
+//     of its silent edges, faded in and out (no click) and followed by a pause that fits its
+//     punctuation; the Windows voice moves on even if it loses its «end» event.
 
 import { sentenceChunks } from '../core/speech-text.js';
 import { prepareForTTS, voiceChunks } from '../core/voice-text.js';
 import { VisemePlayer, blendLoudness, wordAt, estimateSeconds } from '../core/visemes-ar.js';
+import { soundBounds, fadeEdges, gapAfter } from '../core/audio-join.js';
+import { speechHygiene } from '../core/style-guard.js';
 
 /**
  * Text as it should be spoken: no emoji, no «(قول ...)» hints, maths and numbers read as words,
@@ -25,8 +31,18 @@ import { VisemePlayer, blendLoudness, wordAt, estimateSeconds } from '../core/vi
  * @param {Record<string, string>} [lexicon] the teacher's own corrections
  */
 export function speakableText(text, lexicon) {
-  return prepareForTTS(text, lexicon || {});
+  // 3.22: no spelt-out laughter, «همم» or «…» read aloud as noises (core/style-guard.js)
+  return prepareForTTS(speechHygiene(String(text ?? '')), lexicon || {});
 }
+
+/** Cloud errors that will not change if the same piece is asked for again a moment later. */
+const FINAL_ERRORS = new Set(['bad_key', 'not_configured', 'use_windows', 'quota', 'local', 'empty', 'no_model', 'no_credit', 'bad_voice', 'key_type', 'api_disabled', 'region_blocked']);
+
+/** A cloud piece that has not arrived after this long is given up (then asked for once more). */
+export const PIECE_LIMIT_MS = 50 * 1000;
+
+/** Polite lines (a reminder, a new download) waiting for the end of the current reply, at most. */
+const LATER_MAX = 3;
 
 /** The best Arabic voice in a list (Omani or Gulf first), or null. */
 export function pickArabicVoice(voices) {
@@ -83,6 +99,9 @@ export class VoiceOut {
     this.visemes = new VisemePlayer(); // cloud pieces, on the AudioContext clock
     this.wordVisemes = new VisemePlayer(); // the Windows voice, word by word, on this.now()
     this.fillerLines = new Set(); // Windows-voice pieces that are a waiting phrase
+    this.pieceLimitMs = deps.pieceLimitMs ?? PIECE_LIMIT_MS;
+    this.later = []; // polite lines said after the current reply
+    this.utterances = new Set(); // the Windows voice drops utterances nobody holds (and their onend)
   }
 
   get voice() {
@@ -114,11 +133,21 @@ export class VoiceOut {
     if (!this.enabled) this.stop();
   }
 
-  /** Speaks a line (replacing whatever he was saying). Returns false when it could not. */
-  speak(text) {
+  /**
+   * Speaks a line (replacing whatever he was saying). Returns false when it could not.
+   * A «polite» line (a reminder) does not cut a reply: it is said when the reply ends.
+   * @param {string} text
+   * @param {{priority?: 'normal'|'polite'}} [opts]
+   */
+  speak(text, opts = {}) {
     if (!this.enabled || !this.available) return false;
     if (!speakableText(text, this.lexicon())) return false;
-    this.stop();
+    if (opts.priority === 'polite' && this.speaking && !this.reply?.filler) {
+      if (this.later.length >= LATER_MAX) this.later.shift();
+      this.later.push(text);
+      return true;
+    }
+    this.stop({ keepLater: true });
     this.onText?.(text); // the words he is about to say (his body language picks a cue from them)
     return this.queue(text);
   }
@@ -175,7 +204,17 @@ export class VoiceOut {
     const turn = this.reply?.id;
     // 3.19: the feeling on his face when the piece is asked for colours its voice (core/prosody.js)
     const feeling = typeof this.feelingNow === 'function' ? String(this.feelingNow() || '') : '';
-    if (!item.audio) item.audio = Promise.resolve().then(() => this.remote(item.text, turn, { feeling })).catch(() => null);
+    if (!item.audio) {
+      const asked = Promise.resolve().then(() => this.remote(item.text, turn, { feeling }));
+      // 3.22: a piece that never comes must not keep him silent for the rest of the reply
+      let timer = null;
+      const limit = new Promise((resolve) => {
+        if (typeof setTimeout === 'undefined' || !(this.pieceLimitMs > 0)) return;
+        timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), this.pieceLimitMs);
+        timer?.unref?.();
+      });
+      item.audio = Promise.race([asked, limit]).catch(() => null).finally(() => { if (timer) clearTimeout(timer); });
+    }
     return item.audio;
   }
 
@@ -189,6 +228,12 @@ export class VoiceOut {
         if (this.lines[1]) this.fetch(this.lines[1]);
         const res = await item.audio;
         if (token !== this.seq) return;
+        // 3.22: a passing failure (the network hiccuped) is asked for once more before giving up
+        if ((!res?.ok || !res.audio) && !item.filler && !item.retried && !item.skip && !FINAL_ERRORS.has(res?.error)) {
+          item.retried = true;
+          item.audio = null;
+          continue;
+        }
         this.lines.shift();
         if (item.skip) continue; // a waiting phrase the reply overtook
         if (item.filler && (!res?.ok || !res.audio)) continue; // a waiting phrase is never worth a fallback
@@ -242,11 +287,15 @@ export class VoiceOut {
       buffer = await ctx.decodeAudioData(copy);
     } catch { return undefined; } // a broken piece is skipped, the reply goes on
     if (token !== this.seq) return undefined;
+    // 3.22: the service's own silence at both ends is cut, the edges faded (no click), and the
+    // pause after it fits its punctuation, so the joins sound like one person talking
+    const joined = this.smooth(ctx, buffer);
+    if (joined) buffer = joined;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(this.analyser || ctx.destination);
     const at = Math.max(ctx.currentTime + 0.02, this.nextTime);
-    this.nextTime = at + buffer.duration;
+    this.nextTime = at + buffer.duration + (joined && !item.filler ? gapAfter(item.text) : 0);
     if (item.text) this.visemes.add(item.text, at, buffer.duration);
     this.pieceStarts(item, Math.max(0, at - ctx.currentTime));
     this.sources.add(src);
@@ -254,6 +303,24 @@ export class VoiceOut {
     src.start(at);
     this.watchLevel();
     return undefined;
+  }
+
+  /** A copy of the piece without its silent edges, faded in and out; null when it cannot be made. */
+  smooth(ctx, buffer) {
+    if (typeof buffer?.getChannelData !== 'function' || typeof ctx.createBuffer !== 'function') return null;
+    try {
+      const rate = buffer.sampleRate;
+      const first = buffer.getChannelData(0);
+      const { start, end } = soundBounds(first, rate);
+      if (end - start < rate * 0.05) return null; // (almost) nothing to say: kept as it came
+      const out = ctx.createBuffer(buffer.numberOfChannels, end - start, rate);
+      for (let c = 0; c < buffer.numberOfChannels; c += 1) {
+        const part = buffer.getChannelData(c).slice(start, end);
+        fadeEdges(part, rate);
+        out.getChannelData(c).set(part);
+      }
+      return out;
+    } catch { return null; }
   }
 
   /** Tells when a piece starts to sound (waiting phrase or reply). */
@@ -328,6 +395,15 @@ export class VoiceOut {
   finish() {
     this.reply = null;
     if (this.speaking) { this.speaking = false; this.onEnd?.(); }
+    this.sayLater();
+  }
+
+  /** A polite line that waited for the reply to end is said now. */
+  sayLater() {
+    if (!this.later.length || this.speaking) return;
+    const text = this.later.shift();
+    const go = () => { if (!this.speaking && this.enabled) this.speak(text); };
+    if (typeof setTimeout !== 'undefined') setTimeout(go, 350); else go();
   }
 
   // ---------------------------------------------------------------- the Windows voice
@@ -362,9 +438,24 @@ export class VoiceOut {
       if (word) { this.wordVisemes.clear(); this.wordVisemes.add(word, this.now() / 1000, Math.max(0.12, estimateSeconds(word))); this.watchWords(); }
     };
     const token = this.seq;
-    const end = () => { if (token === this.seq) after?.(); };
+    let watchdog = null;
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      if (watchdog) clearTimeout(watchdog);
+      this.utterances.delete(u);
+      if (token === this.seq) after?.();
+    };
     u.onend = end;
     u.onerror = end;
+    // 3.22: the browser forgets utterances nobody holds (no «end» ever comes), and sometimes loses
+    // the «end» anyway: he moves on after about twice the time the line takes
+    this.utterances.add(u);
+    if (typeof setTimeout !== 'undefined') {
+      watchdog = setTimeout(end, Math.round(estimateSeconds(line) * 2000) + 3000);
+      watchdog?.unref?.();
+    }
     this.synth.speak(u);
     return true;
   }
@@ -381,7 +472,9 @@ export class VoiceOut {
     this.wordLoop = requestAnimationFrame(step);
   }
 
-  stop() {
+  /** Silence now. A new reply keeps the polite lines waiting; anything else drops them too. */
+  stop({ keepLater = false } = {}) {
+    if (!keepLater) this.later = [];
     this.seq += 1;
     this.visemes.clear();
     this.wordVisemes.clear();
@@ -395,6 +488,7 @@ export class VoiceOut {
     this.onLevel?.(0);
     if (this.audio) { try { this.audio.pause(); } catch { /* gone */ } this.audio = null; }
     if (this.synth && (this.speaking || this.synth.speaking)) this.synth.cancel();
+    this.utterances.clear();
     this.reply = null;
     if (this.speaking) { this.speaking = false; this.onEnd?.(); }
   }
