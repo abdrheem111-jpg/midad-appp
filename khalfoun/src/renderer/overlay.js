@@ -41,6 +41,7 @@ import { parseLiveRequest, liveControl } from '../core/live-intents.js';
 import { isShowcaseAsk } from '../core/showcase.js';
 import { ShowcasePlayer } from './showcase-player.js';
 import { parseStageRequest } from '../core/stage-intents.js';
+import { catalogScript, galleryScript } from '../core/anim-catalog.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
 import { parseLessonRequest } from '../core/lesson-intents.js';
@@ -698,6 +699,14 @@ function startStage(key, said) {
   const out = liveExplain.explain({ kind: 'stage', lesson: key });
   if (!out.ok) { showBubble(out.error || 'ما قدرت أعرض الدرس.', 'sorry', true); return; }
   remember('topic', `شرح على المسرح: ${LESSONS[key]?.title || key}`);
+}
+/** 3.27: a ready animated explanation from the catalogue, or the whole library («وريني الأنميشنات»). */
+function startTemplate(id, said) {
+  const script = id ? catalogScript(id) : galleryScript();
+  bridge.note?.(`heard «${said}» → ${id ? `animation ${id}` : 'animation gallery'}`);
+  const out = script ? liveExplain.explain({ kind: 'stage', script }) : { ok: false };
+  if (!out.ok) { showBubble(out.error || 'ما قدرت أعرض الحركة.', 'sorry', true); return; }
+  remember('topic', `شرح متحرك: ${script.title}`);
 }
 /** A maths command solved here: the verified steps go on the screen, the teacher moves through them. */
 async function localMath(mc, said, opts = {}) {
@@ -1425,6 +1434,7 @@ function hear(text, opts = {}) {
   // 3.17 the explanation stage: built-in lessons («اشرح دورة الماء»، «أعرب ذهب الطالب إلى المدرسة»); any other lesson goes to Claude's stage
   const sr = !opts.viaAgent ? parseStageRequest(t) : null;
   if (sr?.lesson) { startStage(sr.lesson, t); return; }
+  if (sr?.template || sr?.gallery) { startTemplate(sr.template || null, t); return; }
   if (sr?.irab && !mind?.on) { bridge.note?.(`heard «${t}» → irab (needs Claude)`); showBubble('هذي الجملة أعربها لك على المسرح لما يكون مخ Claude شغّال 🌳 وبدونه أعرف: «أعرب ذهب الطالب إلى المدرسة» و«أعرب كتب الطالب الدرس».', 'calm', true); return; }
   // the live camera pick: «اختار طالب بالكاميرا المباشرة» / «بث مباشر» — and while it is on: «اختار طالب» / «غيره» / «سكر البث»
   if (/^(يا خلفون )?((اختار|اختر) (طالب|واحد) (بالكاميرا المباشره|بالبث|بالبث المباشر|من البث|بالكاميرا مباشر)|(افتح |شغل )?(البث المباشر|الكاميرا المباشره|بث مباشر|كاميرا مباشره))$/.test(nt)) { startLive(); return; }

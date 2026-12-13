@@ -15,6 +15,7 @@ import { layoutStage, wrapLines } from '../core/stage-layout.js';
 import { CONTAINERS, dirOf } from '../core/stage-script.js';
 import { REGIONS, projection } from '../core/stage-maps.js';
 import { mathBox, drawCanvas } from './math-render.js';
+import { frameOf, applyFrame, combine, atRest, changesPlace, leaves, ARRIVE } from '../core/motion-verbs.js';
 
 const TAU = Math.PI * 2;
 const FONT_FACE = "Tajawal, 'Segoe UI', 'Segoe UI Emoji', 'Noto Color Emoji', Tahoma, sans-serif";
@@ -111,7 +112,11 @@ export class StagePainter {
     const P = this.layout(prev); const C = this.layout(st);
     this.F = C.F;
     this.t = le.t || 0;
-    const uu = playing ? u : 0;
+    const uAll = playing ? u : 0;
+    // 3.27: a beat with verbs first shows what it brings (base), then acts (motion)
+    const mf = playing && beat.moves?.length ? (beat.motionFrom ?? 1) : 1;
+    const uu = mf < 1 ? sub(uAll, 0, mf) : uAll;
+    const um = mf < 1 ? sub(uAll, mf, 1) : (playing ? uAll : 0);
     this.background(ctx);
 
     // appear / move / leave progress of every id
@@ -123,12 +128,40 @@ export class StagePainter {
     this.appear = new Map(); this.updating = new Map();
     addedNow.forEach((id, k) => this.appear.set(id, le.calm() ? 1 : sub(uu, k * step, k * step + span)));
     upNow.forEach((id, k) => this.updating.set(id, sub(uu, (addedNow.length + k) * step, (addedNow.length + k) * step + span)));
-    const move = ease(sub(uu, 0, 0.45));
-    this.rect = (id) => {
+    const moves = playing ? beat.moves || [] : [];
+    const byId = new Map();
+    for (const m of moves) { if (!byId.has(m.id)) byId.set(m.id, []); byId.get(m.id).push(m); }
+    const firstChange = moves.find(changesPlace);
+    const move = firstChange ? ease(sub(um, firstChange.t0, firstChange.t1)) : ease(sub(uu, 0, 0.45));
+    const baseRect = (id) => {
       const b = C.rects.get(id); const a = P.rects.get(id);
       if (!b) return a || null;
       if (!a || !playing || a === b || !prev.order.includes(id)) return b;
-      return tweenRect(a, b, move);
+      const own = byId.get(id)?.find(changesPlace);
+      return tweenRect(a, b, own ? ease(sub(um, own.t0, own.t1)) : move);
+    };
+    /** The frame of everything a thing acts out on this beat, now. */
+    this.frame = (id, rest) => {
+      const ms = byId.get(id);
+      if (!ms || !rest || this.le.calm()) return null;
+      let f = null;
+      for (const m of ms) {
+        if (leaves(m)) continue;
+        const t = ARRIVE.includes(m.verb) ? (this.appear.get(id) ?? 1) : sub(um, m.t0, m.t1);
+        if (t <= 0 && !ARRIVE.includes(m.verb)) continue;
+        const g = { r: rest, F: this.F, W: le.cw, H: le.ch };
+        if (m.to) g.to = baseRect(m.to);
+        if (changesPlace(m)) { const a = P.rects.get(id); const b = C.rects.get(id); g.dist = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; }
+        f = combine(f, frameOf(m, t, g));
+      }
+      return f && !atRest(f) ? f : null;
+    };
+    this.rect = (id) => {
+      const r = baseRect(id);
+      const f = this.frame(id, r);
+      if (!f) return r;
+      // a thing in a container moves with its rect; a top-level one also turns and fades (element())
+      return applyFrame(r, st.objs[id]?.in ? f : { ...f, sx: 1 });
     };
     this.L = C;
     this.objs = st.objs;
@@ -137,18 +170,42 @@ export class StagePainter {
     const vis = st.order.map((id) => st.objs[id]).filter(Boolean);
     const gone = playing ? (beat.removed || []).map((id) => prev.objs[id]).filter(Boolean) : [];
     const fade = 1 - sub(uu, 0, 0.35);
-    // leaving things fade out where they were
-    if (gone.length && fade > 0) {
+    // leaving things fade out where they were (3.27: or fly into a thing / off the stage)
+    const leaving = new Map(moves.filter(leaves).map((m) => [m.id, m]));
+    const plain = gone.filter((g) => !leaving.has(g.id) && !leaving.has(g.in));
+    if (plain.length && fade > 0) {
       ctx.save(); ctx.globalAlpha = fade;
       const keep = { rect: this.rect, objs: this.objs, L: this.L, appear: this.appear };
       this.rect = (id) => P.rects.get(id); this.objs = prev.objs; this.L = P; this.appear = new Map();
-      for (const e of gone.filter((g) => !g.in)) this.element(ctx, e, gone.filter((g) => g.in === e.id));
+      for (const e of plain.filter((g) => !g.in)) this.element(ctx, e, plain.filter((g) => g.in === e.id));
       Object.assign(this, keep);
       ctx.restore();
     }
+    const flyers = [];
+    for (const [id, m] of leaving) {
+      const e = prev.objs[id]; const r0 = P.rects.get(id);
+      const t = sub(um, m.t0, m.t1);
+      if (!e || !r0 || t >= 1) continue;
+      const f = this.le.calm() ? { dx: 0, dy: 0, s: 1, sx: 1, r: 0, a: 1 - t } : frameOf(m, t, { r: r0, to: m.to ? this.rect(m.to) : null, F: this.F, W: le.cw, H: le.ch });
+      flyers.push({ e, r0, f });
+    }
+
     const tops = vis.filter((e) => !e.in && e.type !== 'arrow');
     for (const e of tops) this.element(ctx, e, vis.filter((x) => x.in === e.id));
     for (const e of vis.filter((x) => x.type === 'arrow')) this.arrowEl(ctx, e);
+    // what flies away is drawn last, over the stage
+    for (const { e, r0, f } of flyers) {
+      if (f.a <= 0) continue;
+      if (e.in) { this.ghost(ctx, e, applyFrame(r0, f), f); continue; }
+      const keep = { rect: this.rect, objs: this.objs, L: this.L, appear: this.appear };
+      const rr = applyFrame(r0, { ...f, sx: 1 });
+      this.rect = (id) => (id === e.id ? rr : P.rects.get(id)); this.objs = prev.objs; this.L = P; this.appear = new Map();
+      this.transformed(ctx, rr, f, () => {
+        const f2 = this[`draw_${e.type}`];
+        if (f2) f2.call(this, ctx, e, rr, 1, prev.order.map((x) => prev.objs[x]).filter((x) => x?.in === e.id));
+      });
+      Object.assign(this, keep);
+    }
     // marks
     const markedNow = new Map((playing ? beat.marked || [] : []).map((m, k) => [m.id, sub(uu, 0.15 + k * 0.12, 0.65 + k * 0.12)]));
     for (const [id, style] of Object.entries(st.marks || {})) {
@@ -292,7 +349,32 @@ export class StagePainter {
     if (p <= 0 && !CONTAINERS[e.type]) return;
     this.le.hits.push({ ...r, stageId: e.id });
     const f = this[`draw_${e.type}`];
-    if (f) f.call(this, ctx, e, r, p, items);
+    if (!f) return;
+    const fr = this.frame?.(e.id, r);
+    if (fr && (fr.r || fr.a !== 1 || (fr.sx ?? 1) !== 1)) this.transformed(ctx, r, fr, () => f.call(this, ctx, e, r, p, items));
+    else f.call(this, ctx, e, r, p, items);
+  }
+
+  /** Draws f() turned / mirrored / faded about the rect's centre (3.27 verbs: spin, flip, wiggle, blink…). */
+  transformed(ctx, r, fr, f) {
+    ctx.save();
+    const cx = r.x + r.w / 2; const cy = r.y + r.h / 2;
+    ctx.globalAlpha *= clamp01(fr.a ?? 1);
+    ctx.translate(cx, cy); if (fr.r) ctx.rotate(fr.r); if ((fr.sx ?? 1) !== 1) ctx.scale(fr.sx, 1); ctx.translate(-cx, -cy);
+    f();
+    ctx.restore();
+  }
+
+  /** A simple card for an item flying out of its container (merge / exit): its icon and text. */
+  ghost(ctx, e, r, fr) {
+    const F = this.F; const col = this.colorOf(e);
+    this.transformed(ctx, r, fr, () => {
+      this.box(ctx, r, col, { strip: false, fill: col[1], line: 3 });
+      const label = e.text || e.when || e.place || (e.cells || []).filter(Boolean).join(' · ');
+      const hasIcon = Boolean(e.icon);
+      if (hasIcon) this.emoji(ctx, e.icon, r.x + r.w - F * 1.0, r.y + r.h / 2, Math.min(F * 1.5, r.h * 0.7));
+      if (label) this.text(ctx, label, hasIcon ? r.x + (r.w - F * 1.8) / 2 : r.x + r.w / 2, r.y + r.h / 2, Math.min(F * 0.95, r.h * 0.5), { color: col[0], weight: 900, maxW: r.w - F * (hasIcon ? 2.4 : 0.8) });
+    });
   }
 
   draw_title(ctx, e, r, p) {

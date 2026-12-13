@@ -11,6 +11,7 @@
 // controls («كمل / رجع / عيد / أسرع / أبطأ / وقف / سكر») and lesson board play it.
 
 import { findPlace, inRegion } from './stage-maps.js';
+import { cleanDo, movesMs, changesPlace, leaves } from './motion-verbs.js';
 
 /** Standalone things. */
 export const SOLO = ['title', 'label', 'card', 'icon', 'math', 'note', 'arrow'];
@@ -239,6 +240,72 @@ export function createStageBuilder(o = {}) {
     return e;
   }
 
+  /** Removes a thing (and what lives in it or points at it) from the stage; returns the ids gone. */
+  function takeAway(id) {
+    const gone = [id, ...order.filter((x) => els.get(x).in === id || els.get(x).from === id || els.get(x).to === id)];
+    const out = [];
+    for (const g of gone) { const i = order.indexOf(g); if (i >= 0) { order.splice(i, 1); out.push(g); delete marks[g]; } }
+    return out;
+  }
+
+  /** A beat's `do`: validated verbs, and the stage changes they make (3.27). */
+  function acts(raw, addedIds, removed) {
+    if (raw === undefined || raw === null) return [];
+    const t = (id) => els.get(id)?.type;
+    const ctx2 = {
+      has: (id) => els.has(id) && order.includes(id),
+      typeOf: t,
+      isItem: (id) => ITEMS.includes(t(id)),
+      isContainer: (id) => Boolean(CONTAINERS[t(id)]),
+      itemType: (id) => CONTAINERS[t(id)],
+      itemsOf: (id) => itemsOf(id),
+      parentOf: (id) => els.get(id)?.in,
+      added: addedIds,
+    };
+    const { moves, dropped: bad } = cleanDo(raw, ctx2);
+    dropped.push(...bad);
+    const out = [];
+    for (const m of moves) {
+      if (m.verb === 'swap') {
+        const a = els.get(m.id); const b = els.get(m.to);
+        const ia = order.indexOf(m.id); const ib = order.indexOf(m.to);
+        order[ia] = m.to; order[ib] = m.id;
+        if (a.in || b.in) { els.set(m.id, { ...a, in: b.in }); els.set(m.to, { ...b, in: a.in }); }
+        else {
+          const nearOf = (x, self, other) => (x.near === self ? other : x.near);
+          els.set(m.id, { ...a, at: b.at, near: nearOf(b, m.id, m.to) });
+          els.set(m.to, { ...b, at: a.at, near: nearOf(a, m.to, m.id) });
+          for (const id of [m.id, m.to]) if (!els.get(id).near) { const e = { ...els.get(id) }; delete e.near; els.set(id, e); }
+        }
+        out.push(m, { ...m, id: m.to, to: m.id, under: true, partner: true });
+        continue;
+      }
+      if (m.verb === 'move') {
+        const e = els.get(m.id);
+        if (e.in) {
+          if (itemsOf(m.to).length >= LIMITS.items) { dropped.push(`move: ${m.to} full`); continue; }
+          els.set(m.id, { ...e, in: m.to });
+        } else {
+          const ne = { ...e, at: 'auto', near: m.to };
+          els.set(m.id, ne);
+        }
+        // to the end of the reading order: it is placed after the thing it joins
+        order.splice(order.indexOf(m.id), 1); order.push(m.id);
+        out.push(m);
+        continue;
+      }
+      if (leaves(m)) {
+        removed.push(...takeAway(m.id));
+        out.push(m);
+        continue;
+      }
+      out.push(m);
+    }
+    // a «together» partner keeps its slot's window (swap's second half)
+    for (let i = 1; i < out.length; i += 1) if (out[i].partner) { out[i].t0 = out[i - 1].t0; out[i].t1 = out[i - 1].t1; }
+    return out.filter((m) => !changesPlace(m) || order.includes(m.id));
+  }
+
   function add(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     if (beats.length >= LIMITS.beats) { dropped.push('too many beats'); return null; }
@@ -264,22 +331,28 @@ export function createStageBuilder(o = {}) {
       if (id && order.includes(id)) { marks = { ...marks, [id]: style }; mk.push({ id, style }); }
     }
     for (const id of [].concat(raw.unmark || []).map(cleanId)) if (marks[id]) { marks = { ...marks }; delete marks[id]; }
+    // 3.27 verbs: things act out the idea (and some change the stage: swap, move, merge, exit)
+    const moves = acts(raw.do ?? raw.act, added.map((e) => e.id), removed);
     const say = cleanText(raw.say, LIMITS.say);
     let point = cleanId(raw.point);
     if (point && !order.includes(point)) point = '';
     if (!point && updated.length) point = updated[0];
     if (!point && added.length) point = (added.find((e) => ITEMS.includes(e.type)) || added.find((e) => e.type !== 'arrow' && e.type !== 'title') || added[0]).id;
     if (!point && mk.length) point = mk[0].id;
+    if (!point && moves.length) point = (moves.find((m) => !leaves(m) && order.includes(m.id)) || {}).id || '';
     const askRaw = raw.ask;
     const ask = cleanText(typeof askRaw === 'object' && askRaw ? askRaw.q ?? askRaw.text : askRaw, LIMITS.ask);
     const wait = num(typeof askRaw === 'object' && askRaw ? askRaw.wait : raw.wait, 2, 20);
     const g = raw.gesture ?? raw.anim;
     const anim = typeof g === 'string' && gestures.has(g) ? g : (added.length || point ? 'present' : undefined);
-    if (!say && !added.length && !updated.length && !mk.length && !removed.length && !ask) return null;
+    if (!say && !added.length && !updated.length && !mk.length && !removed.length && !ask && !moves.length) return null;
     const hold = num(raw.hold, 0, 8);
+    const plainGone = removed.filter((id) => !moves.some((m) => leaves(m) && m.id === id));
+    const base = moves.length && !added.length && !updated.length && !mk.length && !plainGone.length ? 250 : beatMs(added, mk, plainGone, updated);
+    const motion = movesMs(moves);
     const beat = {
       op: 'stage',
-      ms: beatMs(added, mk, removed, updated),
+      ms: Math.min(9000, base + motion),
       say,
       ...(anim ? { anim } : {}),
       emotion: EMOTION[raw.emotion] || undefined,
@@ -290,6 +363,7 @@ export function createStageBuilder(o = {}) {
       updated,
       removed,
       marked: mk,
+      ...(moves.length ? { moves, motionFrom: motion ? +(base / (base + motion)).toFixed(3) : 1 } : {}),
       state: { order: [...order], marks: { ...marks }, objs: Object.fromEntries(order.map((id) => [id, els.get(id)])), v: beats.length },
     };
     if (!beat.emotion) delete beat.emotion;
