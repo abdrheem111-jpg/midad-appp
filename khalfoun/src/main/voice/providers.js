@@ -8,6 +8,7 @@
 // 'auto' keeps the old behaviour: Azure when it has a key, otherwise Windows.
 
 import { createHash } from 'node:crypto';
+import { fetchWhole } from '../net-timeout.js';
 import { speakAzure, AZURE_VOICES } from '../cloud.js';
 import { VOICE_IDS } from '../../core/speech-text.js';
 import { CHUNK_MAX } from '../../core/voice-text.js';
@@ -73,7 +74,7 @@ export function pickGeminiTtsModel(models) {
  * Gemini speech: the persona line, then the text, as one request. Returns WAV.
  * @param {{key: string, model: string, voice?: string, style?: string}} cfg
  */
-export async function speakGemini(cfg, text, { fetchFn = fetch, timeoutMs = 25000, retryMs = [500, 1500], sleep = pause } = {}) {
+export async function speakGemini(cfg, text, { fetchFn = fetch, timeoutMs = 25000, totalMs = 45000, retryMs = [500, 1500], sleep = pause } = {}) {
   if (!cfg?.key || !cfg.model) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, 4000).trim();
   if (!line) return { ok: false, error: 'empty' };
@@ -83,17 +84,17 @@ export async function speakGemini(cfg, text, { fetchFn = fetch, timeoutMs = 2500
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
   });
   for (let attempt = 0; ; attempt += 1) {
-    let res;
+    let res; let data;
     try {
-      res = await withTimeout(fetchFn, `${GEMINI_BASE}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+      // 3.22: the limit covers the whole answer (a stalled download never hangs him)
+      ({ res, body: data } = await fetchWhole(fetchFn, `${GEMINI_BASE}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
         method: 'POST', headers: { 'x-goog-api-key': cfg.key, 'Content-Type': 'application/json' }, body,
-      }, timeoutMs);
+      }, { firstMs: timeoutMs, totalMs, read: (r) => r.json().catch(() => null) }));
     } catch (err) { return { ok: false, error: errorName(err) }; }
     if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
     if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; }
     if (res.status === 404) return { ok: false, error: 'no_model' };
     if (!res.ok) return { ok: false, error: res.status === 429 ? 'quota' : `http_${res.status}` };
-    const data = await res.json().catch(() => null);
     const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
     if (!part) return { ok: false, error: 'no_audio' };
     const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || '')?.[1]) || 24000;
@@ -104,22 +105,23 @@ export async function speakGemini(cfg, text, { fetchFn = fetch, timeoutMs = 2500
 }
 
 /** ElevenLabs speech (his key and voice id). Returns WAV. */
-export async function speakEleven(cfg, text, { fetchFn = fetch, timeoutMs = 20000, retryMs = [500, 1500], sleep = pause, model = 'eleven_multilingual_v2', settings = null } = {}) {
+export async function speakEleven(cfg, text, { fetchFn = fetch, timeoutMs = 20000, totalMs = 40000, retryMs = [500, 1500], sleep = pause, model = 'eleven_multilingual_v2', settings = null } = {}) {
   if (!cfg?.key || !/^[A-Za-z0-9]{10,40}$/.test(cfg.voice || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, 2500).trim();
   if (!line) return { ok: false, error: 'empty' };
   const body = JSON.stringify({ text: line, model_id: model, voice_settings: settings || { stability: 0.6, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } });
   for (let attempt = 0; ; attempt += 1) {
-    let res;
+    let res; let pcm;
     try {
-      res = await withTimeout(fetchFn, `${ELEVEN_BASE}/text-to-speech/${cfg.voice}?output_format=pcm_24000`, {
+      // 3.22: the limit covers the whole audio (a stalled download never hangs him)
+      ({ res, body: pcm } = await fetchWhole(fetchFn, `${ELEVEN_BASE}/text-to-speech/${cfg.voice}?output_format=pcm_24000`, {
         method: 'POST', headers: { 'xi-api-key': cfg.key, 'Content-Type': 'application/json', Accept: 'audio/pcm' }, body,
-      }, timeoutMs);
+      }, { firstMs: timeoutMs, totalMs, read: async (r) => new Uint8Array(await r.arrayBuffer()) }));
     } catch (err) { return { ok: false, error: errorName(err) }; }
     if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
     if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; }
     if (!res.ok) return { ok: false, error: res.status === 429 ? 'quota' : `http_${res.status}` };
-    return { ok: true, audio: pcmToWav(new Uint8Array(await res.arrayBuffer()), 24000), voice: cfg.voice, format: 'wav' };
+    return { ok: true, audio: pcmToWav(pcm, 24000), voice: cfg.voice, format: 'wav' };
   }
 }
 

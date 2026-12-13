@@ -8,6 +8,8 @@ const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
 export const CLAUDE_MODEL = 'claude-haiku-5-5';
 // Hamed (ar-SA) first: Microsoft improved its Arabic diacritics model, so it reads most correctly.
 export const AZURE_VOICES = ['ar-SA-HamedNeural', 'ar-OM-AbdullahNeural', 'ar-AE-HamdanNeural'];
+import { fetchWhole } from './net-timeout.js';
+
 export const AZURE_REGION_RE = /^[a-z]{2,20}[a-z0-9]{0,6}$/;
 
 async function withTimeout(fetchFn, url, init, ms) {
@@ -76,7 +78,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
  * the next voice, so one reply is never read in two voices.
  * @returns {Promise<{ok: true, audio: Uint8Array, voice: string, format: string} | {ok: false, error: string}>}
  */
-export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, voices = AZURE_VOICES, rate = -5, pitch = 2, format = 'mp3', maxChars = 600, retryMs = [500, 1500], sleep = pause, ssml: build = null } = {}) {
+export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000, totalMs = 30000, voices = AZURE_VOICES, rate = -5, pitch = 2, format = 'mp3', maxChars = 600, retryMs = [500, 1500], sleep = pause, ssml: build = null } = {}) {
   if (!cfg?.key || !AZURE_REGION_RE.test(cfg.region || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, maxChars).trim();
   if (!line) return { ok: false, error: 'empty' };
@@ -89,18 +91,19 @@ export async function speakAzure(cfg, text, { fetchFn = fetch, timeoutMs = 8000,
     // 3.19: sentence-level prosody (core/prosody.js) when given; if Azure refuses it, the plain form once
     let ssml = build ? build(voice, line) : plainSsml;
     for (let attempt = 0; ; attempt += 1) {
-      let res;
+      let res; let body;
       try {
-        res = await withTimeout(fetchFn, `https://${cfg.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+        // 3.22: the limit covers the whole audio, not only the first byte (a stalled download never hangs him)
+        ({ res, body } = await fetchWhole(fetchFn, `https://${cfg.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
           method: 'POST',
           headers: { 'Ocp-Apim-Subscription-Key': cfg.key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': AZURE_FORMATS[format] || AZURE_FORMATS.mp3, 'User-Agent': 'Khalfoun' },
           body: ssml,
-        }, timeoutMs);
+        }, { firstMs: timeoutMs, totalMs, read: async (r) => new Uint8Array(await r.arrayBuffer()) }));
       } catch (err) {
         return { ok: false, error: errorName(err) };
       }
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
-      if (res.ok) return { ok: true, audio: new Uint8Array(await res.arrayBuffer()), voice, format: AZURE_FORMATS[format] ? format : 'mp3' };
+      if (res.ok) return { ok: true, audio: body, voice, format: AZURE_FORMATS[format] ? format : 'mp3' };
       if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; } // busy: the same voice again
       if (res.status === 400 && ssml !== plainSsml) { ssml = plainSsml; attempt -= 1; continue; } // the richer SSML refused: plain, same voice
       if (res.status === 400 || res.status === 404) { last = `http_${res.status}`; break; } // not offered in this region: the next voice
