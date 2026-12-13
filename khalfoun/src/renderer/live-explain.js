@@ -512,7 +512,7 @@ export class LiveExplain {
     if (!this.capTrack?.words.length || !w.text) return false;
     const flat = speakableText(String(w.text)).replace(/\s+/g, '');
     if (!flat || !this.capFlat.includes(flat.slice(0, 12))) return false;
-    this.capWindows.push({ chars: flat.length, at: this.now() + (Number(w.inMs) || 0), dur: Math.max(1, Number(w.dur) || 1) });
+    this.capWindows.push({ chars: flat.length, at: this.now() + (Number(w.inMs) || 0), dur: Math.max(1, Number(w.dur) || 1), ...(Array.isArray(w.marks) && w.marks.length ? { marks: w.marks } : {}) });
     this.kick();
     return true;
   }

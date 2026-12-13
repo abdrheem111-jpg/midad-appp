@@ -14,6 +14,7 @@ import { fetchWhole } from '../net-timeout.js';
 import { speakAzure, AZURE_VOICES } from '../cloud.js';
 import { VOICE_IDS } from '../../core/speech-text.js';
 import { CHUNK_MAX } from '../../core/voice-text.js';
+import { fromElevenAlignment } from '../../core/speech-timing.js';
 import { buildAzureSsml, geminiStyle, elevenSettings, moodOf, feelingOf } from '../../core/prosody.js';
 import { LOCAL_VOICE_IDS } from './local-voice.js';
 
@@ -107,24 +108,42 @@ export async function speakGemini(cfg, text, { fetchFn = fetch, timeoutMs = 2500
   }
 }
 
-/** ElevenLabs speech (his key and voice id). Returns WAV. */
-export async function speakEleven(cfg, text, { fetchFn = fetch, timeoutMs = 20000, totalMs = 40000, retryMs = [500, 1500], sleep = pause, model = 'eleven_multilingual_v2', settings = null } = {}) {
+/**
+ * ElevenLabs speech (his key and voice id). Returns WAV.
+ * 3.29: asks for the «with-timestamps» answer first (the same audio plus when each character is
+ * said), so his mouth and the captions follow the real words; any trouble with that answer falls
+ * back to the plain audio endpoint, so the voice never depends on it.
+ */
+export async function speakEleven(cfg, text, { fetchFn = fetch, timeoutMs = 20000, totalMs = 40000, retryMs = [500, 1500], sleep = pause, model = 'eleven_multilingual_v2', settings = null, timestamps = true } = {}) {
   if (!cfg?.key || !/^[A-Za-z0-9]{10,40}$/.test(cfg.voice || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, 2500).trim();
   if (!line) return { ok: false, error: 'empty' };
   const body = JSON.stringify({ text: line, model_id: model, voice_settings: settings || { stability: 0.6, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } });
+  const headers = { 'xi-api-key': cfg.key, 'Content-Type': 'application/json' };
+  let stamped = timestamps;
   for (let attempt = 0; ; attempt += 1) {
-    let res; let pcm;
+    let res; let data;
+    const url = `${ELEVEN_BASE}/text-to-speech/${cfg.voice}${stamped ? '/with-timestamps' : ''}?output_format=pcm_24000`;
     try {
       // 3.22: the limit covers the whole audio (a stalled download never hangs him)
-      ({ res, body: pcm } = await fetchWhole(fetchFn, `${ELEVEN_BASE}/text-to-speech/${cfg.voice}?output_format=pcm_24000`, {
-        method: 'POST', headers: { 'xi-api-key': cfg.key, 'Content-Type': 'application/json', Accept: 'audio/pcm' }, body,
-      }, { firstMs: timeoutMs, totalMs, read: async (r) => new Uint8Array(await r.arrayBuffer()) }));
-    } catch (err) { return { ok: false, error: errorName(err) }; }
+      ({ res, body: data } = await fetchWhole(fetchFn, url, {
+        method: 'POST', headers: { ...headers, Accept: stamped ? 'application/json' : 'audio/pcm' }, body,
+      }, { firstMs: timeoutMs, totalMs, read: stamped ? (r) => r.json().catch(() => null) : async (r) => new Uint8Array(await r.arrayBuffer()) }));
+    } catch (err) {
+      if (stamped && errorName(err) !== 'timeout') { stamped = false; attempt -= 1; continue; }
+      return { ok: false, error: errorName(err) };
+    }
     if (res.status === 401 || res.status === 403) return { ok: false, error: 'bad_key' };
     if (res.status === 429 && attempt < retryMs.length) { await sleep(retryMs[attempt]); continue; }
+    if (stamped && (!res.ok || typeof data?.audio_base64 !== 'string' || !data.audio_base64)) {
+      if (res.status === 429) return { ok: false, error: 'quota' };
+      stamped = false; attempt -= 1; continue; // the timed answer is unusable here: the plain audio
+    }
     if (!res.ok) return { ok: false, error: res.status === 429 ? 'quota' : `http_${res.status}` };
-    return { ok: true, audio: pcmToWav(pcm, 24000), voice: cfg.voice, format: 'wav' };
+    if (!stamped) return { ok: true, audio: pcmToWav(data, 24000), voice: cfg.voice, format: 'wav' };
+    const pcm = new Uint8Array(Buffer.from(data.audio_base64, 'base64'));
+    const timing = fromElevenAlignment(data.alignment || data.normalized_alignment);
+    return { ok: true, audio: pcmToWav(pcm, 24000), voice: cfg.voice, format: 'wav', ...(timing ? { timing } : {}) };
   }
 }
 
@@ -264,7 +283,7 @@ export function createVoiceRouter(d) {
       return { ...res, provider: p };
     }
     await d.cache?.put(audioKey(p, res.voice, tone, p === 'azure' ? rate : '', line), res.audio).catch?.(() => {});
-    return { ok: true, audio: res.audio, format: 'wav', provider: p, voice: res.voice };
+    return { ok: true, audio: res.audio, format: 'wav', provider: p, voice: res.voice, ...(res.timing ? { timing: res.timing } : {}) };
   }
 
   /** The candidates for the blind voice test: every service with a key, in its chosen voice. */

@@ -76,12 +76,21 @@ export function wordIndexAt(track, p) {
  * @param {number} totalChars the whole line, spoken
  * @param {number} now ms
  */
+function marksShare(marks, ms) {
+  if (!(ms > marks[0].t)) return marks[0].f;
+  for (let i = 1; i < marks.length; i += 1) {
+    if (ms <= marks[i].t) { const a = marks[i - 1]; const b = marks[i]; return b.t > a.t ? a.f + ((ms - a.t) / (b.t - a.t)) * (b.f - a.f) : b.f; }
+  }
+  return 1;
+}
+
 export function spokenProgress(windows, totalChars, now) {
   if (!windows?.length || !(totalChars > 0)) return 0;
   let done = 0;
   for (const w of windows) {
     if (now < w.at) break;
-    const f = w.dur > 0 ? Math.min(1, (now - w.at) / w.dur) : 1;
+    // 3.29: a piece with real word timings says its letters during its words, none in its pauses
+    const f = Array.isArray(w.marks) && w.marks.length ? Math.min(1, marksShare(w.marks, now - w.at)) : w.dur > 0 ? Math.min(1, (now - w.at) / w.dur) : 1;
     done += w.chars * f;
     if (f < 1) break;
   }
