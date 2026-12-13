@@ -76,7 +76,8 @@ import { STAR_MILESTONES as STAR_STEPS } from '../core/classfun.js';
 import { InkLayer } from './ink.js';
 import { COLORS } from '../core/office-plan.js';
 import { normalize } from '../core/arabic.js';
-import { MindClient } from './mind-ui.js';
+import { MindClient, FEELING_LOOK } from './mind-ui.js';
+import { createBackchannel } from '../core/listen-backchannel.js';
 import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
 import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js';
 import { VoiceLab } from './voice-lab.js';
@@ -124,7 +125,13 @@ const animator = new Animator();
 // body language while he speaks: hand beats on his voice, a nod, a sway, a cue per sentence
 const talkGestures = createTalkGestures();
 // 3.19: a meaningful gesture per sentence (Claude's [gesture:…] tags or the words) and [look:…]
-const bodyLanguage = createBodyLanguage({ character, note: (t) => bridge.note?.(t), lookPoint: (id) => lookPoint(id) });
+const bodyLanguage = createBodyLanguage({
+  character, note: (t) => bridge.note?.(t), lookPoint: (id) => lookPoint(id),
+  // 3.26: a feeling written mid-sentence or an emoji turns his face; «*يحك راسه*» plays the move
+  feel: (f) => { const look = FEELING_LOOK[f]; if (look) character.setEmotion({ emotion: look[0], intensity: 2 }); },
+  play: (move) => animator.play(move),
+  level: () => character.motionLevel,
+});
 /** Where a [look:…] target is on the screen (CSS px). */
 function lookPoint(id) {
   const st = els.stage?.getBoundingClientRect();
@@ -1946,6 +1953,23 @@ document.querySelectorAll('input[name="md-model"]').forEach((r) => r.addEventLis
 // ------------------------------------------------------- «يا خلفون» wake word
 
 let wakeBusy = false;
+// 3.26 «حي»: while the teacher talks to him in a session, he listens with his body: eyes on her,
+// a lean as she starts, a nod in her short pauses (core/listen-backchannel.js). Nothing is said.
+const backchannel = createBackchannel();
+let listeningNow = false;
+function listenerBody(prob) {
+  const on = inSession() && !voiceOut.speaking && !haltedUi;
+  if (on !== listeningNow) { listeningNow = on; character.setListening(on); if (!on) backchannel.reset(); }
+  if (!on) return;
+  const cue = backchannel.frame(prob, performance.now() / 1000);
+  if (cue === 'nod') character.gesture('nod');
+  else if (cue === 'lean') character.gesture('listen');
+}
+function applyMotionLevel(level) {
+  const l = ['light', 'normal', 'lively'].includes(level) ? level : 'normal';
+  character.setMotionLevel(l);
+  backchannel.setLevel(l);
+}
 // Hearing while he talks (Azure streaming, in a voice session): the words show live and are ready when he stops.
 let streaming = null;
 const wake = new WakeListener({
@@ -1953,7 +1977,7 @@ const wake = new WakeListener({
     if (info?.neural) bridge.note?.(`vad: sentence ${ms} ms (voice ${info.voicedMs} ms), ended ${info.silenceMs} ms after silence${info.cut ? ' (cut at the limit)' : ''}`);
     onWakeSentence(wav, head, ms);
   },
-  onFrame: (prob, level, floor) => turn?.onFrame(prob, level, floor),
+  onFrame: (prob, level, floor) => { turn?.onFrame(prob, level, floor); listenerBody(prob); },
   onSpeechStart: (pre) => {
     turn?.speechStarted();
     if (!inSession() || haltedUi || voiceOut.speaking || brain.memory.data.streamStt === false || !cloudHearsNow() || !bridge.stt) return;
@@ -2485,6 +2509,7 @@ function openSettings(focus = null) {
   $('st-name').value = d.name || '';
   radio('st-level', d.level || 1);
   radio('st-humor', d.humor);
+  radio('st-motion', d.motion || 'normal');
   radio('st-title', d.teacherTitle ?? '');
   radio('st-class', d.classGender || 'mixed');
   radio('st-stage', d.stage || '');
@@ -2684,6 +2709,9 @@ for (const [group, key] of [['st-title', 'teacherTitle'], ['st-class', 'classGen
 }
 for (const el of document.querySelectorAll('input[name="st-humor"]')) {
   el.addEventListener('change', () => brain.updateSettings({ humor: Number(el.value) }));
+}
+for (const el of document.querySelectorAll('input[name="st-motion"]')) {
+  el.addEventListener('change', () => { brain.updateSettings({ motion: el.value }); applyMotionLevel(el.value); });
 }
 for (const el of document.querySelectorAll('input[name="st-level"]')) {
   el.addEventListener('change', async () => {
@@ -3062,7 +3090,7 @@ let lastX = motion.x;
 function frame(now) {
   const talking = performance.now() < bubbleUntil;
   // rests between drawings when nothing moves (frame-rate.js): kinder to a laptop's graphics all day
-  const gap = frameInterval({ asleep: Boolean(brain?.emotions.asleep), mode: motion.mode, playing: Boolean(animator.playing), talking, busy: interactive || Boolean(effects.running) || recorder.active || !els.command.hidden });
+  const gap = frameInterval({ asleep: Boolean(brain?.emotions.asleep), mode: motion.mode, playing: Boolean(animator.playing), talking, busy: interactive || Boolean(effects.running) || recorder.active || !els.command.hidden, light: brain?.memory.data.motion === 'light' });
   if (gap && now - last < gap) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -3085,7 +3113,8 @@ function frame(now) {
   nextFidget -= dt;
   if (nextFidget <= 0) {
     const humor = brain?.memory.data.humor ?? 1;
-    nextFidget = (humor === 2 ? 14 : humor === 1 ? 24 : 45) + Math.random() * 20;
+    const fidgetK = { light: 2.2, normal: 1, lively: 0.7 }[brain?.memory.data.motion] || 1; // 3.26 «الحركة»
+    nextFidget = ((humor === 2 ? 14 : humor === 1 ? 24 : 45) + Math.random() * 20) * fidgetK;
     if (brain && !asleep && !motion.focus && motion.mode === 'idle' && !talking && !animator.playing && !panelsOpen()) {
       animator.play(IDLE_ANIMS[Math.floor(Math.random() * IDLE_ANIMS.length)]);
     }
@@ -3131,6 +3160,7 @@ async function start() {
 
   voiceOut.setEnabled(!!brain.memory.data.speak);
   character.use(avatarWanted(brain.memory.data));
+  applyMotionLevel(brain.memory.data.motion);
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({

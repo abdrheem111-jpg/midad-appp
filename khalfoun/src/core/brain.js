@@ -187,6 +187,8 @@ export class Brain {
     if ('teacherTitle' in patch && ['أستاذ', 'أستاذة', ''].includes(patch.teacherTitle)) allowed.teacherTitle = patch.teacherTitle;
     if ('classGender' in patch && ['mixed', 'boys', 'girls'].includes(patch.classGender)) allowed.classGender = patch.classGender;
     if ('stage' in patch && ['c1', 'c2', 'post', ''].includes(patch.stage)) allowed.stage = patch.stage;
+    // 3.26 «الحركة»: how much he moves on his own (blinks, darts, breathing, fidgets, nods)
+    if ('motion' in patch && ['light', 'normal', 'lively'].includes(patch.motion)) allowed.motion = patch.motion;
     // The microphone he chose (a wireless one): a browser device id, kept as an opaque string.
     if ('micId' in patch) allowed.micId = typeof patch.micId === 'string' ? patch.micId.slice(0, 200) : '';
     this.memory.set(allowed);

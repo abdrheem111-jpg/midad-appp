@@ -21,13 +21,15 @@ export function createAvatar(container, options = {}) {
   let wanted = '2d';
   let switching = Promise.resolve();
   let talkLevel = 0;
-  const state = { emotion: null, costume: undefined, pen: null, facing: 1 };
+  const state = { emotion: null, costume: undefined, pen: null, facing: 1, level: 'normal', listening: false };
 
   function replay(next) {
     if (state.emotion) next.setEmotion(state.emotion);
     if (state.costume !== undefined) next.setCostume(state.costume);
     if (state.pen) next.setPenColor(state.pen);
     next.setFacing(state.facing);
+    next.setMotionLevel?.(state.level);
+    next.setListening?.(state.listening);
   }
 
   function swap(next, nextKind) {
@@ -88,6 +90,11 @@ export function createAvatar(container, options = {}) {
     setPenColor: (hex) => { state.pen = hex; impl.setPenColor(hex); },
     setFacing: (dir) => { state.facing = dir; impl.setFacing(dir); },
     setVelocity: (vx) => impl.setVelocity(vx),
+    /** 3.26: «الحركة» (light / normal / lively): blinks, darts, breathing and how often he gestures. */
+    setMotionLevel: (l) => { state.level = l; impl.setMotionLevel?.(l); },
+    get motionLevel() { return state.level; },
+    /** 3.26: the teacher is talking to him: his eyes stay on her, he blinks a little less. */
+    setListening: (on) => { state.listening = Boolean(on); impl.setListening?.(on); },
     lookAt: (x, y, s) => impl.lookAt(x, y, s),
 
     // 3.19 body language, the same on every body (the 2D one plays the nearest animation)

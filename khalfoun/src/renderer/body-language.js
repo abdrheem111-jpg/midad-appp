@@ -4,7 +4,8 @@
 // sentence is shown. On the flat 2D body only tags and the strong gestures play (counting,
 // welcome, celebrate, wait), so the old drawing does not become restless.
 
-import { createGestureChooser, extractBodyTags, isStrongGesture } from '../core/gesture-cues.js';
+import { createGestureChooser, isStrongGesture } from '../core/gesture-cues.js';
+import { extractActs } from '../core/acts.js';
 import { estimateSeconds } from '../core/visemes-ar.js';
 import { normalize } from '../core/arabic.js';
 
@@ -12,7 +13,9 @@ const splitSentences = (t) => String(t || '').split(/(?<=[.!?؟…\n])\s*/).map(
 
 /**
  * d: { character (the avatar), lookPoint(id) → {x, y}|null, note(text), now() → seconds,
- *      timer(fn, ms) (setTimeout), random }.
+ *      timer(fn, ms) (setTimeout), random,
+ *      feel(feeling) (3.26: a feeling written anywhere in the sentence, or an emoji's),
+ *      play(move) (3.26: «*يحك راسه*» → the animator's move) }.
  */
 export function createBodyLanguage(d) {
   const now = d.now || (() => performance.now() / 1000);
@@ -22,9 +25,15 @@ export function createBodyLanguage(d) {
 
   function act(text, tags = {}) {
     const ch = d.character;
+    // 3.26: the feeling first (his face turns as the sentence starts), then a written action
+    const feeling = (tags.feelings || [])[0];
+    if (feeling) d.feel?.(feeling);
+    const move = (tags.moves || [])[0];
+    if (move && d.play && d.play(move) !== false) { d.note?.(`body: move ${move}`); return; } // the move is the body language here
     const flat = ch.kind === '2d';
     const choice = chooser.choose(text, { tags: tags.gestures || [], now: now() });
-    if (choice && (!flat || choice.why === 'tag' || isStrongGesture(choice.name))) {
+    const light = d.level?.() === 'light'; // 3.26 «الحركة: خفيفة»: only what Claude asked for
+    if (choice && (choice.why === 'tag' || (!light && (!flat || isStrongGesture(choice.name))))) {
       if (ch.gesture(choice.name)) d.note?.(`body: ${choice.name} (${choice.why})`);
     }
     for (const id of tags.looks || []) {
@@ -40,12 +49,12 @@ export function createBodyLanguage(d) {
      * body language then waits for the voice). Returns the text without tags.
      */
     sentence(raw, { spoken = false } = {}) {
-      const { text, gestures, looks } = extractBodyTags(raw);
-      if (!text && !gestures.length && !looks.length) return '';
-      if (spoken) {
-        pending.push({ key: normalize(text), gestures, looks, at: now() });
+      const { text, gestures, looks, feelings, moves } = extractActs(raw);
+      if (!text && !gestures.length && !looks.length && !feelings.length && !moves.length) return '';
+      if (spoken && text) {
+        pending.push({ key: normalize(text), gestures, looks, feelings, moves, at: now() });
         while (pending.length > 12 || (pending[0] && now() - pending[0].at > 60)) pending.shift();
-      } else act(text, { gestures, looks });
+      } else act(text, { gestures, looks, feelings, moves });
       return text;
     },
     /** The voice starts saying a piece (one or more sentences): each one's gesture on its own word. */
