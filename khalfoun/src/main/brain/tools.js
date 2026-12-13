@@ -15,6 +15,7 @@ import { checkScene } from '../../core/scene-check.js';
 import { IN_PLACE as VERBS_IN_PLACE } from '../../core/motion-verbs.js';
 import { allLessons, searchLessons, lessonById } from '../../core/maths-lessons.js';
 import { z } from 'zod';
+import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
 import { OFFICE_FORMATS } from '../actions/index.js';
@@ -854,6 +855,31 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         const res = r?.ok ? r.results : null;
         if (!res) return text('ما فيه نتائج مسابقة لين الحين.');
         return text(JSON.stringify(res));
+      },
+    },
+    {
+      name: 'curriculum',
+      description: 'Where a lesson is in the Omani books (3.30 «فهرس المنهج»), read-only: by address (grade, track basic/advanced, term, unit number, lesson code like "5-2") or by words (a topic name). Returns the unit, its lesson codes and titles (our own words, no book text), which of Khalfoon\'s ready lessons and animations cover it, and whether it was verified. Use it before explaining a named unit or lesson, to stay within what the class has been taught and to use the book\'s own terms (e.g. المتتاليات والمتسلسلات). Only some grades are in the index; say so when a unit is not there instead of guessing its number.',
+      schema: {
+        text: z.string().max(80).optional(),
+        grade: z.number().int().min(1).max(12).optional(),
+        track: z.enum(['basic', 'advanced']).optional(),
+        term: z.number().int().min(1).max(2).optional(),
+        unit: z.number().int().min(1).max(20).optional(),
+        lesson: z.string().regex(/^\d{1,2}-\d{1,2}[a-dابجد]?$/).optional(),
+        subject: z.enum(['maths', 'science']).optional(),
+      },
+      handler: async (a) => {
+        let units = [];
+        let lesson = null;
+        if (a.unit || a.lesson) {
+          const unit = a.unit || Number(String(a.lesson).split('-')[0]);
+          const r = curriculumLookup({ grade: a.grade || null, track: a.track || null, term: a.term || null, unit, lesson: a.lesson || null, subject: a.subject || 'maths' });
+          units = r.unit ? [r.unit] : r.candidates; lesson = r.lesson;
+        } else if (a.text) units = curriculumFind(a.text, { grade: a.grade || null, subject: a.subject || null }).slice(0, 3);
+        if (!units.length) return text('مو في الفهرس: الفهرس فيه لين الحين الحادي عشر أساسي (الفصل الأول)، الثاني عشر أساسي (الفصل الثاني)، وحدات الصف الثامن، وعلوم الرابع والثامن. لا تخمن رقم الوحدة.');
+        const out = units.map((u) => ({ ...curriculumForClaude(u, units.length === 1 ? lesson : null), uncertainLessons: (u.topics || []).filter((t) => UNCERTAIN_TOPICS[t]) }));
+        return text(JSON.stringify(out.length === 1 ? out[0] : out));
       },
     },
     {

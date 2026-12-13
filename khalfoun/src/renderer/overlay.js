@@ -51,6 +51,9 @@ import { QuizBoard } from './quiz-board.js';
 import { GameShowBoard } from './game-show.js';
 import { mathsRound } from '../core/class-quiz.js';
 import { parseQuizCommand } from '../core/quiz-show.js';
+import { parseCurriculumAsk, lookup as curriculumLookup, addressOf, UNCERTAIN_TOPICS } from '../core/curriculum-om.js';
+import { noteResults as noteWarmup, pickWarmup, markShown, parseWarmupAsk, classKey } from '../core/warmup.js';
+import { TEMPLATES as LESSON_TEMPLATES } from '../core/maths-lessons.js';
 import { QuestionBoard } from './question-board.js';
 import { LessonBoard } from './board.js';
 import { parseBoard } from '../core/board-intents.js';
@@ -544,7 +547,11 @@ const gameShow = new GameShowBoard(document.body, {
     mind.ask(`[مسابقة: أكثر الصف اختار جواب غلط] اشرح للصف بالمسرح (stage، خطوات قصيرة، وحركات إذا تفيد) ليش الجواب الصح «${x.right}» في السؤال «${x.q}»${x.wrong ? `، وليش «${x.wrong}» غلط${x.why ? ` (${x.why})` : ''}` : ''}.`, { via: 'typed' });
   },
   onRight: () => {},
-  onDone: (r) => { remember('topic', `مسابقة: ${r.title}${r.average !== null ? ` (معدل الصح ${r.average}٪)` : ''}`); lastQuizResults = r; },
+  onDone: (r) => {
+    remember('topic', `مسابقة: ${r.title}${r.average !== null ? ` (معدل الصح ${r.average}٪)` : ''}`); lastQuizResults = r;
+    // 3.30: what this class got wrong waits for «مراجعة أول الحصة» (class-level, no names)
+    try { brain.memory.set({ warmup: noteWarmup(brain.memory.data.warmup || {}, classKey(periodNow()), r, Date.now()) }); } catch { /* memory not ready */ }
+  },
   write: (t) => mathHTML(String(t ?? ''), { digits: mathDigits() }),
   calm: () => character.motionLevel === 'low' || matchMedia('(prefers-reduced-motion: reduce)').matches,
   onOpen: () => { closeCommand(); setInteractive(true); },
@@ -1450,6 +1457,32 @@ function hear(text, opts = {}) {
   if (showcase.running && /^(?:يا خلفون )?(?:سكر|اقفل|وقف|خلاص|بس|طفي|كفايه) (?:ال)?عرض$/.test(nt)) { bridge.note?.(`heard «${t}» → showcase stop`); showcase.stop(); showBubble('تمام، وقفت العرض 👍', 'calm'); return; }
   if (!opts.viaAgent && isShowcaseAsk(nt)) { bridge.note?.(`heard «${t}» → showcase`); showcase.start(); remember('topic', 'عرض خلفون'); return; }
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); liveExplain.control(lc); return; } }
+  // 3.30 «فهرس المنهج»: «اشرح درس ٥-٢ ثاني عشر أساسي»، «وش في الوحدة الخامسة للصف الثاني عشر»
+  const ca = !opts.viaAgent ? parseCurriculumAsk(t) : null;
+  if (ca) {
+    const found = curriculumLookup(ca);
+    bridge.note?.(`heard «${t}» → curriculum ${ca.grade || '?'}/${ca.track || '?'} unit ${ca.unit}${ca.lesson ? ` lesson ${ca.lesson}` : ''}: ${found.unit ? found.unit.id : `${found.candidates.length} matches`}`);
+    if (found.candidates.length > 1) { showBubble(`عندي أكثر من وحدة ${found.candidates[0].unit}: ${found.candidates.map((c) => addressOf(c)).join('، أو ')}. أي صف تقصد؟`, 'thinking', true); return; }
+    if (found.unit) {
+      const u = found.unit;
+      remember('topic', addressOf(u, found.lesson));
+      const topic = u.topics.map((id) => LESSON_TEMPLATES.find((x) => x.id === id)).find((x) => x && !UNCERTAIN_TOPICS[x.id]);
+      if (topic) { const r = mathsLessons.command({ op: 'open', text: topic.name, grade: topic.grade }); if (r?.ok) { showBubble(`${addressOf(u, found.lesson)} 📘`, 'happy'); return; } }
+      if (u.scenes.length) { showBubble(`${addressOf(u, found.lesson)} 📘`, 'happy'); startTemplate(u.scenes[0], t); return; }
+      // nothing ready to show: Claude explains it (it reads the same index with its curriculum tool)
+      if (!mind?.on) { showBubble(`${addressOf(u, found.lesson)}. ما عندي شرح جاهز لها، ولما يكون مخ Claude شغّال يشرحها لك.`, 'calm', true); return; }
+    } else if (!mind?.on) { showBubble('هالوحدة مو في فهرسي لين الحين. قولي اسم الدرس وأدوره لك.', 'sorry', true); return; }
+  }
+  // 3.30 «مراجعة أول الحصة»: three questions on what this class got wrong before
+  if (!opts.viaAgent && !gameShow.open && parseWarmupAsk(t)) {
+    const cls = classKey(periodNow());
+    const qs = pickWarmup(brain.memory.data.warmup || {}, cls, Date.now());
+    bridge.note?.(`heard «${t}» → warm-up ${qs.length} for «${cls || 'عام'}»`);
+    if (!qs.length) { showBubble('ما عندي أسئلة غلطوا فيها من قبل لهالصف. بعد أول مسابقة أحفظ الأسئلة الصعبة ونراجعها الحصة الجاية 👍', 'calm', true); return; }
+    brain.memory.set({ warmup: markShown(brain.memory.data.warmup || {}, cls, qs, Date.now()) });
+    gameShow.show({ title: 'مراجعة أول الحصة 🔁', questions: qs, teams: 0, seconds: 30 });
+    return;
+  }
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
   const lq = !opts.viaAgent ? parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) }) : null;
   // a topic the library does not have goes on to the brain (it may be the teacher's own lesson)
