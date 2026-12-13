@@ -4,8 +4,10 @@
 //   azure      — Azure Speech (Arabic neural voices), the voice he had before
 //   gemini     — Google's speech model with the Gemini key he already saved (model found at run time)
 //   elevenlabs — optional: his ElevenLabs key and the voice id he chose
-//   windows    — no cloud: the page uses the Windows voice
-// 'auto' keeps the old behaviour: Azure when it has a key, otherwise Windows.
+//   offline    — 3.25: «صوت خلفون» made on this PC (local-voice.js), no internet and no key
+//   windows    — the page uses the Windows voice (only when nothing better is there)
+// 'auto': Azure when it has a key, otherwise his own offline voice once downloaded, otherwise Windows.
+// A cloud voice that fails mid-lesson hands over to the offline voice for a minute (no robot voice).
 
 import { createHash } from 'node:crypto';
 import { fetchWhole } from '../net-timeout.js';
@@ -13,8 +15,9 @@ import { speakAzure, AZURE_VOICES } from '../cloud.js';
 import { VOICE_IDS } from '../../core/speech-text.js';
 import { CHUNK_MAX } from '../../core/voice-text.js';
 import { buildAzureSsml, geminiStyle, elevenSettings, moodOf, feelingOf } from '../../core/prosody.js';
+import { LOCAL_VOICE_IDS } from './local-voice.js';
 
-export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'windows'];
+export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'offline', 'windows'];
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const ELEVEN_BASE = 'https://api.elevenlabs.io/v1';
 
@@ -134,6 +137,8 @@ export const audioKey = (...parts) => createHash('sha256').update(parts.map(Stri
  *   saveVoice?: (provider: string, voice: string) => void, log?: (...a: any[]) => void, sleep?: Function,
  *   mine?: {lookup: (text: string) => Promise<Uint8Array|null>, want: (text: string, p?: number) => Promise<number>, status: () => object}}} d
  *   d.mine: the teacher's own voice (my-voice.js), used before the service whenever it has the words
+ *   d.local: 3.25, the offline voice (local-voice.js): {ready, speak(text, {voice, feeling, rate})}
+ *   d.now: the clock (tests)
  */
 export function createVoiceRouter(d) {
   const fetchFn = d.fetchFn || fetch;
@@ -143,15 +148,23 @@ export function createVoiceRouter(d) {
   const azureOn = () => Boolean(d.secrets.azure);
   const geminiOn = () => Boolean(d.secrets.data?.gemini);
   const elevenOn = () => Boolean(d.secrets.eleven);
-  const available = { azure: azureOn, gemini: geminiOn, elevenlabs: elevenOn };
+  const offlineOn = () => Boolean(d.local?.ready);
+  const available = { azure: azureOn, gemini: geminiOn, elevenlabs: elevenOn, offline: offlineOn };
+  const now = d.now || Date.now;
+  let cloudDownUntil = 0; // after a cloud failure: the offline voice carries on for a minute
+  const CLOUD_REST_MS = 60000;
 
-  /** The service used now ('windows' when no cloud voice can be used). */
+  /** The service used now ('windows' when no other voice can be used). */
   function provider() {
-    if (d.secrets.data?.use?.voice === false) return 'windows';
     const chosen = PROVIDERS.includes(d.settings().voiceProvider) ? d.settings().voiceProvider : 'auto';
-    if (chosen === 'auto') return azureOn() ? 'azure' : 'windows';
+    // the cloud switch (use.voice) turns off cloud voices only: his offline voice sends nothing out
+    const cloudOff = d.secrets.data?.use?.voice === false;
+    const fallback = offlineOn() && chosen !== 'windows' ? 'offline' : 'windows';
     if (chosen === 'windows') return 'windows';
-    return available[chosen]() ? chosen : 'windows';
+    if (chosen === 'offline') return fallback;
+    if (cloudOff || now() < cloudDownUntil) return fallback;
+    if (chosen === 'auto') return azureOn() ? 'azure' : fallback;
+    return available[chosen]() ? chosen : fallback;
   }
 
   function voiceFor(p) {
@@ -159,6 +172,7 @@ export function createVoiceRouter(d) {
     if (p === 'azure') return VOICE_IDS.includes(s.voiceName) ? s.voiceName : VOICE_IDS[0];
     if (p === 'gemini') return GEMINI_VOICE_IDS.includes(s.geminiVoice) ? s.geminiVoice : GEMINI_VOICE_IDS[0];
     if (p === 'elevenlabs') return d.secrets.eleven?.voice || '';
+    if (p === 'offline') return LOCAL_VOICE_IDS.includes(s.offlineVoice) ? s.offlineVoice : LOCAL_VOICE_IDS[0];
     return '';
   }
 
@@ -219,10 +233,16 @@ export function createVoiceRouter(d) {
     const line = String(text || '').trim();
     if (!line) return { ok: false, error: 'empty' };
     const tone = p === 'gemini' ? style : `${mood}/${feeling}`;
-    const key = audioKey(p, voice, tone, p === 'azure' ? rate : '', line);
+    const key = audioKey(p, voice, tone, p === 'azure' || p === 'offline' ? rate : '', line);
     const hit = await d.cache?.get(key).catch?.(() => null);
     if (hit) return { ok: true, audio: hit, format: 'wav', provider: p, voice, cached: true };
     let res;
+    if (p === 'offline') {
+      res = await d.local.speak(line, { voice, feeling, rate });
+      if (!res.ok) { log('voice failed', p, res.error); return { ...res, provider: p }; }
+      await d.cache?.put(key, res.audio).catch?.(() => {});
+      return { ok: true, audio: res.audio, format: 'wav', provider: p, voice };
+    }
     if (p === 'azure') {
       res = await speakAzure(d.secrets.azure, line, { fetchFn, format: 'wav', maxChars: CHUNK_MAX.azure + 100, voices: [...new Set([voice, ...AZURE_VOICES])], rate, sleep: d.sleep, ssml: (v, l) => buildAzureSsml(l, { voice: v, mood, feeling, rate }) });
       if (res.ok && res.voice !== voice && !want.voice) d.saveVoice?.('azure', res.voice); // the voice that works here is kept for next time
@@ -233,7 +253,16 @@ export function createVoiceRouter(d) {
     } else {
       res = await speakEleven({ key: d.secrets.eleven.key, voice }, line, { fetchFn, sleep: d.sleep, settings: elevenSettings({ mood, feeling }) });
     }
-    if (!res.ok) { log('voice failed', p, res.error); return { ...res, provider: p }; }
+    if (!res.ok) {
+      log('voice failed', p, res.error);
+      // 3.25: no internet / no credit mid-lesson → his offline voice says it, and the next minute too
+      if (!want.provider && offlineOn() && res.error !== 'empty') {
+        cloudDownUntil = now() + CLOUD_REST_MS;
+        const alt = await speak(line, { provider: 'offline' }, opts);
+        if (alt.ok) return { ...alt, fellBack: p };
+      }
+      return { ...res, provider: p };
+    }
     await d.cache?.put(audioKey(p, res.voice, tone, p === 'azure' ? rate : '', line), res.audio).catch?.(() => {});
     return { ok: true, audio: res.audio, format: 'wav', provider: p, voice: res.voice };
   }
@@ -247,7 +276,8 @@ export function createVoiceRouter(d) {
     }
     if (geminiOn()) out.push({ provider: 'gemini', voice: voiceFor('gemini') });
     if (elevenOn()) out.push({ provider: 'elevenlabs', voice: voiceFor('elevenlabs') });
-    return out.slice(0, 4);
+    if (offlineOn()) out.push({ provider: 'offline', voice: voiceFor('offline') });
+    return out.slice(0, 5);
   }
 
   /** The same sentence in each candidate voice, in a shuffled order (the teacher chooses by ear). */

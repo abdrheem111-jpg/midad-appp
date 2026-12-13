@@ -80,6 +80,12 @@ contextBridge.exposeInMainWorld('khalfoun', {
   },
   previewVoice: (voice) => ipcRenderer.invoke('voice:preview', String(voice || '').slice(0, 40)),
   voiceInfo: () => ipcRenderer.invoke('voice:info'),
+  localVoice: {
+    status: () => ipcRenderer.invoke('localvoice:status'),
+    install: () => ipcRenderer.invoke('localvoice:install'),
+    preview: (id) => ipcRenderer.invoke('localvoice:preview', String(id || '').slice(0, 16)),
+    onReady: (fn) => { const h = () => fn(); ipcRenderer.on('localvoice:ready', h); return () => ipcRenderer.removeListener('localvoice:ready', h); },
+  },
   compareVoices: () => ipcRenderer.invoke('voice:compare'),
   cloud: {
     status: () => ipcRenderer.invoke('cloud:status'),

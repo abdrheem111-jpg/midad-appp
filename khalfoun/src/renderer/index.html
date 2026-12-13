@@ -140,10 +140,21 @@
       <label class="fine">سرعته: <select id="voice-rate"><option value="-14">أبطأ (أوضح)</option><option value="-5">هادئ ★</option><option value="0">عادي</option><option value="6">أسرع</option></select></label>
     </div>
     <div id="voice-svc-row" class="setup-controls">
-      <label class="fine">خدمة صوته: <select id="voice-provider"><option value="auto">تلقائي (Azure إذا فيه مفتاح)</option><option value="azure">Azure</option><option value="gemini">Gemini (بمفتاح Gemini)</option><option value="elevenlabs">ElevenLabs</option><option value="windows">صوت ويندوز</option></select></label>
+      <label class="fine">خدمة صوته: <select id="voice-provider"><option value="auto">تلقائي ★ (Azure إذا فيه مفتاح، وإلا صوت خلفون)</option><option value="azure">Azure</option><option value="gemini">Gemini (بمفتاح Gemini)</option><option value="elevenlabs">ElevenLabs</option><option value="offline">صوت خلفون (بدون إنترنت)</option><option value="windows">صوت ويندوز</option></select></label>
       <label class="fine" id="gemini-voice-wrap">صوت Gemini: <select id="gemini-voice"></select></label>
       <label class="fine">أسلوب صوته: <select id="voice-mood"><option value="calm">هادئ ★</option><option value="lively">حماسي</option><option value="story">قصصي</option></select></label>
       <button id="voice-lab-go" type="button" class="ghost">🎧 اختبار الأصوات</button>
+    </div>
+    <div id="offline-row" class="myvoice">
+      <b>🔊 صوت خلفون (يشتغل بدون إنترنت وبدون مفتاح)</b>
+      <p id="offline-status" class="fine"></p>
+      <progress id="offline-progress" max="1" value="0" hidden></progress>
+      <div class="setup-controls">
+        <button id="offline-install" type="button" class="ghost" hidden>⬇️ نزّل صوت خلفون</button>
+        <label class="fine" id="offline-voice-wrap" hidden>الصوت: <select id="offline-voice"><option value="boy">خلفون (ولد) ★</option><option value="boy2">ولد ثاني</option><option value="man">رجّال هادي</option><option value="woman">معلمة</option><option value="girl">بنت</option></select></label>
+        <button id="offline-try" type="button" class="ghost" hidden>▶ اسمعه</button>
+      </div>
+      <label class="fine"><input type="checkbox" id="offline-auto" checked> نزّله لحاله أول مرة (شيل الصح إذا النت بطيء)</label>
     </div>
     <div id="voice-lab" class="voice-lab" hidden></div>
     <label class="field" id="voice-style-wrap"><span>أسلوب كلامه (لـ Gemini)</span><textarea id="voice-style" rows="2" maxlength="300" dir="rtl"></textarea></label>

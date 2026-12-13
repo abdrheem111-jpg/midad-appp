@@ -2780,6 +2780,7 @@ function renderVoiceService() {
   $('voice-style-wrap').hidden = $('voice-provider').value !== 'gemini';
   $('voice-style').value = voiceSettings.voiceStyle || '';
   $('voice-style').placeholder = 'معلّم عُماني دافئ ومبتسم، لهجة خليجية خفيفة، سرعة ثابتة…';
+  renderOffline();
 }
 async function saveVoiceSettings(patch) {
   const r = await bridge.updateSettings?.(patch).catch(() => null);
@@ -2796,6 +2797,51 @@ $('voice-mood')?.addEventListener('change', async () => { await saveVoiceSetting
 $('voice-style')?.addEventListener('change', () => saveVoiceSettings({ voiceStyle: $('voice-style').value }));
 const voiceLab = new VoiceLab({ bridge, el: $('voice-lab'), before: () => voiceOut.stop(), onChoose: (patch) => patch && saveVoiceSettings(patch) });
 $('voice-lab-go')?.addEventListener('click', () => voiceLab.open());
+// 3.25 «صوت خلفون»: the offline voice (main/voice/local-voice.js): download, progress, choose, hear
+let offlineTimer = null;
+function playWav(bytes) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  const a = new Audio(url);
+  a.onended = () => URL.revokeObjectURL(url);
+  a.play().catch(() => URL.revokeObjectURL(url));
+}
+async function hearOffline() {
+  voiceOut.stop();
+  $('offline-status').textContent = 'لحظة، يجهّز الصوت…';
+  const r = await bridge.localVoice?.preview($('offline-voice').value).catch(() => null);
+  if (r?.ok && r.audio) playWav(r.audio); else showBubble('ما قدرت أشغّل صوتي الحين.', 'sorry');
+  renderOffline();
+}
+async function renderOffline() {
+  const lv = bridge.localVoice;
+  if (!lv || !$('offline-row')) return;
+  const st = await lv.status().catch(() => null);
+  if (!st) return;
+  const bar = $('offline-progress');
+  $('offline-install').hidden = st.installed || st.installing;
+  $('offline-voice-wrap').hidden = !st.installed;
+  $('offline-try').hidden = !st.installed;
+  $('offline-auto').checked = st.auto !== false;
+  bar.hidden = !st.installing;
+  bar.value = st.progress || 0;
+  $('offline-voice').value = st.voice || 'boy';
+  $('offline-status').textContent = st.installed
+    ? 'جاهز ✓ يتكلم فيه لما ما يكون فيه صوت سحابي، ولما ينقطع النت.'
+    : st.installing ? `ينزل الحين… ${Math.round((st.progress || 0) * 100)}٪`
+      : `صوت عربي طبيعي يشتغل على جهازك (حوالي ${st.sizeMB} ميجا، مرة وحدة).${st.error ? ' ما كمل التنزيل آخر مرة، جرّب مرة ثانية.' : ''}`;
+  clearTimeout(offlineTimer);
+  if (st.installing) offlineTimer = setTimeout(renderOffline, 1000);
+}
+$('offline-install')?.addEventListener('click', async () => { await bridge.localVoice?.install().catch(() => null); renderOffline(); });
+$('offline-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ offlineVoice: $('offline-voice').value }); hearOffline(); });
+$('offline-try')?.addEventListener('click', hearOffline);
+$('offline-auto')?.addEventListener('change', () => saveVoiceSettings({ offlineVoiceAuto: $('offline-auto').checked }));
+bridge.localVoice?.onReady?.(() => {
+  applyCloud();
+  renderOffline();
+  // said once, in the new voice, so the teacher knows it changed
+  setTimeout(() => { if (!voiceOut.speaking) voiceOut.speak('هلا! صار عندي صوت جديد، أوضح من قبل. شو رايكم؟'); }, 1500);
+});
 // «صوتي»: his own voice (main/voice/my-voice.js); turning it on changes who speaks
 const myVoicePanel = new MyVoicePanel({ bridge, el: $, say: (t) => showBubble(t, 'calm', true), onChange: () => { voiceOut.stop(); applyCloud(); } });
 $('voice-rate')?.addEventListener('change', async () => {
