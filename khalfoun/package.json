@@ -1,7 +1,7 @@
 {
   "name": "khalfoun3",
   "productName": "خلفون ٣",
-  "version": "3.24.0",
+  "version": "3.25.0",
   "description": "خلفون ٣: مساعد كرتوني عُماني يعيش على سطح المكتب، يسمع الأوامر الصوتية وينفذها ويتفاعل بالمشاعر.",
   "type": "module",
   "main": "src/main/main.js",
@@ -104,7 +104,9 @@
     "asarUnpack": [
       "node_modules/pyodide/**/*",
       "assets/math/**/*",
-      "src/main/math/**/*"
+      "src/main/math/**/*",
+      "node_modules/sherpa-onnx-*/**/*",
+      "src/main/voice/local-voice-worker.cjs"
     ]
   },
   "dependencies": {
@@ -121,6 +123,7 @@
     "pyodide": "0.27.7",
     "qrcode": "^1.5.4",
     "selfsigned": "^2.4.1",
+    "sherpa-onnx-node": "2.0.4",
     "zod": "^4.6.7"
   },
   "overrides": {

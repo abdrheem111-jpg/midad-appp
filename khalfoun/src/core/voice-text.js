@@ -168,4 +168,4 @@ export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = 12
 }
 
 /** How much one request may carry, by voice service. */
-export const CHUNK_MAX = { azure: 1500, gemini: 4000, elevenlabs: 2500 };
+export const CHUNK_MAX = { azure: 1500, gemini: 4000, elevenlabs: 2500, offline: 240 }; // offline: a sentence or two at a time, so the first is heard at once

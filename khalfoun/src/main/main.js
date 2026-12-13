@@ -54,6 +54,7 @@ import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } fro
 import { VOICE_MOODS } from '../core/prosody.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
+import { createLocalVoice, LOCAL_VOICE_IDS } from './voice/local-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
 import { buildCorpus } from '../core/voice-corpus.js';
 import { prepareForTTS } from '../core/voice-text.js';
@@ -779,6 +780,8 @@ function sanitizeSettingsPatch(patch) {
   if ('myVoice' in patch) out.myVoice = patch.myVoice === true;
   if ('myVoiceAuto' in patch) out.myVoiceAuto = patch.myVoiceAuto !== false;
   if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
+  if ('offlineVoice' in patch && LOCAL_VOICE_IDS.includes(patch.offlineVoice)) out.offlineVoice = patch.offlineVoice;
+  if ('offlineVoiceAuto' in patch && typeof patch.offlineVoiceAuto === 'boolean') out.offlineVoiceAuto = patch.offlineVoiceAuto;
   if ('voiceMood' in patch && VOICE_MOODS.includes(patch.voiceMood)) out.voiceMood = patch.voiceMood; // 3.19
   if ('voiceStyle' in patch) out.voiceStyle = String(patch.voiceStyle || '').replace(/[\u0000-\u001f<>{}]/g, ' ').trim().slice(0, 300);
   if ('provider' in patch) out.provider = patch.provider === 'apikey' ? 'apikey' : 'subscription';
@@ -891,8 +894,16 @@ function setupIpc(stores, executor) {
       return { run: true };
     },
   });
+  // 3.25 «صوت خلفون»: his own natural voice made on this PC (sherpa-onnx + Supertonic), no internet
+  // and no key once the model is downloaded (once, ~130 MB, checksum-pinned, into %LOCALAPPDATA%)
+  const localVoice = createLocalVoice({
+    dir: join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Khalfoun3', 'voices'),
+    fetchFn: (url, init) => net.fetch(url, init), log: (...a) => diag.write(...a),
+  });
+  localVoice.check().catch(() => {});
+  app.on('before-quit', () => localVoice.close());
   voice = createVoiceRouter({
-    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice,
+    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice,
     log: (...a) => diag.write(...a),
     saveVoice: (provider, name) => {
       if (provider !== 'azure' || !VOICE_IDS.includes(name)) return;
@@ -987,6 +998,28 @@ function setupIpc(stores, executor) {
   setInterval(() => { myVoice.tick().catch(() => {}); }, 30000).unref?.();
   setTimeout(async () => { if (settings.myVoice === true && !SMOKE) await myVoice.want((await myVoiceLibrary()).join('\n'), 1).catch(() => {}); }, 60000).unref?.();
   ipcMain.handle('voice:info', (event) => (fromApp(event) ? voice.info() : null));
+  // ----- 3.25: the offline voice in settings (download, progress, a sample)
+  const OFFLINE_SAMPLE = 'هلا يا شباب! أنا خلفون، وهذا صوتي الجديد. ثلاثة زائد أربعة يساوي سبعة، صح؟';
+  ipcMain.handle('localvoice:status', (event) => (fromApp(event) ? { ...localVoice.status(), voice: voice.voiceFor('offline'), auto: settings.offlineVoiceAuto !== false } : null));
+  ipcMain.handle('localvoice:install', (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    localVoice.install().then((r) => { if (r.ok) win?.webContents.send('localvoice:ready'); }).catch(() => {});
+    return { ok: true, status: localVoice.status() };
+  });
+  ipcMain.handle('localvoice:preview', async (event, id) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const v = LOCAL_VOICE_IDS.includes(id) ? id : voice.voiceFor('offline');
+    return localVoice.speak(prepareForTTS(OFFLINE_SAMPLE), { voice: v, rate: settings.voiceRate ?? -5, timeoutMs: 60000 });
+  });
+  // a teacher with no cloud voice gets his natural voice on the first day, without a button:
+  // downloaded quietly once (off in settings for a slow or metered connection)
+  setTimeout(async () => {
+    if (SMOKE || settings.offlineVoiceAuto === false || secrets.azure) return;
+    if (await localVoice.check()) return;
+    diag.write('local voice: downloading the natural voice');
+    const r = await localVoice.install();
+    if (r.ok) win?.webContents.send('localvoice:ready');
+  }, 45000).unref?.();
   // «جرّب الصوت» in settings: a sample line in the Azure voice he is looking at.
   const SAMPLE = 'هلا والله يا أستاذ! أنا خلفون، وهذا صوتي. ثلاثة زائد أربعة يساوي سبعة.';
   ipcMain.handle('voice:preview', async (event, name) => {
