@@ -178,6 +178,9 @@ export function createGameShow(opts = {}) {
         hardest: [...pct].sort((a, b) => a.percent - b.percent).slice(0, 2).map((h) => ({ n: h.n, q: g.questions[h.n - 1].q, percent: h.percent, topWrong: h.topWrong ? LETTERS[h.topWrong.choice] : null })),
         leaderboard: g.mode === 'teams' ? api.leaderboard().map(({ team, name, score, right }) => ({ team, name, score, right })) : [],
         done: g.phase === 'done',
+        // 3.30: what the class got wrong (for «مراجعة أول الحصة») and how each question went
+        missed: pct.filter((h) => h.percent < 70).map((h) => ({ ...g.questions[h.n - 1], percent: h.percent })),
+        perQuestion: g.history.map((h) => ({ q: g.questions[h.n - 1].q, percent: h.percent })),
       };
     },
   };
