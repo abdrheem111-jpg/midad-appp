@@ -261,6 +261,7 @@ export class MindClient {
         case 'grade': return reply({ ok: Boolean(await this.d.toInbox?.({ kind: 'grade', title: `تصحيح${p.student ? `: ${p.student}` : ''} — ${p.score} من ${p.total}`, body: (p.mistakes || []).join('\n') || 'بدون أخطاء 👏', actions: [{ id: 'approve', label: 'اعتمد ✅', main: true }, { id: 'reject', label: 'لا' }], data: { student: p.student || '', score: p.score, total: p.total } })) });
         case 'quiz': return reply({ ok: Boolean(await this.d.toInbox?.({ kind: 'quiz', title: `مسابقة جاهزة: ${p.title || 'من الدرس'} (${(p.questions || []).length} أسئلة)`, body: (p.questions || []).map((q, i) => `${i + 1}. ${q.q}`).join('\n'), actions: [{ id: 'show', label: 'اعرضها للصف', main: true }, { id: 'dismiss', label: 'لا' }], data: p })) });
         case 'report': return reply(await this.d.exportWeeklyReport?.() || { ok: false });
+        case 'quiz_results': return reply(this.d.quizResults ? { ok: true, results: this.d.quizResults() } : { ok: false }); // 3.28 the class's results only, no names
         case 'sign': return reply({ ok: Boolean(this.d.signs?.show(p.name, p)) });
         case 'mark': return reply({ ok: Boolean(this.d.signs?.mark(p.kind, p.rect, p)) });
         case 'move': { if (!this.d.playMove) return reply({ ok: false }); this.d.playMove(p.name); return reply({ ok: true }); }

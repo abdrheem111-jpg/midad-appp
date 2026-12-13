@@ -961,3 +961,44 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .showcase-count.tick { animation: showcase-tick 0.7s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
 @keyframes showcase-tick { from { transform: scale(0.4); opacity: 0; } 55% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .showcase-count.tick { animation: none; } }
+
+/* 3.28 «مسابقة خلفون»: the game show */
+.game-show .gs-top { display: flex; align-items: center; gap: 18px; }
+.game-show .gs-top .qb-q { flex: 1; margin: 14px 0; }
+.gs-time { --frac: 1; flex: none; width: 86px; height: 86px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(#1D70B8 calc(var(--frac) * 360deg), #e3e8ef 0); position: relative; }
+.gs-time::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: #fff; }
+.gs-time b { position: relative; font: 800 32px Tajawal, Tahoma, sans-serif; color: #1D70B8; }
+.gs-time.urgent { background: conic-gradient(#e5484d calc(var(--frac) * 360deg), #fde2e2 0); animation: gs-shake .5s infinite; }
+.gs-time.urgent b { color: #e5484d; }
+@keyframes gs-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
+.game-show .qb-choice { position: relative; overflow: hidden; cursor: default; }
+.game-show .qb-choice.pick { cursor: pointer; outline: 3px dashed #f2b705; }
+.gs-bar { position: absolute; inset-inline-start: 0; bottom: 0; height: 8px; width: calc(var(--w) * 100%); background: #1D70B8; transition: width .8s ease; }
+.qb-choice.right .gs-bar { background: #1e8449; }
+.gs-bar small { position: absolute; inset-inline-end: -36px; bottom: 6px; font: 800 20px Tajawal, Tahoma, sans-serif; color: #222; }
+.gs-count { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; }
+.gs-count button { border: none; border-radius: 50%; width: 36px; height: 36px; font: 800 22px Tajawal, Tahoma, sans-serif; background: #e3e8ef; cursor: pointer; }
+.gs-count b { min-width: 34px; text-align: center; font-size: 26px; }
+.gs-teams { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center; }
+.gs-team { --c: #1D70B8; position: relative; display: flex; gap: 10px; align-items: center; border: 3px solid var(--c); border-radius: 999px; padding: 6px 16px; background: #fff; font: 700 20px Tajawal, Tahoma, sans-serif; cursor: pointer; }
+.gs-team.done { background: var(--c); color: #fff; }
+.gs-team.pending { box-shadow: 0 0 0 4px #f2b705; }
+.gs-team i { font-style: normal; }
+.gs-plus { font-style: normal; color: #1e8449; font-weight: 800; animation: gs-up 1s ease both; }
+.gs-team.done .gs-plus { color: #fff; }
+@keyframes gs-up { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+.gs-hint { flex-basis: 100%; color: #555; font: 600 18px Tajawal, Tahoma, sans-serif; margin-top: 8px; }
+.gs-drum { text-align: center; font: 800 30px Tajawal, Tahoma, sans-serif; margin-top: 16px; color: #8e5cd9; animation: gs-shake .3s infinite; }
+.gs-radar { display: flex; gap: 14px; align-items: center; justify-content: center; margin-top: 16px; font: 700 22px Tajawal, Tahoma, sans-serif; color: #2a1a10; }
+.gs-radar button { border: none; border-radius: 999px; padding: 8px 18px; font: 700 18px Tajawal, Tahoma, sans-serif; background: #1D70B8; color: #fff; cursor: pointer; }
+.gs-board h3, .gs-podium h3 { text-align: center; font: 800 30px Tajawal, Tahoma, sans-serif; margin: 12px 0; }
+.gs-board ol, .gs-podium ol { list-style: none; padding: 0; margin: 0 auto; max-width: 640px; }
+.gs-board li, .gs-podium li { --c: #1D70B8; display: flex; gap: 14px; align-items: center; padding: 10px 16px; margin: 8px 0; border-radius: 14px; border-inline-start: 10px solid var(--c); background: #f7f9fc; font: 700 24px Tajawal, Tahoma, sans-serif; }
+.gs-board li b, .gs-podium li b { margin-inline-start: auto; }
+.gs-board p { text-align: center; font: 700 24px Tajawal, Tahoma, sans-serif; }
+.gs-stand { display: flex; justify-content: center; align-items: flex-end; gap: 14px; margin: 10px 0 18px; }
+.gs-step { --c: #1D70B8; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; width: 170px; border-radius: 14px 14px 0 0; background: var(--c); color: #fff; padding: 12px; font: 700 20px Tajawal, Tahoma, sans-serif; animation: gs-up .8s ease both; }
+.gs-step.s1 { height: 200px; } .gs-step.s2 { height: 150px; animation-delay: .3s; } .gs-step.s3 { height: 110px; animation-delay: .6s; }
+.gs-medal { font-size: 40px; }
+@media (prefers-reduced-motion: reduce) { .gs-time.urgent, .gs-drum, .gs-step, .gs-plus { animation: none; } }
