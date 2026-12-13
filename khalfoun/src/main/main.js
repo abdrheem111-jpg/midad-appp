@@ -759,6 +759,11 @@ async function focusOverlay() {
   keepOnTop();
 }
 
+/** 3.24: the settings that are part of the persona (a change starts a fresh Claude session). */
+function personaChanged(a, b) {
+  return ['teacherTitle', 'classGender', 'stage', 'kidsMode'].some((k) => (a?.[k] ?? '') !== (b?.[k] ?? ''));
+}
+
 function sanitizeSettingsPatch(patch) {
   const out = {};
   if (!patch || typeof patch !== 'object') return out;
@@ -782,6 +787,10 @@ function sanitizeSettingsPatch(patch) {
   if ('proactivity' in patch && ['silent', 'suggest', 'act'].includes(patch.proactivity)) out.proactivity = patch.proactivity;
   for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst']) if (k in patch) out[k] = !!patch[k];
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
+  // 3.24 «روح عُمانية»: how Khalfoun addresses the teacher and the class (never guessed from names)
+  if ('teacherTitle' in patch && ['أستاذ', 'أستاذة', ''].includes(patch.teacherTitle)) out.teacherTitle = patch.teacherTitle;
+  if ('classGender' in patch && ['mixed', 'boys', 'girls'].includes(patch.classGender)) out.classGender = patch.classGender;
+  if ('stage' in patch && ['c1', 'c2', 'post', ''].includes(patch.stage)) out.stage = patch.stage;
   if ('suggestEvery' in patch) out.suggestEvery = Math.min(60, Math.max(5, Math.round(Number(patch.suggestEvery)) || 10));
   return out; // remoteKey is set through remote:set (checked and registered there)
 }
@@ -1181,9 +1190,12 @@ function setupIpc(stores, executor) {
       next.level = 1;
     }
     const providerChanged = (next.provider || 'subscription') !== (settings.provider || 'subscription');
+    const prev = settings;
     settings = next;
     await stores.settings.write(settings);
     if (providerChanged) { mind?.close(); diag.write('provider →', settings.provider); }
+    // 3.24 who Khalfoun is talking to is in his standing instructions: start a fresh session with them
+    else if (personaChanged(prev, settings)) mind?.reset();
     diag.write('settings', { level: settings.level, kidsMode: settings.kidsMode, onboarded: settings.onboarded, chatEnabled: settings.chatEnabled });
     return { ok: true, settings };
   });
@@ -1381,6 +1393,7 @@ function setupIpc(stores, executor) {
       lesson: String(c.lesson || '').slice(0, 600),
       period: String(c.period || '').slice(0, 80),
       deixis: String(c.deixis || '').replace(/[<>]/g, ' ').slice(0, 400), // 3.20 what «هذا» was resolved to on the PC
+      humor: [0, 1, 2].includes(c.humor) ? c.humor : 1, // 3.24 the teacher's humour setting (the joke budget)
       window: fg?.ok ? fg.data.title : '', app: fg?.ok ? fg.data.process : '',
     }, image);
   });

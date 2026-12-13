@@ -183,6 +183,10 @@ export class Brain {
     if ('kidsMode' in patch) allowed.kidsMode = !!patch.kidsMode;
     if ('humor' in patch) allowed.humor = Math.min(2, Math.max(0, Number(patch.humor) || 0));
     if ('alwaysListen' in patch) allowed.alwaysListen = !!patch.alwaysListen;
+    // 3.24 how Khalfoun addresses the teacher and the class (mirrors main's settings)
+    if ('teacherTitle' in patch && ['أستاذ', 'أستاذة', ''].includes(patch.teacherTitle)) allowed.teacherTitle = patch.teacherTitle;
+    if ('classGender' in patch && ['mixed', 'boys', 'girls'].includes(patch.classGender)) allowed.classGender = patch.classGender;
+    if ('stage' in patch && ['c1', 'c2', 'post', ''].includes(patch.stage)) allowed.stage = patch.stage;
     // The microphone he chose (a wireless one): a browser device id, kept as an opaque string.
     if ('micId' in patch) allowed.micId = typeof patch.micId === 'string' ? patch.micId.slice(0, 200) : '';
     this.memory.set(allowed);

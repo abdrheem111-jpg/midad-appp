@@ -2485,6 +2485,9 @@ function openSettings(focus = null) {
   $('st-name').value = d.name || '';
   radio('st-level', d.level || 1);
   radio('st-humor', d.humor);
+  radio('st-title', d.teacherTitle ?? '');
+  radio('st-class', d.classGender || 'mixed');
+  radio('st-stage', d.stage || '');
   $('st-kids').checked = !!d.kidsMode;
   $('st-listen').checked = !!d.alwaysListen;
   $('st-session').checked = d.voiceSession !== false;
@@ -2670,6 +2673,15 @@ $('su-cancel').addEventListener('click', () => bridge.setup.cancel());
 
 $('st-close').addEventListener('click', closeSettings);
 $('st-name').addEventListener('change', () => brain.updateSettings({ name: $('st-name').value }));
+// 3.24 how Khalfoun addresses the teacher and the class, and the stage (part of his persona; kept in main)
+for (const [group, key] of [['st-title', 'teacherTitle'], ['st-class', 'classGender'], ['st-stage', 'stage']]) {
+  for (const el of document.querySelectorAll(`input[name="${group}"]`)) {
+    el.addEventListener('change', async () => {
+      const res = await bridge.updateSettings({ [key]: el.value });
+      if (res?.ok) handle(brain.updateSettings({ [key]: res.settings[key] }));
+    });
+  }
+}
 for (const el of document.querySelectorAll('input[name="st-humor"]')) {
   el.addEventListener('change', () => brain.updateSettings({ humor: Number(el.value) }));
 }

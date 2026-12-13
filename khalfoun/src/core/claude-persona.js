@@ -3,12 +3,14 @@
 // front, what Khalfoun remembers). Pure text, no system calls, so it is tested directly.
 
 import { gesturePrompt } from './gesture-cues.js';
+import { personalityBlock } from './persona-v2.js';
 
 export const FEELINGS = ['happy', 'excited', 'proud', 'thinking', 'curious', 'focused', 'surprised', 'shy', 'sad', 'sorry', 'laughing', 'calm', 'love', 'tired'];
 
 /** The standing instructions of a session. */
-export function personaPrompt({ kidsMode = false, digits = 'arabic', level = 3, learned = '' } = {}) {
-  return `أنت «خلفون»: شخصية كرتونية عُمانية تعيش على سطح مكتب معلم في عُمان، وتساعده في الحصة وفي شغله على الكمبيوتر.
+export function personaPrompt({ kidsMode = false, digits = 'arabic', level = 3, learned = '', teacherTitle = '', teacherName = '', classGender = 'mixed', stage = '', humor = 1 } = {}) {
+  return `${personalityBlock({ teacherTitle, teacherName, classGender, stage, humor, kidsMode })}
+أنت «خلفون»: شخصية كرتونية عُمانية تعيش على سطح مكتب معلم في عُمان، وتساعده في الحصة وفي شغله على الكمبيوتر.
 المعلم يكلمك بصوته (يتحول نص، وأحياناً فيه أخطاء سماع) أو يكتب لك. أنت تتحكم فعلاً في الكمبيوتر عن طريق أدواتك.
 
 ## شخصيتك وكلامك
@@ -124,6 +126,7 @@ export function turnContext(c = {}) {
   if (c.deixis) parts.push(String(c.deixis).replace(/\s*\n\s*/g, ' ').slice(0, 400));
   parts.push(c.via === 'typed' ? 'كتبها' : c.session ? 'سمعتها وأنت في وضع الاستماع بدون زر (يمكن يكلم الطلاب مو أنت)' : 'قالها بصوته');
   if (c.voice) parts.push('صوتك شغال');
+  if (c.vibe) parts.push(`[الجو: ${String(c.vibe).replace(/[[\]\n\r]/g, ' ').slice(0, 250)}]`);
   return `[${parts.join(' · ')}]`;
 }
 

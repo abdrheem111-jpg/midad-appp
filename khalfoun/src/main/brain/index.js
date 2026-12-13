@@ -16,6 +16,7 @@ import { installClaude, claudeExePath, claudeInstalled, CLAUDE_PROGRAM } from '.
 import { personaPrompt, userTurn, speakable, needsScreen } from '../../core/claude-persona.js';
 import { TeacherNotes } from './teacher-notes.js';
 import { normalize } from '../../core/arabic.js';
+import { Vibe, moodOf, momentFromSign, doneLine } from '../../core/vibe.js';
 
 /** The environment Claude's program runs in, decided by the provider layer (subscription by default). */
 export function childEnv(base = process.env, kind = 'subscription', creds = {}) {
@@ -94,6 +95,10 @@ export function createClaudeMind(deps) {
   const notes = deps.notes || new TeacherNotes(join(deps.userData, 'teacher-notes.json'));
   const notesReady = notes.load().catch(() => notes);
   let turnSteps = null; // the tools Claude used in the current turn, to learn habits from
+  // 3.24 «روح عُمانية»: the feel of the room (tempo, jokes left, openers used, the lesson's moments)
+  const vibe = deps.vibe || new Vibe();
+  let humorNow = 1;
+  let periodNow = '';
   const tools = khalfounTools({
     digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
     ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
@@ -113,7 +118,8 @@ export function createClaudeMind(deps) {
       toolNames: tools.map((t) => t.name),
       persona: () => {
         const st = deps.getSettings();
-        return personaPrompt({ kidsMode: !!st.kidsMode, level: st.level || 1, digits: st.digits || 'arabic', learned: notes.promptBlock() });
+        return personaPrompt({ kidsMode: !!st.kidsMode, level: st.level || 1, digits: st.digits || 'arabic', learned: notes.promptBlock(),
+          teacherTitle: st.teacherTitle || '', classGender: st.classGender || 'mixed', stage: st.stage || '', humor: humorNow });
       },
       model: MODELS[s.mindModel] || MODELS.smart,
       effort: 'low',
@@ -123,6 +129,7 @@ export function createClaudeMind(deps) {
       log,
       onEvent: (e) => {
         if (e.type === 'tool') log('claude tool', e.name, JSON.stringify(e.input || {}).slice(0, 160));
+        if (e.type === 'tool' && /(?:^|__)sign$/.test(String(e.name))) { const m = momentFromSign(e.input); if (m) vibe.noteMoment(m); }
         emit(e);
       },
     });
@@ -261,12 +268,23 @@ export function createClaudeMind(deps) {
     doneAlone.push(`«${String(text).slice(0, 80)}» → ${h.plan.map((p) => p.name).join('، ')}`);
     lastAlone = { text, at: Date.now() };
     log('habit done at once', `«${String(text).slice(0, 60)}»`, `${Date.now() - t0} ms`);
-    const words = ['[happy] تم.', '[happy] حاضر، تم.', '[proud] سويتها.'];
-    return { ok: true, say: speakable(words[Math.floor(Math.random() * words.length)]), ms: Date.now() - t0, habit: true };
+    const line = doneLine(vibe.recentOpeners());
+    vibe.noteReply(line);
+    return { ok: true, say: speakable(line), ms: Date.now() - t0, habit: true };
   }
 
   async function ask(text, ctx = {}, image = null) {
     ocrInit();
+    vibe.noteAsk();
+    const mood = moodOf(text);
+    if (mood) vibe.noteMood(mood);
+    if (ctx.period && ctx.period !== periodNow) { periodNow = ctx.period; vibe.lesson(); }
+    if ([0, 1, 2].includes(ctx.humor) && ctx.humor !== humorNow) {
+      // the humour line is in the standing instructions: a fresh session picks it up
+      humorNow = ctx.humor;
+      vibe.setHumor(humorNow);
+      brain?.reset();
+    }
     const quick = await fromHabit(text, image);
     if (quick) return quick;
     if (!brain) {
@@ -279,7 +297,7 @@ export function createClaudeMind(deps) {
     // 3.14: a short profile from the long memory goes with every turn (instead of the page's old notes)
     const mem = deps.memory?.();
     if (mem) { try { ctx = { ...ctx, notes: [], profile: mem.profile({ name: ctx.name, period: ctx.period }) }; } catch { /* the memory is optional */ } }
-    let turn = userTurn(text, ctx);
+    let turn = userTurn(text, { ...ctx, vibe: vibe.line() });
     if (doneAlone.length) { turn = `[سويتها لحالي من عاداته قبل شوي: ${doneAlone.join(' | ')}]\n${turn}`; doneAlone = []; }
     let pic = image;
     const ready = early && Date.now() - early.at < 15000 ? early : null;
@@ -303,6 +321,7 @@ export function createClaudeMind(deps) {
     }
     log('claude turn', `«${String(text).slice(0, 80)}»`, '→', res.ok ? `ok ${((Date.now() - t0) / 1000).toFixed(1)} s «${String(res.text).slice(0, 120)}»` : `failed: ${res.error}`);
     if (!res.ok && res.error === 'auth') auth = { ...auth, loggedIn: false, checked: Date.now() };
+    if (res.ok) vibe.noteReply(res.text);
     return res.ok ? { ok: true, say: speakable(res.text), ms: Date.now() - t0 } : { ok: false, error: res.error };
   }
 
