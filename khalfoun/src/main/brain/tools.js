@@ -10,6 +10,9 @@ import { SOLID_KINDS, buildSolid, formula } from '../../core/solid3d.js';
 import { SCENE_KINDS, SCENE_NAMES, buildScene } from '../../core/live-scenes.js';
 import { buildStageScene, SUBJECTS, GESTURES, SLOTS, COLORS as STAGE_COLORS, MARKS as STAGE_MARKS, ROLES } from '../../core/stage-script.js';
 import { OMAN_PLACES } from '../../core/stage-maps.js';
+import { CATALOG, catalogScript, entryById, searchCatalog, galleryScript } from '../../core/anim-catalog.js';
+import { checkScene } from '../../core/scene-check.js';
+import { IN_PLACE as VERBS_IN_PLACE } from '../../core/motion-verbs.js';
 import { allLessons, searchLessons, lessonById } from '../../core/maths-lessons.js';
 import { z } from 'zod';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
@@ -549,15 +552,29 @@ beat: {say: ONE short spoken sentence in Omani Arabic (the words are said and sh
 things (give each an id you can point at; positions are slots, never pixels — the stage lays itself out): title {text} | label {text, size: s|m|l} | card {text, sub, icon} | icon {icon, text} | math {text} | note {text} (a sticky note) | arrow {from: id, to: id, text}.
 containers (then items with in: containerId, added over several beats): list → item {text, icon} | flow (steps in a row) → step {text, sub, icon} | cycle (round, e.g. دورة الماء) → step | timeline → event {when, text, icon} | tree (hierarchy, إعراب tree, classification) → node {text, sub, parent: nodeId} | table {cols: [..]} → row {cells: [..]} | compare {a, b} → point {side: a|b, text} | bars {unit} → bar {text, value} | numberline {min, max, step} → dot {at, text} | map {region: oman|world} → pin {place, text, icon} (Oman places: ${Object.keys(OMAN_PLACES).join('، ')}; world: capitals, Makkah, Zanzibar, continents, seas… or lat/lon) | layers {style: rings|bands} (layers of the Earth, atmosphere) → layer {text, sub} | sentence → word {text, role: ${Object.keys(ROLES).join('|')}, tag: «فاعل مرفوع وعلامة رفعه الضمة»} (give the same word id again with role and tag to colour it; roles have fixed colours).
 any thing: at: ${SLOTS.join('|')}, near: id, color: ${STAGE_COLORS.join('|')}, slots: how many items a container will get (so it does not re-arrange). icon: one emoji.
+motion (3.27): a beat's do: [{verb, id, …}] makes things ACT, one after another (together: true joins the previous one, max 3 at once; max 8 per beat). In place: ${VERBS_IN_PLACE.join('|')}. Toward another thing (to: id): visit|hit|orbit. Change the stage: swap {with: id} | move {to: id — a container for an item, or a thing to stand near} | merge {into: id} (the thing joins the other and leaves) | exit {dir: up|down|left|right}. Arrive (only on things added in the same beat): enter {dir} | drop. Over a whole container: count (one by one) | wave. A beat may have only do. Show ideas with motion: the crocodile eats the bigger number (hit), like terms merge, the ten moves to the tens house, an electron moves from Na to Cl.
+ready templates (3.27, ${CATALOG.length} animated explanations for all subjects): op: search {text} lists matching templates (shows nothing); op: show with template: id and params: {…} plays one (no beats needed; params are checked, a wrong one takes its default); op: gallery shows the whole library on the stage. When a template fits the lesson, use it: it is already checked. Templates: ${CATALOG.map((e) => `${e.id}${Object.keys(e.params).length ? `(${Object.keys(e.params).join(',')})` : ''}`).join(', ')}.
 Rules: few words on the board (2–6 per thing), one idea per beat, speech and picture together, a question to the class every 3–4 beats, end with a short recap beat. Never put Quran or hadith text on the stage (name the sura and aya only). op: show (default) | add (more beats to the open stage) | next | back | replay | restart | faster | slower | pause | close. The teacher drives it by voice («كمل، رجع، عيد، أسرع، أبطأ، وقف، سكر الشرح»). After show, add at most one very short sentence (the beats are already spoken).`,
       schema: {
-        op: z.enum(['show', 'add', 'next', 'back', 'replay', 'restart', 'faster', 'slower', 'pause', 'close']).optional(),
+        op: z.enum(['show', 'add', 'search', 'gallery', 'next', 'back', 'replay', 'restart', 'faster', 'slower', 'pause', 'close']).optional(),
         title: z.string().max(80).optional(),
         subject: z.enum(SUBJECTS).optional(),
         beats: z.array(z.object({}).passthrough()).max(30).optional(),
+        template: z.string().max(40).optional(),
+        params: z.object({}).passthrough().optional(),
+        text: z.string().max(80).optional(),
       },
       handler: async (p) => {
         const op = p.op || 'show';
+        if (op === 'search') {
+          const list = searchCatalog(p.text || p.title || '', { limit: 8 });
+          if (!list.length) return text('ما لقيت قالب جاهز لهذا؛ اكتب الخطوات بنفسك (beats مع do).');
+          return text(list.map((e) => `${e.id}: ${e.title} [${e.subject}]${Object.keys(entryById(e.id).params).length ? ` params: ${JSON.stringify(Object.fromEntries(Object.entries(entryById(e.id).params).map(([k, v]) => [k, v.of ? v.of.slice(0, 8) : v.type === 'int' ? `${v.min}..${v.max}` : v.type])))}` : ''}`).join('\n'));
+        }
+        if (op === 'gallery') {
+          const r = await ctx.ui('live', { op: 'stage', script: galleryScript() });
+          return r?.ok ? text(`فتحت مكتبة الحركات (${CATALOG.length} شرح جاهز). لا تعيد الكلام.`) : fail('ما قدرت أفتح المكتبة.');
+        }
         if (op === 'add') {
           const r = await ctx.ui('live', { op: 'stage_add', beats: p.beats || [] });
           return r?.ok ? text(`أضفت ${r.added} خطوات (الكل ${r.beats}).`) : fail(r?.error === 'no_stage' ? 'ما فيه مسرح مفتوح: استعمل show.' : 'ما انضافت ولا خطوة صالحة.');
@@ -566,14 +583,21 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
           const r = await ctx.ui('live', { op });
           return r?.ok ? text(op === 'close' ? 'سكرت المسرح.' : `سويتها (الخطوة ${(r.beat ?? 0) + 1} من ${r.beats ?? '?'}).`) : fail('ما فيه شرح مفتوح.');
         }
-        const script = { title: p.title, subject: p.subject, beats: p.beats || [] };
+        let script = { title: p.title, subject: p.subject, beats: p.beats || [] };
+        if (p.template) {
+          const ready = catalogScript(p.template, p.params || {});
+          if (!ready) return fail(`ما فيه قالب اسمه ${p.template}. جرّب op: search.`);
+          script = ready;
+        }
         // checked here first, so a wrong script comes back to Claude as words, not as a broken card
         const check = buildStageScene(script);
         if (!check.ok) return fail(`${check.error} ${check.dropped?.slice(0, 5).join('، ') || ''}`.trim());
         const r = await ctx.ui('live', { op: 'stage', script });
         if (!r?.ok) return fail(r?.error === 'closed' ? 'المعلم سكّر المسرح.' : `ما قدرت أعرض المسرح${r?.error ? `: ${r.error}` : ''}.`);
         const dropped = check.dropped.length ? ` ما انعرض: ${check.dropped.slice(0, 6).join('، ')}.` : '';
-        return text(`المسرح شغّال: «${check.title}»، ${check.beats.length} خطوات، وكل خطوة تنقال مع رسمتها.${dropped} لا تعيد الكلام.`);
+        const quality = checkScene(check).problems.filter((x) => !x.startsWith('dropped')).slice(0, 3);
+        const notes = quality.length ? ` ملاحظات للمرة الجاية: ${quality.join('، ')}.` : '';
+        return text(`المسرح شغّال: «${check.title}»، ${check.beats.length} خطوات، وكل خطوة تنقال مع رسمتها.${dropped}${notes} لا تعيد الكلام.`);
       },
     },
     {

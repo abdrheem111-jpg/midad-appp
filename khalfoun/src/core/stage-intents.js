@@ -6,6 +6,7 @@
 
 import { normalize } from './arabic.js';
 import { LESSONS } from './stage-lessons.js';
+import { searchCatalog } from './anim-catalog.js';
 
 const VERB = /^(?:ممكن |تقدر |لو سمحت )?(?:اشرح|اشرحلي|اشرحي|وضح|وضحي|علمهم|علمنا|علمني|وريهم|ورينا|وريني|فهمهم|فهمني|درسهم|خبرهم عن|كلمهم عن|ابغاك تشرح|ابغي شرح|شرح)(?: لي| لنا| لهم| للطلاب| للصف)?(?: عن)? /;
 const IRAB = /^(?:ممكن |تقدر |لو سمحت )?(?:اعرب|اعربي|اعرب لي|اعرب لنا|اعرب لهم|اعراب|ابغي اعراب|وريهم اعراب|اشرح اعراب)(?: لي| لنا| لهم)?(?: (?:جمله|الجمله|كلمات))? /;
@@ -19,13 +20,19 @@ const TOPICS = [
   ['english_fruits', /(?:^| )(?:(?:ال)?فواكه|(?:ال)?فاكهه|اسماء (?:ال)?فواكه) (?:بال|في ال|باللغه ال)?انجليزي(?:ه)?(?: |$)|(?:^| )fruits?(?: |$)/],
 ];
 
+// 3.27: the library of ready animations, by voice
+const GALLERY = /^(?:ممكن |لو سمحت )?(?:(?:وريني|ورينا|وريهم|افتح|اعرض|شغل|اعرض لي|ابغي اشوف) )?(?:لي |لنا |لهم )?(?:(?:كل )?(?:ال)?انميشنات(?: (?:ال)?جاهزه| حقتك| حقك)?|(?:ال)?انميشنات حقتك|مكتبه (?:ال)?(?:حركات|انميشنات?)|(?:ال)?حركات (?:ال)?جاهزه|(?:ال)?شروح (?:ال)?متحركه)$/;
+/** «… بالحركة / بالأنميشن / متحرك»: the teacher asks for an ANIMATED explanation. */
+const MOTION = / (?:بال?حركه|بال?حركات|بال?انميشن|بانميشنات|انميشن|متحرك|شرح متحرك)$/;
+
 /**
- * @returns {{lesson: string} | {irab: string, known: false} | null}
+ * @returns {{lesson: string} | {template: string} | {gallery: true} | {irab: string, known: false} | null}
  *   lesson: a key of LESSONS; irab with known false: «أعرب …» a sentence the offline stage does not have
  */
 export function parseStageRequest(text) {
   let t = normalize(String(text || '')).replace(/^يا خلفون /, '').replace(/ يا خلفون$/, '').trim();
   if (!t || t.length > 140) return null;
+  if (GALLERY.test(t)) return { gallery: true };
   const ir = IRAB.exec(t);
   if (ir) {
     const sentence = t.slice(ir[0].length).trim();
@@ -36,6 +43,12 @@ export function parseStageRequest(text) {
   const v = VERB.exec(t);
   if (!v && !/^(?:دوره الماء|طبقات الارض)$/.test(t)) return null;
   t = v ? t.slice(v[0].length) : t;
-  for (const [key, re] of TOPICS) if (re.test(` ${t} `.trim())) return { lesson: key };
+  const animated = MOTION.test(` ${t}`);
+  const topic = animated ? ` ${t}`.replace(MOTION, '').trim() : t;
+  for (const [key, re] of TOPICS) if (re.test(` ${topic} `.trim())) return { lesson: key };
+  if (animated && topic) {
+    const best = searchCatalog(topic, { limit: 1 })[0];
+    if (best && best.score >= 2) return { template: best.id };
+  }
   return null;
 }
