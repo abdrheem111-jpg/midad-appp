@@ -9,6 +9,7 @@
 
 import { spokenMath } from './speech-text.js';
 import { expandShortForms, applyLexicon, pausal, wordKey } from './pronounce.js';
+import { spokenExtras, restoreDiameter } from './spoken-extras.js';
 
 const TASHKEEL = /[ً-ْٰـ]/g;
 export const stripMarks = (t) => String(t || '').replace(TASHKEEL, '');
@@ -19,7 +20,8 @@ const KEEP_WORDS = {
   خلفون: 'خَلْفُون', حصه: 'حِصَّة', الحصه: 'الحِصَّة', حصص: 'حِصَص', الحصص: 'الحِصَص',
   تو: 'تُو', توه: 'تُوَّه', مب: 'مُب', وايد: 'وَايِد', بس: 'بَسّ', الحين: 'الحِين',
   عمان: 'عُمَان', عماني: 'عُمَانِي', العماني: 'العُمَانِي', عمانيه: 'عُمَانِيَّة', العمانيه: 'العُمَانِيَّة', قريات: 'قُرَيَّات',
-  المقام: 'المَقَام', المميز: 'المُمَيِّز', القطر: 'القُطْر', قطر: 'قُطْر',
+  // 3.24: bare «قطر» is left alone (the country); a diameter is marked from its context (spoken-extras.js)
+  المقام: 'المَقَام', المميز: 'المُمَيِّز', القطر: 'القُطْر',
 };
 export const KEEP = Object.fromEntries(Object.entries(KEEP_WORDS).map(([k, v]) => [wordKey(k), v]));
 
@@ -101,7 +103,7 @@ function sayWord(w, mine) {
  * @param {Record<string, string>} [lexicon] the teacher's corrections (key: wordKey(word))
  */
 export function prepareForTTS(text, lexicon = {}) {
-  let t = expandShortForms(String(text || ''))
+  let t = expandShortForms(spokenExtras(String(text || '')))
     .replace(/\[\s*(?:gesture|look)\s*:[^\]]*\]\s*/gi, ' ') // 3.19 body tags are never read out
     .replace(/\[[a-z]+\]\s*/gi, ' ')
     .replace(/\((?:قول|اكتب|مثلاً|مثلا)[^)]*\)/g, ' ');
@@ -109,7 +111,7 @@ export function prepareForTTS(text, lexicon = {}) {
   t = t.replace(EMOJI, ' ').replace(/[«»"“”*#_~|<>`^\\{}[\]]/g, ' ');
   t = numbersToWords(t);
   t = t.replace(/[\p{L}\p{M}]+/gu, (w) => (/[؀-ۿA-Za-z]/.test(w) ? sayWord(w, lexicon) : w));
-  t = pausal(t);
+  t = restoreDiameter(pausal(t));
   return t.replace(/[ \t]+/g, ' ').replace(/ ([،,.!?؟…:؛])/g, '$1').replace(/([،,])(?:\s*[،,])+/g, '$1').replace(/\s*\u0001\s*/g, '\n').replace(/\n{2,}/g, '\n').replace(/^\n+|\n+$/g, '').trim();
 }
 

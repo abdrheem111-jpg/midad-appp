@@ -166,7 +166,7 @@ export class MindClient {
     this.d.voiceOut?.beginTurn?.();
     const res = await this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], notes: m.claudeNotes || [],
-      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
+      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', humor: [0, 1, 2].includes(m.humor) ? m.humor : 1, ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
     }, opts.image || null);
     clearTimeout(thinking);
     this.d.voiceOut?.endTurn?.();
