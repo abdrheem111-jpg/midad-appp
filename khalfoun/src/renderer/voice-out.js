@@ -18,6 +18,9 @@
 //     more; a reminder waits for the end of a reply instead of cutting it; each piece is trimmed
 //     of its silent edges, faded in and out (no click) and followed by a pause that fits its
 //     punctuation; the Windows voice moves on even if it loses its «end» event.
+//   • 3.23 «اللقطة»: lines can be fetched ahead (a scene's next beats, the whole show) so they
+//     start at once; started() tells when a reply first sounds (the scene moves with the voice);
+//     onWindow tells when each piece sounds and for how long (the big captions follow it).
 
 import { sentenceChunks } from '../core/speech-text.js';
 import { prepareForTTS, voiceChunks } from '../core/voice-text.js';
@@ -102,6 +105,10 @@ export class VoiceOut {
     this.pieceLimitMs = deps.pieceLimitMs ?? PIECE_LIMIT_MS;
     this.later = []; // polite lines said after the current reply
     this.utterances = new Set(); // the Windows voice drops utterances nobody holds (and their onend)
+    this.startWaiters = []; // started() promises of the reply being said
+    this.ahead = new Map(); // piece text → audio promise, fetched before it is said (prefetch)
+    /** @type {null | ((w: {text: string, inMs: number, dur: number}) => void)} a piece sounds in `inMs` ms, for `dur` ms */
+    this.onWindow = null;
   }
 
   get voice() {
@@ -200,12 +207,58 @@ export class VoiceOut {
     return true;
   }
 
+  /**
+   * Fetches lines before they are said (the next beats of a scene, the whole show), so they start
+   * at once. Only with the cloud voice; the same pieces as speak() makes (one request each).
+   * @param {string[]} lines
+   * @returns {number} how many pieces were asked for
+   */
+  prefetch(lines) {
+    if (!this.enabled || !this.cloudReady || typeof this.remote !== 'function') return 0;
+    const max = Math.max(200, Number(this.maxChunk) || 1500);
+    let n = 0;
+    for (const text of [].concat(lines || [])) {
+      const line = speakableText(text, this.lexicon());
+      if (!line) continue;
+      for (const c of voiceChunks(line, { max, firstAlone: true })) {
+        if (this.ahead.has(c)) continue;
+        const p = Promise.resolve().then(() => this.remote(c, undefined, {})).then((r) => (r?.ok && r.audio ? r : null)).catch(() => null);
+        // a failed fetch ahead is forgotten: the piece is asked for again when it is said
+        p.then((r) => { if (!r && this.ahead.get(c) === p) this.ahead.delete(c); });
+        this.ahead.set(c, p);
+        n += 1;
+        if (this.ahead.size > 60) this.ahead.delete(this.ahead.keys().next().value);
+      }
+    }
+    return n;
+  }
+
+  /** Resolves true when the reply being said first sounds, false if it is stopped first. */
+  started() {
+    if (!this.speaking) return Promise.resolve(false);
+    if (this.reply?.sounded) return Promise.resolve(true);
+    return new Promise((resolve) => this.startWaiters.push(resolve));
+  }
+
+  /** The reply has sounded (or was stopped): started() promises resolve. */
+  sounded(ok = true) {
+    if (ok && this.reply) this.reply.sounded = true;
+    const list = this.startWaiters; this.startWaiters = [];
+    for (const r of list) r(ok);
+  }
+
   fetch(item) {
     const turn = this.reply?.id;
     // 3.19: the feeling on his face when the piece is asked for colours its voice (core/prosody.js)
     const feeling = typeof this.feelingNow === 'function' ? String(this.feelingNow() || '') : '';
+    let early = null;
+    if (!item.audio && !item.retried && this.ahead.has(item.text)) {
+      early = this.ahead.get(item.text);
+      this.ahead.delete(item.text);
+    }
     if (!item.audio) {
-      const asked = Promise.resolve().then(() => this.remote(item.text, turn, { feeling }));
+      // 3.23: a piece fetched ahead keeps the same time limit (a stuck fetch is asked for again)
+      const asked = early || Promise.resolve().then(() => this.remote(item.text, turn, { feeling }));
       // 3.22: a piece that never comes must not keep him silent for the rest of the reply
       let timer = null;
       const limit = new Promise((resolve) => {
@@ -297,7 +350,9 @@ export class VoiceOut {
     const at = Math.max(ctx.currentTime + 0.02, this.nextTime);
     this.nextTime = at + buffer.duration + (joined && !item.filler ? gapAfter(item.text) : 0);
     if (item.text) this.visemes.add(item.text, at, buffer.duration);
-    this.pieceStarts(item, Math.max(0, at - ctx.currentTime));
+    const inSec = Math.max(0, at - ctx.currentTime);
+    if (item.text && !item.filler) this.onWindow?.({ text: item.text, inMs: inSec * 1000, dur: buffer.duration * 1000 });
+    this.pieceStarts(item, inSec);
     this.sources.add(src);
     src.onended = () => { this.sources.delete(src); if (token === this.seq) this.maybeFinish(); };
     src.start(at);
@@ -325,10 +380,14 @@ export class VoiceOut {
 
   /** Tells when a piece starts to sound (waiting phrase or reply). */
   pieceStarts(item, inSec) {
-    if (!this.onPieceStart) return;
     const info = { filler: Boolean(item?.filler) };
-    if (inSec > 0.005 && typeof setTimeout !== 'undefined') setTimeout(() => this.onPieceStart?.(info), inSec * 1000);
-    else this.onPieceStart(info);
+    const token = this.seq;
+    const sound = () => {
+      if (!info.filler && token === this.seq) this.sounded(true);
+      this.onPieceStart?.(info);
+    };
+    if (inSec > 0.005 && typeof setTimeout !== 'undefined') setTimeout(sound, inSec * 1000);
+    else sound();
   }
 
   /**
@@ -429,7 +488,11 @@ export class VoiceOut {
     u.rate = 1.02;
     u.pitch = 1.3; // a little higher: a cartoon voice
     const filler = this.fillerLines.delete(line);
-    u.onstart = () => { if (!this.speaking) { this.speaking = true; this.onStart?.(); } this.pieceStarts({ filler }, 0); };
+    u.onstart = () => {
+      if (!this.speaking) { this.speaking = true; this.onStart?.(); }
+      if (!filler) this.onWindow?.({ text: line, inMs: 0, dur: estimateSeconds(line) * 1000 });
+      this.pieceStarts({ filler }, 0);
+    };
     // the PC's own voice gives no sound to measure: the mouth moves with each word instead
     // (3.13: the shapes of that word's letters, for about as long as it takes to say it)
     u.onboundary = (e) => {
@@ -475,6 +538,7 @@ export class VoiceOut {
   /** Silence now. A new reply keeps the polite lines waiting; anything else drops them too. */
   stop({ keepLater = false } = {}) {
     if (!keepLater) this.later = [];
+    this.sounded(false);
     this.seq += 1;
     this.visemes.clear();
     this.wordVisemes.clear();
