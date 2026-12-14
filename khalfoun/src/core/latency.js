@@ -29,6 +29,47 @@ export class FirstAudio {
   }
 }
 
+/**
+ * 3.31: when the teacher really stopped talking. The sentence is only cut after some silence
+ * (about 450 ms, more after a hanging word), so «now» is late by that silence: counting from it
+ * made the first-sound numbers look better than they were.
+ * @param {number} now when the sentence was cut (Date.now())
+ * @param {{silenceMs?: number}} [info] from the voice detector
+ */
+export function speechEndedAt(now, info = {}) {
+  const s = Number(info?.silenceMs);
+  return Number.isFinite(s) && s > 0 && s < 10000 ? now - s : now;
+}
+
+/** The ten moments of one sentence, in order (3.31): each is noted once, the first time. */
+export const MOMENTS = Object.freeze([
+  ['spoke_end', 'خلص كلامه'],
+  ['cut', 'قرار نهاية الجملة'],
+  ['text', 'النص جاهز'],
+  ['route', 'قرار: محلي أو Claude'],
+  ['claude_word', 'أول كلمة من Claude'],
+  ['first_sentence', 'أول جملة جاهزة للصوت'],
+  ['voice_ask', 'طلب الصوت'],
+  ['voice_byte', 'أول صوت وصل'],
+  ['play', 'بدأ يتكلم'],
+  ['done', 'خلص الرد'],
+]);
+
+/** One sentence's timeline: «spoke_end +0 · cut +452 · text +1210 · …» for the log. */
+export class SentenceTimes {
+  constructor(spokeEnd) { this.t = {}; if (Number.isFinite(spokeEnd)) this.t.spoke_end = spokeEnd; }
+  mark(name, at = Date.now()) {
+    if (!MOMENTS.some(([k]) => k === name) || !Number.isFinite(at) || name in this.t) return false;
+    this.t[name] = at;
+    return true;
+  }
+  /** ms since the teacher stopped, or null */
+  since(name) { const a = this.t.spoke_end; const b = this.t[name]; return Number.isFinite(a) && Number.isFinite(b) ? b - a : null; }
+  line() {
+    return MOMENTS.filter(([k]) => k in this.t).map(([k]) => `${k} +${this.since(k) ?? '?'}`).join(' · ');
+  }
+}
+
 export class LatencyMeter {
   constructor(data = {}) {
     this.data = {};

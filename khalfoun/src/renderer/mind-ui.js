@@ -3,6 +3,8 @@
 // where Claude decided, asks the teacher yes/no questions, runs the ready classroom features
 // and keeps what Claude chose to remember.
 
+import { calmFeeling, calmText, allowEffect } from '../core/serious-guard.js';
+import { restoreNames } from '../core/screen-state.js';
 import { normalize } from '../core/arabic.js';
 import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
@@ -90,7 +92,7 @@ export class MindClient {
    * words already shown stay, the new ones type on).
    */
   sayStreamed(piece) {
-    const { feeling, text: words } = splitFeeling(piece);
+    const { feeling, text: words } = splitFeeling(this.local(piece));
     if (feeling) this.feel(feeling);
     const t = this.bodyCue(words);
     if (!t) return;
@@ -115,8 +117,17 @@ export class MindClient {
     return extractBodyTags(String(text || '').replace(/\[[a-z]+\]\s*/gi, '')).text.trim();
   }
 
+  /** 3.31: Claude knows the students as «طالب N»; he says and shows their real names. */
+  local(text) {
+    const list = this.d.brain?.memory?.data?.classroom?.students || [];
+    return restoreNames(calmText(text, Boolean(this.serious())), list);
+  }
+
+  /** 3.31 «حارس الجد»: why the moment is serious ('' when it is not), from the page. */
+  serious() { try { return this.d.serious?.() || ''; } catch { return ''; } }
+
   feel(feeling) {
-    const look = FEELING_LOOK[feeling];
+    const look = FEELING_LOOK[calmFeeling(feeling, Boolean(this.serious()))];
     if (!look) return;
     this.mood = look[0];
     this.d.character.setEmotion({ emotion: look[0], intensity: 2 });
@@ -223,7 +234,7 @@ export class MindClient {
       this.blockShown = '';
     } else if (e.type === 'text') {
       // «[happy] هلا والله»: the feeling plays on his face, the words are said.
-      const { feeling, text: words } = splitFeeling(e.text);
+      const { feeling, text: words } = splitFeeling(this.local(e.text));
       if (feeling) this.feel(feeling);
       const t = this.bodyCue(words);
       if (!t) return;
@@ -331,6 +342,8 @@ export class MindClient {
   }
 
   fx(p) {
+    const why = this.serious();
+    if (!allowEffect(p, Boolean(why))) return { ok: false, error: `ما سويته: الحين وقت جد (${why}).` };
     if (p.op === 'celebrate') { this.d.effects?.play(p.name); this.d.animator.play('celebrate'); return { ok: true }; }
     if (this.d.brain.memory.data.fxEnabled === false && p.op === 'region') return { ok: false, error: 'المؤثرات موقوفة الحين (المعلم وقّفها أثناء الشرح).' };
     if (p.op === 'region' && this.d.screenFx) {

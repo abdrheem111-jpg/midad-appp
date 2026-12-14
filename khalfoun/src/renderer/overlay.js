@@ -72,7 +72,10 @@ import { LessonMemory, asksWhereWeStopped } from '../core/lesson-memory.js';
 import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
-import { FirstAudio } from '../core/latency.js';
+import { FirstAudio, speechEndedAt, SentenceTimes } from '../core/latency.js';
+import { seriousReason, seriousCommand } from '../core/serious-guard.js';
+import { colorsCommand } from '../core/safe-colors.js';
+import { useSafeColors } from './maths-painters.js';
 import { mathCommand } from '../core/spoken-math.js';
 import { presentCommand } from '../core/present.js';
 import { mathDeck } from '../core/math-deck.js';
@@ -422,8 +425,11 @@ voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the 
 voiceOut.onViseme = (w) => character.setViseme?.(w, 0.2);
 // 3.13: the time from the end of the teacher's sentence to his first sound, in the latency log
 const firstAudio = new FirstAudio();
+// 3.31: the ten moments of the sentence being answered, one log line when his voice starts
+let times = null;
 voiceOut.onPieceStart = (info) => {
   const ms = firstAudio.sound(Date.now());
+  if (times && times.mark('play')) { bridge.note?.(`times: ${times.line()}`); times = null; }
   if (ms === null) return;
   noteMetric('first_audio', ms);
   bridge.note?.(`voice: first sound ${ms} ms after the teacher stopped (${info?.filler ? 'waiting phrase' : 'reply'})`);
@@ -542,6 +548,7 @@ const gameShow = new GameShowBoard(document.body, {
   celebrate: () => effects.play('confetti'),
   react: (r) => { const look = FEELING_LOOK[r.emotion]; if (look) character.setEmotion({ emotion: look[0], intensity: 2 }); if (r.gesture) character.gesture?.(r.gesture); },
   explain: (x) => {
+    quizWrongAt = Date.now();
     gameShow.close();
     if (!mind?.on) { showBubble(`الجواب الصح «${x.right}»${x.wrong ? `، مو «${x.wrong}»` : ''}. خلونا نراجعها مع المعلم 💡`, 'calm', true); return; }
     mind.ask(`[مسابقة: أكثر الصف اختار جواب غلط] اشرح للصف بالمسرح (stage، خطوات قصيرة، وحركات إذا تفيد) ليش الجواب الصح «${x.right}» في السؤال «${x.q}»${x.wrong ? `، وليش «${x.wrong}» غلط${x.why ? ` (${x.why})` : ''}` : ''}.`, { via: 'typed' });
@@ -780,6 +787,10 @@ const persona = new PersonaState();
 // ----- Khalfoun 3.1: he remembers the lessons (what was taught, who took part, where we stopped)
 let lessons = null;
 const periodNow = () => { try { return currentClass(brain.memory.data.schedule || [], Date.now()); } catch { return ''; } };
+// 3.31 «حارس الجد»: «وضع جاد» from the teacher, a running quiz, a religion lesson, a student's mistake just now
+let seriousManual = false;
+let quizWrongAt = 0;
+const seriousNow = () => seriousReason({ manual: seriousManual, subject: periodNow(), quizOn: Boolean(gameShow?.open), wrongAt: quizWrongAt });
 function lessonMem() { lessons ??= new LessonMemory(brain.memory.data.lessons || {}); return lessons; }
 function remember(kind, text) {
   const lm = lessonMem();
@@ -1371,6 +1382,11 @@ function hear(text, opts = {}) {
   if (!t) return;
   if (haltedUi && !opts.typed) return; // the emergency stop: he hears nothing until it is let go
   if (opts.t0 && !opts.local) firstAudio.heard(opts.t0);
+  if (opts.t0) times?.mark('text');
+  const cc = colorsCommand(t);
+  if (cc !== null) { brain.memory.set({ safeColors: cc }); useSafeColors(cc); if ($('k3-safecolors')) $('k3-safecolors').checked = cc; showBubble(cc ? 'تمام: ألوان تنفع لعمى الألوان، ومع كل لون رقم 👍' : 'رجعت الألوان العادية.', 'calm'); return; }
+  const sc = seriousCommand(t);
+  if (sc !== null) { seriousManual = sc; showBubble(sc ? 'تمام، جد الحين. بدون مزح 👍' : 'رجعنا عادي 🙂', 'calm'); return; }
   if (statusNow === 'sleeping') setStatus('idle');
   const nt = normalize(t);
   // the yellow countdown: «لا / الغ / وقف / لا تسوي» cancels it
@@ -1616,6 +1632,7 @@ function hear(text, opts = {}) {
       if (!els.command.hidden) closeCommand({ forceGiveBack: true });
       if (!ink.pen && !panelsOpen()) setInteractive(false);
       // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
+      times?.mark('route');
       screenUi.withDeixis(t, (deixis) => mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, deixis }).then((took) => { if (!took) hear(t, { ...opts, local: true }); }));
       return;
     }
@@ -1920,6 +1937,7 @@ function renderK3() {
   $('k3-ask').checked = d.askFirst === true;
   $('k3-barge').checked = d.bargeIn !== false;
   $('k3-fx').checked = d.fxEnabled !== false;
+  if ($('k3-safecolors')) $('k3-safecolors').checked = d.safeColors !== false;
   if ($('k3-avatar')) $('k3-avatar').value = avatarWanted(d);
   $('k3-suggest').checked = d.suggestions !== false;
   $('k3-every').value = String(d.suggestEvery || 10);
@@ -1939,6 +1957,8 @@ async function setK3(patch) {
 for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
+// 3.31 colours a colour-blind student can tell apart (on unless he turns it off)
+$('k3-safecolors')?.addEventListener('change', () => { const on = $('k3-safecolors').checked; brain.memory.set({ safeColors: on }); useSafeColors(on); });
 // 3.20 the proactivity dial: ساكت / يقترح / ينفذ
 $('k3-proactive')?.addEventListener('change', () => { setK3({ proactivity: $('k3-proactive').value }); if ($('k3-proactive').value === 'silent') screenUi.chip.close(); });
 // ----- his body: 3D (built-in), 3D from the teacher's VRM file, or the classic 2D drawing
@@ -2065,7 +2085,7 @@ let streaming = null;
 const wake = new WakeListener({
   onSentence: (wav, ms, head, info) => {
     if (info?.neural) bridge.note?.(`vad: sentence ${ms} ms (voice ${info.voicedMs} ms), ended ${info.silenceMs} ms after silence${info.cut ? ' (cut at the limit)' : ''}`);
-    onWakeSentence(wav, head, ms);
+    onWakeSentence(wav, head, ms, info);
   },
   onFrame: (prob, level, floor) => { turn?.onFrame(prob, level, floor); listenerBody(prob); },
   onSpeechStart: (pre) => {
@@ -2232,7 +2252,7 @@ setInterval(() => { if (sessionUntil && !inSession()) endSession('timeout'); }, 
 
 // Sentences heard while the previous one is still being read wait their turn (two at most).
 const wakeQueue = [];
-async function onWakeSentence(wav, head = wav, ms = 0) {
+async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
   // He pressed the mic button or the remote while the phone is the microphone: this is it.
   if (phoneCommandUntil && Date.now() < phoneCommandUntil) {
     phoneCommandUntil = 0;
@@ -2246,7 +2266,11 @@ async function onWakeSentence(wav, head = wav, ms = 0) {
   // the teacher explaining to the class (not to Khalfoun): after a long stretch, a quiet idea
   if (!inSession() && !voiceOut.speaking) { const lt = lessonWatch.talk(ms || 0); if (lt) offerSuggestion(lt); }
   // Did the ear hear his name during this sentence (or just before it)?
-  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= Date.now() - (ms || 3000) - 1500), t0: Date.now() };
+  // 3.31: the clock starts when he stopped talking, not when the silence after it was long enough
+  const cutAt = Date.now();
+  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info) };
+  times = new SentenceTimes(meta.t0);
+  times.mark('cut', cutAt);
   if (voiceOut.speaking) {
     // His own voice coming back through the speakers is not a command — but the teacher
     // interrupting him is: his name heard by the ear, or any sentence from the phone's microphone
@@ -3254,6 +3278,7 @@ async function start() {
   voiceOut.setEnabled(!!brain.memory.data.speak);
   character.use(avatarWanted(brain.memory.data));
   applyMotionLevel(brain.memory.data.motion);
+  useSafeColors(brain.memory.data.safeColors !== false);
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
@@ -3277,6 +3302,7 @@ async function start() {
     showChoices, hideChoices,
     onSetup: (e) => renderMind(e),
     periodNow,
+    serious: seriousNow,
     lessonText: () => [lessonMem().forClaude(periodNow()), lessonBoard?.results.forClaude()].filter(Boolean).join(' | '),
     onTool: (name, input) => {
       mind.lastAct = Date.now();

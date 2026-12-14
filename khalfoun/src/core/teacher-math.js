@@ -1,0 +1,92 @@
+// 3.31: maths read aloud the way a teacher says it, before the general voice text
+// (core/voice-text.js) turns the rest into words:
+//   • a bracket around a sum is said («(٢ + ٣) × ٤» is ٢٠, not ٢ + ١٢),
+//   • small proper fractions have their own names: ٣/٤ «ثلاثة أرباع», ١/٥ «خمس»,
+//   • the counted unit agrees with its number: ٥ م³ «خمسة أمتار مكعبة», ٢ سم «سنتيمترين»,
+//   • a Latin x / y in an equation is said in Arabic («إكس»), not by an English voice.
+// Only the voice uses this: the bubble and the board show what was written.
+
+const D = '[\\d٠-٩]';
+const western = (s) => String(s).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+
+const FRACTION_NAMES = {
+  2: ['نص', 'نصين', ''], 3: ['ثلث', 'ثلثين', 'أثلاث'], 4: ['ربع', 'ربعين', 'أرباع'], 5: ['خُمس', '', 'أخماس'],
+  6: ['سُدس', '', 'أسداس'], 7: ['سُبع', '', 'أسباع'], 8: ['ثُمن', '', 'أثمان'], 9: ['تُسع', '', 'أتساع'], 10: ['عُشر', '', 'أعشار'],
+};
+const UNITS_AR = ['', 'واحد', 'اثنين', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة'];
+
+/** «3/4» → «ثلاثة أرباع»; null when it is not a small proper fraction (the voice then says «على»). */
+export function fractionWords(num, den) {
+  const n = Number(western(num)); const d = Number(western(den));
+  if (!Number.isInteger(n) || !Number.isInteger(d) || n < 1 || n >= d || d > 10) return null;
+  const f = FRACTION_NAMES[d];
+  if (n === 1) return f[0];
+  // «خمسين / سبعين / تسعين / عشرين» would be heard as 50 / 70 / 90 / 20
+  if (n === 2) return f[1] || `اثنين ${f[2]}`;
+  return f[2] ? `${UNITS_AR[n]} ${f[2]}` : null;
+}
+
+// a group with an operation inside: «(س + ١)», «(٢ − ٣×س)»; not «(٣، ٤)», «(-٣)» or «f(x)»
+const GROUP = /\(([^()]*[\d٠-٩\p{L}²³)]\s*[+−\-×÷*]\s*[\d٠-٩\p{L}(√−-][^()]*)\)/u;
+/** «(٢ + ٣) × ٤» → «قوس ٢ + ٣ سكّر القوس × ٤»; «٢(س + ١)» → «٢ في قوس س + ١ سكّر القوس». */
+export function sayBrackets(text) {
+  let t = String(text ?? '');
+  for (let i = 0; i < 6 && GROUP.test(t); i += 1) {
+    t = t.replace(GROUP, (m, inner, at, all) => {
+      const before = all.slice(0, at);
+      const open = /(?:قوس|القوس)\s*$/.test(before) ? '' : /√\s*$/.test(before) ? ' القوس' : /[\d٠-٩)²³]\s*$/.test(before) ? ' في قوس' : ' قوس';
+      return `${open} ${inner} سكّر القوس `;
+    });
+  }
+  return t;
+}
+
+/** «٣/٤» → «ثلاثة أرباع»; dates (١٥/٣/٢٠٢٦), mixed numbers (٣ ١/٢) and big ones are left alone. */
+export function sayFractions(text) {
+  return String(text ?? '').replace(new RegExp(`(?<![\\d٠-٩.,٫/]\\s*)(${D}{1,2})\\s*/\\s*(${D}{1,2})(?![\\d٠-٩.,٫/])`, 'gu'), (m, a, b) => {
+    const w = fractionWords(a, b);
+    return w ? ` ${w} ` : m;
+  });
+}
+
+const UNITS = [
+  // [written, singular, dual, plural] — longer first, so «سم» is not read as «م»
+  ['كجم', 'كِيلُوجِرَام', 'كِيلُوجِرَامَيْن', 'كِيلُوجِرَامَات'],
+  ['ملم', 'مِلِّيمِتْر', 'مِلِّيمِتْرَيْن', 'مِلِّيمِتْرَات'],
+  ['سم', 'سَنْتِيمِتْر', 'سَنْتِيمِتْرَيْن', 'سَنْتِيمِتْرَات'],
+  ['كم', 'كِيلُومِتْر', 'كِيلُومِتْرَيْن', 'كِيلُومِتْرَات'],
+  ['جم', 'جِرَام', 'جِرَامَيْن', 'جِرَامَات'],
+  ['م', 'مِتْر', 'مِتْرَيْن', 'أَمْتَار'],
+];
+const POWER = { '²': 0, 2: 0, تربيع: 0, '³': 1, 3: 1, تكعيب: 1 };
+const ADJ = [['مُرَبَّعَيْن', 'مُرَبَّعَة'], ['مُكَعَّبَيْن', 'مُكَعَّبَة']];
+const UNIT_RE = new RegExp(`(^|[^\\d٠-٩.,٫:\\p{L}])(${D}{1,3})\\s*(${UNITS.map((u) => u[0]).join('|')})(?:\\s*(²|³|تربيع|تكعيب|2|3)(?![\\d٠-٩]))?(?![\\p{L}\\p{M}\\d٠-٩:])`, 'gu');
+const CLOCK = /(?:الساعة|الساعه|ساعة|ساعه)\s*$/;
+
+/**
+ * The counted unit agrees with its number: ٢ → the dual (it says the two itself), 3–10 (and
+ * 103–110…) → the plural; every other number keeps the singular, as the voice already says it.
+ */
+export function unitAgreement(text) {
+  return String(text ?? '').replace(UNIT_RE, (m, pre, num, unit, pow, at, all) => {
+    if (CLOCK.test(all.slice(0, at + pre.length))) return m; // «الساعة ١٠ م» is the evening
+    const n = Number(western(num));
+    const k = n === 2 ? 2 : n >= 3 && n % 100 >= 3 && n % 100 <= 10 ? 3 : 0;
+    if (!k) return m;
+    const u = UNITS.find((x) => x[0] === unit);
+    const adj = pow === undefined ? '' : ` ${ADJ[POWER[pow]][k === 2 ? 0 : 1]}`;
+    return `${pre}${k === 2 ? '' : `${num} `}${u[k]}${adj}`;
+  });
+}
+
+/** In a line with an equation, a lone Latin x / y / z is said as an Arabic letter name. */
+export function sayLatinLetters(text) {
+  const t = String(text ?? '');
+  if (!/[=<>≤≥≠+×÷^²³]|[\d٠-٩]\s*[xyz](?![A-Za-z])/.test(t)) return t;
+  return t.replace(/(?<![A-Za-z])([xyz])(?![A-Za-z])/g, (m, l) => ` ${{ x: 'إكس', y: 'واي', z: 'زِد' }[l]} `).replace(/ {2,}/g, ' ');
+}
+
+/** Everything above, in order (fractions before units: «٣/٤ م» is three quarters of a metre). */
+export function teacherMath(text) {
+  return sayLatinLetters(unitAgreement(sayFractions(sayBrackets(text))));
+}

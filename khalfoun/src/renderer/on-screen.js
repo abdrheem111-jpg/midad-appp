@@ -32,7 +32,7 @@ export class OnScreen {
   show({ steps, state, keep = 90, quiet = false } = {}) {
     const view = { w: window.innerWidth, h: window.innerHeight };
     const keepClear = (this.d.keepClear?.() || []).filter(Boolean).map((r) => ({ x: r.left ?? r.x, y: r.top ?? r.y, w: r.width ?? r.w, h: r.height ?? r.h }));
-    const plan = planOnScreen(steps, state, { field: 'ob', view, keepClear, rewrite: this.d.rewrite });
+    const plan = planOnScreen(steps, state, { field: 'ob', view, keepClear, rewrite: this.d.rewrite, safe: this.d.safeColors?.() !== false });
     if (!plan.ops.length) return { ok: false, error: 'ما لقيت العناصر في الشاشة', missing: plan.missing };
     this.clear();
     const root = el('div', `onscreen-layer${this.d.calm?.() ? ' calm' : ''}`);

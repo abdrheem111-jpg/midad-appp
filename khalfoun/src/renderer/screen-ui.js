@@ -56,6 +56,7 @@ export function createScreenUi(d) {
     keepClear: () => [d.stage(), d.bubble(), chip.root?.getBoundingClientRect()],
     calm: () => d.brain?.memory?.data?.fxEnabled === false,
     rewrite: (t) => restoreNames(t, students()),
+    safeColors: () => d.brain?.memory?.data?.safeColors !== false, // 3.31: on unless he chose the old colours
     onDrawn: (r) => intent.drew(r),
   });
 
