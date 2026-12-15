@@ -24,6 +24,7 @@ import { likelyMistakes } from '../../core/misconceptions.js';
 import { plantedError, ERROR_KINDS, seeded } from '../../core/find-the-error.js';
 import { threeLevels, LEVEL_KINDS } from '../../core/three-levels.js';
 import { ANALOGIES, makeAnalogy, guardAnalogy } from '../../core/omani-analogies.js';
+import { newEscape, tryLock } from '../../core/escape-room.js';
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -119,6 +120,7 @@ export function khalfounTools(ctx) {
   // 3.35 «يشرح بعشر طرق»: which ways were tried for each idea, and how far each stuck question climbed the hint ladder
   const ways = ctx.ways || new WaysTracker();
   const hints = ctx.hints || new HintLadder();
+  let escape = null; // 3.36 the Nizwa Fort escape room in play
   const act = async (action, okText) => {
     const res = await ctx.run(action);
     did(action.type, okText || action.type, res.ok, UNDO[action.type] || null);
@@ -573,7 +575,7 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
     },
     {
       name: 'live_explain',
-      description: `A live, playful explanation on a card beside the lesson: little Khalfoun helpers (dishdasha and kumma) act the idea out beat by beat while Khalfoun points and talks, with small surprises (a slip, a crumb, a hop). Use it when the teacher asks to EXPLAIN an idea so the class sees it («اشرح لي حل ٢س + ٣ = ١١ بالميزان», «اشرح الكسور بالخبز», «وريهم ٣ × ٤ بالتمر»). kind: ${SCENE_KINDS.map((k) => `${k} (${SCENE_NAMES[k]})`).join(', ')}. balance: equation (linear, «=»), solved by the maths engine, each step a move on the scale (a term carried across «=» flips its sign mid-air, dividing = equal groups). data for the others: fraction {n, d, add?:{n,d}} | array {rows, cols} | numberline {start, steps:[+3, -5…]} | place {n} (up to 999) | percent {p, of?} | area {shape: rect|parallelogram|triangle, b, h} | story {actors:[names], item («تمرات»), start, events:[{op: give|eat|buy, n, to?}]} | angle {deg, mode: measure|line|point|vertical} | triangle {mode: pyth {a, b} | leg {a, c} | sum {A, B} | trig {a, b, fn: sin|cos|tan}} | circle {r, mode: circumference|area|arc, deg?} | graph {mode: line {m, c} | quad {a, b, c} | two {m, c, m2, c2} | tangent {a, b, c, x0} | area {a, b, c, from, to} | ray {at, op: < > <= >=} | exp {base, k}} | chance {mode: spinner {parts:[n…], target} | dice {faces:[…], label} | two-dice {sum} | coins {n, heads}} | chart {mode: bar|pie|mean, values, labels?, topic?} | pattern {mode: arith {a, d} | geo {a, r} | square {c}, n} | transform {points:[[x,y]…], t: {kind: translate {dx, dy} | reflect {line: x|y|y=x|origin} | rotate {angle} | dilate {k}}} | volume {l, w, h} | ratio {a, b, k} | tiles {mode: collect {xs, ns} | expand {a, p} | factor {p, q}} | venn {a, b, both, A, B} | matrix {A:[[..],[..]], B, op: add|sub|mul} | factors {n} (4 to 500: the factor tree) | rounding {value, to: 1000|100|10|1|0.1|0.01} (the rounding lift). For a whole ready lesson (scene + worked example + check question) use maths_lesson instead. lines: optional sentences to say instead of the built ones (one per beat, in order). ask: false skips the «وين يروح؟» pauses. op: show (default) | next | back | replay | restart | faster | slower | pause | close for the card already open. The teacher drives it by voice too («كمل»، «رجع»، «عيد»، «أسرع»، «وقف»). After showing it, say one short sentence; do not draw the same thing with screen_draw.`,
+      description: `A live, playful explanation on a card beside the lesson: little Khalfoun helpers (dishdasha and kumma) act the idea out beat by beat while Khalfoun points and talks, with small surprises (a slip, a crumb, a hop). Use it when the teacher asks to EXPLAIN an idea so the class sees it («اشرح لي حل ٢س + ٣ = ١١ بالميزان», «اشرح الكسور بالخبز», «وريهم ٣ × ٤ بالتمر»). kind: ${SCENE_KINDS.map((k) => `${k} (${SCENE_NAMES[k]})`).join(', ')}. balance: equation (linear, «=»), solved by the maths engine, each step a move on the scale (a term carried across «=» flips its sign mid-air, dividing = equal groups). data for the others: fraction {n, d, add?:{n,d}} | array {rows, cols} | numberline {start, steps:[+3, -5…]} | place {n} (up to 999) | percent {p, of?} | area {shape: rect|parallelogram|triangle, b, h} | story {actors:[names], item («تمرات»), start, events:[{op: give|eat|buy, n, to?}]} | angle {deg, mode: measure|line|point|vertical} | triangle {mode: pyth {a, b} | leg {a, c} | sum {A, B} | trig {a, b, fn: sin|cos|tan}} | circle {r, mode: circumference|area|arc, deg?} | graph {mode: line {m, c} | quad {a, b, c} | two {m, c, m2, c2} | tangent {a, b, c, x0} | area {a, b, c, from, to} | ray {at, op: < > <= >=} | exp {base, k}} | chance {mode: spinner {parts:[n…], target} | dice {faces:[…], label} | two-dice {sum} | coins {n, heads}} | chart {mode: bar|pie|mean, values, labels?, topic?} | pattern {mode: arith {a, d} | geo {a, r} | square {c}, n} | transform {points:[[x,y]…], t: {kind: translate {dx, dy} | reflect {line: x|y|y=x|origin} | rotate {angle} | dilate {k}}} | volume {l, w, h} | ratio {a, b, k} | tiles {mode: collect {xs, ns} | expand {a, p} | factor {p, q}} | venn {a, b, both, A, B} | matrix {A:[[..],[..]], B, op: add|sub|mul} | factors {n} (4 to 500: the factor tree) | rounding {value, to: 1000|100|10|1|0.1|0.01} (the rounding lift) | galton {rows 3-10, balls 10-200, seed?} (balls fall into a bell) | meanbeam {values:[…]} (the mean is where the ruler balances) | falaj {capacity, rate, start?} (a tank filling: a linear equation). For a whole ready lesson (scene + worked example + check question) use maths_lesson instead. lines: optional sentences to say instead of the built ones (one per beat, in order). ask: false skips the «وين يروح؟» pauses. op: show (default) | next | back | replay | restart | faster | slower | pause | close for the card already open. The teacher drives it by voice too («كمل»، «رجع»، «عيد»، «أسرع»، «وقف»). After showing it, say one short sentence; do not draw the same thing with screen_draw.`,
       schema: {
         op: z.enum(['show', 'next', 'back', 'replay', 'restart', 'faster', 'slower', 'pause', 'close']).optional(),
         kind: z.enum(SCENE_KINDS).optional(),
@@ -804,6 +806,19 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
       handler: async ({ id, values, text: own, numbers }) => {
         const r = own ? { ...guardAnalogy(own, numbers || []), text: own } : makeAnalogy(id, values || {});
         return r.ok ? text(`سليم، قوله: ${r.text}`) : fail(`لا تقوله: ${r.problems.join('؛ ')}`);
+      },
+    },
+    {
+      name: 'escape_room',
+      description: '«غرفة هروب قلعة نزوى»: a class game of four locked doors (an equation, a volume, prime factors, a percent), each opened by a whole-number answer worked out here. op start begins (say the first lock aloud, show it on the board); op answer with the class\'s answer tries the current door (after two wrong tries the hint comes); op status says where they are. Never say an answer before the class tries.',
+      schema: { op: z.enum(['start', 'answer', 'status']), answer: z.string().max(20).optional(), seed: z.number().int().optional() },
+      handler: async ({ op, answer, seed }) => {
+        if (op === 'start') { escape = newEscape(seed); const l = escape.locks[0]; return text(`بدأت اللعبة: ٤ أبواب. ${l.room}: ${l.q}`); }
+        if (!escape) return fail('ما فيه لعبة شغالة: op start.');
+        if (op === 'status') return text(escape.done ? 'طلعوا من القلعة.' : `الباب ${escape.at + 1} من ٤ (${escape.locks[escape.at].room}): ${escape.locks[escape.at].q}`);
+        if (!answer) return fail('وش جواب الصف؟');
+        const r = tryLock(escape, answer);
+        return r.ok ? text(r.say) : text(r.say);
       },
     },
     {

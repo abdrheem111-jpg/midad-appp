@@ -5,8 +5,8 @@
 
 import { numWord } from './maths-scenes.js';
 
-export const TEACH_KINDS = ['factors', 'rounding'];
-export const TEACH_NAMES = { factors: 'شجرة العوامل', rounding: 'مصعد التقريب' };
+export const TEACH_KINDS = ['factors', 'rounding', 'galton', 'meanbeam', 'falaj'];
+export const TEACH_NAMES = { factors: 'شجرة العوامل', rounding: 'مصعد التقريب', galton: 'لوح جالتون', meanbeam: 'الوسط ميزان', falaj: 'خزان الفلج' };
 
 const fail = (error) => ({ ok: false, error });
 function beatsFrom(base) {
@@ -84,8 +84,80 @@ function roundingScene(data, o) {
   return { ok: true, kind: 'rounding', title: `${TEACH_NAMES.rounding}: ${N(value)} ${TO_AR[to]}`, beats };
 }
 
+// ------------------------------------------------------------------ 3.36 «مختبرات تنلمس»
+
+/** A small seeded random, so «عيدها» shows the same balls falling. */
+function seededRand(seed) {
+  let s = (Math.abs(Math.floor(seed)) % 2147483646) + 1;
+  return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+}
+/** n choose k. */
+export function choose(n, k) { let r = 1; for (let i = 1; i <= k; i += 1) r = (r * (n - k + i)) / i; return Math.round(r); }
+
+/** The balls of a Galton board: each ball's path (0 = left, 1 = right at each row) and the bin counts. */
+export function galtonDrop(rows, balls, seed = 1) {
+  const rand = seededRand(seed);
+  const paths = []; const bins = Array(rows + 1).fill(0);
+  for (let b = 0; b < balls; b += 1) { const p = Array.from({ length: rows }, () => (rand() < 0.5 ? 0 : 1)); paths.push(p); bins[p.reduce((a, c) => a + c, 0)] += 1; }
+  return { paths, bins };
+}
+
+function galtonScene(data, o) {
+  const rows = Number(data.rows ?? 6); const balls = Number(data.balls ?? 60);
+  if (!Number.isInteger(rows) || rows < 3 || rows > 10) return fail('لوح جالتون: من ٣ إلى ١٠ صفوف.');
+  if (!Number.isInteger(balls) || balls < 10 || balls > 200) return fail('الكرات: من ١٠ إلى ٢٠٠.');
+  const { paths, bins } = galtonDrop(rows, balls, Number(data.seed ?? 7));
+  const N = (v) => numWord(v, o);
+  const mid = Math.floor(rows / 2);
+  const most = bins.indexOf(Math.max(...bins));
+  const { beats, push } = beatsFrom({ rows, balls, paths, bins, dropped: 0, curve: 0 });
+  push({ op: 'show', ms: 2000, anim: 'present', say: `لوح فيه ${N(rows)} صفوف مسامير: كل كرة عند كل مسمار تروح يمين أو يسار، نص ونص 🎯` });
+  push({ op: 'drop', ms: 3200, anim: 'point_down', ask: 'وين بتتجمع أكثر الكرات؟ 🤔', say: 'نرمي أول عشر كرات…' }, { dropped: 10 });
+  push({ op: 'drop', ms: 5200, anim: 'amazed', ...surprise(o, 'bounce', { at: 0.8, anim: 'amazed' }), say: `ونكمل لين ${N(balls)} كرة` }, { dropped: balls });
+  push({ op: 'curve', ms: 3200, anim: 'explain_hands', say: `أكثر الكرات تجمعت ${Math.abs(most - rows / 2) <= 1 ? 'قرب النص' : 'هالمرة بعيد شوي عن النص'} (الخانة ${N(most + 1)}): طرق الوصول للنص أكثر، ${N(choose(rows, mid))} طريق مقابل طريق واحد للطرف` }, { curve: 1 });
+  push({ op: 'done', ms: 2200, anim: 'celebrate', emotion: 'happy', say: 'هذا شكل الجرس: الصدفة لها نظام ✔️' });
+  return { ok: true, kind: 'galton', title: `${TEACH_NAMES.galton}: ${N(rows)} صفوف، ${N(balls)} كرة`, beats };
+}
+
+function meanbeamScene(data, o) {
+  const values = (data.values || []).map(Number);
+  if (values.length < 2 || values.length > 8 || !values.every((v) => Number.isFinite(v) && v >= 0 && v <= 100)) return fail('الوسط ميزان: من ٢ إلى ٨ قيم بين ٠ و١٠٠.');
+  const sum = values.reduce((a, c) => a + c, 0); const mean = Math.round((sum / values.length) * 100) / 100;
+  const lo = Math.min(...values); const hi = Math.max(...values);
+  if (hi === lo) return fail('كل القيم نفس الشي: الوسط هو نفسه.');
+  const N = (v) => numWord(v, o);
+  const { beats, push } = beatsFrom({ values, mean, lo, hi, pivot: (lo + hi) / 2, shown: 0, dist: 0 });
+  push({ op: 'show', ms: 2000, anim: 'present', say: `كل قيمة ثقل على مسطرة: ${values.map(N).join('، ')}` }, { shown: values.length });
+  const middle = (lo + hi) / 2;
+  push({ op: 'tilt', ms: 2600, anim: 'balance', ask: 'وين نحط الركيزة عشان تتوازن؟ 🤔', ...surprise(o, 'wobble', { at: 0.5, anim: 'shiver' }), say: Math.abs(middle - mean) < 1e-9 ? `في نص المسطرة (${N(middle)}) بالضبط تتوازن هالمرة!` : `لو حطيناها في نص المسطرة (${N(middle)}) تميل لجهة ${mean > middle ? 'الكبار' : 'الصغار'}…` });
+  push({ op: 'slide', ms: 3000, anim: 'point_right', say: `نزحلق الركيزة لين تتوازن: عند ${N(mean)}` }, { pivot: mean });
+  push({ op: 'dist', ms: 3200, anim: 'explain_hands', say: 'المسافات يمين الركيزة تساوي المسافات يسارها: هذا معنى الوسط الحسابي' }, { dist: 1 });
+  push({ op: 'done', ms: 2400, anim: 'celebrate', emotion: 'happy', say: `${values.map(N).join(' + ')} = ${N(sum)}، ÷ ${N(values.length)} = ${N(mean)} ✔️` });
+  return { ok: true, kind: 'meanbeam', title: `${TEACH_NAMES.meanbeam}: ${values.map(N).join('، ')}`, beats };
+}
+
+function falajScene(data, o) {
+  const capacity = Number(data.capacity); const rate = Number(data.rate); const start = Number(data.start ?? 0);
+  if (!Number.isFinite(capacity) || capacity < 10 || capacity > 100000) return fail('سعة الخزان: من ١٠ إلى ١٠٠٠٠٠ لتر.');
+  if (!Number.isFinite(rate) || rate <= 0 || rate > capacity) return fail('الفلج يصب لترات موجبة في الدقيقة، أقل من سعة الخزان.');
+  if (!Number.isFinite(start) || start < 0 || start >= capacity) return fail('الماء اللي في الخزان أول: من ٠ لأقل من السعة.');
+  const minutes = Math.round(((capacity - start) / rate) * 100) / 100;
+  const N = (v) => numWord(v, o);
+  const { beats, push } = beatsFrom({ capacity, rate, start, level: start, t: 0, minutes, eq: 0 });
+  push({ op: 'show', ms: 2000, anim: 'present', say: `خزان سعته ${N(capacity)} لتر${start ? `، فيه ${N(start)} لتر` : ' فاضي'}، والفلج يصب ${N(rate)} لتر كل دقيقة 💧` });
+  const t1 = Math.min(minutes, Math.max(1, Math.round(minutes / 3)));
+  push({ op: 'fill', ms: 2800, anim: 'pour', ask: `بعد ${N(t1)} دقيقة كم بيصير فيه؟ 🤔`, say: `بعد ${N(t1)} دقيقة: ${N(start)} + ${N(rate)} × ${N(t1)} = ${N(start + rate * t1)} لتر` }, { level: start + rate * t1, t: t1 });
+  push({ op: 'eq', ms: 3000, anim: 'explain_hands', say: `الماء بعد ن دقيقة = ${N(start)} + ${N(rate)}ن` }, { eq: 1 });
+  push({ op: 'fill', ms: 3400, anim: 'amazed', ...surprise(o, 'bounce', { at: 0.9, anim: 'amazed' }), say: `يتعبّى لما ${N(start)} + ${N(rate)}ن = ${N(capacity)}، يعني ن = ${N(minutes)} دقيقة` }, { level: capacity, t: minutes });
+  push({ op: 'done', ms: 2200, anim: 'celebrate', emotion: 'happy', say: `الخزان امتلى بعد ${N(minutes)} دقيقة ✔️` });
+  return { ok: true, kind: 'falaj', title: `${TEACH_NAMES.falaj}: ${N(capacity)} لتر`, beats };
+}
+
 export function buildTeachScene(kind, data = {}, o = {}) {
   if (kind === 'factors') return factorsScene(data, o);
   if (kind === 'rounding') return roundingScene(data, o);
+  if (kind === 'galton') return galtonScene(data, o);
+  if (kind === 'meanbeam') return meanbeamScene(data, o);
+  if (kind === 'falaj') return falajScene(data, o);
   return fail('ما أعرف هالنوع من الشرح.');
 }
