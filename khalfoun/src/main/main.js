@@ -1498,6 +1498,12 @@ function setupIpc(stores, executor) {
     }, image);
   });
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });
+  // 4.1 «العقول»: which minds are linked, which answers first, and the teacher's choice
+  ipcMain.handle('mind:brains', async (event) => (fromApp(event) && mind?.brains ? mind.brains.status() : []));
+  ipcMain.handle('mind:brain-pin', async (event, id) => {
+    if (!fromApp(event) || !mind?.brains) return null;
+    return mind.brains.pin(['claude', 'chatgpt', 'groq', 'local'].includes(id) ? id : null);
+  });
   // «شو تعلّم خلفون عني»: the notes and habits, and forgetting one of them.
   ipcMain.handle('mind:learned', async (event) => (fromApp(event) && mind ? mind.learned() : null));
   ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
@@ -2374,6 +2380,8 @@ async function start() {
     send: (channel, data) => send(channel === 'mind:event' ? 'mind' : 'mind_ui', { data }),
     log: (...a) => diag.write(...a),
     getSettings: () => settings,
+    // 4.1: «خلك على ChatGPT» is kept for the next start
+    onBrainPin: (p) => { settings = { ...settings, brainPin: p || null }; stores.settings.write(settings).catch(() => {}); },
     voiceOk: () => voicePrint?.allowSensitive() || { ok: true },
     getApiKey: () => secrets.claudeKey || null,
     memory: () => memoryDb,

@@ -27,6 +27,9 @@ import { TeacherNotes } from './teacher-notes.js';
 import { normalize } from '../../core/arabic.js';
 import { Vibe, moodOf, momentFromSign, doneLine } from '../../core/vibe.js';
 import { nextModel } from '../../core/route-model.js';
+import { BrainRouter, brainLine } from '../../core/brain-router.js';
+import { parseBrainSwitch, switchLine } from '../../core/brain-intents.js';
+import { createHandsServer } from './hands-server.js';
 
 /** The environment Claude's program runs in, decided by the provider layer (subscription by default). */
 export function childEnv(base = process.env, kind = 'subscription', creds = {}) {
@@ -163,6 +166,41 @@ export function createClaudeMind(deps) {
       },
     });
   }
+
+  // 4.1 «عقل مدموج»: Claude is one brain of several. The router sends each sentence to the first
+  // one that can answer and moves on at once when one is signed out, out of credit or offline.
+  const claudeBrain = {
+    id: 'claude',
+    kind: 'cloud',
+    // always tried: Claude's own program says when it is missing or signed out (no_program / auth)
+    ready: () => true,
+    ask: async (turn, opts) => {
+      if (!brain) {
+        await mkdir(join(deps.userData, 'claude-work'), { recursive: true }).catch(() => {});
+        brain = makeBrain();
+      }
+      const before = turnSteps?.length || 0;
+      const res = await brain.ask(turn, opts);
+      // no first word at all (no internet, Claude's program stuck): another brain may take it
+      if (!res.ok && res.error === 'timeout' && brain.lastQuiet) return { ...res, error: 'no_answer' };
+      return { ...res, acted: (turnSteps?.length || 0) > before };
+    },
+  };
+  const router = new BrainRouter({ brains: [claudeBrain], pinned: deps.getSettings().brainPin || null, order: deps.getSettings().brainOrder, log });
+  const anybrain = router; // whichever brain can answer the sentence
+  // the hands for the other minds (ChatGPT, the PC's model): started when one of them needs them
+  const handsServer = createHandsServer({ tools, log });
+  const brains = {
+    router,
+    hands: handsServer,
+    add: (b) => router.add(b),
+    remove: (id) => router.remove(id),
+    status: () => router.status(),
+    pin: (id) => { const p = router.pin(id); deps.onBrainPin?.(p); return p; },
+    setOrder: (order) => router.setOrder(order),
+    clear: (id) => router.clear(id),
+  };
+  for (const make of deps.brains || []) { try { const b = make({ hands: handsServer, log, getSettings: deps.getSettings }); if (b) router.add(b); } catch (err) { log('brain not added', String(err?.message || err).slice(0, 120)); } }
 
   async function run(args, timeoutMs = 20000) {
     const file = exe();
@@ -314,6 +352,16 @@ export function createClaudeMind(deps) {
       vibe.setHumor(humorNow);
       brain?.reset();
     }
+    // 4.1 «خلك على ChatGPT», «أي عقل تستخدم؟»: answered here, no mind needed
+    const sw = parseBrainSwitch(text);
+    if (sw?.op === 'which') return { ok: true, say: speakable(brainLine(router.status(), router.last)), ms: 0, brains: true };
+    if (sw?.op === 'pin') {
+      const known = !sw.brain || router.brains.has(sw.brain);
+      const ready = known && sw.brain ? await Promise.resolve(router.brains.get(sw.brain).ready()).catch(() => false) : known;
+      if (ready || !sw.brain) brains.pin(sw.brain);
+      log('brain pinned', sw.brain || 'auto', ready ? '' : '(not connected)');
+      return { ok: true, say: speakable(switchLine(sw.brain, Boolean(ready))), ms: 0, brains: true };
+    }
     // 4.0: a few requests are refused here on the PC, before anything goes to Claude
     const guard = checkRequest(text);
     if (guard.verdict === 'block') {
@@ -322,10 +370,6 @@ export function createClaudeMind(deps) {
     }
     const quick = await fromHabit(text, image);
     if (quick) return quick;
-    if (!brain) {
-      await mkdir(join(deps.userData, 'claude-work'), { recursive: true }).catch(() => {});
-      brain = makeBrain();
-    }
     const t0 = Date.now();
     if (Array.isArray(ctx.students)) lastStudents = ctx.students.map(String).slice(0, 60);
     hideNames = ctx.hideNames === true;
@@ -364,10 +408,11 @@ export function createClaudeMind(deps) {
     // 3.32 «تلقائي»: a command goes to Haiku, an explanation to Sonnet, preparing to Opus
     if (deps.getSettings().mindModel === 'auto') {
       const want = nextModel(text, autoModel);
-      if (want !== autoModel) { log('claude route', autoModel, '→', want); autoModel = want; brain.setModel(want); }
+      if (want !== autoModel) { log('claude route', autoModel, '→', want); autoModel = want; brain?.setModel(want); }
     }
     turnSteps = [];
-    const res = await brain.ask(turn, pic ? { image: pic } : {});
+    const res = await anybrain.ask(turn, pic ? { image: pic } : {});
+    if (res.tried?.length > 1) log('brains tried', res.tried.join(' → '), res.ok ? `answered by ${res.brain}` : `none (${res.error})`);
     const steps = turnSteps;
     turnSteps = null;
     if (res.ok) {
@@ -375,9 +420,9 @@ export function createClaudeMind(deps) {
       if (h?.count === 2) log('habit learned', `«${String(text).slice(0, 60)}»`, h.plan.map((p) => p.name).join(', '));
     }
     log('claude turn', `«${String(text).slice(0, 80)}»`, '→', res.ok ? `ok ${((Date.now() - t0) / 1000).toFixed(1)} s «${String(res.text).slice(0, 120)}»` : `failed: ${res.error}`);
-    if (!res.ok && res.error === 'auth') auth = { ...auth, loggedIn: false, checked: Date.now() };
+    if (!res.ok && res.error === 'auth' && res.tried?.includes('claude')) auth = { ...auth, loggedIn: false, checked: Date.now() };
     if (res.ok) vibe.noteReply(res.text);
-    return res.ok ? { ok: true, say: speakable(res.text), ms: Date.now() - t0 } : { ok: false, error: res.error };
+    return res.ok ? { ok: true, say: speakable(res.text), ms: Date.now() - t0, brain: res.brain } : { ok: false, error: res.error };
   }
 
   /**
@@ -430,7 +475,8 @@ export function createClaudeMind(deps) {
     stop: () => brain?.stop(),
     reset: () => brain?.reset(),
     setModel: (m) => brain?.setModel(m),
-    close: () => { brain?.close(); brain = null; try { login?.child.kill(); } catch { /* gone */ } },
+    brains,
+    close: () => { brain?.close(); brain = null; handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },
     tools,
   };
 }

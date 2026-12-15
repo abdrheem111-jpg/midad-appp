@@ -291,6 +291,8 @@ function createPreviewBridge() {
         return { supported: true, installed: true, loggedIn: Boolean(window.__mindLoggedIn), on: st.mind === 'claude', model: st.mindModel || 'smart', plan: 'pro' };
       },
       async install() { return { ok: true }; },
+      async brains() { const st = readJSON(SET_KEY) || {}; return [{ id: 'claude', name: 'Claude', kind: 'cloud', pinned: st.brainPin === 'claude', cooling: false, why: null, ms: 2100, last: true }]; },
+      async pinBrain(id) { const st = readJSON(SET_KEY) || {}; writeJSON(SET_KEY, { ...st, brainPin: id || null }); return id || null; },
       async signIn() { window.__mindLoggedIn = true; emit({ type: 'mind', data: { type: 'login', step: 'done' } }); return { ok: true }; },
       async code() { return { ok: true }; },
       async signOut() { window.__mindLoggedIn = false; return { ok: true }; },

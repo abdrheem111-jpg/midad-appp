@@ -128,6 +128,9 @@ contextBridge.exposeInMainWorld('khalfoun', {
     forgetAll: () => ipcRenderer.invoke('mind:forget-all'),
     reset: () => ipcRenderer.send('mind:reset'),
     model: (m) => ipcRenderer.send('mind:model', String(m)),
+    // 4.1 «العقول»: the linked minds and the one he picked (null = automatic)
+    brains: () => ipcRenderer.invoke('mind:brains'),
+    pinBrain: (id) => ipcRenderer.invoke('mind:brain-pin', id == null ? null : String(id)),
     reply: (id, result) => ipcRenderer.send('mind:ui-reply', { id: Number(id), result }),
   },
   // 3.14: the long memory (main/memory-ipc.js)

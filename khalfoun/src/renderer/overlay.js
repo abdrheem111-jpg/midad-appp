@@ -1937,6 +1937,7 @@ function renderMind(e) {
   $('md-on').checked = brain?.memory.data.mind === 'claude';
   $('md-on').disabled = !info.loggedIn;
   radio('md-model', info.model || brain?.memory.data.mindModel || 'smart');
+  renderBrains();
   if (e?.type === 'install') {
     const bar = $('md-progress');
     bar.hidden = false;
@@ -2163,6 +2164,21 @@ $('md-signout')?.addEventListener('click', async () => {
 });
 
 $('md-on')?.addEventListener('change', () => setMindSetting({ mind: $('md-on').checked ? 'claude' : 'classic' }));
+// 4.1 «العقول»: which mind answers first, and how each one is doing
+const BRAIN_WHY = { limit: 'خلص رصيده للحين', auth: 'مو مربوط', offline: 'ما فيه نت', no_program: 'مو منزّل', busy: 'مشغول', no_answer: 'ما رد', not_ready: 'مو جاهز', failed_start: 'ما اشتغل' };
+async function renderBrains() {
+  const box = $('md-brains');
+  if (!box || !bridge.mind?.brains) return;
+  const list = await bridge.mind.brains().catch(() => []);
+  const pinned = list.find((b) => b.pinned)?.id || 'auto';
+  radio('md-brain', pinned);
+  box.textContent = list.length ? list.map((b) => `${b.name}: ${b.cooling ? BRAIN_WHY[b.why] || 'متوقف شوي' : b.ms != null ? `شغال (${toArabicDigits((b.ms / 1000).toFixed(1))} ث)` : 'جاهز'}${b.last ? ' ← يفكر فيه الحين' : ''}`).join(' · ') : '';
+}
+document.querySelectorAll('input[name="md-brain"]').forEach((r) => r.addEventListener('change', async () => {
+  if (!r.checked || !bridge.mind?.pinBrain) return;
+  await bridge.mind.pinBrain(r.value === 'auto' ? null : r.value);
+  renderBrains();
+}));
 document.querySelectorAll('input[name="md-model"]').forEach((r) => r.addEventListener('change', () => {
   if (!r.checked) return;
   bridge.mind?.model(r.value);

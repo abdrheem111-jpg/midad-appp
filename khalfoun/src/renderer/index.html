@@ -89,6 +89,17 @@
           <label><input type="radio" name="md-model" value="auto"><span>تلقائي (الأمر سريع، الشرح ذكي، التحضير الأذكى)</span></label>
         </div>
       </div>
+      <div class="row">
+        <span class="row-label">العقل</span>
+        <div class="seg" role="radiogroup" aria-label="العقل اللي يفكر فيه خلفون">
+          <label><input type="radio" name="md-brain" value="auto"><span>تلقائي ★ (الأسرع اللي يشتغل)</span></label>
+          <label><input type="radio" name="md-brain" value="claude"><span>Claude</span></label>
+          <label><input type="radio" name="md-brain" value="chatgpt"><span>ChatGPT</span></label>
+          <label><input type="radio" name="md-brain" value="local"><span>على الجهاز</span></label>
+          <label><input type="radio" name="md-brain" value="groq"><span>Groq (مجاني)</span></label>
+        </div>
+      </div>
+      <p id="md-brains" class="fine" role="status" aria-live="polite"></p>
       <details id="learned-box">
         <summary>🧠 شو تعلّم خلفون عني</summary>
         <p class="fine">كل ما تستخدمه يتعلمك أكثر: كلماتك، وطريقتك اللي تحبها، والأشياء اللي صحّحتها له، والأوامر اللي تكررها (يسويها على طول بعد مرتين). تقدر تحذف أي شي.</p>
