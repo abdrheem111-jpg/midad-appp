@@ -116,11 +116,9 @@ const workArea = () => ({ width: window.innerWidth, height: window.innerHeight -
 
 let brain;
 let voiceAvailable = false;
-let chatInfo = { available: false, model: null };
 let cloudInfo = { claude: false, azure: false, use: {} }; // the person's own cloud keys (status only)
-// With the Claude mind on, Claude is the only mind: no Gemini, no other cloud, no local model.
+// Claude is the only mind (the Ollama model and the Gemini brain were removed in 4.1).
 const claudeOnly = () => brain?.memory.data.mind === 'claude';
-const agentOn = () => !claudeOnly() && Boolean((cloudInfo.brain || cloudInfo.claude) && cloudInfo.use?.brain !== false && typeof bridge.agent === 'function');
 let followUntil = 0; // after he answers, a follow-up needs no «يا خلفون» for a few seconds
 // He starts as the 2D drawing (instant) and becomes 3D once the settings are read (avatar.js).
 const character = createAvatar(els.stage, {
@@ -372,8 +370,6 @@ function handle(reply) {
   if (reply.classMode !== undefined) setClassMode(reply.classMode);
   if (reply.camera) { closeSettings(); closeCommand(); hideGuide(); voiceTest.close(); cameraPanel.show(reply.camera.mode); }
   if (reply.action) runAction(reply.action);
-  if (reply.ask) runTask(reply.ask);
-  if (reply.look) runLook(reply.look);
   // «افتح الحاسبة وبعدين المفكرة»: the next command follows after a short pause.
   // The next queued command waits for this one's action or writing to finish.
   if (reply.more) {
@@ -766,7 +762,7 @@ async function localMath(mc, said, opts = {}) {
   setStatus('idle');
   if (!r?.ok) {
     // the engine could not read it: Claude (if on) gets the sentence as it was said
-    if (mind?.on) hear(said, { ...opts, viaAgent: false, local: false, typed: true, noMath: true });
+    if (mind?.on) hear(said, { ...opts, local: false, typed: true, noMath: true });
     else showBubble(`ما قدرت أحلها: ${r?.error || ''}`, 'sorry', true);
     return;
   }
@@ -1329,30 +1325,6 @@ function stopTimer() {
   els.timer.classList.remove('ending');
 }
 
-/** Summaries, explanations, questions and solutions from the local model. */
-async function runTask(ask) {
-  let res;
-  try {
-    res = typeof bridge.chatTask === 'function' ? await bridge.chatTask(ask) : { ok: false, error: 'chat_unavailable' };
-  } catch (err) {
-    res = { ok: false, error: String(err?.message || err) };
-  }
-  bridge.note?.(`model task ${ask.mode} → ${res?.ok ? 'ok' : `failed: ${res?.error}`}`);
-  handle(brain.taskReply(ask.mode, res));
-}
-
-/** AI eyes: the vision model looks at the screen (Khalfoun hides for the picture). */
-async function runLook(look) {
-  let res;
-  try {
-    res = typeof bridge.visionLook === 'function' ? await bridge.visionLook(look) : { ok: false, error: 'vision_unavailable' };
-  } catch (err) {
-    res = { ok: false, error: String(err?.message || err) };
-  }
-  bridge.note?.(`vision ${look.mode} → ${res?.ok ? 'ok' : `failed: ${res?.error}`}`);
-  handle(brain.taskReply(look.mode, res));
-}
-
 let ownOpenAt = 0; // when Khalfoun himself last opened something (no remark about that window)
 
 async function runAction(action) {
@@ -1388,13 +1360,6 @@ async function runCompose(req) {
   if (!next?.action) nextInQueue();
 }
 
-let chatting = false;
-const chatOn = () => !claudeOnly() && chatInfo.available && brain.memory.data.chatEnabled !== false && typeof bridge.chat === 'function';
-
-// Every sentence the person says counts: an answer that comes back for an older one
-// (a slow cloud or model) is dropped instead of interrupting the newer command.
-let heardSeq = 0;
-
 // With the Claude mind on, these stay instant and local (no need to think about them).
 // the fast local layer (core/fast-layer.js): known commands are done here at once, never sent to Claude
 // Not classroom features: Claude does these with its own tools.
@@ -1420,7 +1385,7 @@ function hear(text, opts = {}) {
   // While dictating, his words are the dictation's: typed as they are («خلاص», «امسح آخر جملة» and
   // «الغ الإملاء» are handled there). No other feature or Claude may take a sentence meant for the page
   // («تراجع», a sum, «اشرح…», a sign word…).
-  if (brain.dictation && !opts.viaAgent && !opts.routineStep) { localHear(t, opts); return; }
+  if (brain.dictation && !opts.routineStep) { localHear(t, opts); return; }
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
@@ -1447,7 +1412,7 @@ function hear(text, opts = {}) {
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
   if (recording && !opts.routineStep) recording.steps.push(t);
   // the lesson's moments (for quiet suggestions)
-  if (!opts.routineStep && !opts.viaAgent) {
+  if (!opts.routineStep) {
     const m = momentFromWords(t) || lessonWatch.command();
     if (m) setTimeout(() => offerSuggestion(m), m === 'lesson_start' ? 20000 : 4000);
     rememberCommand(t);
@@ -1495,10 +1460,10 @@ function hear(text, opts = {}) {
   // 3.16 live explanations: «اشرح حل ٢س + ٣ = ١١ بالميزان»، «اشرح الكسور بالخبز»; while one plays: «كمل / رجع / عيد / أسرع / أبطأ / وقف»
   // 3.23 «عرض خلفون»: the show; «سكر العرض» / «وقف العرض» stops it
   if (showcase.running && /^(?:يا خلفون )?(?:سكر|اقفل|وقف|خلاص|بس|طفي|كفايه) (?:ال)?عرض$/.test(nt)) { bridge.note?.(`heard «${t}» → showcase stop`); showcase.stop(); showBubble('تمام، وقفت العرض 👍', 'calm'); return; }
-  if (!opts.viaAgent && isShowcaseAsk(nt)) { bridge.note?.(`heard «${t}» → showcase`); showcase.start(); remember('topic', 'عرض خلفون'); return; }
+  if (isShowcaseAsk(nt)) { bridge.note?.(`heard «${t}» → showcase`); showcase.start(); remember('topic', 'عرض خلفون'); return; }
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); liveExplain.control(lc); return; } }
   // 3.30 «فهرس المنهج»: «اشرح درس ٥-٢ ثاني عشر أساسي»، «وش في الوحدة الخامسة للصف الثاني عشر»
-  const ca = !opts.viaAgent ? parseCurriculumAsk(t) : null;
+  const ca = parseCurriculumAsk(t);
   if (ca) {
     const found = curriculumLookup(ca);
     bridge.note?.(`heard «${t}» → curriculum ${ca.grade || '?'}/${ca.track || '?'} unit ${ca.unit}${ca.lesson ? ` lesson ${ca.lesson}` : ''}: ${found.unit ? found.unit.id : `${found.candidates.length} matches`}`);
@@ -1514,7 +1479,7 @@ function hear(text, opts = {}) {
     } else if (!mind?.on) { showBubble('هالوحدة مو في فهرسي لين الحين. قولي اسم الدرس وأدوره لك.', 'sorry', true); return; }
   }
   // 3.30 «مراجعة أول الحصة»: three questions on what this class got wrong before
-  if (!opts.viaAgent && !gameShow.open && parseWarmupAsk(t)) {
+  if (!gameShow.open && parseWarmupAsk(t)) {
     const cls = classKey(periodNow());
     const qs = pickWarmup(brain.memory.data.warmup || {}, cls, Date.now());
     bridge.note?.(`heard «${t}» → warm-up ${qs.length} for «${cls || 'عام'}»`);
@@ -1524,7 +1489,7 @@ function hear(text, opts = {}) {
     return;
   }
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
-  const lq = !opts.viaAgent ? parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) }) : null;
+  const lq = parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) });
   // a topic the library does not have goes on to the brain (it may be the teacher's own lesson)
   if (lq && (lq.op === 'open' || lq.op === 'random') && lq.text && !mathsLessons.has(lq.text, lq.grade)) bridge.note?.(`heard «${t}» → lessons: no topic «${lq.text}», passed on`);
   else if (lq) {
@@ -1535,10 +1500,10 @@ function hear(text, opts = {}) {
     else remember('topic', `درس: ${r.title || ''}`);
     return;
   }
-  const lr = !opts.viaAgent ? parseLiveRequest(t) : null;
+  const lr = parseLiveRequest(t);
   if (lr) { startLiveExplain(lr, t); return; }
   // 3.17 the explanation stage: built-in lessons («اشرح دورة الماء»، «أعرب ذهب الطالب إلى المدرسة»); any other lesson goes to Claude's stage
-  const sr = !opts.viaAgent ? parseStageRequest(t) : null;
+  const sr = parseStageRequest(t);
   if (sr?.lesson) { startStage(sr.lesson, t); return; }
   if (sr?.template || sr?.gallery) { startTemplate(sr.template || null, t); return; }
   if (sr?.irab && !mind?.on) { bridge.note?.(`heard «${t}» → irab (needs Claude)`); showBubble('هذي الجملة أعربها لك على المسرح لما يكون مخ Claude شغّال 🌳 وبدونه أعرف: «أعرب ذهب الطالب إلى المدرسة» و«أعرب كتب الطالب الدرس».', 'calm', true); return; }
@@ -1600,7 +1565,7 @@ function hear(text, opts = {}) {
   if (questionBoard.open && /^(سكر|اقفل|شيل|خلاص) (ال)?سبوره$/.test(nt)) { questionBoard.close(); return; }
   // a quiz on the screen: «كمل / ارجع / الجواب»
   // 3.28 the game show: «ابدأ مسابقة فرق»، «الفريق الثاني ب»، «ب ١٢»، «اقفل الأجوبة»، «الترتيب»
-  const qc = !opts.viaAgent ? parseQuizCommand(t, { open: gameShow.open }) : null;
+  const qc = parseQuizCommand(t, { open: gameShow.open });
   if (qc) {
     if (qc.op === 'start') { startGame(qc, t); return; }
     bridge.note?.(`heard «${t}» → game show ${qc.op}`);
@@ -1625,19 +1590,18 @@ function hear(text, opts = {}) {
   }
   if (/^(صدر |جهز |سو |طلع )?(تقرير المشاركه|التقرير الاسبوعي|تقرير الاسبوع)( في اكسل)?$/.test(nt)) { exportWeeklyReport(); return; }
   // «حل ٢س + ٣ = ١١» / «حلل س تربيع ناقص تسعة»: SymPy on this PC solves it step by step, no Claude needed
-  const mc = !opts.viaAgent && !opts.noMath ? mathCommand(t) : null;
+  const mc = !opts.noMath ? mathCommand(t) : null;
   if (mc && bridge.math) { localMath(mc, t, opts); return; }
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);
   // «اشرح الشريحه» goes to Claude when it is on (it reads the slide itself)
-  const pres = !opts.viaAgent ? presentCommand(t) : null;
+  const pres = presentCommand(t);
   if (pres && bridge.screen?.present && !(pres.op === 'explain' && mind?.on)) { localPresent(pres, t); return; }
   // «تراجع»: the last thing Khalfoun did is taken back (else the drawing, else Ctrl+Z as before)
   if (/^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/.test(nt)) { smartUndo(); return; }
-  if (!opts.viaAgent) heardSeq += 1;
   // «كمل» / «ارجع» while the steps of a solution are showing: at once, no thinking needed.
   const sw = stepsDeck.active ? stepWord(normalize(t)) : null;
   if (sw) { bridge.note?.(`heard «${t}» → step ${sw}`); if (sw === 'next') stepsDeck.next(); else stepsDeck.back(); return; }
-  if (mind?.on && !opts.viaAgent && !opts.local) {
+  if (mind?.on && !opts.local) {
     const quick = recognize(t);
     // «شغل مؤقت ٥ دقايق واختار طالب»: every part known → done here, one after the other
     const plan = !mind.question && !isFast(quick) ? fastPlan(t, recognize) : null;
@@ -1664,86 +1628,13 @@ function hear(text, opts = {}) {
   localHear(t, opts);
 }
 
-/** The local brain's turn (core/brain.js): the rules, then Claude or the local model for what they miss. */
+/** The local brain's turn (core/brain.js): his own rules (the Claude mind takes the rest before this). */
 function localHear(t, opts = {}) {
   const reply = brain.hear(t);
   bridge.note?.(`heard «${t}» → ${reply?.situation || 'nothing'}${reply?.action ? ` (action ${reply.action.type})` : ''}${reply?.awaitingConfirm ? ' (asks to confirm)' : ''}`);
   followUntil = Date.now() + 9000;
-  // A joke told to him: the cloud brain gets the joke and answers it; without it, he laughs.
-  if (reply?.situation === 'user_joke' && agentOn() && !opts.viaAgent && !chatting) { askAgent(t, reply, opts); return; }
-  if (reply?.situation === 'not_understood' && reply.unknownText && !opts.viaAgent && !chatting) {
-    // Claude first (fast and clever, with the person's key), then the local model.
-    if (agentOn()) { askAgent(t, reply, opts); return; }
-    if (chatOn()) { askModel(t, reply); return; }
-  }
   if (opts.quietIfUnknown && reply?.situation === 'not_understood') return;
   handle(reply);
-}
-
-/**
- * Claude understands anything his rules do not: it answers in his voice, turns the request
- * into his own commands (checked like everything else), or stays quiet when the words were
- * not meant for him.
- */
-async function askAgent(text, fallback, opts = {}) {
-  chatting = true;
-  // Only show «thinking» if the answer is not almost instant.
-  const thinking = setTimeout(() => { if (chatting) handle(brain.reply('thinking')); }, 700);
-  const seq = heardSeq;
-  try {
-    const d = brain.memory.data;
-    const res = await bridge.agent({ text, history: brain.chatHistory, name: d.name, context: brain.chatContext() });
-    if (seq !== heardSeq) { clearTimeout(thinking); bridge.note?.(`late answer for «${text}» dropped (a newer command came)`); return; }
-    if (!res?.ok) {
-      bridge.note?.(`claude for «${text}» → failed: ${res?.error}`);
-      clearTimeout(thinking);
-      if (chatOn()) { chatting = false; askModel(text, fallback); return; }
-      handle(res?.error === 'no_credit' || res?.error === 'bad_key' ? brain.event('cloud_problem', { error: res.error }) : (opts.quietIfUnknown ? null : fallback));
-      return;
-    }
-    clearTimeout(thinking);
-    if (!res.addressed) { bridge.note?.(`claude: «${text}» was not for me`); return; }
-    if (res.commands.length) {
-      brain.chatHistory.push({ user: text, khalfoun: res.say || res.commands.join('، ') });
-      if (brain.chatHistory.length > 6) brain.chatHistory.shift();
-      chatting = false;
-      if (res.say && res.commands.every((c) => !/^(اكتب|دور)/.test(c))) showBubble(res.say, brain.emotions.current?.emotion);
-      hear(res.commands.join(' وبعدين '), { viaAgent: true });
-      return;
-    }
-    if (res.say) {
-      handle(brain.chatReply(text, res.say));
-      if (fallback?.situation === 'user_joke') { animator.play('laugh'); sounds.effect('giggle'); }
-    }
-  } catch {
-    clearTimeout(thinking);
-    handle(opts.quietIfUnknown ? null : fallback);
-  } finally {
-    clearTimeout(thinking);
-    chatting = false;
-  }
-}
-
-/** Lets the local model answer what his built-in rules do not understand. */
-async function askModel(text, fallback) {
-  chatting = true;
-  handle(brain.reply('thinking'));
-  // A model loading from disk can take a while: say so instead of going quiet.
-  const slow = setTimeout(() => { if (chatting) handle(brain.reply('thinking_long')); }, 9000);
-  const seq = heardSeq;
-  try {
-    const d = brain.memory.data;
-    const res = await bridge.chat({ text, history: brain.chatHistory, name: d.name, humor: d.humor, context: brain.chatContext() });
-    if (seq !== heardSeq) { bridge.note?.(`late model answer for «${text}» dropped (a newer command came)`); return; }
-    const asCommand = res?.ok && res.command ? brain.modelCommand(text, res.command) : null;
-    bridge.note?.(`model for «${text}» → ${res?.command ? `command «${res.command}»` : res?.text ? 'chat' : `failed: ${res?.error}`}`);
-    handle(asCommand || (res?.ok && res.text ? brain.chatReply(text, res.text) : fallback));
-  } catch {
-    handle(fallback);
-  } finally {
-    clearTimeout(slow);
-    chatting = false;
-  }
 }
 
 // ---------------------------------------------------------------- command box
@@ -2124,8 +2015,6 @@ async function setMindSetting(patch) {
   if (res?.settings) brain.memory.set({ mind: res.settings.mind, mindModel: res.settings.mindModel });
   await mind.refresh();
   renderMind();
-  brain.setChatAvailable(chatOn() || agentOn());
-  brain.setVisionAvailable((Boolean(chatInfo.vision) && chatOn()) || agentOn());
 }
 
 $('md-install')?.addEventListener('click', async () => {
@@ -2523,7 +2412,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   if (!hit.found) {
     // A follow-up right after he answered needs no name; Claude (or the rules) decide
     // whether it was meant for him, and he stays quiet if not.
-    if (Date.now() < followUntil && !chatting) { noteVoice(wav); hear(res.text, { quietIfUnknown: true }); }
+    if (Date.now() < followUntil) { noteVoice(wav); hear(res.text, { quietIfUnknown: true }); }
     return;
   }
   els.ear.classList.add('heard');
@@ -2714,13 +2603,12 @@ function applyCloud() {
 function renderCloud() {
   const s = cloudInfo;
   $('cl-claude-state').textContent = s.claude ? 'مضبوط ✓' : 'ما فيه مفتاح';
-  $('cl-gemini-state').textContent = s.gemini ? (s.claude ? 'محفوظ (Claude أولاً)' : 'مضبوط ✓') : 'ما فيه مفتاح';
+  $('cl-gemini-state').textContent = s.gemini ? 'مضبوط ✓' : 'ما فيه مفتاح';
   $('cl-gemini').value = '';
   $('cl-azure-state').textContent = s.azure ? `مضبوط ✓ (${s.azureRegion})` : 'ما فيه مفتاح';
   $('cl-region').value = s.azureRegion || '';
   if ($('cl-eleven-state')) { $('cl-eleven-state').textContent = s.eleven ? 'مضبوط ✓' : 'ما فيه مفتاح'; $('cl-eleven').value = ''; $('cl-eleven-voice').value = ''; }
   $('cl-use-hear').checked = s.use?.hear !== false;
-  $('cl-use-brain').checked = s.use?.brain !== false;
   $('cl-use-voice').checked = s.use?.voice !== false;
   $('cl-claude').value = '';
   $('cl-azure').value = '';
@@ -2736,8 +2624,6 @@ async function saveCloud(patch) {
   const r = await bridge.cloud.set(patch);
   if (r?.status) cloudInfo = r.status;
   applyCloud();
-  brain.setChatAvailable(chatOn() || agentOn());
-  brain.setVisionAvailable((Boolean(chatInfo.vision) && chatOn()) || agentOn());
   renderCloud();
   $('cl-result').textContent = r?.ok ? 'انحفظ.' : (CLOUD_ERRORS[r?.error] || `ما انحفظ: ${r?.error}`);
   // Fast hearing is ready: «يا خلفون» without a button, once (the person can still turn it off).
@@ -2766,8 +2652,6 @@ function openSettings(focus = null) {
   $('st-kids').checked = !!d.kidsMode;
   $('st-listen').checked = !!d.alwaysListen;
   $('st-session').checked = d.voiceSession !== false;
-  $('st-chat').checked = d.chatEnabled !== false;
-  $('st-chat').disabled = !chatInfo.available;
   $('st-windows').checked = d.walkOnWindows !== false;
   $('st-sounds').checked = d.sounds !== false;
   $('st-speak').checked = !!d.speak;
@@ -2885,20 +2769,7 @@ async function refreshSetup() {
       : 'ينزّل برنامج الاستماع ونموذجه مرة وحدة، وبعدها يشتغل دون إنترنت. «متوازن» يناسب أغلب الأجهزة، و«دقيق» أفهم للهجة لكنه أبطأ.';
   $('su-voice-go').textContent = v.available ? 'نزّل هذا الحجم' : 'جهّز الاستماع';
   $('su-voice-controls').hidden = !v.supported;
-
-  const b = setupStatus.brain;
-  const bState = $('su-brain-state');
-  bState.textContent = b.chatAvailable ? 'جاهز' : b.ollamaRunning ? 'ينقصه نموذج' : 'يحتاج Ollama';
-  bState.classList.toggle('ok', !!b.chatAvailable);
-  fillSelect($('su-brain-choice'), Object.entries(b.choices).map(([id, c]) => [id, `${c.label} · ${c.model} · ${fmtMB(c.approxMB)}`]), true);
-  $('su-brain-choice').hidden = !b.ollamaRunning;
-  $('su-brain-text').textContent = b.chatAvailable
-    ? `يسولف عبر ${b.model} على جهازك فقط، وما يطلع منه شي للإنترنت. ${b.vision ? `العيون الذكية جاهزة (${b.vision}): قول «اشرح اللي في الشاشة».` : 'للعيون الذكية (يفهم الصور) اختار «عقل + عيون ذكية» ونزّله.'}`
-    : b.ollamaRunning
-      ? 'Ollama شغّال. اختار حجم النموذج واضغط «نزّل العقل». «عادي» يناسب أغلب الأجهزة.'
-      : 'العقل يحتاج برنامج Ollama المجاني. نزّله وثبّته من صفحته، وبعدين ارجع هنا واضغط «نزّل العقل».';
-  $('su-brain-go').textContent = b.ollamaRunning ? 'نزّل العقل' : 'افتح صفحة Ollama';
-  for (const id of ['su-voice-go', 'su-voice-pack', 'su-brain-go', 'su-brain-choice']) $(id).disabled = Boolean(busy);
+  for (const id of ['su-voice-go', 'su-voice-pack']) $(id).disabled = Boolean(busy);
 }
 
 function showSetupProgress(p) {
@@ -2906,7 +2777,7 @@ function showSetupProgress(p) {
   box.hidden = false;
   const pct = p.total ? Math.min(100, Math.round((p.done / p.total) * 100)) : 0;
   $('su-bar').style.width = `${pct}%`;
-  const what = p.kind === 'brain' ? 'العقل' : 'الاستماع';
+  const what = 'الاستماع';
   $('su-progress-text').textContent = p.step === 'done'
     ? `خلص تنزيل ${what}، جاري التركيب...`
     : p.total
@@ -2916,11 +2787,11 @@ function showSetupProgress(p) {
 
 async function runSetup(kind, choice) {
   handle(brain.event('setup_start', { kind }));
-  for (const id of ['su-voice-go', 'su-voice-pack', 'su-brain-go', 'su-brain-choice']) $(id).disabled = true;
+  for (const id of ['su-voice-go', 'su-voice-pack']) $(id).disabled = true;
   showSetupProgress({ kind, step: 'start', done: 0, total: 0 });
   let res;
   try {
-    res = kind === 'brain' ? await bridge.setup.brain(choice) : await bridge.setup.voice(choice);
+    res = await bridge.setup.voice(choice);
   } catch (err) {
     res = { ok: false, text: String(err?.message || err) };
   }
@@ -2928,10 +2799,10 @@ async function runSetup(kind, choice) {
   if (res?.ok) {
     sounds.effect('yay');
     handle(brain.event('setup_done', { kind, model: res.model }));
-    brain.memory.log({ action: `setup_${kind}`, ok: true, summary: kind === 'brain' ? 'تجهيز العقل' : 'تجهيز الاستماع' });
+    brain.memory.log({ action: `setup_${kind}`, ok: true, summary: 'تجهيز الاستماع' });
   } else {
     handle(brain.event('setup_failed', { kind, reason: res?.text }));
-    brain.memory.log({ action: `setup_${kind}`, ok: false, error: res?.error || null, summary: kind === 'brain' ? 'تجهيز العقل' : 'تجهيز الاستماع' });
+    brain.memory.log({ action: `setup_${kind}`, ok: false, error: res?.error || null, summary: 'تجهيز الاستماع' });
   }
   renderLog();
   refreshSetup();
@@ -2939,11 +2810,6 @@ async function runSetup(kind, choice) {
 
 $('su-voice-pack').addEventListener('change', () => { $('su-voice-pack').dataset.touched = '1'; });
 $('su-voice-go').addEventListener('click', () => runSetup('voice', $('su-voice-pack').value));
-$('su-brain-go').addEventListener('click', async () => {
-  if (setupStatus?.brain?.ollamaRunning) { runSetup('brain', $('su-brain-choice').value); return; }
-  await bridge.setup.getOllama();
-  handle(brain.reply('setup_hint_brain'));
-});
 $('su-cancel').addEventListener('click', () => bridge.setup.cancel());
 
 $('st-close').addEventListener('click', closeSettings);
@@ -2976,12 +2842,6 @@ $('st-kids').addEventListener('change', async () => {
   if (res?.ok) brain.updateSettings({ kidsMode: res.settings.kidsMode });
   $('st-kids').checked = !!brain.memory.data.kidsMode;
 });
-$('st-chat').addEventListener('change', async () => {
-  const want = $('st-chat').checked;
-  const res = await bridge.updateSettings({ chatEnabled: want });
-  brain.memory.set({ chatEnabled: res?.ok ? res.settings.chatEnabled !== false : !want });
-  brain.setChatAvailable(chatOn());
-});
 $('st-sounds').addEventListener('change', () => {
   brain.memory.set({ sounds: $('st-sounds').checked });
   sounds.setEnabled($('st-sounds').checked);
@@ -3006,7 +2866,7 @@ $('cl-test').addEventListener('click', async () => {
   $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
 });
 $('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '' }));
-for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-brain', 'brain'], ['cl-use-voice', 'voice']]) {
+for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-voice', 'voice']]) {
   $(id).addEventListener('change', () => saveCloud({ use: { [key]: $(id).checked } }));
 }
 
@@ -3391,7 +3251,6 @@ window.addEventListener('resize', () => { motion.setArea(workArea()); applyWindo
 async function start() {
   const loaded = await bridge.loadState();
   voiceAvailable = !!loaded?.voice?.available;
-  chatInfo = { available: !!loaded?.chat?.available, model: loaded?.chat?.model || null, vision: loaded?.chat?.vision || null };
   cloudInfo = loaded?.cloud || cloudInfo;
   applyCloud();
   renderCloud();
@@ -3460,8 +3319,6 @@ async function start() {
   });
   screenUi.start(); // 3.20: the screen state, «هذا» and the proactive gate
   if (bridge.mind) mind.refresh().then(() => renderMind());
-  brain.setChatAvailable(chatOn() || agentOn());
-  brain.setVisionAvailable((Boolean(chatInfo.vision) && chatOn()) || agentOn());
   bridge.onEvent((ev) => {
     switch (ev?.type) {
       case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;
@@ -3508,12 +3365,6 @@ async function start() {
       case 'emergency': setHalted(Boolean(ev.on)); break;
       case 'wake-limit':
         showBubble(`خلص وقت سماع «يا خلفون» لليوم. ${fallbackHint()}، وبكرة يرجع السماع.`, 'sorry', true);
-        break;
-      case 'chat-ready':
-        chatInfo = { available: !!ev.available, model: ev.model || null, vision: ev.vision || null };
-        $('st-chat').disabled = !chatInfo.available;
-        brain.setChatAvailable(chatOn());
-        brain.setVisionAvailable((Boolean(ev.vision) && chatOn()) || agentOn());
         break;
       default: break;
     }

@@ -13,7 +13,6 @@ import { decide } from '../src/core/permissions.js';
 import { validateAction, createExecutor } from '../src/main/actions/index.js';
 import { ANIMATIONS } from '../src/renderer/animations.js';
 import { TEMPLATES } from '../src/core/templates/ar-om.js';
-import { screenPrompt } from '../src/main/cloud.js';
 import { shapeItems } from '../src/main/office/index.js';
 
 const START = new Date(2026, 10, 21, 9, 0).getTime();
@@ -103,13 +102,6 @@ test('he holds a marker when writing: the animation exists and every new reply i
     assert.ok(list.length, s);
     for (const t of list) assert.ok(!t.a || ANIMATIONS[t.a], `${t.id}: ${t.a}`);
   }
-});
-
-test('the cloud eyes get the screen size and the words with their places', () => {
-  const p = screenPrompt('حل المسألة', { width: 2560, height: 1440, layout: '(10,20 300×40) س + ٢ = ٥' });
-  assert.match(p, /2560×1440/);
-  assert.match(p, /س \+ ٢ = ٥/);
-  assert.match(p, /حل المسألة/);
 });
 
 test('Word fixes from the live test: Arabic bold, right-to-left maths, drawings on their own lines', async () => {

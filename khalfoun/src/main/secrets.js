@@ -56,11 +56,9 @@ export class CloudSecrets {
 
   get geminiKey() { return this.decrypt(this.data.gemini); }
 
-  /** Which cloud brain to use: Claude when its key is set, else Gemini, else none. */
+  /** The person's Claude key as a brain, or none. The Gemini key is for the voice only (since 4.1). */
   get brain() {
-    if (this.data.claude) return 'claude';
-    if (this.data.gemini) return 'gemini';
-    return null;
+    return this.data.claude ? 'claude' : null;
   }
 
   /** His ElevenLabs key and voice id, or null. */

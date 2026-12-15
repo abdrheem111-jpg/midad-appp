@@ -1,5 +1,5 @@
-// The notebook window's only bridge to the system: its own notes file, the local model
-// for summaries, questions and cards, and a way to tell Khalfoun what happened.
+// The notebook window's only bridge to the system: its own notes file, and a way to tell
+// Khalfoun what happened. (`task` answers «unavailable» since the local model left in 4.1.)
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('notebookHost', {

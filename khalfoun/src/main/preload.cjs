@@ -81,12 +81,8 @@ contextBridge.exposeInMainWorld('khalfoun', {
     pause: (on) => ipcRenderer.invoke('remote:pause', on === true),
   },
   runAction: (action) => ipcRenderer.invoke('action:run', action),
-  chat: (payload) => ipcRenderer.invoke('chat:reply', payload),
-  chatTask: (payload) => ipcRenderer.invoke('chat:task', payload),
-  visionLook: (payload) => ipcRenderer.invoke('vision:look', payload),
   compose: (req) => ipcRenderer.invoke('office:compose', req && typeof req === 'object' ? { kind: String(req.kind || ''), topic: String(req.topic || ''), count: Number(req.count) || null, raw: String(req.raw || ''), digits: req.digits === 'latin' ? 'latin' : 'arabic' } : {}),
   camera: (payload) => ipcRenderer.invoke('vision:camera', { image: String(payload?.image || ''), mode: payload?.mode === 'look' ? 'look' : 'solve' }),
-  agent: (payload) => ipcRenderer.invoke('agent:respond', payload),
   speak: (text, turn, opts) => ipcRenderer.invoke('voice:speak', String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling: String(opts?.feeling || '').slice(0, 16) }),
   avatar: {
     pick: () => ipcRenderer.invoke('avatar:pick'),
@@ -150,9 +146,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
   setup: {
     status: () => ipcRenderer.invoke('setup:status'),
     voice: (pack) => ipcRenderer.invoke('setup:voice', String(pack)),
-    brain: (choice) => ipcRenderer.invoke('setup:brain', String(choice)),
     cancel: () => ipcRenderer.invoke('setup:cancel'),
-    getOllama: () => ipcRenderer.invoke('setup:get-ollama'),
   },
   note: (text) => ipcRenderer.send('diag:note', String(text).slice(0, 600)),
   focus: () => ipcRenderer.send('ui:focus'),

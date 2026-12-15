@@ -1,8 +1,8 @@
 // One-click setup of Khalfoun's optional parts, started only by a button the
 // person presses in the settings panel:
 //   - the listening program (whisper.cpp) and a speech model, downloaded from
-//     their official pages at pinned versions and checked by SHA-256 before use;
-//   - a local chat model pulled through Ollama's own API on this computer.
+//     their official pages at pinned versions and checked by SHA-256 before use.
+// (The local chat model through Ollama was removed in 4.1: Claude is the only mind.)
 // The page only sends a pack id; every address and checksum lives here.
 
 import { createHash } from 'node:crypto';
@@ -32,12 +32,6 @@ export const VOICE_PACKS = {
   light: { label: 'خفيف', models: ['ggml-base.bin'] },
   balanced: { label: 'متوازن', models: ['ggml-small.bin', 'ggml-base.bin'] },
   accurate: { label: 'دقيق', models: ['ggml-large-v3-turbo-q5_0.bin', 'ggml-base.bin'] },
-};
-
-export const BRAIN_MODELS = {
-  standard: { model: 'qwen2.5:3b', label: 'عادي', approxMB: 1900 },
-  strong: { model: 'qwen2.5:7b', label: 'قوي', approxMB: 4700 },
-  vision: { model: 'gemma3:4b', label: 'عقل + عيون ذكية (يفهم الصور)', approxMB: 3300 },
 };
 
 /**
@@ -90,9 +84,6 @@ export async function setupEmbedModel({ dir, fetchFn = fetch, headFn = fetchFn, 
   await writeFile(join(dir, 'model.json'), JSON.stringify({ id: model.id, revision: model.revision, license: model.license, files: done, at: new Date().toISOString() }, null, 2));
   return true;
 }
-
-export const OLLAMA_URL = 'http://127.0.0.1:11434';
-export const OLLAMA_DOWNLOAD_PAGE = 'https://ollama.com/download';
 
 /** Total megabytes a voice pack downloads, counting only what is still missing. */
 export function packSizeMB(packId, { haveProgram = false, haveModels = [] } = {}) {
@@ -272,66 +263,6 @@ export async function setupVoice(o) {
   return { downloaded: jobs.map((j) => j.step) };
 }
 
-/** Is Ollama running here, and which models does it have? */
-export async function ollamaStatus({ fetchFn = fetch, base = OLLAMA_URL, timeoutMs = 1500 } = {}) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetchFn(`${base}/api/tags`, { signal: ctrl.signal });
-    if (!res.ok) return { running: false, models: [] };
-    const data = await res.json();
-    return { running: true, models: (data?.models || []).map((m) => m?.name).filter(Boolean) };
-  } catch {
-    return { running: false, models: [] };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Asks the local Ollama to download a model, reporting progress from its
- * line-by-line JSON stream.
- * @param {{model: string, fetchFn?: typeof fetch, base?: string, signal?: AbortSignal,
- *   onProgress?: (p: {step: string, done: number, total: number}) => void}} o
- */
-export async function pullOllamaModel(o) {
-  const fetchFn = o.fetchFn || fetch;
-  const res = await fetchFn(`${o.base || OLLAMA_URL}/api/pull`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model: o.model, stream: true }), signal: o.signal,
-  });
-  if (!res.ok) throw new Error(`http_${res.status}`);
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = '';
-  let success = false;
-  const layers = new Map();
-  const handleLine = (line) => {
-    if (!line.trim()) return;
-    let msg;
-    try { msg = JSON.parse(line); } catch { return; }
-    if (msg.error) throw new Error(`ollama: ${msg.error}`);
-    if (msg.digest && msg.total) layers.set(msg.digest, { total: msg.total, done: msg.completed || 0 });
-    let total = 0; let done = 0;
-    for (const l of layers.values()) { total += l.total; done += l.done; }
-    if (msg.status === 'success') success = true;
-    o.onProgress?.({ step: success ? 'done' : String(msg.status || ''), done, total });
-  };
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffered += decoder.decode(value, { stream: true });
-    let nl;
-    while ((nl = buffered.indexOf('\n')) >= 0) {
-      handleLine(buffered.slice(0, nl));
-      buffered = buffered.slice(nl + 1);
-    }
-  }
-  handleLine(buffered);
-  if (!success) throw new Error('pull_incomplete');
-  return { model: o.model };
-}
-
 /** Short Arabic explanation of a setup error, for the speech bubble and the panel. */
 export function setupErrorText(err) {
   const m = String(err?.message || err || '');
@@ -340,6 +271,5 @@ export function setupErrorText(err) {
   if (m === 'unsupported_platform') return 'التجهيز التلقائي للاستماع متوفر على ويندوز فقط حالياً.';
   if (/ENOSPC/.test(m)) return 'ما في مساحة كافية على القرص.';
   if (/^http_|fetch failed|ENOTFOUND|ECONN|ERR_INTERNET|ERR_NAME|network/i.test(m)) return 'ما قدرت أوصل للإنترنت. تأكد من الاتصال وجرّب مرة ثانية.';
-  if (/^ollama:/.test(m)) return `Ollama رفض: ${m.slice(8)}`;
   return 'صار خطأ أثناء التجهيز. جرّب مرة ثانية.';
 }

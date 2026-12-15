@@ -6,7 +6,7 @@ import { NoiseJudge, blockDb } from '../src/renderer/noise.js';
 import { soundPlan, SoundPlayer } from '../src/renderer/sounds.js';
 import { recognize } from '../src/core/intents.js';
 import { GUIDE } from '../src/core/guide.js';
-import { GeminiAgent, ClaudeAgent, chainAgents, visionPrompt, cleanVision, agentSystem, COMMAND_EXAMPLES } from '../src/main/cloud.js';
+import { GeminiAgent, ClaudeAgent, visionPrompt, cleanVision, agentSystem, COMMAND_EXAMPLES } from '../src/main/cloud.js';
 import { Brain } from '../src/core/brain.js';
 import { defaultMemory } from '../src/core/memory.js';
 import { EFFECT_SECONDS } from '../src/renderer/effects.js';
@@ -77,36 +77,21 @@ test('the cloud brain knows the new commands and how to take a joke', () => {
   assert.match(agentSystem({}), /نكتة/);
 });
 
-test('vision: Gemini sends the photo inline and returns the cleaned answer', async () => {
-  const calls = [];
-  const g = new GeminiAgent({ key: 'AIza' + 'x'.repeat(35), model: 'gemini-x', fetchFn: async (url, init) => {
-    calls.push({ url, body: JSON.parse(init.body) });
-    return reply(200, { candidates: [{ content: { parts: [{ text: '**السؤال:** ٢+٢\nالحل:\n١. نجمع\nالجواب: ٤' }] } }] });
-  } });
-  const r = await g.vision('QUJD'.repeat(40), { mode: 'solve' });
-  assert.equal(r.ok, true);
-  assert.equal(r.text, 'السؤال: ٢+٢\nالحل:\n١. نجمع\nالجواب: ٤');
-  const parts = calls[0].body.contents[0].parts;
-  assert.equal(parts[0].inline_data.mime_type, 'image/jpeg');
-  assert.match(parts[1].text, /السؤال:/);
-  assert.match(calls[0].url, /gemini-x:generateContent$/);
+test('vision (4.1, Claude key only): an image block, the cleaned answer, credit and unclear photos named', async () => {
+  let claudeBody = null;
+  const claude = new ClaudeAgent({ key: 'sk-ant-x', fetchFn: async (url, init) => { claudeBody = JSON.parse(init.body); return reply(200, { content: [{ type: 'text', text: '**السؤال:** ٢+٢\nالحل:\n١. نجمع\nالجواب: ٤' }] }); } });
+  const r = await claude.vision('QUJD'.repeat(40), { mode: 'solve' });
+  assert.deepEqual([r.ok, r.text, r.service], [true, 'السؤال: ٢+٢\nالحل:\n١. نجمع\nالجواب: ٤', 'claude']);
+  assert.equal(claudeBody.messages[0].content[0].type, 'image');
+  assert.equal(claudeBody.messages[0].content[0].source.media_type, 'image/jpeg');
+  assert.match(claudeBody.messages[0].content[1].text, /السؤال:/);
+  const broke = new ClaudeAgent({ key: 'sk-ant-x', fetchFn: async () => reply(400, { error: { message: 'Your credit balance is too low' } }) });
+  assert.equal((await broke.vision('QUJD', {})).error, 'no_credit');
   // An unreadable photo.
-  const unclear = new GeminiAgent({ key: 'k', model: 'm', fetchFn: async () => reply(200, { candidates: [{ content: { parts: [{ text: 'غير واضح' }] } }] }) });
+  const unclear = new ClaudeAgent({ key: 'sk-ant-x', fetchFn: async () => reply(200, { content: [{ type: 'text', text: 'غير واضح' }] }) });
   assert.equal((await unclear.vision('QUJD', {})).error, 'unclear');
   assert.equal(cleanVision('  غير واضح. '), null);
   assert.match(visionPrompt('look'), /صف/);
-});
-
-test('vision: Claude gets an image block, and the chain falls back to Gemini when Claude has no credit', async () => {
-  let claudeBody = null;
-  const claude = new ClaudeAgent({ key: 'sk-ant-x', fetchFn: async (url, init) => { claudeBody = JSON.parse(init.body); return reply(400, { error: { message: 'Your credit balance is too low' } }); } });
-  const gemini = new GeminiAgent({ key: 'k', model: 'm', fetchFn: async () => reply(200, { candidates: [{ content: { parts: [{ text: 'الجواب: ٥' }] } }] }) });
-  const r = await chainAgents([claude, gemini]).vision('QUJD', { mode: 'solve' });
-  assert.equal(r.ok, true);
-  assert.equal(r.service, 'gemini');
-  assert.equal(claudeBody.messages[0].content[0].type, 'image');
-  assert.equal(claudeBody.messages[0].content[0].source.media_type, 'image/jpeg');
-  assert.equal((await chainAgents([]).vision('x', {})).error, 'not_configured');
 });
 
 test('reading transcription asks Gemini for what was read, mistakes included, with room for a long passage', async () => {

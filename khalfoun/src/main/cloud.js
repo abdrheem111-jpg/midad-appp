@@ -1,7 +1,8 @@
 // Khalfoun's fast cloud services, used only when the person adds their own keys:
 // - Azure Speech: hearing (speech to text, Omani Arabic «ar-OM») and a speaking voice
-// - Claude (Anthropic): the brain for anything his own rules do not understand
-// Whisper and the local model stay as the fallback when there is no key or no internet.
+// - Gemini (Google): hearing only (since 4.1 it is no longer a brain)
+// - Claude (Anthropic): the person's own API key, for writing documents and reading a photo
+// Whisper stays as the fallback when there is no key or no internet.
 // Keys never reach the page: main keeps them encrypted (see secrets.js).
 
 const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
@@ -285,22 +286,12 @@ export function cleanAgentAnswer(input) {
   return { addressed, say, commands };
 }
 
-// ------------------------------------------------------------------ Gemini (free tier)
+// ------------------------------------------------------------------ Gemini (free tier): hearing only
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 /** Google keeps renaming its models; this alias follows the newest Flash. */
 export const GEMINI_ALIAS = 'gemini-flash-latest';
 export const GEMINI_LITE_ALIAS = 'gemini-flash-lite-latest';
-
-const GEMINI_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    addressed: { type: 'BOOLEAN' },
-    say: { type: 'STRING' },
-    commands: { type: 'ARRAY', items: { type: 'STRING' } },
-  },
-  required: ['addressed', 'say', 'commands'],
-};
 
 /** Google's reason for refusing a key, named so the person knows what to do. */
 async function geminiAuthError(res) {
@@ -444,42 +435,20 @@ export class GeminiAgent {
     } catch { return null; }
   }
 
-  body(p) {
-    const contents = [];
-    for (const h of (p.history || []).slice(-6)) {
-      if (h.user) contents.push({ role: 'user', parts: [{ text: String(h.user).slice(0, 400) }] });
-      if (h.khalfoun) contents.push({ role: 'model', parts: [{ text: String(h.khalfoun).slice(0, 400) }] });
-    }
-    contents.push({ role: 'user', parts: [{ text: String(p.text || '').slice(0, 800) }] });
-    const merged = [];
-    for (const c of contents) {
-      const last = merged[merged.length - 1];
-      if (last && last.role === c.role) last.parts[0].text += `\n${c.parts[0].text}`;
-      else merged.push({ role: c.role, parts: [{ text: c.parts[0].text }] });
-    }
-    while (merged.length && merged[0].role !== 'user') merged.shift();
-    const generationConfig = { responseMimeType: 'application/json', responseSchema: GEMINI_SCHEMA, maxOutputTokens: 300, temperature: 0.6 };
-    // Thinking makes the answer slower; a short reply does not need it.
-    const thinking = this.thinkingConfig();
-    if (thinking) generationConfig.thinkingConfig = thinking;
-    return {
-      systemInstruction: { parts: [{ text: `${agentSystem(p)}\nأجب بكائن JSON فقط فيه addressed و say و commands.` }] },
-      contents: merged,
-      generationConfig,
-    };
-  }
-
-  async respond(p) {
-    const t0 = this.now();
+  /** One short answer, to check that the key really works (Google warms up on the first call). */
+  async ping(timeoutMs) {
     let model = await this.resolveModel();
     for (let attempt = 0; attempt < 4; attempt += 1) {
+      const generationConfig = { temperature: 0, maxOutputTokens: 20 };
+      const thinking = this.thinkingConfig();
+      if (thinking) generationConfig.thinkingConfig = thinking;
       let res;
       try {
         ({ res, model } = await this.generate(model, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-goog-api-key': this.key },
-          body: JSON.stringify(this.body(p)),
-        }, this.timeoutMs));
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'قل: هلا' }] }], generationConfig }),
+        }, timeoutMs));
       } catch (err) {
         return { ok: false, error: errorName(err) };
       }
@@ -487,7 +456,6 @@ export class GeminiAgent {
         const msg = String((await res.json().catch(() => ({})))?.error?.message || '');
         if (/API key not valid|API_KEY_INVALID/i.test(msg)) return { ok: false, error: 'bad_key', detail: msg.slice(0, 160) };
         if (/thinking/i.test(msg) && this.refuseThinking()) continue;
-        // The alias or a retired model: ask Google which Flash this key can use.
         const found = await this.discoverModel();
         if (found && found !== model) { model = found; this.model = found; continue; }
         return { ok: false, error: `http_${res.status}` };
@@ -496,11 +464,7 @@ export class GeminiAgent {
       if (res.status === 429) return { ok: false, error: 'quota' };
       if (res.status >= 500) return { ok: false, error: 'busy' };
       if (!res.ok) return { ok: false, error: `http_${res.status}` };
-      const data = await res.json();
-      const text = (data?.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').trim();
-      let parsed;
-      try { parsed = JSON.parse(text.replace(/^```(?:json)?|```$/g, '').trim()); } catch { return { ok: false, error: 'no_answer' }; }
-      return { ok: true, ...cleanAgentAnswer(parsed), ms: this.now() - t0, model };
+      return { ok: true, model };
     }
     return { ok: false, error: 'no_answer' };
   }
@@ -518,14 +482,9 @@ export class GeminiAgent {
     } catch (err) {
       return { ok: false, error: errorName(err), detail: 'model list' };
     }
-    const keep = this.timeoutMs;
-    this.timeoutMs = 25000; // the first answer may be slow while Google warms up
-    try {
-      const r = await this.respond({ text: 'هلا' });
-      return r.ok ? { ok: true, ms: this.now() - t0, model: r.model } : r;
-    } finally {
-      this.timeoutMs = keep;
-    }
+    // the first answer may be slow while Google warms up
+    const r = await this.ping(25000);
+    return r.ok ? { ok: true, ms: this.now() - t0, model: r.model } : r;
   }
 
   /**
@@ -593,63 +552,12 @@ export function visionPrompt(mode = 'solve') {
   ].join('\n');
 }
 
-/**
- * Looking at the whole screen at full resolution: what to do, the screen's size, and the
- * words Windows read with where they are (so numbers and Arabic words are read exactly).
- */
-export function screenPrompt(task, { width = 0, height = 0, layout = '', kidsMode = false } = {}) {
-  return [
-    'أنت خلفون، مساعد معلم عُماني ذكي. هذه لقطة كاملة لشاشة المعلم الآن' + (width ? ` بدقة ${width}×${height} بكسل.` : '.'),
-    task,
-    layout ? `للدقة: هذا النص كما قرأه قارئ ويندوز مع موقع كل سطر (س,ص العرض×الارتفاع بالبكسل). اعتمد على الصورة، واستعمله للتأكد من الكلمات والأرقام:\n${layout.slice(0, 3500)}` : '',
-    'أجب بالعربية الواضحة، بدون رموز تنسيق ولا نجوم. لا تذكر الإحداثيات إلا إذا طُلبت.',
-    kidsMode ? 'القارئ طفل: كلمات بسيطة جداً.' : '',
-  ].filter(Boolean).join('\n');
-}
-
 /** Cleans a vision answer; null when the model could not read the photo. */
 export function cleanVision(text) {
   const t = String(text || '').replace(/\*\*/g, '').replace(/^#+\s*/gm, '').replace(/\n{3,}/g, '\n\n').trim();
   if (!t || /^غير واضح[.!]?$/.test(t)) return null;
   return t.slice(0, 2500);
 }
-
-/** Gemini looks at a photo (base64 JPEG/PNG) and answers in Arabic. */
-GeminiAgent.prototype.vision = async function vision(image, { mime = 'image/jpeg', mode = 'solve', timeoutMs = 30000, prompt = '' } = {}) {
-  const t0 = this.now();
-  let model = await this.resolveModel();
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const generationConfig = { temperature: 0.2, maxOutputTokens: 1500 };
-    const thinking = this.thinkingConfig();
-    if (thinking) generationConfig.thinkingConfig = thinking;
-    let res;
-    try {
-      ({ res, model } = await this.generate(model, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': this.key },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: image } }, { text: prompt || visionPrompt(mode) }] }], generationConfig }),
-      }, timeoutMs));
-    } catch (err) {
-      return { ok: false, error: errorName(err) };
-    }
-    if (res.status === 400 || res.status === 404) {
-      const msg = String((await res.json().catch(() => ({})))?.error?.message || '');
-      if (/API key not valid|API_KEY_INVALID/i.test(msg)) return { ok: false, error: 'bad_key' };
-      if (/thinking/i.test(msg) && this.refuseThinking()) continue;
-      const found = await this.discoverModel();
-      if (found && found !== model) { model = found; this.model = found; continue; }
-      return { ok: false, error: `http_${res.status}` };
-    }
-    if (res.status === 401 || res.status === 403) return geminiAuthError(res);
-    if (res.status === 429) return { ok: false, error: 'quota' };
-    if (res.status >= 500) return { ok: false, error: 'busy' };
-    if (!res.ok) return { ok: false, error: `http_${res.status}` };
-    const out = await res.json();
-    const text = cleanVision((out?.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join(''));
-    return text ? { ok: true, text, ms: this.now() - t0, service: 'gemini' } : { ok: false, error: 'unclear' };
-  }
-  return { ok: false, error: 'no_answer' };
-};
 
 /** Claude looks at a photo and answers in Arabic. */
 ClaudeAgent.prototype.vision = async function vision(image, { mime = 'image/jpeg', mode = 'solve', timeoutMs = 30000, prompt = '' } = {}) {
@@ -702,76 +610,3 @@ ClaudeAgent.prototype.write = async function write({ system, user, maxTokens = 3
     return { ok: false, error: errorName(err) };
   }
 };
-
-/** Gemini writes longer content, answering in JSON. */
-GeminiAgent.prototype.write = async function write({ system, user, maxTokens = 4000, timeoutMs = 60000 }) {
-  const t0 = this.now();
-  let model = await this.resolveModel();
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const generationConfig = { temperature: 0.6, maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
-    const thinking = this.thinkingConfig();
-    if (thinking) generationConfig.thinkingConfig = thinking;
-    let res;
-    try {
-      ({ res, model } = await this.generate(model, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': this.key },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig }),
-      }, timeoutMs));
-    } catch (err) {
-      return { ok: false, error: errorName(err) };
-    }
-    if (res.status === 400 || res.status === 404) {
-      const msg = String((await res.json().catch(() => ({})))?.error?.message || '');
-      if (/API key not valid|API_KEY_INVALID/i.test(msg)) return { ok: false, error: 'bad_key' };
-      if (/thinking/i.test(msg) && this.refuseThinking()) continue;
-      const found = await this.discoverModel();
-      if (found && found !== model) { model = found; this.model = found; continue; }
-      return { ok: false, error: `http_${res.status}` };
-    }
-    if (res.status === 401 || res.status === 403) return geminiAuthError(res);
-    if (res.status === 429) return { ok: false, error: 'quota' };
-    if (res.status >= 500) return { ok: false, error: 'busy' };
-    if (!res.ok) return { ok: false, error: `http_${res.status}` };
-    const out = await res.json();
-    const text = (out?.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('');
-    return text ? { ok: true, text, ms: this.now() - t0, service: 'gemini' } : { ok: false, error: 'empty' };
-  }
-  return { ok: false, error: 'no_answer' };
-};
-
-/**
- * Several cloud brains in order: the next one answers when the first has no credit, a bad
- * key or is busy (a Claude key without credit must not block a working Gemini key).
- */
-export function chainAgents(agents) {
-  const chain = agents.filter(Boolean);
-  return {
-    async respond(p) {
-      let last = { ok: false, error: 'not_configured' };
-      for (const a of chain) {
-        last = await a.respond(p);
-        if (last.ok || !['no_credit', 'bad_key', 'busy', 'key_type', 'quota'].includes(last.error)) return last;
-      }
-      return last;
-    },
-    async write(req) {
-      let last = { ok: false, error: 'not_configured' };
-      for (const a of chain) {
-        if (!a.write) continue;
-        last = await a.write(req);
-        if (last.ok || !['no_credit', 'bad_key', 'busy', 'key_type', 'quota', 'timeout'].includes(last.error)) return last;
-      }
-      return last;
-    },
-    async vision(image, opts) {
-      let last = { ok: false, error: 'not_configured' };
-      for (const a of chain) {
-        if (!a.vision) continue;
-        last = await a.vision(image, opts);
-        if (last.ok || !['no_credit', 'bad_key', 'busy', 'key_type', 'quota', 'timeout'].includes(last.error)) return last;
-      }
-      return last;
-    },
-  };
-}

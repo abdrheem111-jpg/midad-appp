@@ -7,7 +7,7 @@ import { mkdtemp, readFile, writeFile, stat, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  downloadVerified, readZip, extractFiles, setupVoice, packSizeMB, pullOllamaModel, ollamaStatus,
+  downloadVerified, readZip, extractFiles, setupVoice, packSizeMB,
   setupErrorText, VOICE_PACKS, WHISPER_MODELS, WHISPER_PROGRAM,
 } from '../src/main/setup.js';
 
@@ -182,47 +182,6 @@ test('voice packs point at pinned, checksummed downloads', () => {
   assert.equal(packSizeMB('balanced'), 639);
   assert.equal(packSizeMB('balanced', { haveProgram: true, haveModels: ['ggml-base.bin'] }), 488);
   assert.equal(packSizeMB('nope'), 0);
-});
-
-function streamResponse(lines, { status = 200 } = {}) {
-  const enc = new TextEncoder();
-  const chunks = lines.map((l) => enc.encode(l));
-  return new Response(new ReadableStream({ pull(c) { const next = chunks.shift(); if (next) c.enqueue(next); else c.close(); } }), { status });
-}
-
-test('pullOllamaModel follows the progress stream, including lines split across chunks', async () => {
-  const calls = [];
-  const fetchFn = async (url, init) => {
-    calls.push({ url, body: JSON.parse(init.body) });
-    return streamResponse([
-      '{"status":"pulling manifest"}\n{"status":"pulling a","digest":"sha256:a","total":100,"compl',
-      'eted":40}\n{"status":"pulling b","digest":"sha256:b","total":50,"completed":50}\n',
-      '{"status":"pulling a","digest":"sha256:a","total":100,"completed":100}\n{"status":"verifying sha256 digest"}\n',
-      '{"status":"success"}',
-    ]);
-  };
-  const seen = [];
-  const out = await pullOllamaModel({ model: 'qwen2.5:3b', fetchFn, onProgress: (p) => seen.push(p) });
-  assert.deepEqual(out, { model: 'qwen2.5:3b' });
-  assert.equal(calls[0].url, 'http://127.0.0.1:11434/api/pull');
-  assert.deepEqual(calls[0].body, { model: 'qwen2.5:3b', stream: true });
-  assert.deepEqual(seen.find((p) => p.done === 40), { step: 'pulling a', done: 40, total: 100 });
-  assert.deepEqual(seen.at(-1), { step: 'done', done: 150, total: 150 });
-});
-
-test('pullOllamaModel reports Ollama errors and unfinished pulls', async () => {
-  await assert.rejects(
-    pullOllamaModel({ model: 'x', fetchFn: async () => streamResponse(['{"error":"pull model manifest: file does not exist"}\n']) }),
-    /ollama: pull model manifest/,
-  );
-  await assert.rejects(pullOllamaModel({ model: 'x', fetchFn: async () => streamResponse(['{"status":"pulling"}\n']) }), /pull_incomplete/);
-  await assert.rejects(pullOllamaModel({ model: 'x', fetchFn: async () => streamResponse([], { status: 500 }) }), /http_500/);
-});
-
-test('ollamaStatus tells running-with-models from not running', async () => {
-  const running = await ollamaStatus({ fetchFn: async () => Response.json({ models: [{ name: 'qwen2.5:3b' }] }) });
-  assert.deepEqual(running, { running: true, models: ['qwen2.5:3b'] });
-  assert.deepEqual(await ollamaStatus({ fetchFn: async () => { throw new Error('ECONNREFUSED'); } }), { running: false, models: [] });
 });
 
 test('setup errors are explained in Arabic', () => {

@@ -205,27 +205,6 @@ test('log: «تسمعني» / «هل تسمعني؟» get an answer at once inst
   for (const s of ['تسمعني', 'هل تسمعني؟', 'انت موجود']) assert.equal(brain.hear(s).situation, 'hear_check', s);
 });
 
-test('log: the first question to a cold local model gets a long timeout, later ones the short one', async () => {
-  const { ChatClient } = await import('../src/main/chat.js');
-  let now = 1_000_000;
-  const timeouts = [];
-  const realSetTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn, ms, ...a) => { timeouts.push(ms); return realSetTimeout(fn, ms, ...a); };
-  try {
-    const fetchFn = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'هلا والله' } }] }) });
-    const c = new ChatClient({ endpoint: 'http://127.0.0.1:11434/v1', model: 'gemma3:4b', fetchFn, now: () => now });
-    assert.equal(c.cold, true);
-    await c.reply({ text: 'تسمعني' });
-    now += 60_000;
-    await c.reply({ text: 'شحالك' });
-    now += 10 * 60_000;
-    await c.reply({ text: 'وينك' });
-    assert.deepEqual(timeouts.filter((t) => t >= 20000), [90000, 25000, 90000]);
-  } finally {
-    globalThis.setTimeout = realSetTimeout;
-  }
-});
-
 test('log: whisper failing once is retried without the prompt, and the reason is kept', async () => {
   const { transcribe } = await import('../src/main/stt.js');
   const { encodeWav } = await import('../src/renderer/wav.js');
