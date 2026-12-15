@@ -37,6 +37,7 @@
   .live-row button { flex: 1; padding: 14px 6px; border-radius: 12px; border: none; font: 700 16px inherit; background: #eef3f8; }
   .live-row button.go { background: var(--accent); color: #fff; }
   .live-row button.stop { background: #fdecea; }
+  #did { margin: 6px 0 10px; text-align: start; } #did ol { margin: 6px 0; padding-inline-start: 22px; font-size: 14px; }
   #inbox .card { background: #fffbe6; border-radius: 14px; padding: 12px; margin: 8px 0; text-align: start; }
   #inbox .card p { white-space: pre-wrap; margin: 6px 0; font-size: 15px; }
   #inbox .row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -77,6 +78,7 @@
       <p class="fine" id="hint">خلّ الصفحة مفتوحة والشاشة شغالة. نادِ «يا خلفون» أو اضغط الزر وتكلم.</p>
     </div>
     <div class="pane" data-pane="ctl" hidden>
+      <details id="did"><summary>🖐 ويش سوّى خلفون بيديه</summary><ol id="did-list"><li>ولا شي للحين.</li></ol></details>
       <section id="inbox" hidden><h3>📥 لك أنت بس <small id="inbox-n"></small></h3><div id="inbox-list"></div></section>
       <div class="grid">
         <button class="big" data-cmd="step_back">◀ الخطوة السابقة</button>
@@ -232,8 +234,25 @@ async function start() {
   hello();
   setInterval(hello, 2500);
   setInterval(inbox, 4000); inbox();
+  setInterval(did, 4000); $('did').addEventListener('toggle', did);
 }
 
+// 3.34: what Khalfoun's hands did (newest first); «تراجع» below takes the last one back
+async function did() {
+  if (document.hidden || !$('did').open) return;
+  try {
+    const j = await (await post('/did', '')).json();
+    const list = $('did-list'); list.textContent = '';
+    const items = (j.items || []).slice().reverse();
+    if (!items.length) { const li = document.createElement('li'); li.textContent = 'ولا شي للحين.'; list.append(li); return; }
+    for (const it of items) {
+      const li = document.createElement('li');
+      const m = Math.max(0, Math.round(((j.now || Date.now()) - it.t) / 60000));
+      li.textContent = `${it.what}${it.ok ? '' : ' (ما زبط)'} · ${m ? `قبل ${m.toLocaleString('ar-EG')} د` : 'الحين'}${it.undo ? ' · ينرد' : ''}`;
+      list.append(li);
+    }
+  } catch { /* next time */ }
+}
 // The teacher's inbox: Khalfoun's quiet suggestions, gradings to approve, a quiz to show
 let inboxSeen = '';
 async function inbox() {

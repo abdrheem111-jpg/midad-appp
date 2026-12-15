@@ -245,6 +245,11 @@ export function createPhoneMic(deps) {
         const ok = deps.onInbox?.(id, action);
         return send(ok === false ? 404 : 200, JSON.stringify({ ok: ok !== false, items: deps.getInbox?.() || [] }), 'application/json');
       }
+      // 3.34: what Khalfoun's hands did lately, so the teacher can see it and take the last one back
+      if (req.method === 'POST' && url.pathname === '/did') {
+        const items = (deps.getDid?.() || []).slice(-15).map((i) => ({ what: String(i.what || '').slice(0, 160), ok: i.ok !== false, undo: !!i.undo, t: Number(i.t) || 0 }));
+        return send(200, JSON.stringify({ ok: true, items, now: Date.now() }), 'application/json');
+      }
       if (req.method === 'POST' && url.pathname === '/bye') { lastSeen = 0; lastAudio = 0; tell(); return send(204, ''); }
       return send(404, 'not found');
     } catch (err) {

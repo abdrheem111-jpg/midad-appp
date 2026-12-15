@@ -3,6 +3,7 @@
 // copy or paste), the session, Khalfoun's tools, and the page round-trips the tools need
 // (ink, feelings, questions, classroom features, memory).
 
+import { ActionLog } from '../../core/action-log.js';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -104,8 +105,10 @@ export function createClaudeMind(deps) {
   const vibe = deps.vibe || new Vibe();
   let humorNow = 1;
   let periodNow = '';
+  // 3.34: the hands' log, shared with the phone remote
+  const hands = deps.actions || new ActionLog();
   const tools = khalfounTools({
-    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
+    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, actions: hands, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
     ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
     screenState: (o) => screenWatch.get(o), students: () => gated(), hideNames: () => hideNames,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
@@ -377,6 +380,8 @@ export function createClaudeMind(deps) {
   return {
     status, install, signIn, signInCode, signOut, ask, prefetch, ui, uiReply, checkAuth, warm, summarize,
     learned: async () => { await notesReady; return notes.list(); },
+    // 3.34: what the hands did (the phone's «ويش سويت» list)
+    did: (n) => hands.recent(n || 15),
     // a piece of the screen at full sharpness (the question board), from overlay or picture pixels
     snap: (region, opts) => eyes.snap(region, opts),
     // the screen's text as numbered lines (PowerPoint itself, else OCR), and where a line is

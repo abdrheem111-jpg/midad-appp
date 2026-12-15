@@ -15,6 +15,9 @@ import { checkScene } from '../../core/scene-check.js';
 import { IN_PLACE as VERBS_IN_PLACE } from '../../core/motion-verbs.js';
 import { allLessons, searchLessons, lessonById } from '../../core/maths-lessons.js';
 import { z } from 'zod';
+import { riskOf, riskQuestion } from '../../core/risky-action.js';
+import { ActionLog } from '../../core/action-log.js';
+import { runSteps } from '../../core/do-steps.js';
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -100,8 +103,16 @@ export function khalfounTools(ctx) {
   // The teacher's digits (Omani schools: Arabic ٠١٢٣ and the unknowns س ص ع) unless he chose otherwise.
   const digitsNow = () => (ctx.digits?.() === 'latin' ? 'latin' : 'arabic');
   const P = (x, y) => ctx.screen.toPhysical(x, y);
+  // Khalfoun 3.34: what the hands did, for «ويش سويت؟» and the phone's undo list
+  const hands = ctx.actions || new ActionLog();
+  const UNDO = { type_text: 'ctrl+z', key_combo: null, mouse_click: null };
+  const did = (tool, what, ok, undo = null) => { try { hands.add(tool, what, { ok, undo }); } catch { /* the log never stops a step */ } };
+  // safe class mode is on unless the teacher turned it off: ask before send / delete / grades / submit
+  const safeClass = () => ctx.safeClass?.() !== false;
+  let lastUi = []; // the last ui_elements list, so a press knows the button's name
   const act = async (action, okText) => {
     const res = await ctx.run(action);
+    did(action.type, okText || action.type, res.ok, UNDO[action.type] || null);
     log('claude action', action.type, res.ok ? 'ok' : `failed: ${res.error}`);
     if (!res.ok) return fail(`ما زبط: ${why(res)}`);
     return text(`${okText || 'تم.'}${res.data?.window ? ` النافذة اللي انكتب فيها: ${res.data.window}` : ''}`);
@@ -327,6 +338,7 @@ export function khalfounTools(ctx) {
         const res = await ctx.run({ type: 'ui_list', params: hwnd ? { hwnd } : {} });
         if (!res.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(res)}`);
         const all = parseUiElements(res.data);
+        lastUi = all;
         const f = String(filter || '').trim().toLowerCase();
         const list = f ? all.filter((e) => e.name.toLowerCase().includes(f)) : all;
         if (!all.length) return text('ما لقيت عناصر مقروءة في هالنافذة (بعض البرامج والألعاب ترسم نفسها): استعمل look_screen و click.');
@@ -336,10 +348,24 @@ export function khalfounTools(ctx) {
     },
     {
       name: 'ui_press',
-      description: 'Press one item from the last ui_elements list by its number: a button is pressed, a check box ticked or unticked, a tab / list item chosen, a menu opened. Items with no such ability are clicked in their middle.',
-      schema: { id: z.number().int().min(0).max(999) },
-      handler: async ({ id }) => {
+      description: 'Press one item from the last ui_elements list by its number: a button is pressed, a check box ticked or unticked, a tab / list item chosen, a menu opened. Items with no such ability are clicked in their middle. Or give name instead of id: the window is read again and the item with that name is pressed (a stable way when the window keeps changing). In safe class mode, a button that sends, deletes, posts grades or submits asks the teacher first.',
+      schema: { id: z.number().int().min(0).max(999).optional(), name: z.string().min(1).max(80).optional() },
+      handler: async ({ id, name }) => {
+        let el = Number.isInteger(id) ? lastUi.find((e) => e.id === id) : null;
+        if (!Number.isInteger(id)) {
+          if (!name) return fail('حدد رقم العنصر (id) أو اسمه (name).');
+          const list = await ctx.run({ type: 'ui_list', params: {} });
+          if (!list.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(list)}`);
+          lastUi = parseUiElements(list.data);
+          const want = name.trim().toLowerCase();
+          el = lastUi.find((e) => e.name.toLowerCase() === want && !/d/.test(e.flags)) || lastUi.find((e) => e.name.toLowerCase().includes(want) && !/d/.test(e.flags));
+          if (!el) return fail(`ما لقيت عنصر اسمه «${name}» في النافذة اللي قدام.`);
+          id = el.id;
+        }
+        const risk = el ? riskOf(el.name) : null;
+        if (risk && safeClass() && !(await ask(riskQuestion(el.name, risk)))) { did('ui_press', `ما ضغطت «${el.name}» (المعلم ما وافق)`, false); return text('المعلم ما وافق، ما ضغطت.'); }
         const res = await ctx.run({ type: 'ui_do', params: { index: id, op: 'invoke' } });
+        did('ui_press', `ضغطت «${el?.name || `عنصر ${id}`}»`, res.ok);
         log('claude action', 'ui_do invoke', res.ok ? 'ok' : `failed: ${res.error}`);
         if (!res.ok) return fail(`ما زبط: ${why(res)}`);
         await sleep(300);
@@ -352,9 +378,29 @@ export function khalfounTools(ctx) {
       schema: { id: z.number().int().min(0).max(999), text: z.string().max(2000) },
       handler: async ({ id, text: t }) => {
         const res = await ctx.run({ type: 'ui_do', params: { index: id, op: 'set', text: t } });
+        const el = lastUi.find((e) => e.id === id);
+        did('ui_fill', `كتبت في «${el?.name || `خانة ${id}`}»`, res.ok, 'ctrl+z');
         log('claude action', 'ui_do set', res.ok ? 'ok' : `failed: ${res.error}`);
         return res.ok ? text('كتبت فيه.') : fail(`ما زبط: ${why(res)}`);
       },
+    },
+    {
+      name: 'do_steps',
+      description: 'Do several hand steps in one go, in order, e.g. [{tool:"open_app",args:{name:"word"}},{tool:"wait",args:{seconds:2}},{tool:"type_text",args:{text:"العنوان"}},{tool:"press_keys",args:{keys:"ctrl+s"}}]. Stops at the first step that fails (or the teacher says no) and says where, so look at the screen and go on another way. Up to 12 steps. Faster than one call per step when you are sure of the order.',
+      schema: { steps: z.array(z.object({ tool: z.string().min(1).max(40), args: z.record(z.any()).optional() })).min(1).max(12) },
+      handler: async ({ steps }) => {
+        const byName = new Map(tools.map((t) => [t.name, t]));
+        const r = await runSteps(steps, (name, args) => byName.get(name).handler(args), { allowed: (n) => n !== 'do_steps' && n !== 'ask_user' && byName.has(n) });
+        const head = r.stoppedAt === null ? `خلصت ${r.done} خطوات.` : `وقفت عند الخطوة ${r.stoppedAt + 1} من ${r.total}.`;
+        const body = `${head}\n${r.lines.join('\n')}`;
+        return r.stoppedAt === null || !r.isError ? text(body) : fail(body);
+      },
+    },
+    {
+      name: 'what_i_did',
+      description: 'What Khalfoun did with its hands in the last half hour (newest last), and which steps ctrl+z takes back. Use it for «ويش سويت؟» / «رجّع آخر شي» before undoing.',
+      schema: { count: z.number().int().min(1).max(30).optional() },
+      handler: async ({ count }) => text(hands.text(count || 10)),
     },
     {
       name: 'open_website',
