@@ -4,6 +4,10 @@
 // (ink, feelings, questions, classroom features, memory).
 
 import { ActionLog } from '../../core/action-log.js';
+import { ClassBook } from '../../core/class-book.js';
+import { SchoolCalendar } from '../../core/school-calendar.js';
+import { classOf } from '../../core/lesson-memory.js';
+import { JsonStore } from '../storage.js';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -107,8 +111,16 @@ export function createClaudeMind(deps) {
   let periodNow = '';
   // 3.34: the hands' log, shared with the phone remote
   const hands = deps.actions || new ActionLog();
+  // 3.37 «يعرف صفك»: the class book and the school calendar, in userData/class-book.json
+  const classStore = deps.classStore || new JsonStore(deps.userData, 'class-book.json', { classes: {}, calendar: {} }, { log });
+  const classes = { book: new ClassBook(), cal: new SchoolCalendar(), current: () => classOf(periodNow) };
+  const classesReady = classStore.read().then((d) => {
+    classes.book = new ClassBook(d || {});
+    classes.cal = new SchoolCalendar(d?.calendar || {});
+  }).catch(() => {});
+  classes.save = async () => { await classesReady; await classStore.write({ ...classes.book.toJSON(), calendar: classes.cal.toJSON() }); };
   const tools = khalfounTools({
-    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, actions: hands, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
+    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
     ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
     screenState: (o) => screenWatch.get(o), students: () => gated(), hideNames: () => hideNames,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
@@ -313,6 +325,10 @@ export function createClaudeMind(deps) {
     if (mem) { try { ctx = { ...ctx, notes: [], profile: gateText(mem.profile({ name: ctx.name, period: ctx.period }), gated()) }; } catch { /* the memory is optional */ } }
     // 3.31: the class list and the names in his sentence go out as «طالب N» (restored on the PC)
     let turn = userTurn(gateText(text, gated()), hideNames ? { ...ctx, students: [], classSize: lastStudents.length, vibe: vibe.line() } : { ...ctx, students: lastStudents, vibe: vibe.line() });
+    // 3.37: what Khalfoun knows about this class goes with the turn, in one short line
+    await classesReady;
+    const classLine = periodNow ? classes.book.line(classOf(periodNow)) : '';
+    if (classLine) turn = `${classLine}\n${turn}`;
     if (doneAlone.length) { turn = `[سويتها لحالي من عاداته قبل شوي: ${doneAlone.join(' | ')}]\n${turn}`; doneAlone = []; }
     let pic = image;
     const ready = early && Date.now() - early.at < 15000 ? early : null;
