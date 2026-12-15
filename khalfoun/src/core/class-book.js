@@ -37,7 +37,7 @@ export function percentOf(v) {
 }
 
 function blank(name) {
-  return { name, gauge: null, checks: 0, notGot: {}, ways: {}, tone: '', pace: '', cards: {}, impact: [], seen: 0 };
+  return { name, gauge: null, checks: 0, notGot: {}, ways: {}, tone: '', pace: '', cards: {}, impact: [], lore: {}, seen: 0 };
 }
 
 export class ClassBook {
@@ -145,6 +145,25 @@ export class ClassBook {
     return { ok: true, say: parts.length ? `مع ${c.name}: ${parts.join('، ')}.` : `مع ${c.name}: الأسلوب العادي.` };
   }
 
+  /**
+   * 3.38 حكايات الصف: the class's nickname, its running joke, its victory dance — no personal data.
+   * Refused: links, long numbers, and any of the class's student names (passed in `names`).
+   */
+  lore(name, patch = {}, names = []) {
+    const c = this.of(name);
+    if (!c) return { ok: false, say: 'أي صف؟' };
+    c.lore = c.lore && typeof c.lore === 'object' ? c.lore : {};
+    const bad = (t) => /https?:|www\.|@|[0-9٠-٩]{6,}/i.test(t) || names.some((n) => n && String(n).length >= 2 && t.includes(String(n)));
+    for (const k of ['nickname', 'joke', 'dance']) {
+      if (patch[k] === undefined) continue;
+      const t = String(patch[k] || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (t && bad(t)) return { ok: false, say: 'حكايات الصف بدون أسماء طلاب أو أرقام أو روابط.' };
+      if (t) c.lore[k] = t; else delete c.lore[k];
+    }
+    const parts = [c.lore.nickname && `لقبهم «${c.lore.nickname}»`, c.lore.joke && `نكتتهم «${c.lore.joke}»`, c.lore.dance && `رقصة الفوز «${c.lore.dance}»`].filter(Boolean);
+    return { ok: true, say: parts.length ? `${c.name}: ${parts.join('، ')}.` : `ما عند ${c.name} حكايات بعد.` };
+  }
+
   /** A review of a topic with this class, graded from the share who got it (0–100). */
   review(name, topic, value, cal = null) {
     const c = this.of(name);
@@ -222,6 +241,8 @@ export class ClassBook {
     if (bw) parts.push(`تنفع معهم: ${bw.ar}`);
     if (c.tone) parts.push(`الأسلوب: ${TONES[c.tone]}`);
     if (c.pace) parts.push(`السرعة: ${PACES[c.pace]}`);
+    if (c.lore?.nickname) parts.push(`لقبهم: ${c.lore.nickname}`);
+    if (c.lore?.joke) parts.push(`نكتتهم: ${c.lore.joke}`);
     const due = this.due(name, 2);
     if (due.length) parts.push(`مراجعة مستحقة: ${due.map((d) => d.topic).join('، ')}`);
     return parts.length ? `[صف ${c.name} · ${parts.join(' · ')}]` : '';

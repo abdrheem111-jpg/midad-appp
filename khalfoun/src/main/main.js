@@ -55,6 +55,7 @@ import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } fro
 import { VOICE_MOODS } from '../core/prosody.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
+import { createRoomEar } from './voice/room-ear-model.js';
 import { createLocalVoice, LOCAL_VOICE_IDS } from './voice/local-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
 import { buildCorpus } from '../core/voice-corpus.js';
@@ -785,6 +786,7 @@ function sanitizeSettingsPatch(patch) {
   if ('kidsMode' in patch) out.kidsMode = !!patch.kidsMode;
   if (patch.onboarded === true) out.onboarded = true;
   if ('chatEnabled' in patch) out.chatEnabled = !!patch.chatEnabled;
+  if ('roomEar' in patch) out.roomEar = patch.roomEar === true;
   if ('mind' in patch) out.mind = patch.mind === 'claude' ? 'claude' : 'classic';
   if ('mindModel' in patch && ['fast', 'smart', 'best', 'auto'].includes(patch.mindModel)) out.mindModel = patch.mindModel;
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
@@ -1265,6 +1267,16 @@ function setupIpc(stores, executor) {
     out.azure = Boolean(secrets.azure);
     return out;
   });
+  // 3.38 «أذن الصف»: the sounds of the room (laughing, clapping, chatter) named on this PC, off unless he turns it on
+  const roomEar = createRoomEar({ dir: join(app.getPath('userData'), 'ear-room'), log: (...a) => diag.write(...a) });
+  ipcMain.handle('roomEar:status', async (event) => { if (!fromApp(event)) return null; await roomEar.check(); return roomEar.status(); });
+  ipcMain.handle('roomEar:install', async (event) => { if (!fromApp(event)) return { ok: false, error: 'forbidden' }; return roomEar.install(); });
+  ipcMain.handle('roomEar:tag', async (event, samples) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (!(samples instanceof Float32Array) || samples.length > 32000) return { ok: false, error: 'bad_audio' };
+    return roomEar.tag(samples);
+  });
+  app.on('will-quit', () => roomEar.close());
   // The trained ear (khalfoun-ear.onnx + ear.json in userData/ear), with the two shared models.
   ipcMain.handle('ear:models', async (event) => {
     if (!fromApp(event)) return null;

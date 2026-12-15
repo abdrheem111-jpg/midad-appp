@@ -87,6 +87,8 @@ import { InkLayer } from './ink.js';
 import { COLORS } from '../core/office-plan.js';
 import { normalize } from '../core/arabic.js';
 import { MindClient, FEELING_LOOK } from './mind-ui.js';
+import { createRoomEarLoop } from './room-ear-loop.js';
+import { waitTimeMs } from '../core/spontaneous.js';
 import { createBackchannel } from '../core/listen-backchannel.js';
 import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
 import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js';
@@ -549,6 +551,7 @@ const gameShow = new GameShowBoard(document.body, {
   react: (r) => { const look = FEELING_LOOK[r.emotion]; if (look) character.setEmotion({ emotion: look[0], intensity: 2 }); if (r.gesture) character.gesture?.(r.gesture); },
   explain: (x) => {
     quizWrongAt = Date.now();
+    roomLoop.policy.wrong(quizWrongAt);
     gameShow.close();
     if (!mind?.on) { showBubble(`الجواب الصح «${x.right}»${x.wrong ? `، مو «${x.wrong}»` : ''}. خلونا نراجعها مع المعلم 💡`, 'calm', true); return; }
     mind.ask(`[مسابقة: أكثر الصف اختار جواب غلط] اشرح للصف بالمسرح (stage، خطوات قصيرة، وحركات إذا تفيد) ليش الجواب الصح «${x.right}» في السؤال «${x.q}»${x.wrong ? `، وليش «${x.wrong}» غلط${x.why ? ` (${x.why})` : ''}` : ''}.`, { via: 'typed' });
@@ -790,6 +793,24 @@ const periodNow = () => { try { return currentClass(brain.memory.data.schedule |
 // 3.31 «حارس الجد»: «وضع جاد» from the teacher, a running quiz, a religion lesson, a student's mistake just now
 let seriousManual = false;
 let quizWrongAt = 0;
+// 3.38 «أذن الصف»: laughing, clapping and chatter heard on this PC (off unless he turns it on)
+let roomHumorCap = 2; // after two jokes nobody laughed at, he jokes less this lesson
+let roomPeriod = '';
+const roomLoop = createRoomEarLoop({
+  tag: (smp) => (bridge.roomEar?.tag ? bridge.roomEar.tag(smp) : Promise.resolve({ ok: false })),
+  enabled: () => brain?.memory?.data?.roomEar === true && Boolean(bridge.roomEar),
+  act: (a) => {
+    const p = periodNow();
+    if (p !== roomPeriod) { roomPeriod = p; roomLoop.policy.lesson(); roomHumorCap = 2; }
+    const serious = Boolean(seriousNow());
+    roomLoop.policy.setSerious(serious);
+    bridge.note?.(`room ear: ${a.do}`);
+    if (a.do === 'laugh' && !serious) setTimeout(() => { sounds.effect('giggle'); character.setEmotion({ emotion: 'happy', intensity: 2 }); }, a.delayMs);
+    else if (a.do === 'protect' || a.do === 'settle') { showBubble(a.say, 'calm'); if (voiceOut.enabled && !voiceOut.speaking) voiceOut.speak(a.say); }
+    else if (a.do === 'bow' && !voiceOut.speaking) animator.play('bow');
+    else if (a.do === 'less_humor') roomHumorCap = 0;
+  },
+});
 const seriousNow = () => seriousReason({ manual: seriousManual, subject: periodNow(), quizOn: Boolean(gameShow?.open), wrongAt: quizWrongAt });
 function lessonMem() { lessons ??= new LessonMemory(brain.memory.data.lessons || {}); return lessons; }
 function remember(kind, text) {
@@ -1936,6 +1957,7 @@ function renderK3() {
   $('k3-yellow').checked = d.yellowCountdown === true;
   $('k3-ask').checked = d.askFirst === true;
   if ($('k3-safe')) $('k3-safe').checked = d.safeClass !== false;
+  if ($('k3-roomear')) $('k3-roomear').checked = d.roomEar === true;
   $('k3-barge').checked = d.bargeIn !== false;
   $('k3-fx').checked = d.fxEnabled !== false;
   if ($('k3-safecolors')) $('k3-safecolors').checked = d.safeColors !== false;
@@ -1959,6 +1981,20 @@ async function setK3(patch) {
 for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
+// 3.38 «أذن الصف»: the small model (about 29 MB) comes down the first time he turns it on
+$('k3-roomear')?.addEventListener('change', async () => {
+  const el = $('k3-roomear');
+  if (!el.checked) { setK3({ roomEar: false }); return; }
+  if (!bridge.roomEar) { el.checked = false; return; }
+  const st = await bridge.roomEar.status().catch(() => null);
+  if (!st?.installed) {
+    showBubble(`أنزل أذن الصف (${st?.sizeMB || 29} ميجا) مرة وحدة…`, 'focused');
+    const r = await bridge.roomEar.install().catch((e) => ({ ok: false, error: String(e) }));
+    if (!r?.ok) { el.checked = false; showBubble('ما قدرت أنزل أذن الصف الحين. جرب بعدين.', 'sorry'); return; }
+  }
+  setK3({ roomEar: true });
+  showBubble('أذن الصف شغالة: أسمع ضحككم وتصفيقكم 👂', 'happy');
+});
 // 3.32 hiding the students' names from Claude: off unless he turns it on
 $('k3-hidenames')?.addEventListener('change', () => brain.memory.set({ hideNames: $('k3-hidenames').checked }));
 // 3.31 colours a colour-blind student can tell apart (on unless he turns it off)
@@ -2186,6 +2222,7 @@ async function loadEar() {
   }
 }
 function onEarAudio(samples) {
+  roomLoop.push(samples);
   if (!ear || inSession() || brain.dictation) return;
   const t0 = performance.now();
   ear.stream.push(samples).then((score) => {
@@ -3307,6 +3344,15 @@ async function start() {
     onSetup: (e) => renderMind(e),
     periodNow,
     serious: seriousNow,
+    onJoke: () => roomLoop.policy.joke(Date.now()),
+    // 3.38 وقت الانتظار: after his question to the class, a thinking look while they think
+    onClassQuestion: (q) => {
+      const ms = waitTimeMs(q, { grade: Number(String(periodNow()).match(/\d+/)?.[0]) || 0 });
+      const show = () => { if (voiceOut.speaking) { setTimeout(show, 250); return; } character.setEmotion({ emotion: 'focused', intensity: 1 }); animator.play('think'); setTimeout(() => { if (animator.playing === 'think') animator.stop(); if (!voiceOut.speaking) character.setEmotion({ emotion: 'calm', intensity: 1 }); }, ms); };
+      setTimeout(show, 300);
+      bridge.note?.(`wait time ${ms} ms`);
+    },
+    humorCap: () => roomHumorCap,
     lessonText: () => [lessonMem().forClaude(periodNow()), lessonBoard?.results.forClaude()].filter(Boolean).join(' | '),
     onTool: (name, input) => {
       mind.lastAct = Date.now();
