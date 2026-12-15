@@ -122,7 +122,7 @@ export function createClaudeMind(deps) {
   }).catch(() => {});
   classes.save = async () => { await classesReady; await classStore.write({ ...classes.book.toJSON(), calendar: classes.cal.toJSON(), phrases: classes.phrases.toJSON() }); };
   const tools = khalfounTools({
-    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
+    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, voiceOk: () => deps.voiceOk?.() || { ok: true }, actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
     ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
     screenState: (o) => screenWatch.get(o), students: () => gated(), hideNames: () => hideNames,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
