@@ -1935,6 +1935,7 @@ function renderK3() {
   $('k3-photos').checked = !!d.maskPhotos;
   $('k3-yellow').checked = d.yellowCountdown === true;
   $('k3-ask').checked = d.askFirst === true;
+  if ($('k3-safe')) $('k3-safe').checked = d.safeClass !== false;
   $('k3-barge').checked = d.bargeIn !== false;
   $('k3-fx').checked = d.fxEnabled !== false;
   if ($('k3-safecolors')) $('k3-safecolors').checked = d.safeColors !== false;
@@ -1955,7 +1956,7 @@ async function setK3(patch) {
   if ('provider' in patch) { await mind?.refresh(); renderMind(); }
   pushPhoneState();
 }
-for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
+for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
 // 3.32 hiding the students' names from Claude: off unless he turns it on

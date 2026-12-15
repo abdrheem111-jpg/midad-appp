@@ -801,7 +801,7 @@ function sanitizeSettingsPatch(patch) {
   if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
   if ('avatar' in patch && ['3d', 'vrm', '2d'].includes(patch.avatar)) out.avatar = patch.avatar;
   if ('proactivity' in patch && ['silent', 'suggest', 'act'].includes(patch.proactivity)) out.proactivity = patch.proactivity;
-  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst']) if (k in patch) out[k] = !!patch[k];
+  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   // 3.24 «روح عُمانية»: how Khalfoun addresses the teacher and the class (never guessed from names)
   if ('teacherTitle' in patch && ['أستاذ', 'أستاذة', ''].includes(patch.teacherTitle)) out.teacherTitle = patch.teacherTitle;
@@ -1331,6 +1331,7 @@ function setupIpc(stores, executor) {
     onPhoto: (purpose, photo) => { if (win) win.showInactive(); send('phone-photo', { purpose, photo }); },
     getState: () => phoneUiState,
     getInbox: () => inbox.list(),
+    getDid: () => (mind?.did ? mind.did(15) : []),
     // the live camera pick: the phone's frames go straight to the page (never saved)
     onLive: (kind) => { if (win) win.showInactive(); send('live', { kind }); },
     onFrame: (jpg) => { if (win && !win.isDestroyed()) win.webContents.send('khalfoun:live-frame', jpg); },
