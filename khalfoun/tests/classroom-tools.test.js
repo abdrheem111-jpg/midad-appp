@@ -106,12 +106,14 @@ test('steps: «كمل» / «ارجع» move the steps; «كمل وراي» is no
 
 // ---------------------------------------------------------------- the phone's new buttons
 
+// two signed calls in the same millisecond would carry the same signature (refused as a replay), so each gets its own moment, like the phone page does
+let lastTs = 0;
 function call(url, { method = 'GET', body, type } = {}) {
   return new Promise((resolve, reject) => {
     const headers = type ? { 'content-type': type } : {};
     const u = new URL(url); const k = u.searchParams.get('k');
     if (k !== null && !(method === 'GET' && u.pathname === '/')) {
-      u.searchParams.delete('k'); const ts = Date.now();
+      u.searchParams.delete('k'); const ts = (lastTs = Math.max(Date.now(), lastTs + 1));
       headers['x-kh-ts'] = String(ts); headers['x-kh-sig'] = signPhone(k, method, u.pathname, u.searchParams, ts);
       url = u.toString();
     }

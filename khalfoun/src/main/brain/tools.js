@@ -18,6 +18,12 @@ import { z } from 'zod';
 import { riskOf, riskQuestion } from '../../core/risky-action.js';
 import { ActionLog } from '../../core/action-log.js';
 import { runSteps } from '../../core/do-steps.js';
+import { WAYS, WaysTracker, RUNG_AR, wayFromWords } from '../../core/explain-ways.js';
+import { HintLadder } from '../../core/hint-ladder.js';
+import { likelyMistakes } from '../../core/misconceptions.js';
+import { plantedError, ERROR_KINDS, seeded } from '../../core/find-the-error.js';
+import { threeLevels, LEVEL_KINDS } from '../../core/three-levels.js';
+import { ANALOGIES, makeAnalogy, guardAnalogy } from '../../core/omani-analogies.js';
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -110,6 +116,9 @@ export function khalfounTools(ctx) {
   // safe class mode is on unless the teacher turned it off: ask before send / delete / grades / submit
   const safeClass = () => ctx.safeClass?.() !== false;
   let lastUi = []; // the last ui_elements list, so a press knows the button's name
+  // 3.35 «يشرح بعشر طرق»: which ways were tried for each idea, and how far each stuck question climbed the hint ladder
+  const ways = ctx.ways || new WaysTracker();
+  const hints = ctx.hints || new HintLadder();
   const act = async (action, okText) => {
     const res = await ctx.run(action);
     did(action.type, okText || action.type, res.ok, UNDO[action.type] || null);
@@ -564,7 +573,7 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
     },
     {
       name: 'live_explain',
-      description: `A live, playful explanation on a card beside the lesson: little Khalfoun helpers (dishdasha and kumma) act the idea out beat by beat while Khalfoun points and talks, with small surprises (a slip, a crumb, a hop). Use it when the teacher asks to EXPLAIN an idea so the class sees it («اشرح لي حل ٢س + ٣ = ١١ بالميزان», «اشرح الكسور بالخبز», «وريهم ٣ × ٤ بالتمر»). kind: ${SCENE_KINDS.map((k) => `${k} (${SCENE_NAMES[k]})`).join(', ')}. balance: equation (linear, «=»), solved by the maths engine, each step a move on the scale (a term carried across «=» flips its sign mid-air, dividing = equal groups). data for the others: fraction {n, d, add?:{n,d}} | array {rows, cols} | numberline {start, steps:[+3, -5…]} | place {n} (up to 999) | percent {p, of?} | area {shape: rect|parallelogram|triangle, b, h} | story {actors:[names], item («تمرات»), start, events:[{op: give|eat|buy, n, to?}]} | angle {deg, mode: measure|line|point|vertical} | triangle {mode: pyth {a, b} | leg {a, c} | sum {A, B} | trig {a, b, fn: sin|cos|tan}} | circle {r, mode: circumference|area|arc, deg?} | graph {mode: line {m, c} | quad {a, b, c} | two {m, c, m2, c2} | tangent {a, b, c, x0} | area {a, b, c, from, to} | ray {at, op: < > <= >=} | exp {base, k}} | chance {mode: spinner {parts:[n…], target} | dice {faces:[…], label} | two-dice {sum} | coins {n, heads}} | chart {mode: bar|pie|mean, values, labels?, topic?} | pattern {mode: arith {a, d} | geo {a, r} | square {c}, n} | transform {points:[[x,y]…], t: {kind: translate {dx, dy} | reflect {line: x|y|y=x|origin} | rotate {angle} | dilate {k}}} | volume {l, w, h} | ratio {a, b, k} | tiles {mode: collect {xs, ns} | expand {a, p} | factor {p, q}} | venn {a, b, both, A, B} | matrix {A:[[..],[..]], B, op: add|sub|mul}. For a whole ready lesson (scene + worked example + check question) use maths_lesson instead. lines: optional sentences to say instead of the built ones (one per beat, in order). ask: false skips the «وين يروح؟» pauses. op: show (default) | next | back | replay | restart | faster | slower | pause | close for the card already open. The teacher drives it by voice too («كمل»، «رجع»، «عيد»، «أسرع»، «وقف»). After showing it, say one short sentence; do not draw the same thing with screen_draw.`,
+      description: `A live, playful explanation on a card beside the lesson: little Khalfoun helpers (dishdasha and kumma) act the idea out beat by beat while Khalfoun points and talks, with small surprises (a slip, a crumb, a hop). Use it when the teacher asks to EXPLAIN an idea so the class sees it («اشرح لي حل ٢س + ٣ = ١١ بالميزان», «اشرح الكسور بالخبز», «وريهم ٣ × ٤ بالتمر»). kind: ${SCENE_KINDS.map((k) => `${k} (${SCENE_NAMES[k]})`).join(', ')}. balance: equation (linear, «=»), solved by the maths engine, each step a move on the scale (a term carried across «=» flips its sign mid-air, dividing = equal groups). data for the others: fraction {n, d, add?:{n,d}} | array {rows, cols} | numberline {start, steps:[+3, -5…]} | place {n} (up to 999) | percent {p, of?} | area {shape: rect|parallelogram|triangle, b, h} | story {actors:[names], item («تمرات»), start, events:[{op: give|eat|buy, n, to?}]} | angle {deg, mode: measure|line|point|vertical} | triangle {mode: pyth {a, b} | leg {a, c} | sum {A, B} | trig {a, b, fn: sin|cos|tan}} | circle {r, mode: circumference|area|arc, deg?} | graph {mode: line {m, c} | quad {a, b, c} | two {m, c, m2, c2} | tangent {a, b, c, x0} | area {a, b, c, from, to} | ray {at, op: < > <= >=} | exp {base, k}} | chance {mode: spinner {parts:[n…], target} | dice {faces:[…], label} | two-dice {sum} | coins {n, heads}} | chart {mode: bar|pie|mean, values, labels?, topic?} | pattern {mode: arith {a, d} | geo {a, r} | square {c}, n} | transform {points:[[x,y]…], t: {kind: translate {dx, dy} | reflect {line: x|y|y=x|origin} | rotate {angle} | dilate {k}}} | volume {l, w, h} | ratio {a, b, k} | tiles {mode: collect {xs, ns} | expand {a, p} | factor {p, q}} | venn {a, b, both, A, B} | matrix {A:[[..],[..]], B, op: add|sub|mul} | factors {n} (4 to 500: the factor tree) | rounding {value, to: 1000|100|10|1|0.1|0.01} (the rounding lift). For a whole ready lesson (scene + worked example + check question) use maths_lesson instead. lines: optional sentences to say instead of the built ones (one per beat, in order). ask: false skips the «وين يروح؟» pauses. op: show (default) | next | back | replay | restart | faster | slower | pause | close for the card already open. The teacher drives it by voice too («كمل»، «رجع»، «عيد»، «أسرع»، «وقف»). After showing it, say one short sentence; do not draw the same thing with screen_draw.`,
       schema: {
         op: z.enum(['show', 'next', 'back', 'replay', 'restart', 'faster', 'slower', 'pause', 'close']).optional(),
         kind: z.enum(SCENE_KINDS).optional(),
@@ -725,6 +734,76 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         }));
         const r = await ctx.ui('steps', { title: title || '', color: color || 'blue', steps: deck });
         return r?.ok ? text(`جهزت ${deck.length} خطوات، والأولى طالعة. المعلم يكمل بالريموت أو الجوال أو «كمل».`) : fail('ما قدرت أعرض الخطوات.');
+      },
+    },
+    {
+      name: 'explain_another_way',
+      description: `When the class did not get it («ما فهموا», «اشرحها بطريقة ثانية», «بقصة / بالرسم / خطوة خطوة»): call this FIRST; it picks the next way to explain (never the same way twice, back to something they can hold or see after two misses) and says how. Then explain that way, short. Ways: ${WAYS.map((w) => `${w.id} (${w.ar})`).join(', ')}. Report how the last way went with last_way + understood. The likely mistakes for the topic come back too: aim the explanation at them.`,
+      schema: {
+        topic: z.string().min(1).max(120),
+        prefer: z.string().max(60).optional(),
+        last_way: z.enum(WAYS.map((w) => w.id)).optional(),
+        understood: z.boolean().optional(),
+      },
+      handler: async ({ topic, prefer, last_way: lastWay, understood }) => {
+        if (lastWay) ways.record(topic, lastWay, understood === true);
+        const want = prefer ? (WAYS.find((w) => w.id === prefer) ? prefer : wayFromWords(prefer)) : null;
+        const { way, why, rung } = ways.next(topic, { prefer: want || undefined });
+        const mistakes = likelyMistakes(topic);
+        const tried = ways.history(topic);
+        return text([
+          `الطريقة: ${way.ar} (${way.id}، ${RUNG_AR[rung]}). ليش: ${why}.`,
+          `How: ${way.how}`,
+          way.scene.length ? `Scenes that fit (live_explain): ${way.scene.join(', ')}.` : '',
+          mistakes.length ? `أغلاط شائعة في هالموضوع: ${mistakes.map((m) => `${m.ar} (مثل ${m.wrong}؛ سؤال يكشفه: ${m.check})`).join(' | ')}` : '',
+          tried.length ? `جربنا قبل: ${tried.join('، ')}` : '',
+          'After explaining, ask one quick check question; next time call this with last_way and understood.',
+        ].filter(Boolean).join('\n'));
+      },
+    },
+    {
+      name: 'hint',
+      description: 'A student is stuck on a question: give the NEXT hint rung, not the answer. Four rungs: a question that points the way, the idea to use, the first step only, then the full worked steps. Call again for the next rung; solved true when he got it (starts over next time); less true when the hint was too much.',
+      schema: { question: z.string().min(1).max(200), solved: z.boolean().optional(), less: z.boolean().optional() },
+      handler: async ({ question, solved, less }) => {
+        if (solved) { hints.solved(question); return text('تمام، المرة الجاية نبدأ من أول درجة.'); }
+        const h = less ? hints.back(question) : hints.next(question);
+        return text(`درجة التلميح ${h.step} من ${h.of}: ${h.rung.ar}.\nHow: ${h.rung.how}${h.last ? '\nThis is the last rung: after the worked steps, give a very similar question to try alone.' : ''}`);
+      },
+    },
+    {
+      name: 'find_the_error',
+      description: `«وين الغلط؟»: a worked solution with ONE planted mistake for the class to find (a well-known one). The numbers are made and checked here exactly. Show the wrong solution with steps or screen_write, ask «وين الغلط؟», wait for the class, then reveal with the right steps. kind: ${ERROR_KINDS.join(' | ')}; or topic: equations | fractions | algebra | powers | arithmetic. Same seed, same question.`,
+      schema: { kind: z.enum(ERROR_KINDS).optional(), topic: z.enum(['equations', 'fractions', 'algebra', 'powers', 'arithmetic']).optional(), seed: z.number().int().optional() },
+      handler: async ({ kind, topic, seed }) => {
+        const r = plantedError({ kind, topic, rand: seed === undefined ? undefined : seeded(seed) });
+        if (!r) return fail('ما قدرت أبني مثال.');
+        return text([
+          `السؤال: ${r.question}`,
+          `الحل اللي فيه غلط (اعرضه للصف): ${r.wrong.join('  ⟵  ')}`,
+          `الغلط في الخطوة ${r.at + 1}: ${r.mistake?.ar || r.kind} (لا تقوله قبل ما يحاولون).`,
+          `سؤال يساعدهم يلقونه: ${r.mistake?.check || ''}`,
+          `الحل الصح (للكشف بعدين): ${r.right.join('  ⟵  ')}  · الجواب ${r.answer} (مو ${r.wrongAnswer})`,
+        ].join('\n'));
+      },
+    },
+    {
+      name: 'three_levels',
+      description: `The same exercise at three levels (سهل / متوسط / متقدم) for a mixed class, answers worked out exactly here. kind: ${LEVEL_KINDS.join(' | ')}. Show them side by side (screen_write or board) and let each student pick a level.`,
+      schema: { kind: z.enum(LEVEL_KINDS), seed: z.number().int().optional() },
+      handler: async ({ kind, seed }) => {
+        const L = threeLevels(kind, seed);
+        if (!L) return fail('ما قدرت أبني المستويات.');
+        return text(L.map((l) => `${l.ar}: ${l.q}   (الجواب: ${l.answer})`).join('\n'));
+      },
+    },
+    {
+      name: 'omani_analogy',
+      description: `An Omani analogy for a maths idea, filled with the lesson's numbers and CHECKED (no number added or lost, no wrong rule said). Use one of the bank: ${ANALOGIES.map((a) => `${a.id}${a.vars.length ? `(${a.vars.join(',')})` : ''}`).join(', ')}. Or write your own in text with the lesson's numbers in numbers: it is checked the same way. Say it only when ok.`,
+      schema: { id: z.string().max(40).optional(), values: z.record(z.number()).optional(), text: z.string().max(300).optional(), numbers: z.array(z.number()).max(8).optional() },
+      handler: async ({ id, values, text: own, numbers }) => {
+        const r = own ? { ...guardAnalogy(own, numbers || []), text: own } : makeAnalogy(id, values || {});
+        return r.ok ? text(`سليم، قوله: ${r.text}`) : fail(`لا تقوله: ${r.problems.join('؛ ')}`);
       },
     },
     {
