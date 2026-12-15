@@ -6,6 +6,9 @@
 import { parseDeixis, resolveDeixis, deixisNote, DwellTracker } from '../core/deixis.js';
 import { ProactiveGate, proactivityOf, noticeKey } from '../core/proactive-gate.js';
 import { redactNames, itemLabel } from '../core/screen-state.js';
+import { PointerTrail, momentOf } from '../core/pointer-trail.js';
+import { strokeShape } from '../core/stroke-shape.js';
+import { SaidRefs, pointsAtSaid } from '../core/said-refs.js';
 
 export class ScreenIntent {
   /**
@@ -17,6 +20,9 @@ export class ScreenIntent {
     this.d = d;
     this.gate = new ProactiveGate({ mode: () => proactivityOf(d.mode()), stats: d.stats?.() });
     this.dwell = new DwellTracker();
+    this.trail = new PointerTrail(); // 3.33: the last 10 s of mouse, pen and finger
+    this.said = new SaidRefs(); // 3.33: what Khalfoun named in his replies
+    this.lastInk = null;
     this.state = null;
     this.lastDrawn = null;
     this.pendingAsk = null; // { ask, text, opts } while the two-choice question waits
@@ -25,6 +31,9 @@ export class ScreenIntent {
 
   start() {
     document.addEventListener('mousemove', (e) => this.dwell.move(e.clientX, e.clientY, Date.now()), { passive: true });
+    // 3.33: the pen and the finger point too (pointer events carry which one it was)
+    document.addEventListener('pointermove', (e) => this.trail.add(e.clientX, e.clientY, e.pointerType, Date.now(), e.buttons > 0), { passive: true, capture: true });
+    document.addEventListener('pointerdown', (e) => this.trail.add(e.clientX, e.clientY, e.pointerType, Date.now(), true), { passive: true, capture: true });
     this.tickTimer = setInterval(() => this.tick(), 1000);
     const loop = async () => {
       if (proactivityOf(this.d.mode()) !== 'silent' && this.d.bridge.screen?.state && !document.hidden) await this.refresh(this.pollMs - 200).catch(() => null);
@@ -59,12 +68,25 @@ export class ScreenIntent {
 
   teacherSpoke() { this.gate.teacherSpoke(); }
 
-  signals() {
+  /** 3.33: a pen stroke he finished: a circle, a line under or an arrow points at something. */
+  inked(points) {
+    const sh = strokeShape(points);
+    if (sh && sh.shape !== 'scribble') this.lastInk = { ...sh, at: Date.now() };
+    return sh;
+  }
+
+  /** 3.33: Khalfoun said this: the screen items he named are remembered for «اللي قلته». */
+  heard(text) { return this.said.heard(text, this.state?.items || []); }
+
+  signals(moment = null) {
     const now = Date.now();
     const st = this.state || {};
+    // 3.33: where he pointed when he said «هذا» (pen and finger first), else where the mouse rests
+    const pointed = moment ? this.trail.at(moment) : null;
     return {
       selection: st.selection ? { text: st.selection.text, box: st.selection.ob || st.selection.box, at: st.selection.at } : null,
-      cursor: this.dwell.current(now),
+      cursor: pointed || this.dwell.current(now),
+      ink: this.lastInk,
       changes: (st.changes || []).map((c) => ({ box: c.ob || c.box, ob: c.ob || c.box, at: c.at })),
       drawn: this.lastDrawn,
       now,
@@ -72,21 +94,27 @@ export class ScreenIntent {
   }
 
   /** «هذا» from the state as it is now (no waiting): for the local brain. */
-  resolveNow(text) {
+  resolveNow(text, timing = {}) {
+    // 3.33: «اللي قلته قبل شوي»: what Khalfoun himself named
+    if (pointsAtSaid(text)) {
+      const item = this.said.resolve(text);
+      if (item) return { item, score: 0.9, via: ['said'], candidates: [{ item, score: 0.9, via: ['said'] }], ask: null };
+    }
     const ref = parseDeixis(text);
     if (!ref || !this.state) return null;
-    const res = resolveDeixis(ref, this.state, this.signals(), { field: 'ob' });
+    const moment = Number.isFinite(timing.endedAt) ? momentOf(text, timing.endedAt, timing.durationMs) : null;
+    const res = resolveDeixis(ref, this.state, this.signals(moment), { field: 'ob' });
     if (res?.item) this.gate.handled(noticeKey(res.item));
     return res;
   }
 
   /** «هذا» with a fresh state (at most ~1.5 s of waiting): before the sentence goes to Claude. */
-  async resolveFor(text) {
-    if (!parseDeixis(text)) return null;
+  async resolveFor(text, timing = {}) {
+    if (!parseDeixis(text) && !pointsAtSaid(text)) return null;
     if (this.d.bridge.screen?.state && (!this.state || Date.now() - (this.state.at || 0) > 2500)) {
       await Promise.race([this.refresh(1500), new Promise((r) => setTimeout(r, 1600))]).catch(() => null);
     }
-    return this.resolveNow(text);
+    return this.resolveNow(text, timing);
   }
 
   /** The line Claude gets with the sentence (students' names replaced). */

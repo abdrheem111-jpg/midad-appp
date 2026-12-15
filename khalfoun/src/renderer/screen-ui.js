@@ -4,6 +4,7 @@
 
 import { normalize } from '../core/arabic.js';
 import { parseDeixis, answerChoice } from '../core/deixis.js';
+import { pointsAtSaid } from '../core/said-refs.js';
 import { chipAnswer } from '../core/proactive-gate.js';
 import { itemLabel, restoreNames } from '../core/screen-state.js';
 import { OnScreen } from './on-screen.js';
@@ -187,16 +188,19 @@ export function createScreenUi(d) {
     },
 
     /** Before a sentence goes to Claude: «هذا» resolved here, or a two-choice question first. */
-    withDeixis(t, go) {
+    withDeixis(t, go, timing = {}) {
       // a sentence that already names its item («… (الهدف q3)», from the chip) needs no guessing
-      if (!parseDeixis(t) || /(^|[^a-z])[qmtfpb]\d{1,2}b?h?([^a-z0-9]|$)/i.test(t)) { go(''); return; }
-      intent.resolveFor(t).then((res) => {
+      if ((!parseDeixis(t) && !pointsAtSaid(t)) || /(^|[^a-z])[qmtfpb]\d{1,2}b?h?([^a-z0-9]|$)/i.test(t)) { go(''); return; }
+      intent.resolveFor(t, timing).then((res) => {
         if (res?.ask) { askWhich(res, t, (r) => go(intent.noteFor(r))); return; }
         go(res?.item ? intent.noteFor(res) : '');
       }).catch(() => go(''));
     },
 
     start() { intent.start(); },
+    /** 3.33: a pen stroke he finished, and what Khalfoun said (for «هذا» and «اللي قلته»). */
+    inked(points) { return intent.inked(points); },
+    heard(text) { return intent.heard(text); },
     clear() { layer.clear(); chip.close(); },
   };
 }
