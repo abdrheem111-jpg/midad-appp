@@ -57,7 +57,7 @@ export function parseDeixis(text) {
 const decay = (age, half) => (age < 0 ? 1 : 0.5 ** (age / half));
 const center = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 const contains = (o, i) => o !== i && i.in === o.id;
-const VIA_AR = { selection: 'النص المحدد', cursor: 'الماوس واقف عليه', change: 'آخر شي تغيّر في الشاشة', focus: 'الشريحة/الصفحة اللي قدامه', drawn: 'آخر شي رسمه خلفون', order: 'ترتيبه في الشاشة', only: 'الوحيد من نوعه' };
+const VIA_AR = { ink: 'رسمه بالقلم حوله', said: 'خلفون ذكره قبل شوي', selection: 'النص المحدد', cursor: 'الماوس واقف عليه', change: 'آخر شي تغيّر في الشاشة', focus: 'الشريحة/الصفحة اللي قدامه', drawn: 'آخر شي رسمه خلفون', order: 'ترتيبه في الشاشة', only: 'الوحيد من نوعه' };
 
 function kindPool(state, kind) {
   const items = state?.items || [];
@@ -85,7 +85,8 @@ export function defaultFocus(state) {
 /**
  * @param {{deictic, kind, ordinal, position}} ref from parseDeixis
  * @param {object} state the screen state
- * @param {{selection?: {text: string, box?: object, at: number}, cursor?: {x: number, y: number, dwellMs: number, at: number},
+ * @param {{selection?: {text: string, box?: object, at: number}, cursor?: {x: number, y: number, dwellMs: number, at: number, weight?: number},
+ *   ink?: {box: object, at: number, shape: string},
  *   changes?: Array<{box: object, at: number}>, focus?: string, drawn?: {box: object, at: number}, now?: number}} signals
  * @param {{field?: 'box'|'ob'}} [o] which boxes the signals are in (the page uses overlay boxes)
  * @returns {{item: object, score: number, via: string[], candidates: Array, ask: null | {question: string, options: object[]}} | null}
@@ -145,9 +146,16 @@ export function resolveDeixis(ref, state, signals = {}, { field = 'box' } = {}) 
   }
   const cur = signals.cursor;
   if (cur && cur.dwellMs >= 450 && now - cur.at < 12000) {
-    const s = 0.85 * decay(now - cur.at, 8000) * Math.min(1, cur.dwellMs / 900 + 0.3);
+    const s = 0.85 * decay(now - cur.at, 8000) * Math.min(1, cur.dwellMs / 900 + 0.3) * (cur.weight ? Math.min(1.15, 0.55 + cur.weight * 0.6) : 1);
     const at = itemsAt(state, cur.x, cur.y, { field, slack: 14 });
     if (at.length) { vote(at[0], s, 'cursor'); for (const p of at.slice(1)) vote(p, s * 0.6, 'cursor'); }
+  }
+  // 3.33: a circle, a line under or an arrow drawn with his pen: the strongest «هذا»
+  const ink = signals.ink;
+  if (ink?.box && now - ink.at < 60000) {
+    const s = 0.98 * decay(now - ink.at, 30000);
+    const hits = itemsIn(state, ink.box, { field, min: ink.shape === 'circle' ? 0.5 : 0.25 }).sort((a, b) => B(a).w * B(a).h - B(b).w * B(b).h);
+    if (hits.length) vote(hits[0], s, 'ink');
   }
   for (const ch of signals.changes || []) {
     if (!ch?.box || now - ch.at > 45000) continue;

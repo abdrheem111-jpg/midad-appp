@@ -172,7 +172,7 @@ const CLASS_SCALE = 1.9; // «وضع الصف»: big enough for the back row on 
 let classMode = false;
 // Writing and drawing on the screen (voice, or the teacher's own pen).
 let lessonBoard = null; // the lesson board (layouts, moving things, the results record): made once the panels exist
-const ink = new InkLayer({ onChange: (on) => { if (!on) setInteractive(false); }, onClear: () => lessonBoard?.inkCleared() });
+const ink = new InkLayer({ onChange: (on) => { if (!on) setInteractive(false); }, onClear: () => lessonBoard?.inkCleared(), onStroke: (pts) => screenUi?.inked?.(pts) });
 /** The teacher's digits for maths on the screen (settings → كتابة الرياضيات). */
 const mathDigits = () => (brain?.memory?.data?.digits === 'latin' ? 'latin' : 'arabic');
 /** How maths is written (direction, the minus sign, digits), applied to every painter at once. */
@@ -1633,7 +1633,7 @@ function hear(text, opts = {}) {
       if (!ink.pen && !panelsOpen()) setInteractive(false);
       // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
       times?.mark('route');
-      screenUi.withDeixis(t, (deixis) => mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, deixis }).then((took) => { if (!took) hear(t, { ...opts, local: true }); }));
+      screenUi.withDeixis(t, (deixis) => mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, deixis }).then((took) => { if (!took) hear(t, { ...opts, local: true }); }), { endedAt: opts.t0 });
       return;
     }
   }
@@ -3285,7 +3285,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), body: bodyLanguage, lessons: mathsLessons,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a

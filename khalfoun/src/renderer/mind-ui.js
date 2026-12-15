@@ -198,6 +198,8 @@ export class MindClient {
       // The last piece is usually what was already spoken while Claude worked.
       if (finalText && !squash(this.spoken).includes(squash(finalText).slice(0, 40))) this.say(finalText);
       if (!finalText && !this.spoken) this.d.character.setEmotion({ emotion: 'calm', intensity: 1 });
+      // 3.33: what he named («السؤال ٣») is remembered for «اللي قلته قبل شوي»
+      try { this.d.heard?.(`${this.spoken}\n${finalText}`); } catch { /* only a hint */ }
       this.d.note?.(`claude answered in ${(res.ms / 1000).toFixed(1)} s`);
       return true;
     }

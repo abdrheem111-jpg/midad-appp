@@ -72,6 +72,7 @@ export class InkLayer {
   constructor(opts = {}) {
     const parent = opts.parent || document.body;
     this.onChange = opts.onChange || (() => {});
+    this.onStroke = opts.onStroke || (() => {}); // 3.33: a finished pen stroke (for «هذا»)
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'ink-canvas';
     this.canvas.setAttribute('aria-hidden', 'true');
@@ -369,7 +370,7 @@ export class InkLayer {
       stroke.points.push([e.clientX, e.clientY]);
       this.redraw();
     });
-    const end = () => { stroke = null; };
+    const end = () => { if (stroke?.tool !== 'eraser' && stroke?.points?.length > 3) { try { this.onStroke(stroke.points); } catch { /* only a hint */ } } stroke = null; };
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
   }
