@@ -1938,6 +1938,7 @@ function renderK3() {
   $('k3-barge').checked = d.bargeIn !== false;
   $('k3-fx').checked = d.fxEnabled !== false;
   if ($('k3-safecolors')) $('k3-safecolors').checked = d.safeColors !== false;
+  if ($('k3-hidenames')) $('k3-hidenames').checked = d.hideNames === true;
   if ($('k3-avatar')) $('k3-avatar').value = avatarWanted(d);
   $('k3-suggest').checked = d.suggestions !== false;
   $('k3-every').value = String(d.suggestEvery || 10);
@@ -1957,6 +1958,8 @@ async function setK3(patch) {
 for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
+// 3.32 hiding the students' names from Claude: off unless he turns it on
+$('k3-hidenames')?.addEventListener('change', () => brain.memory.set({ hideNames: $('k3-hidenames').checked }));
 // 3.31 colours a colour-blind student can tell apart (on unless he turns it off)
 $('k3-safecolors')?.addEventListener('change', () => { const on = $('k3-safecolors').checked; brain.memory.set({ safeColors: on }); useSafeColors(on); });
 // 3.20 the proactivity dial: ساكت / يقترح / ينفذ
