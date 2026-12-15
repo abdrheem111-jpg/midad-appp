@@ -1962,6 +1962,7 @@ function renderK3() {
   $('k3-ask').checked = d.askFirst === true;
   if ($('k3-safe')) $('k3-safe').checked = d.safeClass !== false;
   if ($('k3-roomear')) $('k3-roomear').checked = d.roomEar === true;
+  if ($('k3-dyscalc')) $('k3-dyscalc').checked = d.dyscalculia === true;
   bridge.voicePrint?.status?.().then((st) => { voicePrintState = st || {}; if ($('k3-voiceowner')) $('k3-voiceowner').checked = st?.ownerOn === true; if ($('k3-voicelock')) $('k3-voicelock').checked = st?.lockOn === true; }).catch(() => {});
   $('k3-barge').checked = d.bargeIn !== false;
   $('k3-fx').checked = d.fxEnabled !== false;
@@ -1983,7 +1984,7 @@ async function setK3(patch) {
   if ('provider' in patch) { await mind?.refresh(); renderMind(); }
   pushPhoneState();
 }
-for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions']]) {
+for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions'], ['k3-dyscalc', 'dyscalculia']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
 // 3.38 «أذن الصف»: the small model (about 29 MB) comes down the first time he turns it on

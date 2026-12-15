@@ -120,6 +120,8 @@ export async function buildDocx(plan, { now = new Date(), digits = 'arabic' } = 
       } else if (b.type === 'questions') {
         children.push(...questionParas(b.items, num));
         answers = answers.concat(b.items.map((q) => q.answer));
+      } else if (b.type === 'pagebreak') {
+        children.push(new Paragraph({ children: [new PageBreak()] })); // 3.40 one level a page
       } else if (b.type === 'moral') {
         children.push(para([run('العبرة: ', { bold: true, color: THEME.green }), run(b.text)], {
           before: 240, shading: { type: ShadingType.CLEAR, fill: THEME.sand, color: 'auto' },

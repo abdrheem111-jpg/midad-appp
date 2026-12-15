@@ -182,7 +182,7 @@
       <label class="fine"><input type="checkbox" id="myvoice-auto" checked> جهّز المكتبة لحالها لما يكون الجهاز فاضي وعلى الشاحن</label>
     </div>
     <div id="pron-row" class="setup-controls" hidden>
-      <input id="pron-text" type="text" placeholder="اكتب كلمة أو جملة وخلّه ينطقها" dir="rtl">
+      <input id="pron-text" type="text" placeholder="اكتب كلمة أو جملة وخلّه ينطقها" aria-label="كلمة أو جملة ينطقها خلفون" dir="rtl">
       <button id="pron-say" type="button" class="ghost">🗣️ انطق</button>
       <p class="fine">إذا نطق كلمة غلط، قول له: «انطق الكلمة كذا: …» واكتبها بالتشكيل (مثل: انطق الفلج كذا: الفَلَج). يتذكرها على طول.</p>
     </div>
@@ -237,6 +237,7 @@
       <label class="check"><input id="k3-safecolors" type="checkbox"> ألوان تنفع لعمى الألوان (ومع كل لون رقم)</label>
       <div class="setup-controls"><button id="k3-earbench" type="button" class="ghost">🎙️ اختبار السمع العُماني (اقرأ ٦٠ جملة، وأقارن مين يسمعك أحسن)</button><button id="k3-earbench-forget" type="button" class="ghost danger">امسح تسجيلات الاختبار</button></div>
       <p id="k3-earbench-note" class="fine" aria-live="polite"></p>
+      <label class="check"><input id="k3-dyscalc" type="checkbox"> وضع صعوبات الحساب: خطوة وحدة كل مرة، خط الأعداد والأشياء قبل الرموز، وبدون مسابقات سرعة</label>
       <label class="check"><input id="k3-hidenames" type="checkbox"> إخفاء أسماء الطلاب عن Claude (يسمّيهم «طالب 1»…)</label>
       <label class="field"><span>شكل خلفون</span><select id="k3-avatar"><option value="3d">ثلاثي الأبعاد (3D)</option><option value="vrm">3D من ملفي (VRM)</option><option value="2d">الرسم العادي (2D)</option></select></label>
       <div class="setup-controls"><button id="k3-avatar-pick" type="button" class="ghost">🧍 اختار ملف VRM (شخصية من VRoid أو Blender)</button></div>
@@ -307,7 +308,7 @@
         <p id="su-brain-text" class="fine"></p>
         <div id="su-brain-controls" class="setup-controls">
           <select id="su-brain-choice" aria-label="حجم نموذج العقل"></select>
-          <button id="su-brain-go" type="button" class="small-btn"></button>
+          <button id="su-brain-go" type="button" class="small-btn" aria-label="العقل على الجهاز"></button>
         </div>
       </div>
       <div id="su-progress" class="setup-progress" hidden role="status" aria-live="polite">
