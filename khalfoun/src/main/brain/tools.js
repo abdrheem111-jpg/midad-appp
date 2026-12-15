@@ -25,6 +25,8 @@ import { plantedError, ERROR_KINDS, seeded } from '../../core/find-the-error.js'
 import { threeLevels, LEVEL_KINDS } from '../../core/three-levels.js';
 import { ANALOGIES, makeAnalogy, guardAnalogy } from '../../core/omani-analogies.js';
 import { newEscape, tryLock } from '../../core/escape-room.js';
+import { ClassBook, TONES, PACES } from '../../core/class-book.js';
+import { SchoolCalendar, todayKey } from '../../core/school-calendar.js';
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -121,6 +123,8 @@ export function khalfounTools(ctx) {
   const ways = ctx.ways || new WaysTracker();
   const hints = ctx.hints || new HintLadder();
   let escape = null; // 3.36 the Nizwa Fort escape room in play
+  // 3.37 «يعرف صفك»: the class book and the school calendar (kept on the PC by the brain; in memory here otherwise)
+  const classes = ctx.classes || { book: new ClassBook(), cal: new SchoolCalendar(), current: () => '', save: () => {} };
   const act = async (action, okText) => {
     const res = await ctx.run(action);
     did(action.type, okText || action.type, res.ok, UNDO[action.type] || null);
@@ -806,6 +810,52 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
       handler: async ({ id, values, text: own, numbers }) => {
         const r = own ? { ...guardAnalogy(own, numbers || []), text: own } : makeAnalogy(id, values || {});
         return r.ok ? text(`سليم، قوله: ${r.text}`) : fail(`لا تقوله: ${r.problems.join('؛ ')}`);
+      },
+    },
+    {
+      name: 'class_book',
+      description: '«يعرف صفك»: what Khalfoun knows about each class, on this PC (class names and topics only, no student names). class: the class name («عاشر ٢»); left out = the class of the period now. op: status (what is known: the understanding gauge, topics they didn\'t get, the way that works with them, tone, reviews due, before/after gains); understood (value: how many got it, «٧ من ١٠» or «٧٠٪»; with topic it also schedules that topic\'s review); not_got (topic: the class said they didn\'t understand; at three times offer another way — use explain_another_way); way (way id and ok: how an explanation way went with this class); persona (tone calm|lively|firm|playful, pace slow|normal|fast: how to be with this class — keep to it in this class); review (topic + value: a review result; the next review date comes from memory science, FSRS, and skips days off); due (topics to review today); impact_before / impact_after (topic + value: a quick check before teaching and after, for دفتر الأثر); calendar (where the school year stands); calendar_set (kind term|break, name, start, end as ١/٢/٢٠٢٧ — only dates the teacher says; never guess ministry dates); calendar_remove (name). Say the result in one short sentence.',
+      schema: {
+        op: z.enum(['status', 'understood', 'not_got', 'way', 'persona', 'review', 'due', 'impact_before', 'impact_after', 'calendar', 'calendar_set', 'calendar_remove']),
+        class: z.string().max(60).optional(),
+        topic: z.string().max(80).optional(),
+        value: z.string().max(30).optional(),
+        way: z.enum(WAYS.map((w) => w.id)).optional(),
+        ok: z.boolean().optional(),
+        tone: z.enum(Object.keys(TONES)).optional(),
+        pace: z.enum(Object.keys(PACES)).optional(),
+        kind: z.enum(['term', 'break']).optional(),
+        name: z.string().max(40).optional(),
+        start: z.string().max(20).optional(),
+        end: z.string().max(20).optional(),
+      },
+      handler: async (a) => {
+        const { book, cal } = classes;
+        const cls = String(a.class || classes.current() || '').trim();
+        const needClass = !['calendar', 'calendar_set', 'calendar_remove'].includes(a.op);
+        if (needClass && !cls) return fail('أي صف؟ ما فيه حصة في الجدول الحين.');
+        let r;
+        switch (a.op) {
+          case 'status': return text(book.summary(cls));
+          case 'understood': r = book.understood(cls, a.value ?? '', a.topic || ''); break;
+          case 'not_got': r = book.notGot(cls, a.topic || ''); break;
+          case 'way': r = book.way(cls, a.way, a.ok !== false); break;
+          case 'persona': r = book.persona(cls, { ...(a.tone ? { tone: a.tone } : {}), ...(a.pace ? { pace: a.pace } : {}) }); break;
+          case 'review': r = book.review(cls, a.topic || '', a.value ?? '', cal); break;
+          case 'due': {
+            const d = book.due(cls, 5);
+            return text(d.length ? `مراجعة ${cls} اليوم: ${d.map((x) => x.topic).join('، ')}.` : `ما فيه مراجعة مستحقة مع ${cls} اليوم.`);
+          }
+          case 'impact_before': r = book.impact(cls, a.topic || '', 'before', a.value ?? ''); break;
+          case 'impact_after': r = book.impact(cls, a.topic || '', 'after', a.value ?? ''); break;
+          case 'calendar': return text(cal.where(todayKey()));
+          case 'calendar_set': r = cal.set(a.kind || 'term', a.name || '', a.start || '', a.end || a.start || ''); break;
+          case 'calendar_remove': r = cal.remove(a.name || '') ? { ok: true, say: `شلت ${a.name}.` } : { ok: false, say: `ما لقيت ${a.name || 'هالموعد'}.` }; break;
+          default: return fail('ما أعرف هالأمر.');
+        }
+        if (!r.ok) return fail(r.say);
+        await classes.save();
+        return text(r.say);
       },
     },
     {
