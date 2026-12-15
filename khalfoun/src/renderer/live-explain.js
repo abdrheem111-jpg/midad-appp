@@ -16,6 +16,7 @@ import { lessonScript } from '../core/stage-lessons.js';
 import { StagePainter } from './stage.js';
 // 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
 import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
+import { installTeachPainters, TEACH_PAINTERS } from './teach-painters.js';
 // 3.23 «اللقطة»: springs and squash for the balance, big captions that follow the voice
 import { springStep, anticipate, landing, squash } from '../core/ease.js';
 import { captionTrack, wordIndexAt, spokenProgress } from '../core/caption-words.js';
@@ -605,7 +606,7 @@ export class LiveExplain {
     else if (this.phase === 'ask' && this.beat?.op === 'worked') this.askBadge(ctx, cw * 0.88, 64 * this.k);
   }
 
-  painterOf(kind) { return { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage', ...MATHS_PAINTERS }[kind]; }
+  painterOf(kind) { return { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage', ...MATHS_PAINTERS, ...TEACH_PAINTERS }[kind]; }
 
   // ------------------------------------------------------------------ drawing helpers
 
@@ -1536,3 +1537,4 @@ export class LiveExplain {
 const PARTY = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#8ecae6', '#c77dff', '#43aa8b', '#ff70a6'];
 
 installMathsPainters(LiveExplain);
+installTeachPainters(LiveExplain);
