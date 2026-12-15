@@ -137,7 +137,7 @@ async function runTool(mode, button) {
   const text = `${n.title ? `${n.title}\n` : ''}${n.body}`.trim();
   if (text.length < 15) { toast('اكتب شي أطول شوي عشان أشتغل عليه.'); return; }
   if (!aiAvailable) {
-    // No local model: still useful offline.
+    // No model here (the local one was removed in 4.1): still useful offline.
     if (mode === 'summarize') {
       const lines = offlineSummary(text);
       const keys = keywords(text);
@@ -145,10 +145,10 @@ async function runTool(mode, button) {
       nb.update(n.id, { ai: result });
       showResult(result);
       scheduleSave();
-      toast('لخصته بدون عقل خلفون. للملخص الذكي جهّز العقل من إعدادات خلفون.');
+      toast('لخصته على جهازك (ملخص بسيط).');
       return;
     }
-    toast('هذي تحتاج عقل خلفون. افتح إعدادات خلفون ← «جهّز عقل خلفون».', 4200);
+    toast('هذي تحتاج مخ Claude: شغّله من إعدادات خلفون.', 4200);
     return;
   }
   document.querySelectorAll('.tool').forEach((b) => { b.disabled = true; });

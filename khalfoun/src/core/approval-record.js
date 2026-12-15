@@ -47,13 +47,12 @@ export const DATA_FOLDERS = Object.freeze([
 export const OUTBOUND = Object.freeze([
   { host: 'api.anthropic.com', who: 'Anthropic (Claude)', country: 'خارج عمان (الولايات المتحدة)', what: 'جملة المعلم، صورة الشاشة ونصها، ملخص الذاكرة', when: 'لما المعلم يختار عقل Claude ويربط حسابه', guard: 'أسماء الطلاب تطلع «طالب ١، طالب ٢» وتنمسح من صورة الشاشة؛ نص الشاشة معلّم أنه بيانات مب أوامر' },
   { host: 'stt/tts.speech.microsoft.com (Azure)', who: 'Microsoft Azure Speech', country: 'حسب المنطقة اللي يختارها المعلم', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Azure', guard: 'المفتاح مشفر على الجهاز؛ Whisper المحلي بديل بدون إنترنت' },
-  { host: 'generativelanguage.googleapis.com', who: 'Google Gemini', country: 'خارج عمان', what: 'نص خلفون للنطق، أو جملة للفهم', when: 'بس لو المعلم حط مفتاح Gemini', guard: 'اختياري؛ الصوت المحلي بديل' },
+  { host: 'generativelanguage.googleapis.com', who: 'Google Gemini', country: 'خارج عمان', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Gemini', guard: 'اختياري؛ الصوت المحلي بديل' },
   { host: 'api.elevenlabs.io', who: 'ElevenLabs', country: 'خارج عمان', what: 'نص خلفون للنطق', when: 'بس لو المعلم حط مفتاحه', guard: 'اختياري' },
   { host: 'github.com', who: 'GitHub', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: تنزيل التحديثات والنماذج فقط', when: 'فحص التحديث وتنزيل النماذج', guard: 'الملفات المنزلة يتحقق من بصمتها (sha256)' },
   { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط', when: 'لما المعلم يضغط تنزيل نموذج', guard: 'نسخة مثبتة من النموذج' },
   { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude', when: 'تثبيت عقل Claude', guard: 'نسخة مثبتة' },
   { host: 'download.pytorch.org', who: 'PyTorch', country: 'خارج عمان', what: 'لا شي: تنزيل أدوات تدريب الصوت', when: 'لما المعلم يشغل تدريب صوته', guard: 'اختياري' },
-  { host: 'ollama.com', who: 'Ollama', country: 'خارج عمان', what: 'لا شي: رابط تنزيل يفتحه المعلم بنفسه', when: 'لما يضغط الرابط', guard: '' },
   { host: 'translate.google.com · www.almaany.com · web.whatsapp.com · www.google.com · www.youtube.com', who: 'مواقع يفتحها خلفون في المتصفح بطلب المعلم', country: 'خارج عمان', what: 'ما يكتبه المعلم في البحث', when: 'بطلب المعلم', guard: 'خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة' },
   { host: 'الشبكة المحلية (جوال المعلم)', who: 'جوال المعلم نفسه', country: 'داخل المدرسة', what: 'الملاحظات والأوامر بين الجوال والحاسوب', when: 'لما يربط الجوال', guard: 'اتصال مشفر بشهادة محلية' },
 ]);

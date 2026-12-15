@@ -9,6 +9,7 @@ import { keyFor } from './keys.js';
 import { parseClassEntry } from './schedule.js';
 import { recognizeClassroom } from './class-intents.js';
 import { recognizeOffice } from './office-intents.js';
+import { parseBrainSwitch } from './brain-intents.js';
 
 const N = (list) => list.map(normalize).sort((a, b) => b.length - a.length);
 
@@ -545,6 +546,10 @@ function reminderNote(raw, verbs, repeat = false) {
  * @returns {{intent: string, slots: Record<string, any>, confidence: number, text: string}}
  */
 export function recognize(raw) {
+  // 4.1 «خلك على ChatGPT», «أي عقل تستخدم؟»: a sentence for the mind itself (it switches there),
+  // never an app to open («شغل العقل اللي على الجهاز» is not a program called «العقل»).
+  const sw = parseBrainSwitch(raw);
+  if (sw) return { intent: 'unknown', slots: { brainSwitch: sw }, confidence: 0.2, text: normalize(String(raw || '')) };
   const exact = recognizeOnce(raw, false);
   // «وكم ٧ ضرب ٨», «طيب افتح الحاسبة», «زين سكرها»: a joining word in front of a command.
   if (exact.intent === 'unknown' || exact.intent === 'open_unknown') {

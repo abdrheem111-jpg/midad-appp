@@ -18,12 +18,9 @@ function createPreviewBridge() {
   // ?fakevoice=1 pretends speech recognition is installed and answers from
   // window.__fakeTranscripts, so the whole voice path can be tested in a browser.
   const fakeVoice = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fakevoice');
-  const fakeChat = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fakechat');
-  const fakeVision = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fakevision');
-  // ?fakeagent pretends a Claude key is set and answers from window.__fakeAgent ({addressed, say, commands}).
-  const fakeAgent = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fakeagent');
-  const agentCalls = [];
-  const chatCalls = [];
+  // ?fakeclaude pretends a Claude API key is set (the settings only show that it is).
+  const fakeClaude = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fakeclaude');
+  const chatCalls = []; // what the page asked to write or read (compose, camera)
   const transcribeCalls = [];
   const listeners = new Set();
   const mindAsks = [];
@@ -32,9 +29,7 @@ function createPreviewBridge() {
   const emit = (ev) => listeners.forEach((cb) => cb(ev));
   const actionsRun = [];
   // Preview of the one-click setup: downloads are simulated in about two seconds.
-  // ?fakeollama pretends Ollama is installed and running.
-  const fakeOllama = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fakeollama');
-  const setupState = { voice: fakeVoice, chat: fakeChat, model: fakeChat ? 'test-model' : null, busy: null, cancelled: false, calls: [] };
+  const setupState = { voice: fakeVoice, busy: null, cancelled: false, calls: [] };
   const simulate = async (kind, total) => {
     setupState.busy = kind;
     setupState.cancelled = false;
@@ -53,11 +48,6 @@ function createPreviewBridge() {
       return {
         busy: setupState.busy,
         voice: { available: setupState.voice, supported: true, packs: { light: { label: 'خفيف', mb: 152 }, balanced: { label: 'متوازن', mb: 639 }, accurate: { label: 'دقيق', mb: 726 } } },
-        brain: {
-          ollamaRunning: fakeOllama, ollamaModels: setupState.chat ? [setupState.model] : [], chatAvailable: setupState.chat, model: setupState.model,
-          vision: fakeVision ? 'gemma3:4b' : null,
-          choices: { standard: { model: 'qwen2.5:3b', label: 'عادي', approxMB: 1900 }, strong: { model: 'qwen2.5:7b', label: 'قوي', approxMB: 4700 }, vision: { model: 'gemma3:4b', label: 'عقل + عيون ذكية (يفهم الصور)', approxMB: 3300 } },
-        },
       };
     },
     async voice(pack) {
@@ -68,17 +58,7 @@ function createPreviewBridge() {
       emit({ type: 'voice-ready', available: true });
       return { ok: true };
     },
-    async brain(choice) {
-      setupState.calls.push(['brain', choice]);
-      if (!fakeOllama) return { ok: false, error: 'ollama_not_running', text: 'Ollama مو شغّال. ثبّته أو شغّله وبعدين جرّب.' };
-      try { await simulate('brain', 1.9e9); } catch { return { ok: false, error: 'aborted', text: 'وقّفت التنزيل. تقدر تكمله بعدين من نفس المكان.' }; }
-      setupState.chat = true;
-      setupState.model = choice === 'strong' ? 'qwen2.5:7b' : 'qwen2.5:3b';
-      emit({ type: 'chat-ready', available: true, model: setupState.model });
-      return { ok: true, model: setupState.model };
-    },
     async cancel() { if (!setupState.busy) return false; setupState.cancelled = true; return true; },
-    async getOllama() { setupState.calls.push(['get-ollama']); return true; },
   };
   return {
     setup,
@@ -88,8 +68,7 @@ function createPreviewBridge() {
         memory: readJSON(MEM_KEY),
         settings: readJSON(SET_KEY) || { onboarded: false, level: 0, kidsMode: false },
         voice: { available: fakeVoice },
-        chat: { available: fakeChat || fakeAgent, model: fakeChat ? 'test-model' : null, vision: fakeVision ? 'gemma3:4b' : null, cloud: fakeAgent },
-        cloud: { claude: fakeAgent, brain: fakeAgent ? 'claude' : null, azure: false, azureRegion: '', use: { hear: true, brain: true, voice: true }, encryption: true },
+        cloud: { claude: fakeClaude, brain: fakeClaude ? 'claude' : null, azure: false, azureRegion: '', use: { hear: true, brain: true, voice: true }, encryption: true },
         platform: 'preview',
       };
     },
@@ -196,37 +175,6 @@ function createPreviewBridge() {
       const queue = window.__fakeTranscripts || [];
       return { ok: true, text: queue.length ? queue.shift() : '' };
     },
-    async chat(payload) {
-      if (!fakeChat) return { ok: false, error: 'chat_unavailable' };
-      chatCalls.push(payload);
-      await new Promise((r) => setTimeout(r, 400));
-      const queue = window.__fakeChat || [];
-      if (!queue.length) return { ok: false, error: 'timeout' };
-      const next = queue.shift();
-      const m = /^أمر:\s*(.+)$/u.exec(next);
-      return m ? { ok: true, command: m[1].trim() } : { ok: true, text: next };
-    },
-    async visionLook(payload) {
-      if (!fakeVision) return { ok: false, error: 'vision_unavailable' };
-      chatCalls.push({ look: payload.mode });
-      await new Promise((r) => setTimeout(r, 300));
-      const queue = window.__fakeChat || [];
-      return queue.length ? { ok: true, text: queue.shift() } : { ok: false, error: 'timeout' };
-    },
-    async chatTask(payload) {
-      if (!fakeChat) return { ok: false, error: 'chat_unavailable' };
-      chatCalls.push({ task: payload.mode, text: payload.text });
-      await new Promise((r) => setTimeout(r, 300));
-      const queue = window.__fakeChat || [];
-      return queue.length ? { ok: true, text: queue.shift() } : { ok: false, error: 'timeout' };
-    },
-    async agent(payload) {
-      if (!fakeAgent) return { ok: false, error: 'not_configured' };
-      agentCalls.push(payload);
-      await new Promise((r) => setTimeout(r, 150));
-      const queue = window.__fakeAgent || [];
-      return queue.length ? { ok: true, ms: 150, ...queue.shift() } : { ok: false, error: 'timeout' };
-    },
     async speak() { return { ok: false, error: 'not_configured' }; },
     // his VRM body in a browser: none (window.__fakeVrm can hold bytes for UI checks)
     avatar: { pick: async () => ({ ok: false, error: 'canceled' }), load: async () => window.__fakeVrm || null },
@@ -259,8 +207,8 @@ function createPreviewBridge() {
       return window.__fakeCamera || { ok: false, error: 'no_cloud' };
     },
     cloud: {
-      async status() { return { claude: fakeAgent, azure: false, azureRegion: '', use: { hear: true, brain: true, voice: true }, encryption: true }; },
-      async set(patch) { return { ok: true, status: { claude: fakeAgent || Boolean(patch?.claudeKey), azure: Boolean(patch?.azureKey), azureRegion: patch?.azureRegion || '', use: { hear: true, brain: true, voice: true }, encryption: true } }; },
+      async status() { return { claude: fakeClaude, azure: false, azureRegion: '', use: { hear: true, brain: true, voice: true }, encryption: true }; },
+      async set(patch) { return { ok: true, status: { claude: fakeClaude || Boolean(patch?.claudeKey), azure: Boolean(patch?.azureKey), azureRegion: patch?.azureRegion || '', use: { hear: true, brain: true, voice: true }, encryption: true } }; },
       async test() { return {}; },
     },
     // 3.14: the long memory in the preview, with the real store (keyword search; no model here)
@@ -291,6 +239,8 @@ function createPreviewBridge() {
         return { supported: true, installed: true, loggedIn: Boolean(window.__mindLoggedIn), on: st.mind === 'claude', model: st.mindModel || 'smart', plan: 'pro' };
       },
       async install() { return { ok: true }; },
+      async brains() { const st = readJSON(SET_KEY) || {}; return [{ id: 'claude', name: 'Claude', kind: 'cloud', pinned: st.brainPin === 'claude', cooling: false, why: null, ms: 2100, last: true }]; },
+      async pinBrain(id) { const st = readJSON(SET_KEY) || {}; writeJSON(SET_KEY, { ...st, brainPin: id || null }); return id || null; },
       async signIn() { window.__mindLoggedIn = true; emit({ type: 'mind', data: { type: 'login', step: 'done' } }); return { ok: true }; },
       async code() { return { ok: true }; },
       async signOut() { window.__mindLoggedIn = false; return { ok: true }; },
@@ -332,7 +282,6 @@ function createPreviewBridge() {
     _actions: actionsRun,
     _transcribeCalls: transcribeCalls,
     _chatCalls: chatCalls,
-    _agentCalls: agentCalls,
     _setup: setupState,
   };
 }

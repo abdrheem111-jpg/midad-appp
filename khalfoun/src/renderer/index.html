@@ -89,6 +89,17 @@
           <label><input type="radio" name="md-model" value="auto"><span>تلقائي (الأمر سريع، الشرح ذكي، التحضير الأذكى)</span></label>
         </div>
       </div>
+      <div class="row">
+        <span class="row-label">العقل</span>
+        <div class="seg" role="radiogroup" aria-label="العقل اللي يفكر فيه خلفون">
+          <label><input type="radio" name="md-brain" value="auto"><span>تلقائي ★ (الأسرع اللي يشتغل)</span></label>
+          <label><input type="radio" name="md-brain" value="claude"><span>Claude</span></label>
+          <label><input type="radio" name="md-brain" value="chatgpt"><span>ChatGPT</span></label>
+          <label><input type="radio" name="md-brain" value="local"><span>على الجهاز</span></label>
+          <label><input type="radio" name="md-brain" value="groq"><span>Groq (مجاني)</span></label>
+        </div>
+      </div>
+      <p id="md-brains" class="fine" role="status" aria-live="polite"></p>
       <details id="learned-box">
         <summary>🧠 شو تعلّم خلفون عني</summary>
         <p class="fine">كل ما تستخدمه يتعلمك أكثر: كلماتك، وطريقتك اللي تحبها، والأشياء اللي صحّحتها له، والأوامر اللي تكررها (يسويها على طول بعد مرتين). تقدر تحذف أي شي.</p>
@@ -214,7 +225,6 @@
       <p class="fine">أذن خلفون الخاصة: تسمع اسمه على جهازك بدون إنترنت. سجّل صوتك وأنت تناديه، وأنا أدرّبها عليه.</p>
       <div class="setup-controls"><button id="ear-open" type="button" class="ghost">👂 علّم خلفون صوتك وهو تناديه</button></div>
     </section>
-    <label class="check" hidden><input id="st-chat" type="checkbox"> عقل خلفون: يسولف بحرية عبر نموذج على جهازك</label>
     <section class="setup k3" aria-labelledby="k3-title">
       <h3 id="k3-title">خلفون ٣: العقل والأمان والسرعة</h3>
       <label class="field"><span>طريقة ربط Claude</span>
@@ -279,7 +289,6 @@
       </div>
       <p id="cl-result" class="fine" role="status" aria-live="polite"></p>
       <label class="check"><input id="cl-use-hear" type="checkbox"> يسمعني بالسحابة (Azure، أو Gemini إذا ما فيه Azure)</label>
-      <label class="check" hidden><input id="cl-use-brain" type="checkbox"> يفهم ويرد بالسحابة (Claude أو Gemini)</label>
       <label class="check"><input id="cl-use-voice" type="checkbox"> صوته من السحابة (الخدمة اللي اخترتها في «خلفون يتكلم»)</label>
       <label class="check"><input id="st-session" type="checkbox"> جلسة صوتية: بعد «يا خلفون» أسمع أوامرك ورا بعض بدون ما تعيد اسمي، لين تقول «خلاص»</label>
     </section>
@@ -301,14 +310,6 @@
         <div id="su-voice-controls" class="setup-controls">
           <select id="su-voice-pack" aria-label="حجم نموذج الاستماع"></select>
           <button id="su-voice-go" type="button" class="small-btn">جهّز الاستماع</button>
-        </div>
-      </div>
-      <div class="setup-card" id="su-brain">
-        <div class="setup-head"><b>العقل (حوار حر)</b><span id="su-brain-state" class="pill"></span></div>
-        <p id="su-brain-text" class="fine"></p>
-        <div id="su-brain-controls" class="setup-controls">
-          <select id="su-brain-choice" aria-label="حجم نموذج العقل"></select>
-          <button id="su-brain-go" type="button" class="small-btn" aria-label="العقل على الجهاز"></button>
         </div>
       </div>
       <div id="su-progress" class="setup-progress" hidden role="status" aria-live="polite">

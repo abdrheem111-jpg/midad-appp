@@ -1,4 +1,4 @@
-// The fast cloud path: Azure hearing and voice, the Claude brain, and the encrypted keys.
+// The fast cloud path: Azure and Gemini hearing and voice, the Claude key, and the encrypted keys.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { transcribeAzure, speakAzure, verifyAzure, ClaudeAgent, cleanAgentAnswer, agentSystem, AZURE_VOICES } from '../src/main/cloud.js';
@@ -155,51 +155,17 @@ test('he learns to be quiet: ignored idle remarks come less and less often', asy
   assert.ok(gaps[gaps.length - 1] > gaps[0], `gaps should grow: ${gaps}`);
 });
 
-test('Gemini (free): JSON answer, alias first, the newest Flash when the alias is rejected, errors named', async () => {
-  const { GeminiAgent, pickGeminiModel, GEMINI_ALIAS } = await import('../src/main/cloud.js');
-  assert.equal(pickGeminiModel([
-    { name: 'models/gemini-3.7-flash', supportedGenerationMethods: ['generateContent'] },
-    { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
-    { name: 'models/gemini-3.9-flash-lite', supportedGenerationMethods: ['generateContent'] },
-    { name: 'models/gemini-4.0-flash-image', supportedGenerationMethods: ['generateContent'] },
-    { name: 'models/gemini-9-flash', supportedGenerationMethods: ['embedContent'] },
-  ]), 'gemini-3.8-flash');
-  const urls = [];
-  let sent;
-  const fetchFn = async (url, init) => {
-    urls.push(url);
-    if (url.includes(`${GEMINI_ALIAS}:generateContent`)) return reply(404, { error: { message: 'model not found' } });
-    if (url.endsWith('/models?pageSize=200')) return reply(200, { models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }] });
-    sent = JSON.parse(init.body);
-    return reply(200, { candidates: [{ content: { parts: [{ text: '{"addressed":true,"say":"ابشر","commands":["افتح الحاسبة"]}' }] } }] });
-  };
-  const g = new GeminiAgent({ key: `AIza${'x'.repeat(35)}`, fetchFn });
-  const r = await g.respond({ text: 'ابغى احسب', history: [{ user: 'هلا', khalfoun: 'هلا بك' }], name: 'عبدالرحيم' });
-  assert.deepEqual([r.ok, r.say, r.commands, r.model], [true, 'ابشر', ['افتح الحاسبة'], 'gemini-3.8-flash']);
-  assert.equal(sent.generationConfig.responseMimeType, 'application/json');
-  assert.deepEqual(sent.contents.map((c) => c.role), ['user', 'model', 'user']);
-  assert.match(sent.systemInstruction.parts[0].text, /عبدالرحيم/);
-  const bad = new GeminiAgent({ key: 'k', fetchFn: async () => reply(400, { error: { message: 'API key not valid. Please pass a valid API key.' } }) });
-  assert.equal((await bad.respond({ text: 'x' })).error, 'bad_key');
-  const quota = new GeminiAgent({ key: 'k', fetchFn: async () => reply(429, {}) });
-  assert.equal((await quota.respond({ text: 'x' })).error, 'quota');
-  // A model that refuses the thinking settings is asked again with the next one, then without.
-  let n = 0;
-  const think = new GeminiAgent({ key: 'k', model: 'gemini-3.8-flash', fetchFn: async (u, init) => { n += 1; const b = JSON.parse(init.body); return b.generationConfig.thinkingConfig ? reply(400, { error: { message: 'thinking budget is not supported' } }) : reply(200, { candidates: [{ content: { parts: [{ text: '{"addressed":false,"say":"","commands":[]}' }] } }] }); } });
-  const t = await think.respond({ text: 'x' });
-  assert.deepEqual([t.ok, t.addressed, n], [true, false, 3]);
-});
-
-test('keys: a Gemini key works alone; Claude wins when both are set', async () => {
+test('keys (4.1): a Gemini key is for the voice only; only a Claude key makes a brain', async () => {
   const store = { read: async () => DEFAULT_CLOUD, write: async () => {} };
   const s = await new CloudSecrets(store, fakeSafe()).load();
   assert.equal(await s.update({ geminiKey: 'AIzaWRONG' }), 'bad_gemini_key');
   await s.update({ geminiKey: `AIza${'g'.repeat(35)}` });
-  assert.equal(s.brain, 'gemini');
+  assert.equal(s.brain, null, 'Gemini is no longer a brain');
   // The new «auth key» format from AI Studio (AQ.…), as the teacher got it.
   assert.equal(await s.update({ geminiKey: `AQ.Ab8RN6${'x'.repeat(40)}_${'y'.repeat(10)}` }), null);
   assert.equal(s.geminiKey.startsWith('AQ.'), true);
   assert.equal(s.status().gemini, true);
+  assert.equal(s.status().brain, null);
   await s.update({ claudeKey: `sk-ant-api03-${'c'.repeat(40)}` });
   assert.equal(s.brain, 'claude');
 });
@@ -219,15 +185,6 @@ test('Gemini can hear too: the recording goes inline, the words come back, silen
   assert.equal((await q.transcribe(wav)).error, 'quota');
 });
 
-test('from the teacher\'s log: a Claude key without credit no longer blocks Gemini', async () => {
-  const { chainAgents } = await import('../src/main/cloud.js');
-  const claude = { respond: async () => ({ ok: false, error: 'no_credit' }) };
-  const gemini = { respond: async () => ({ ok: true, addressed: true, say: 'هلا', commands: [] }) };
-  assert.equal((await chainAgents([claude, gemini]).respond({ text: 'هلا' })).say, 'هلا');
-  const offline = { respond: async () => ({ ok: false, error: 'offline' }) };
-  assert.equal((await chainAgents([offline, gemini]).respond({ text: 'x' })).error, 'offline'); // no point trying the next
-});
-
 test('from the teacher\'s log: Gemini asks for minimal thinking (it timed out), checks the key by the model list, names Google\'s refusals', async () => {
   const { GeminiAgent } = await import('../src/main/cloud.js');
   let body;
@@ -245,8 +202,15 @@ test('from the teacher\'s log: Gemini asks for minimal thinking (it timed out), 
   assert.equal((await off.verify()).error, 'api_disabled');
 });
 
-test('Gemini busy or too slow (as on the teacher\'s PC): the next model answers, and is kept', async () => {
-  const { GeminiAgent, geminiPool, GEMINI_ALIAS, GEMINI_LITE_ALIAS } = await import('../src/main/cloud.js');
+test('Gemini hearing busy or too slow (as on the teacher\'s PC): the next model answers, and is kept', async () => {
+  const { GeminiAgent, geminiPool, pickGeminiModel, GEMINI_ALIAS, GEMINI_LITE_ALIAS } = await import('../src/main/cloud.js');
+  assert.equal(pickGeminiModel([
+    { name: 'models/gemini-3.7-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.9-flash-lite', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-4.0-flash-image', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-9-flash', supportedGenerationMethods: ['embedContent'] },
+  ]), 'gemini-3.8-flash');
   assert.deepEqual(geminiPool(['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash-lite-tts', 'gemini-3.5-flash', 'gemini-3.0-flash', 'gemini-4-argon']),
     [GEMINI_ALIAS, GEMINI_LITE_ALIAS, 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
   const asked = [];
@@ -260,18 +224,20 @@ test('Gemini busy or too slow (as on the teacher\'s PC): the next model answers,
       // too slow: wait until the call is cut
       return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
     }
-    return ok('{"addressed":true,"say":"تم","commands":[]}');
+    return ok('افتح الحاسبة');
   };
-  const g = new GeminiAgent({ key: 'k', fetchFn, timeoutMs: 50 });
-  const r = await g.respond({ text: 'هلا' });
-  assert.deepEqual([r.ok, r.say, r.model], [true, 'تم', 'gemini-3.5-flash-lite']);
+  const wav = encodeWav(new Float32Array(1600), 16000);
+  const g = new GeminiAgent({ key: 'k', fetchFn });
+  const r = await g.transcribe(wav, { timeoutMs: 50 });
+  assert.deepEqual([r.ok, r.text, g.model], [true, 'افتح الحاسبة', 'gemini-3.5-flash-lite']);
   assert.deepEqual(asked, [GEMINI_ALIAS, GEMINI_LITE_ALIAS, 'gemini-3.5-flash-lite']);
   // the working model is used straight away next time
   asked.length = 0;
-  assert.equal((await g.respond({ text: 'هلا' })).ok, true);
+  assert.equal((await g.transcribe(wav, { timeoutMs: 50 })).ok, true);
   assert.deepEqual(asked, ['gemini-3.5-flash-lite']);
-  // writing goes through the same switch
-  asked.length = 0;
-  const w = await new GeminiAgent({ key: 'k', fetchFn, timeoutMs: 50 }).write({ system: 's', user: 'u', timeoutMs: 50 });
-  assert.deepEqual([w.ok, asked.at(-1)], [true, 'gemini-3.5-flash-lite']);
+  // A model that refuses the thinking settings is asked again with the next one, then without.
+  let n = 0;
+  const think = new GeminiAgent({ key: 'k', model: 'gemini-3.8-flash', fetchFn: async (u, init) => { n += 1; const b = JSON.parse(init.body); return b.generationConfig.thinkingConfig ? reply(400, { error: { message: 'thinking budget is not supported' } }) : ok('هلا'); } });
+  const t = await think.transcribe(wav);
+  assert.deepEqual([t.ok, t.text, n], [true, 'هلا', 3]);
 });

@@ -22,17 +22,16 @@ import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
 import { findWhisper, transcribe, wavSeconds } from './stt.js';
 import { findServer, createWhisperServer } from './whisper-server.js';
-import { transcribeAzure, sampleAzure, verifyAzure, ClaudeAgent, GeminiAgent, chainAgents, screenPrompt } from './cloud.js';
+import { TASK_MODES, notebookTask, cleanTaskReply } from '../core/notebook-tasks.js';
+import { transcribeAzure, sampleAzure, verifyAzure, ClaudeAgent, GeminiAgent } from './cloud.js';
 import { CloudSecrets, DEFAULT_CLOUD } from './secrets.js';
 import { WindowWatcher } from './windows-watcher.js';
-import { ChatClient, findLocalModel, pickVisionModel } from './chat.js';
 import { ReminderScheduler } from './reminders.js';
 import { writeIntoLatestPdf } from './actions/pdf.js';
 import { LEVEL_INFO } from '../core/permissions.js';
 import { DiagLog } from './diag.js';
 import { ocrImage } from './ocr.js';
-import { TASK_MODES, LOOK_MODES, lookTask } from '../core/chat-prompt.js';
-import { findOnScreen, layoutHint } from '../core/screen-find.js';
+import { findOnScreen } from '../core/screen-find.js';
 import { createClaudeMind } from './brain/index.js';
 import { LatencyMeter } from '../core/latency.js';
 import { createMathEngine } from './math/engine.js';
@@ -75,8 +74,7 @@ import { composePrompt, extractJson, cleanPlan, KINDS } from '../core/office-pla
 const KIND_SET = new Set(Object.keys(KINDS));
 import { PARTIAL_DOWNLOAD, downloadKind } from '../core/desktop.js';
 import {
-  setupVoice, pullOllamaModel, ollamaStatus, setupErrorText, packSizeMB,
-  VOICE_PACKS, WHISPER_PROGRAM, WHISPER_MODELS, BRAIN_MODELS, OLLAMA_DOWNLOAD_PAGE,
+  setupVoice, setupErrorText, packSizeMB, VOICE_PACKS, WHISPER_PROGRAM, WHISPER_MODELS,
 } from './setup.js';
 import { EMBED_MODEL, setupEmbedModel, embedModelReady } from './setup.js';
 import { openMemoryDb } from './memory-db.js';
@@ -147,17 +145,13 @@ async function startWhisperServer() {
   whisperServer.start().catch(() => {});
 }
 let watcher = null;
-let chat = null; // ChatClient when a local model is found
-let chatInfo = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
 let mind = null; // the Claude mind (the teacher's own Claude subscription) // the smoke test's own Downloads/Documents folder
-let visionModel = null; // a local model that understands images (gemma3, qwen2.5vl, llava...)
 let voiceDirs = [];
 let diag = { write() {} }; // DiagLog once the profile folder is known
-let lookForModel = async () => {};
 
 const send = (type, data = {}) => {
   if (win && !win.isDestroyed()) win.webContents.send('khalfoun:event', { type, ...data });
@@ -213,8 +207,8 @@ const toolWindows = {};
 let secrets = { status: () => ({}), data: { use: {} }, azure: null, allowWake: () => false };
 let agent = null;
 let saveUsageTimer = null;
-// Hearing in the cloud: Azure when its key is set, else Gemini with the same free key as the brain.
-// Khalfoun 3: Azure only (Gemini was a second model; one mind, and speech is a speech service)
+// Hearing in the cloud: Azure when its key is set, else Gemini (its key is for the voice only).
+// Khalfoun 3: always-on hearing counts Azure only (speech is a speech service).
 const cloudHears = () => Boolean(secrets.data.use?.hear && secrets.azure);
 let geminiEars = null;
 function cloudTranscribe(bytes, isWake) {
@@ -222,15 +216,14 @@ function cloudTranscribe(bytes, isWake) {
   if (!geminiEars) geminiEars = new GeminiAgent({ key: secrets.geminiKey, fetchFn: (url, init) => net.fetch(url, init) });
   return geminiEars.transcribe(bytes, { timeoutMs: isWake ? 7000 : 9000 }).then((r) => ({ ...r, service: 'gemini' }));
 }
-// With the Claude mind on (the teacher's subscription), no other cloud mind is used.
-// Khalfoun 3 has one mind only: Claude (subscription or API key, provider.js). The old second
-// minds (a Claude/Gemini key answering in text, a local Ollama model) are out of the flow; the
-// local layer that answers known commands instantly is ordinary code, not a mind.
-const SINGLE_BRAIN = true;
-const cloudThinks = () => !SINGLE_BRAIN && settings?.mind !== 'claude' && Boolean(secrets.data.use?.brain && secrets.brain);
+// Khalfoun has one mind only: Claude (subscription or API key, provider.js). The old second minds
+// (Ollama on this PC, Gemini answering with the person's key) were removed in 4.1; Gemini stays for
+// the voice only (hearing and speaking). The local layer that answers known commands instantly is
+// ordinary code, not a mind.
+const NO_KEY = { ok: false, error: 'not_configured' };
 /**
- * The cloud brain: Claude when its key is set, Gemini otherwise — and Gemini also steps in when
- * Claude has no credit, a bad key or is busy (seen: a Claude key without credit blocked Gemini).
+ * The person's own Claude API key, used to write documents and read a camera photo when the
+ * Claude mind is off. The Gemini key is only checked here (it is for the voice).
  */
 function getAgent() {
   if (agent) return agent;
@@ -238,11 +231,8 @@ function getAgent() {
   const claude = secrets.data.claude ? new ClaudeAgent({ key: secrets.claudeKey, fetchFn }) : null;
   const gemini = secrets.data.gemini ? new GeminiAgent({ key: secrets.geminiKey, fetchFn }) : null;
   agent = {
-    respond: (p) => chainAgents([claude, gemini]).respond(p),
-    // Writing: Gemini first (free and usually there); the same agent object keeps what it
-    // learned about busy models between requests.
-    write: (p) => chainAgents([gemini, claude]).write(p),
-    vision: (image, opts) => chainAgents([gemini, claude]).vision(image, opts),
+    write: async (p) => (claude ? claude.write(p) : NO_KEY),
+    vision: async (image, opts) => (claude ? claude.vision(image, opts) : NO_KEY),
     async verifyAll() {
       const out = {};
       if (claude) out.claude = await claude.verify();
@@ -788,7 +778,6 @@ function sanitizeSettingsPatch(patch) {
   if ('level' in patch) out.level = Math.min(3, Math.max(1, Math.round(Number(patch.level)) || 1));
   if ('kidsMode' in patch) out.kidsMode = !!patch.kidsMode;
   if (patch.onboarded === true) out.onboarded = true;
-  if ('chatEnabled' in patch) out.chatEnabled = !!patch.chatEnabled;
   if ('roomEar' in patch) out.roomEar = patch.roomEar === true;
   if ('mind' in patch) out.mind = patch.mind === 'claude' ? 'claude' : 'classic';
   if ('mindModel' in patch && ['fast', 'smart', 'best', 'auto'].includes(patch.mindModel)) out.mindModel = patch.mindModel;
@@ -832,12 +821,11 @@ function setupIpc(stores, executor) {
     return {
       memory: Object.keys(memory).length ? memory : null, settings,
       voice: { available: whisper.available || cloudHears(), cloud: cloudHears() },
-      chat: { available: Boolean(chat) || cloudThinks(), model: chatInfo?.model || null, vision: visionModel, cloud: cloudThinks() },
       cloud: secrets.status(), platform: process.platform,
     };
   });
 
-  // ----- the cloud: Azure hearing and voice, Claude brain (only with the person's own keys)
+  // ----- the cloud: Azure and Gemini for hearing and voice, a Claude key (only the person's own keys)
   ipcMain.handle('cloud:status', (event) => (fromApp(event) ? secrets.status() : null));
   ipcMain.handle('cloud:set', async (event, patch) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
@@ -852,24 +840,12 @@ function setupIpc(stores, executor) {
   ipcMain.handle('cloud:test', async (event) => {
     if (!fromApp(event)) return null;
     const out = {};
-    if (secrets.brain) Object.assign(out, await getAgent().verifyAll());
+    if (secrets.data.claude || secrets.data.gemini) Object.assign(out, await getAgent().verifyAll());
     if (secrets.azure) out.azure = await verifyAzure(secrets.azure);
     diag.write('cloud test', out);
     return out;
   });
-  ipcMain.handle('agent:respond', async (event, payload) => {
-    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (!cloudThinks()) return { ok: false, error: 'not_configured' };
-    const p = payload && typeof payload === 'object' ? payload : {};
-    const history = Array.isArray(p.history) ? p.history.slice(-6).map((h) => ({ user: String(h?.user || '').slice(0, 400), khalfoun: String(h?.khalfoun || '').slice(0, 400) })) : [];
-    const res = await getAgent().respond({
-      text: String(p.text || '').slice(0, 800), history, name: String(p.name || '').slice(0, 40),
-      context: String(p.context || '').slice(0, 600), kidsMode: !!settings.kidsMode, level: settings.level,
-    });
-    diag.write(secrets.brain || 'brain', `«${String(p.text || '').slice(0, 80)}» →`, res.ok ? `${res.addressed ? '' : '(not for me) '}«${res.say}» ${JSON.stringify(res.commands)} ${res.ms} ms${res.model ? ` ${res.model}` : ''}` : `failed: ${res.error}${res.detail ? ` (${res.detail})` : ''}`);
-    return res;
-  });
-  // Writing a document, deck, table or diagram with the cloud brain (or the local model).
+  // Writing a document, deck, table or diagram with the person's Claude key (the Claude mind writes with its own tools).
   ipcMain.handle('office:compose', async (event, payload) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     if (settings.mind === 'claude') return { ok: false, error: 'claude_only' }; // Claude writes through its own tools
@@ -881,17 +857,11 @@ function setupIpc(stores, executor) {
     const kidsLine = settings.kidsMode ? '\nالقارئ طفل: كلمات بسيطة جداً وجمل قصيرة.' : '';
     const system = `${prompt.system}\n${digitsLine}${kidsLine}`;
     const t0 = Date.now();
-    let res;
-    if (secrets.brain) {
-      res = await getAgent().write({ system, user: prompt.user, timeoutMs: 40000 });
-    } else if (chat && settings.chatEnabled !== false) {
-      res = await chat.compose({ system, user: prompt.user });
-    } else {
-      return { ok: false, error: 'no_cloud' };
-    }
+    if (!secrets.brain) return { ok: false, error: 'no_cloud' };
+    const res = await getAgent().write({ system, user: prompt.user, timeoutMs: 40000 });
     if (!res.ok) { diag.write('compose', kind, 'failed:', res.error); return { ok: false, error: res.error }; }
     const plan = cleanPlan(kind, extractJson(res.text));
-    diag.write('compose', kind, `«${req.topic.slice(0, 40)}» →`, plan ? `ok (${res.service || 'local'}, ${((Date.now() - t0) / 1000).toFixed(1)} s)` : 'unusable answer');
+    diag.write('compose', kind, `«${req.topic.slice(0, 40)}» →`, plan ? `ok (${res.service || 'claude'}, ${((Date.now() - t0) / 1000).toFixed(1)} s)` : 'unusable answer');
     return plan ? { ok: true, plan } : { ok: false, error: 'unusable' };
   });
   // ----- his speaking voice (main/voice/providers.js): the service and voice the teacher chose
@@ -1248,7 +1218,7 @@ function setupIpc(stores, executor) {
     if (providerChanged) { mind?.close(); diag.write('provider →', settings.provider); }
     // 3.24 who Khalfoun is talking to is in his standing instructions: start a fresh session with them
     else if (personaChanged(prev, settings)) mind?.reset();
-    diag.write('settings', { level: settings.level, kidsMode: settings.kidsMode, onboarded: settings.onboarded, chatEnabled: settings.chatEnabled });
+    diag.write('settings', { level: settings.level, kidsMode: settings.kidsMode, onboarded: settings.onboarded });
     return { ok: true, settings };
   });
 
@@ -1498,6 +1468,12 @@ function setupIpc(stores, executor) {
     }, image);
   });
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });
+  // 4.1 «العقول»: which minds are linked, which answers first, and the teacher's choice
+  ipcMain.handle('mind:brains', async (event) => (fromApp(event) && mind?.brains ? mind.brains.status() : []));
+  ipcMain.handle('mind:brain-pin', async (event, id) => {
+    if (!fromApp(event) || !mind?.brains) return null;
+    return mind.brains.pin(['claude', 'chatgpt', 'groq', 'local'].includes(id) ? id : null);
+  });
   // «شو تعلّم خلفون عني»: the notes and habits, and forgetting one of them.
   ipcMain.handle('mind:learned', async (event) => (fromApp(event) && mind ? mind.learned() : null));
   ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
@@ -1601,7 +1577,8 @@ function setupIpc(stores, executor) {
   const notebookStore = stores.notebook;
   ipcMain.handle('nb:load', async (event) => {
     if (!fromNotebook(event)) return null;
-    return { data: await notebookStore.read(), ai: Boolean(chat && settings.chatEnabled !== false), kidsMode: !!settings.kidsMode };
+    // 4.1: the smart tools run on the Claude mind (the local model is gone); offline summary otherwise
+    return { data: await notebookStore.read(), ai: settings.mind === 'claude' && Boolean(mind?.oneShot), kidsMode: !!settings.kidsMode };
   });
   ipcMain.handle('nb:save', async (event, data) => {
     if (!fromNotebook(event)) return { ok: false, error: 'forbidden' };
@@ -1609,14 +1586,18 @@ function setupIpc(stores, executor) {
     await notebookStore.write(data);
     return { ok: true };
   });
+  // The notebook's AI tools needed the local model (removed in 4.1): it never offers them now.
   ipcMain.handle('nb:task', async (event, payload) => {
     if (!fromNotebook(event)) return { ok: false, error: 'forbidden' };
-    if (!chat || settings.chatEnabled === false) return { ok: false, error: 'chat_unavailable' };
+    if (settings.mind !== 'claude' || !mind?.oneShot) return { ok: false, error: 'chat_unavailable' };
     const p = payload && typeof payload === 'object' ? payload : {};
     if (!TASK_MODES.includes(p.mode)) return { ok: false, error: 'bad_mode' };
     send('tool-busy', { tool: 'notebook', mode: p.mode });
-    const res = await chat.task({ mode: p.mode, text: String(p.text || '').slice(0, 4000), kidsMode: !!settings.kidsMode });
-    diag.write('notebook task', p.mode, '→', res.ok ? `${res.text.length} chars` : `failed: ${res.error}`);
+    const t0 = Date.now();
+    const { system, user } = notebookTask({ mode: p.mode, text: String(p.text || '').slice(0, 4000), kidsMode: !!settings.kidsMode });
+    const out = await mind.oneShot(system, user, { label: 'notebook' });
+    const res = out ? { ok: true, text: cleanTaskReply(out, p.mode), ms: Date.now() - t0 } : { ok: false, error: 'chat_unavailable' };
+    diag.write('notebook task (claude)', p.mode, '→', res.ok ? `${res.text.length} chars` : 'failed');
     send('tool-done', { tool: 'notebook', mode: p.mode, ok: res.ok });
     return res;
   });
@@ -1630,14 +1611,13 @@ function setupIpc(stores, executor) {
   });
   ipcMain.on('nb:board', (event) => { if (fromNotebook(event)) openTool('board'); });
 
-  // «حل من الكاميرا»: a photo from the webcam, read by the cloud brain (or a local vision model).
+  // «حل من الكاميرا»: a photo from the webcam, read by the Claude mind (or the person's Claude key).
   ipcMain.handle('vision:camera', async (event, payload) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     const p = payload && typeof payload === 'object' ? payload : {};
     const image = typeof p.image === 'string' ? p.image : '';
     const mode = p.mode === 'look' ? 'look' : 'solve';
     if (!/^[A-Za-z0-9+/=]{100,8000000}$/.test(image)) return { ok: false, error: 'bad_image' };
-    let res;
     if (settings.mind === 'claude' && mind) {
       // The Claude mind looks at the photo itself (the teacher's subscription; no other cloud).
       const task = mode === 'look'
@@ -1647,19 +1627,8 @@ function setupIpc(stores, executor) {
       diag.write('vision (claude mind)', mode, '→', r.ok ? `${String(r.say).length} chars` : `failed: ${r.error}`);
       return r.ok ? { ok: true, text: r.say } : { ok: false, error: r.error };
     }
-    if (secrets.brain) {
-      const fetchFn = (url, init) => net.fetch(url, init);
-      const chain = chainAgents([
-        secrets.data.claude ? new ClaudeAgent({ key: secrets.claudeKey, fetchFn }) : null,
-        secrets.data.gemini ? new GeminiAgent({ key: secrets.geminiKey, fetchFn }) : null,
-      ]);
-      res = await chain.vision(image, { mime: 'image/jpeg', mode });
-    } else if (chat && visionModel && settings.chatEnabled !== false) {
-      res = await chat.vision({ mode: mode === 'look' ? 'describe' : 'solve', image, model: visionModel, kidsMode: !!settings.kidsMode });
-      if (res.ok) res.service = visionModel;
-    } else {
-      return { ok: false, error: 'no_cloud' };
-    }
+    if (!secrets.brain) return { ok: false, error: 'no_cloud' };
+    const res = await getAgent().vision(image, { mime: 'image/jpeg', mode });
     diag.write('camera', mode, '→', res.ok ? `${res.text.length} chars (${res.service || ''}, ${((res.ms || 0) / 1000).toFixed(1)} s)` : `failed: ${res.error}`);
     if (!res.ok) return res;
     let saved = false;
@@ -1710,76 +1679,7 @@ function setupIpc(stores, executor) {
     send('tool-event', { tool: 'reading', what, count: Math.max(0, Math.min(100, Math.round(Number(d.count) || 0))) });
   });
 
-  ipcMain.handle('chat:task', async (event, payload) => {
-    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (!chat || settings.chatEnabled === false) return { ok: false, error: 'chat_unavailable' };
-    const p = payload && typeof payload === 'object' ? payload : {};
-    if (!TASK_MODES.includes(p.mode)) return { ok: false, error: 'bad_mode' };
-    const res = await chat.task({ mode: p.mode, text: String(p.text || '').slice(0, 4000), kidsMode: !!settings.kidsMode });
-    diag.write('model task', p.mode, '→', res.ok ? `${res.text.length} chars` : `failed: ${res.error}`);
-    return res;
-  });
-
-  ipcMain.handle('vision:look', async (event, payload) => {
-    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    const cloud = cloudThinks();
-    if (!cloud && (!chat || !visionModel || settings.chatEnabled === false)) return { ok: false, error: 'vision_unavailable' };
-    if (!settings.level || settings.level < 2) return { ok: false, error: 'level_too_low' };
-    const mode = LOOK_MODES.includes(payload?.mode) ? payload.mode : 'describe';
-    const t0 = Date.now();
-    let shot;
-    let png = null;
-    const grabbed = await hideWhile(async () => {
-      const display = screen.getPrimaryDisplay();
-      const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
-      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
-      const source = sources.find((s) => s.display_id === String(display.id)) || sources[0];
-      if (!source) return { ok: false, error: 'no_screen' };
-      shot = source.thumbnail;
-      if (cloud && process.platform === 'win32') png = shot.toPNG();
-      return true;
-    });
-    if (grabbed !== true) return grabbed;
-    let res = null;
-    if (cloud) {
-      // The cloud eyes get the screen at its real resolution (up to 2560 px wide) and the
-      // words Windows read with their places, for exact reading of small text and numbers.
-      const full = shot.getSize();
-      const big = full.width > 2560 ? shot.resize({ width: 2560, quality: 'best' }) : shot;
-      let layout = '';
-      if (png) {
-        const dir = await mkdtemp(join(tmpdir(), 'khalfoun-look-'));
-        try {
-          await writeFile(join(dir, 'screen.png'), png);
-          const ocr = await ocrImage(join(dir, 'screen.png'), { words: true });
-          if (ocr.ok) layout = layoutHint(ocr.data.words || [], { scale: full.width / big.getSize().width });
-        } catch { /* the picture alone */ } finally { rm(dir, { recursive: true, force: true }).catch(() => {}); }
-      }
-      const { width, height } = big.getSize();
-      res = await getAgent().vision(big.toJPEG(90).toString('base64'), {
-        mime: 'image/jpeg', timeoutMs: 40000, prompt: screenPrompt(lookTask(mode), { width, height, layout, kidsMode: !!settings.kidsMode }),
-      });
-      diag.write('vision (cloud)', mode, `${width}x${height}${layout ? ` +${layout.split('\n').length} lines` : ''}`, '→', res.ok ? `${res.text.length} chars ${((Date.now() - t0) / 1000).toFixed(1)} s` : `failed: ${res.error}`);
-      if (res.ok) return res;
-    }
-    if (!chat || !visionModel || settings.chatEnabled === false) return res || { ok: false, error: 'vision_unavailable' };
-    // Smaller pictures keep the local model fast; 1280 px wide is enough to read a worksheet.
-    const small = shot.getSize().width > 1280 ? shot.resize({ width: 1280, quality: 'good' }) : shot;
-    res = await chat.vision({ mode, image: small.toJPEG(82).toString('base64'), model: visionModel, kidsMode: !!settings.kidsMode });
-    diag.write('vision', mode, visionModel, '→', res.ok ? `${res.text.length} chars` : `failed: ${res.error}`);
-    return res;
-  });
-
-  ipcMain.handle('chat:reply', async (event, payload) => {
-    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (!chat || settings.chatEnabled === false) return { ok: false, error: 'chat_unavailable' };
-    const p = payload && typeof payload === 'object' ? payload : {};
-    const history = Array.isArray(p.history) ? p.history.slice(-4).map((h) => ({ user: String(h?.user || ''), khalfoun: String(h?.khalfoun || '') })) : [];
-    // Kids mode comes from the main process settings, not from the page.
-    return chat.reply({ text: String(p.text || '').slice(0, 500), name: String(p.name || '').slice(0, 40), humor: Number(p.humor) || 1, history, context: String(p.context || '').slice(0, 600), kidsMode: !!settings.kidsMode });
-  });
-
-  // ----- one-click setup (voice and local brain), started from the settings panel
+  // ----- one-click setup (the listening program), started from the settings panel
   let setupJob = null; // { kind, controller }
   const progress = (kind) => (p) => send('setup-progress', { kind, ...p });
 
@@ -1791,11 +1691,9 @@ function setupIpc(stores, executor) {
     const haveModels = [];
     for (const m of Object.keys(WHISPER_MODELS)) if (await has(m)) haveModels.push(m);
     const packs = Object.fromEntries(Object.entries(VOICE_PACKS).map(([id, p]) => [id, { label: p.label, mb: packSizeMB(id, { haveProgram, haveModels }) }]));
-    const ollama = await ollamaStatus();
     return {
       busy: setupJob?.kind || null,
       voice: { available: whisper.available, supported: process.platform === 'win32' || haveProgram, packs },
-      brain: { ollamaRunning: ollama.running, ollamaModels: ollama.models, chatAvailable: Boolean(chat), model: chatInfo?.model || null, vision: visionModel, choices: BRAIN_MODELS },
     };
   });
 
@@ -1821,39 +1719,9 @@ function setupIpc(stores, executor) {
     }
   });
 
-  ipcMain.handle('setup:brain', async (event, choice) => {
-    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (setupJob) return { ok: false, error: 'busy', text: 'فيه تنزيل شغّال الحين.' };
-    if (!Object.hasOwn(BRAIN_MODELS, choice)) return { ok: false, error: 'unknown_choice' };
-    const { model } = BRAIN_MODELS[choice];
-    const controller = new AbortController();
-    setupJob = { kind: 'brain', controller };
-    try {
-      const status = await ollamaStatus();
-      if (!status.running) return { ok: false, error: 'ollama_not_running', text: 'Ollama مو شغّال. ثبّته أو شغّله وبعدين جرّب.' };
-      if (!status.models.includes(model)) await pullOllamaModel({ model, signal: controller.signal, onProgress: progress('brain') });
-      chat = null;
-      await lookForModel(model);
-      send('chat-ready', { available: Boolean(chat), model: chatInfo?.model || null, vision: visionModel });
-      return { ok: Boolean(chat), model: chatInfo?.model || null, text: chat ? undefined : 'نزل النموذج بس ما قدرت أكلمه. جرّب بعد شوي.' };
-    } catch (err) {
-      console.warn('brain setup failed:', err);
-      diag.write('brain setup', choice, 'failed:', String(err?.message || err));
-      return { ok: false, error: String(err?.message || err), text: setupErrorText(err) };
-    } finally {
-      setupJob = null;
-    }
-  });
-
   ipcMain.handle('setup:cancel', (event) => {
     if (!fromApp(event) || !setupJob) return false;
     setupJob.controller.abort();
-    return true;
-  });
-
-  ipcMain.handle('setup:get-ollama', async (event) => {
-    if (!fromApp(event)) return false;
-    await shell.openExternal(OLLAMA_DOWNLOAD_PAGE);
     return true;
   });
 
@@ -1961,7 +1829,7 @@ async function runSmokeTest(stores) {
     step('the long memory keeps a changed fact as history, finds it, and saves it', ml?.status?.migrated && ml.facts.length === 2 && ml.facts.filter((f) => f.to === null).length === 1 && found?.length >= 1 && onDisk.includes('٢٧'), { facts: ml?.facts?.length, found: found?.length });
     // One-click setup: the page can see what is installed and what each pack costs.
     const st = await js('window.khalfoun.setup.status()');
-    step('setup status over IPC', st && st.voice?.packs?.balanced?.mb > 400 && st.brain?.choices?.standard?.model === 'qwen2.5:3b', st);
+    step('setup status over IPC', st && st.voice?.packs?.balanced?.mb > 400 && !('brain' in st), st);
     if (process.platform !== 'win32') {
       const r = await js("window.khalfoun.setup.voice('light')");
       step('voice setup explains it is Windows-only here', r && r.ok === false && r.error === 'unsupported_platform' && /ويندوز/.test(r.text), r);
@@ -2374,6 +2242,8 @@ async function start() {
     send: (channel, data) => send(channel === 'mind:event' ? 'mind' : 'mind_ui', { data }),
     log: (...a) => diag.write(...a),
     getSettings: () => settings,
+    // 4.1: «خلك على ChatGPT» is kept for the next start
+    onBrainPin: (p) => { settings = { ...settings, brainPin: p || null }; stores.settings.write(settings).catch(() => {}); },
     voiceOk: () => voicePrint?.allowSensitive() || { ok: true },
     getApiKey: () => secrets.claudeKey || null,
     memory: () => memoryDb,
@@ -2430,33 +2300,6 @@ async function start() {
   // sentence does not wait for it.
   if (settings.mind === 'claude' && !SMOKE) setTimeout(() => mind.warm().catch(() => {}), 4000);
   if (!SMOKE) setTimeout(() => mathEngine.warm(), 9000);
-  // Look for a local language model now and every five minutes until one appears.
-  lookForModel = async (preferred) => {
-    if (SINGLE_BRAIN) return;
-    if (chat && visionModel) return;
-    // With the Claude mind on, the local model is never used: loading it only took the PC's
-    // memory and processor while Claude worked (seen: gemma3 4b warmed up during a lesson).
-    if (settings.mind === 'claude') return;
-    const found = await findLocalModel(preferred ? { preferred } : {});
-    if (!found) return;
-    const hadChat = Boolean(chat);
-    const hadVision = visionModel;
-    if (!chat) {
-      chatInfo = found;
-      chat = new ChatClient(found);
-      // Load the model now: the first question used to time out while it loaded from disk.
-      chat.warmUp().then((r) => diag.write('local model warm-up', r)).catch(() => {});
-    }
-    visionModel = pickVisionModel(found.models);
-    if (!hadChat || hadVision !== visionModel) {
-      diag.write('local model', { chat: chatInfo?.model, vision: visionModel });
-      send('chat-ready', { available: true, model: chatInfo?.model || null, vision: visionModel });
-    }
-  };
-  if (!SMOKE) {
-    lookForModel().catch(() => {});
-    setInterval(() => lookForModel().catch(() => {}), 5 * 60 * 1000);
-  }
   if (!SMOKE) {
     watchDownloads(downloadsDir);
     powerMonitor.on('resume', () => send('resume'));

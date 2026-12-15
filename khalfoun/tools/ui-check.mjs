@@ -545,80 +545,15 @@ await check('3.15: Silero hears through the page; his own echo never interrupts 
   await tpage.close();
 });
 
-// ------------------------------------------------------------- chat brain
-const cpage = await browser.newPage({ viewport: { width: 1280, height: 760 } });
-cpage.on('pageerror', (e) => problems.push(`chat page error: ${e.message}`));
-await cpage.goto(`${base}?fakechat=1`);
-await cpage.evaluate(() => {
-  localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 2, kidsMode: false }));
-  localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));
-});
-await cpage.reload();
-await cpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
-const cbubble = () => cpage.locator('#bubble-text').textContent();
-
-await check('sentences his rules do not cover go to the local model, with «thinking» first', async () => {
-  await cpage.waitForTimeout(1500);
-  await cpage.evaluate(() => { window.__fakeChat = ['البحر في صور يجنن، خاصة وقت الغروب!']; window.__khalfoun.hear('شو رأيك في بحر صور؟'); });
-  await cpage.waitForTimeout(150);
-  const thinking = await cpage.evaluate(() => window.__khalfoun.brain.emotions.current.emotion);
-  await cpage.waitForTimeout(1600);
-  const text = await cbubble();
-  assert(text.includes('الغروب'), `bubble: ${text}`);
-  const calls = await cpage.evaluate(() => window.__khalfoun.bridge._chatCalls);
-  assert(calls.length === 1 && calls[0].text === 'شو رأيك في بحر صور؟' && calls[0].name === 'عبدالرحيم', JSON.stringify(calls));
-  assert(thinking, 'no emotion while thinking');
-  await cpage.screenshot({ path: `${outDir}/10-chat.png` });
-});
-
-await check('known commands never go to the model; a failed model falls back politely', async () => {
-  await cpage.evaluate(() => window.__khalfoun.hear('كم الساعة'));
-  await cpage.waitForTimeout(800);
-  assert((await cpage.evaluate(() => window.__khalfoun.bridge._chatCalls.length)) === 1, 'command was sent to the model');
-  await cpage.evaluate(() => { window.__fakeChat = []; window.__khalfoun.hear('فلسفة الوجود والعدم'); });
-  await cpage.waitForTimeout(1800);
-  const fb = await cpage.evaluate(() => window.__khalfoun.lastReply?.situation);
-  assert(fb === 'not_understood', `fallback situation: ${fb}, bubble: ${await cbubble()}`);
-});
-
-// ---- Claude (the person's own key): free speech → his commands, or quiet when not for him
+// ---- the cloud keys (the person's own): status only, never the key itself
 const apage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-await apage.goto(`${base}?fakeagent=1`);
+await apage.goto(`${base}?fakeclaude=1`);
 await apage.evaluate(() => {
   localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
   localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));
 });
 await apage.reload();
 await apage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
-
-await check('Claude turns free speech into his own commands, which then run through the usual checks', async () => {
-  await apage.waitForTimeout(1200);
-  await apage.evaluate(() => { window.__fakeAgent = [{ addressed: true, say: 'ابشر، الحين', commands: ['افتح الحاسبة'] }]; window.__khalfoun.hear('ابغى احسب درجات الطلاب بسرعة'); });
-  await apage.waitForTimeout(1500);
-  const actions = await apage.evaluate(() => window.__khalfoun.bridge._actions.map((a) => `${a.type}:${a.params?.app || ''}`));
-  assert(actions.includes('open_app:calculator'), JSON.stringify(actions));
-  const calls = await apage.evaluate(() => window.__khalfoun.bridge._agentCalls);
-  assert(calls.length === 1 && calls[0].name === 'عبدالرحيم' && /٢٠٢٦|2026/.test(calls[0].context), JSON.stringify(calls).slice(0, 300));
-});
-
-await check('Claude answers chat in his bubble, and stays quiet when the words were not for him', async () => {
-  await apage.evaluate(() => { window.__fakeAgent = [{ addressed: true, say: 'جبل شمس أحلى وقت في الشتا!', commands: [] }]; window.__khalfoun.hear('متى أحسن وقت أطلع جبل شمس'); });
-  await apage.waitForTimeout(1200);
-  const t = await apage.locator('#bubble-text').textContent();
-  assert(t.includes('جبل شمس'), `bubble: ${t}`);
-  const before = await apage.evaluate(() => window.__khalfoun.lastReply?.say);
-  await apage.evaluate(() => { window.__fakeAgent = [{ addressed: false, say: '', commands: [] }]; window.__khalfoun.hear('يا ولد روح جيب الكتاب من السيارة'); });
-  await apage.waitForTimeout(1200);
-  const after = await apage.evaluate(() => window.__khalfoun.lastReply?.say);
-  assert(after === before, `he talked: ${after}`);
-});
-
-await check('known commands stay instant and never go to Claude', async () => {
-  const n = await apage.evaluate(() => window.__khalfoun.bridge._agentCalls.length);
-  await apage.evaluate(() => window.__khalfoun.hear('كم الساعة'));
-  await apage.waitForTimeout(500);
-  assert((await apage.evaluate(() => window.__khalfoun.bridge._agentCalls.length)) === n, 'sent to Claude');
-});
 
 await check('the cloud keys section is in settings; keys are password fields', async () => {
   await apage.evaluate(() => window.__khalfoun.hear('افتح الاعدادات'));
@@ -640,59 +575,10 @@ async function untilOn(pg, fn, ms = 5000) {
   throw new Error(`timed out waiting for: ${String(fn).slice(0, 120)}`);
 }
 
-await check('a sentence only the model understands becomes a command, after a yes', async () => {
-  await cpage.evaluate(() => { window.__fakeChat = ['أمر: دور في يوتيوب عن أناشيد'];  window.__khalfoun.hear('ودي أسمع أناشيد حلوة'); });
-  await cpage.waitForTimeout(1500);
-  const asked = await cpage.evaluate(() => window.__khalfoun.lastReply?.situation);
-  assert(asked === 'model_command', `situation: ${asked}`);
-  await cpage.evaluate(() => window.__khalfoun.hear('ايوه'));
-  await cpage.waitForTimeout(700);
-  const last = await cpage.evaluate(() => window.__khalfoun.bridge._actions.at(-1));
-  assert(last?.type === 'search' && last.params.engine === 'youtube' && last.params.query === 'أناشيد', JSON.stringify(last));
-});
-
-await check('eyes: «سو أسئلة من هذا» reads the selection, the model writes questions, «اكتبها» types them', async () => {
-  await cpage.evaluate(() => {
-    window.__fakeSelection = 'الماء يغلي عند مئة درجة ويتجمد عند الصفر.';
-    window.__fakeChat = ['١. عند كم درجة يغلي الماء؟\n٢. متى يتجمد؟\nالإجابات:\n١. مئة ٢. صفر'];
-    window.__khalfoun.hear('سو أسئلة من هذا');
-  });
-  await untilOn(cpage, () => window.__khalfoun.lastReply?.situation === 'task_answer', 6000);
-  await untilOn(cpage, () => document.getElementById('bubble-text').textContent.includes('اكتبها'), 4000);
-  assert(await cpage.evaluate(() => document.getElementById('bubble').classList.contains('long')), 'long bubble');
-  await cpage.screenshot({ path: `${outDir}/14-eyes-questions.png` });
-  await cpage.evaluate(() => window.__khalfoun.hear('اكتبها'));
-  await cpage.waitForTimeout(300);
-  // Khalfoun 3.1: typed at once (no «تبي أكتبها؟»)
-  assert(!(await cpage.evaluate(() => window.__khalfoun.lastReply?.awaitingConfirm)), 'asked before typing');
-  await cpage.waitForTimeout(700);
-  const last = await cpage.evaluate(() => window.__khalfoun.bridge._actions.at(-1));
-  assert(last.type === 'type_text' && last.params.text.startsWith('١. عند كم درجة'), JSON.stringify(last));
-});
-
-await check('AI eyes: «اشرح اللي في الشاشة» goes to the vision model and the answer is shown', async () => {
-  const vpage2 = await browser.newPage({ viewport: { width: 1280, height: 760 } });
-  vpage2.on('pageerror', (e) => problems.push(`vision page error: ${e.message}`));
-  await vpage2.goto(`${base}?fakechat=1&fakevision=1`);
-  await vpage2.evaluate(() => {
-    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
-    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));
-  });
-  await vpage2.reload();
-  await vpage2.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
-  await vpage2.waitForTimeout(800);
-  await vpage2.evaluate(() => { window.__fakeChat = ['في الشاشة رسم لدورة الماء: تبخر ثم تكاثف ثم هطول.']; window.__khalfoun.hear('اشرح اللي في الشاشة'); });
-  await untilOn(vpage2, () => window.__khalfoun.lastReply?.situation === 'task_answer', 5000);
-  const calls = await vpage2.evaluate(() => window.__khalfoun.bridge._chatCalls);
-  assert(calls.some((c) => c.look === 'explain'), JSON.stringify(calls));
-  await untilOn(vpage2, () => document.getElementById('bubble-text').textContent.includes('دورة الماء'), 4000);
-  await vpage2.close();
-});
-
 // ----- one-click setup from the settings panel (simulated downloads)
 const spage = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 spage.on('pageerror', (e) => problems.push(`setup page error: ${e.message}`));
-await spage.goto(`${base}?fakeollama=1`);
+await spage.goto(base);
 await spage.evaluate(() => {
   localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 2, kidsMode: false }));
   localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 }));
@@ -710,12 +596,10 @@ await check('«جهّز الاستماع» opens the setup cards with sizes, bal
     state: document.getElementById('su-voice-state').textContent,
     pack: document.getElementById('su-voice-pack').value,
     labels: [...document.getElementById('su-voice-pack').options].map((o) => o.textContent),
-    brainBtn: document.getElementById('su-brain-go').textContent,
   }));
   assert(info.state === 'غير مركّب', info.state);
   assert(info.pack === 'balanced', info.pack);
   assert(info.labels.some((l) => l.includes('٦٣٩ ميجا')), info.labels.join(' | '));
-  assert(info.brainBtn === 'نزّل العقل', info.brainBtn);
   await untilOn(spage, () => /تجهيز خلفون|اختار حجم/.test(document.getElementById('bubble-text').textContent), 4000).catch(async () => { throw new Error(`bubble: ${await sbubble()}`); });
 });
 
@@ -731,21 +615,6 @@ await check('pressing «جهّز الاستماع» shows progress, then voice b
   await untilOn(spage, () => /أسمعك|آذاني|أسمع/.test(document.getElementById('bubble-text').textContent), 4000).catch(async () => { throw new Error(`bubble: ${await sbubble()}`); });
   const calls = await spage.evaluate(() => window.__khalfoun.bridge._setup.calls);
   assert(JSON.stringify(calls) === '[["voice","balanced"]]', JSON.stringify(calls));
-});
-
-await check('the brain is pulled through Ollama, and a download can be stopped', async () => {
-  await spage.selectOption('#su-brain-choice', 'standard');
-  await spage.click('#su-brain-go');
-  await untilOn(spage, () => /العقل/.test(document.getElementById('su-progress-text').textContent));
-  await spage.click('#su-cancel');
-  await untilOn(spage, () => document.getElementById('su-progress').hidden, 5000);
-  await untilOn(spage, () => /وقّفت/.test(document.getElementById('bubble-text').textContent), 4000).catch(async () => { throw new Error(`bubble after stop: ${await sbubble()}`); });
-  await spage.waitForTimeout(400);
-  await spage.click('#su-brain-go');
-  await untilOn(spage, () => document.getElementById('su-brain-state').textContent === 'جاهز', 8000);
-  assert(!(await spage.evaluate(() => document.getElementById('st-chat').disabled)), 'chat toggle still disabled');
-  assert(/qwen2\.5:3b/.test(await spage.locator('#su-brain-text').textContent()), 'model name missing');
-  await spage.screenshot({ path: `${outDir}/12-setup-ready.png` });
 });
 
 // ------------------------------------------------------------------ Khalfoun X: classroom joy

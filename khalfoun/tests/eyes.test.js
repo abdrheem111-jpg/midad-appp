@@ -8,8 +8,6 @@ import { recognize, parseSee } from '../src/core/intents.js';
 import { createPlatform, SEARCH_URLS } from '../src/main/actions/platform.js';
 import { validateAction } from '../src/main/actions/index.js';
 import { ocrScript, parseOcrOutput, ocrImage } from '../src/main/ocr.js';
-import { buildTaskMessages, cleanTaskReply, TASK_MODES } from '../src/core/chat-prompt.js';
-import { ChatClient } from '../src/main/chat.js';
 
 function makeBrain(overrides = {}) {
   let now = new Date(2026, 10, 18, 10, 0).getTime();
@@ -150,20 +148,6 @@ test('OCR: the PowerShell script and how its output is read', async () => {
   assert.ok(args.includes('-EncodedCommand'));
 });
 
-test('model tasks: clear instructions, clean answers, ChatClient.task', async () => {
-  assert.deepEqual(TASK_MODES.sort(), ['cards', 'explain', 'questions', 'simplify', 'solve', 'summarize']);
-  const msgs = buildTaskMessages({ mode: 'questions', text: LESSON, kidsMode: true });
-  assert.ok(msgs[1].content.includes('خمسة أسئلة') && msgs[1].content.includes(LESSON));
-  assert.ok(msgs[0].content.includes('طفل'));
-  assert.equal(cleanTaskReply('<think>x</think>**النقطة** الأولى\n\n\n- ثانية'), 'النقطة الأولى\n\n- ثانية');
-  const fetchFn = async (url, init) => new Response(JSON.stringify({ choices: [{ message: { content: '- الماء يغلي عند مئة درجة\n- ويتجمد عند الصفر' } }] }), { status: 200 });
-  const client = new ChatClient({ endpoint: 'http://127.0.0.1:11434/v1', model: 'm', fetchFn });
-  assert.deepEqual(await client.task({ mode: 'summarize', text: LESSON }), { ok: true, text: '- الماء يغلي عند مئة درجة\n- ويتجمد عند الصفر' });
-});
-
-import { pickVisionModel } from '../src/main/chat.js';
-import { buildVisionMessages, LOOK_MODES } from '../src/core/chat-prompt.js';
-
 test('AI eyes: with a vision model, screen questions go to it; without, he reads text with OCR', () => {
   const { brain } = makeBrain();
   brain.setVisionAvailable(true);
@@ -182,23 +166,6 @@ test('AI eyes: with a vision model, screen questions go to it; without, he reads
   const { brain: plain } = makeBrain();
   const ocr = plain.hear('شو في الصورة');
   assert.equal(ocr.action.type, 'read_screen');
-});
-
-test('AI eyes: vision model detection and the messages sent to it', async () => {
-  assert.equal(pickVisionModel(['qwen2.5:3b', 'gemma3:4b']), 'gemma3:4b');
-  assert.equal(pickVisionModel(['llava:7b']), 'llava:7b');
-  assert.equal(pickVisionModel(['qwen2.5vl:3b']), 'qwen2.5vl:3b');
-  assert.equal(pickVisionModel(['qwen2.5:3b', 'nomic-embed-text']), null);
-  assert.deepEqual(LOOK_MODES.sort(), ['describe', 'explain', 'questions', 'solve', 'summarize']);
-  const msgs = buildVisionMessages({ mode: 'solve', image: '/9j/AAAA' });
-  assert.equal(msgs[1].content[1].image_url.url, 'data:image/jpeg;base64,/9j/AAAA');
-  assert.ok(msgs[1].content[0].text.includes('الجواب'));
-  let sent = null;
-  const fetchFn = async (url, init) => { sent = JSON.parse(init.body); return new Response(JSON.stringify({ choices: [{ message: { content: 'في الشاشة ورقة عمل عن الكسور.' } }] }), { status: 200 }); };
-  const client = new ChatClient({ endpoint: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:3b', fetchFn });
-  assert.deepEqual(await client.vision({ mode: 'describe', image: 'iVBOR', model: 'gemma3:4b' }), { ok: true, text: 'في الشاشة ورقة عمل عن الكسور.' });
-  assert.equal(sent.model, 'gemma3:4b');
-  assert.deepEqual(await client.vision({ mode: 'describe', image: '', model: 'gemma3:4b' }), { ok: false, error: 'bad_image' });
 });
 
 test('3.3 eyes: the picture never exceeds what Claude reads without shrinking it again (review E1)', async () => {

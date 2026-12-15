@@ -244,6 +244,8 @@ export class ClaudeBrain {
   async stop(reason = 'stopped') {
     const s = this.session;
     if (!this.current) return;
+    // 4.1: the router may give a sentence that never got a first word to another brain
+    this.lastQuiet = reason === 'timeout' && Boolean(this.current.quiet);
     try { await s?.q.interrupt?.(); } catch { /* already stopped */ }
     if (this.current) this.finish({ ok: false, error: reason === 'timeout' ? 'timeout' : 'stopped' });
   }

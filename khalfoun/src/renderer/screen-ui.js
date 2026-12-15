@@ -177,7 +177,7 @@ export function createScreenUi(d) {
       }
       if (layer.open && /^(يا خلفون )?(امسح الشرح|شيل الشرح|سكر الشرح|خلاص الشرح)$/.test(nt)) { layer.clear(); return true; }
       if (layer.open && /^(يا خلفون )?(عيد الشرح|عيده)$/.test(nt)) { layer.replay(); return true; }
-      if (!d.mind()?.on && !opts.viaAgent && SHOW_VERBS.test(nt) && parseDeixis(t)) {
+      if (!d.mind()?.on && SHOW_VERBS.test(nt) && parseDeixis(t)) {
         const res = intent.resolveNow(t);
         if (!res?.item) return false;
         if (res.ask) { askWhich(res, t, (r) => localShow(t, r)); return true; }
