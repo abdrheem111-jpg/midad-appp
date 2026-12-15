@@ -13,12 +13,12 @@ import { inflateRawSync } from 'node:zlib';
 
 const HF = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1';
 
-/** whisper.cpp v1.8.2 for 64-bit Windows; only the files the command-line tool needs are kept. */
+/** whisper.cpp v1.8.2 for 64-bit Windows; only the files the command-line tool and its server (3.32) need are kept. */
 export const WHISPER_PROGRAM = {
   url: 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/whisper-bin-x64.zip',
   sha256: 'b1514ebc099765e39fa37eb780b92a140a94c86bb0b3b3d98226b38825979732',
   size: 3832432,
-  files: ['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll'],
+  files: ['whisper-cli.exe', 'whisper-server.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll'],
 };
 
 export const WHISPER_MODELS = {

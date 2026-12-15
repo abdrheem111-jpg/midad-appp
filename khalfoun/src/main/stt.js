@@ -99,7 +99,8 @@ export function wavSeconds(wav) {
  * @param {{bin: string, model: string, wakeModel?: string}} whisper
  * @param {Uint8Array} wav 16 kHz mono WAV
  * @param {{run?: typeof execFile, threads?: number, purpose?: 'command'|'wake'|'reading', words?: string[],
- *   fast?: boolean, now?: () => number}} [opts] fast: use the small, quick model and greedy decoding
+ *   fast?: boolean, now?: () => number, server?: {transcribe: Function}}} [opts] fast: use the small, quick model and greedy decoding;
+ *   server: 3.32 whisper-server with the model in memory (tried first for commands)
  * @returns {Promise<{ok: true, text: string, ms: number, model: string} | {ok: false, error: string}>}
  */
 export async function transcribe(whisper, wav, opts = {}) {
@@ -139,6 +140,14 @@ export async function transcribe(whisper, wav, opts = {}) {
     });
     let text;
     let used = model;
+    // 3.32: the running server (model already in memory) takes a command first; whisper-cli is the fallback
+    if (opts.server && !fast && opts.purpose !== 'reading') {
+      try {
+        text = await opts.server.transcribe(wav, { prompt, timeoutMs: limit });
+        const clean = cleanTranscript(text);
+        return { ok: true, text: ECHO.test(clean) || isHallucination(clean) ? '' : clean, ms: now() - started, model, server: true };
+      } catch { text = undefined; /* whisper-cli below */ }
+    }
     try {
       // A student reading a passage is not a command: no command hints for whisper.
       const hint = opts.purpose === 'reading' ? [] : ['--prompt', prompt];

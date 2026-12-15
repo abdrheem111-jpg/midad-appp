@@ -21,6 +21,7 @@ import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
 import { findWhisper, transcribe, wavSeconds } from './stt.js';
+import { findServer, createWhisperServer } from './whisper-server.js';
 import { transcribeAzure, sampleAzure, verifyAzure, ClaudeAgent, GeminiAgent, chainAgents, screenPrompt } from './cloud.js';
 import { CloudSecrets, DEFAULT_CLOUD } from './secrets.js';
 import { WindowWatcher } from './windows-watcher.js';
@@ -129,6 +130,18 @@ let settings = { ...DEFAULT_SETTINGS };
 let voice = null; // the speaking-voice router (main/voice/providers.js)
 let myVoice = null; // «صوتي»: his own voice made on this PC (main/voice/my-voice.js)
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
+// 3.32: whisper-server keeps the speech model in memory (whisper-cli stays the fallback)
+let whisperServer = null;
+async function startWhisperServer() {
+  try { whisperServer?.stop(); } catch { /* gone */ }
+  whisperServer = null;
+  if (!whisper.available || process.env.KHALFOUN_NO_WHISPER_SERVER) return;
+  const program = await findServer(whisper.bin);
+  if (!program) return;
+  const threads = Math.min(8, Math.max(2, cpus().length - 1));
+  whisperServer = createWhisperServer({ program, model: whisper.model, threads, log: (...a) => diag.write(...a) });
+  whisperServer.start().catch(() => {});
+}
 let watcher = null;
 let chat = null; // ChatClient when a local model is found
 let chatInfo = null;
@@ -773,7 +786,7 @@ function sanitizeSettingsPatch(patch) {
   if (patch.onboarded === true) out.onboarded = true;
   if ('chatEnabled' in patch) out.chatEnabled = !!patch.chatEnabled;
   if ('mind' in patch) out.mind = patch.mind === 'claude' ? 'claude' : 'classic';
-  if ('mindModel' in patch && ['fast', 'smart', 'best'].includes(patch.mindModel)) out.mindModel = patch.mindModel;
+  if ('mindModel' in patch && ['fast', 'smart', 'best', 'auto'].includes(patch.mindModel)) out.mindModel = patch.mindModel;
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
   if ('voiceName' in patch && VOICE_IDS.includes(patch.voiceName)) out.voiceName = patch.voiceName;
   if ('voiceProvider' in patch && VOICE_PROVIDERS.includes(patch.voiceProvider)) out.voiceProvider = patch.voiceProvider;
@@ -901,7 +914,7 @@ function setupIpc(stores, executor) {
     fetchFn: (url, init) => net.fetch(url, init), log: (...a) => diag.write(...a),
   });
   localVoice.check().catch(() => {});
-  app.on('before-quit', () => localVoice.close());
+  app.on('before-quit', () => { localVoice.close(); whisperServer?.stop(); });
   voice = createVoiceRouter({
     secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice,
     log: (...a) => diag.write(...a),
@@ -1438,7 +1451,7 @@ function setupIpc(stores, executor) {
   // A voice sentence just ended: take the screenshot while its words are recognised.
   ipcMain.on('mind:prefetch', (event) => { if (fromApp(event) && settings.mind === 'claude') mind?.prefetch(); });
   ipcMain.on('mind:reset', (event) => { if (fromApp(event)) mind?.reset(); });
-  ipcMain.on('mind:model', (event, m) => { if (fromApp(event) && ['fast', 'smart', 'best'].includes(m)) mind?.setModel(m); });
+  ipcMain.on('mind:model', (event, m) => { if (fromApp(event) && ['fast', 'smart', 'best', 'auto'].includes(m)) mind?.setModel(m === 'auto' ? 'smart' : m); });
   ipcMain.on('mind:ui-reply', (event, msg) => { if (fromApp(event) && msg && Number.isInteger(msg.id)) mind?.uiReply(msg.id, msg.result ?? null); });
 
   ipcMain.handle('action:run', async (event, action) => {
@@ -1506,7 +1519,7 @@ function setupIpc(stores, executor) {
       if (!isWake) {
         try { words = Object.keys((await stores.memory.read()).aliases || {}); } catch { words = []; }
       }
-      const res = await transcribe(whisper, bytes, { purpose: isWake ? 'wake' : 'command', threads, words, fast: sttFast });
+      const res = await transcribe(whisper, bytes, { purpose: isWake ? 'wake' : 'command', threads, words, fast: sttFast, server: whisperServer });
       if (!isWake && res.ok) {
         if (res.model !== whisper.model || res.ms > 15000) sttFast = Boolean(whisper.wakeModel && whisper.wakeModel !== whisper.model);
         else if (res.ms < 5000) sttFast = false;
@@ -1741,6 +1754,7 @@ function setupIpc(stores, executor) {
     try {
       await setupVoice({ dir: voiceDirs[0], pack: packId, fetchFn: (url, init) => net.fetch(url, init), signal: controller.signal, onProgress: progress('voice') });
       whisper = await findWhisper({ dirs: voiceDirs });
+      startWhisperServer();
       send('voice-ready', { available: whisper.available });
       diag.write('voice setup', packId, '→', whisper.available ? 'ready' : 'files missing after download');
       return { ok: whisper.available, error: whisper.available ? undefined : 'not_found', text: whisper.available ? undefined : setupErrorText('') };
@@ -2173,6 +2187,7 @@ async function start() {
     app.exit(1);
   });
   whisper = await findWhisper({ dirs: voiceDirs });
+  if (!SMOKE) startWhisperServer();
   diag.write('start', { version: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged, level: settings.level, kidsMode: settings.kidsMode, onboarded: settings.onboarded, voice: whisper.available ? { bin: whisper.bin, model: whisper.model } : 'not installed' });
 
   let downloadsDir = app.getPath('downloads');

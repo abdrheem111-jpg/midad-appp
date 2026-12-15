@@ -37,9 +37,9 @@ const RANGE_WORDS = { today: 'اليوم', yesterday: 'امس', this_week: 'ها
 const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Memory search hits as a block Claude reads (marked as data). */
-export function memoryBlock(hits, students = []) {
-  // 3.31: the names of who took part go out as «طالب N» (the class list's numbers first)
-  const names = namesFor(students, hits.flatMap(({ item: r, type }) => (type === 'episode' ? r.students || [] : [])));
+export function memoryBlock(hits, students = [], { hide = true } = {}) {
+  // 3.31: the names of who took part go out as «طالب N» (the class list's numbers first); 3.32: only when hiding is on
+  const names = !hide ? [] : namesFor(students, hits.flatMap(({ item: r, type }) => (type === 'episode' ? r.students || [] : [])));
   const lines = hits.map(({ item: r, type }) => (type === 'episode'
     ? `[حصة ${ymd(r.start)}${r.cls ? ` · ${r.cls}` : ''}] ${r.summary || r.topics.join('، ')}${r.students.length ? ` · شارك: ${r.students.slice(0, 8).join('، ')}` : ''}${r.snippets.length ? ` · من كلامه: ${r.snippets.slice(-3).map((x) => `«${x}»`).join(' ')}` : ''}`
     : `[قالها ${ymd(r.from)}${r.to !== null ? ` · تغيّرت ${ymd(r.to)}` : ''}${r.pinned ? ' · مثبّتة' : ''}] ${r.text}`));
@@ -1009,7 +1009,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         const q = { query, from: r?.from ?? (from ? day(from) : undefined), to: r?.to ?? (to ? day(to, true) : undefined), limit: 8, history: true };
         const hits = await ctx.memory.recall(q);
         if (!hits?.length) return text('ما لقيت شي في الذاكرة عن هذا.');
-        return text(memoryBlock(hits, ctx.students?.() || []));
+        return text(memoryBlock(hits, ctx.students?.() || [], { hide: ctx.hideNames ? ctx.hideNames() === true : true }));
       },
     },
     {

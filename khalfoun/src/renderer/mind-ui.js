@@ -5,6 +5,7 @@
 
 import { calmFeeling, calmText, allowEffect } from '../core/serious-guard.js';
 import { restoreNames } from '../core/screen-state.js';
+import { quickReaction } from '../core/quick-react.js';
 import { normalize } from '../core/arabic.js';
 import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
@@ -51,7 +52,7 @@ export class MindClient {
     this.mood = 'calm';
     this.live = '';
     // 3.13: Claude's reply is cut into sentences as it streams (core/sentence-stream.js)
-    this.stream = createSentenceStream();
+    this.stream = createSentenceStream({ firstClause: 30 }); // 3.32: the first piece is cut sooner
     this.blockShown = '';
     this.lastWait = null;
     this.timer = setInterval(() => this.speakNext(), 200);
@@ -117,9 +118,10 @@ export class MindClient {
     return extractBodyTags(String(text || '').replace(/\[[a-z]+\]\s*/gi, '')).text.trim();
   }
 
-  /** 3.31: Claude knows the students as «طالب N»; he says and shows their real names. */
+  /** 3.31: with «hide names» on, Claude knows the students as «طالب N» and Khalfoun says and shows their real names. */
   local(text) {
-    const list = this.d.brain?.memory?.data?.classroom?.students || [];
+    const data = this.d.brain?.memory?.data || {};
+    const list = data.hideNames === true ? data.classroom?.students || [] : [];
     return restoreNames(calmText(text, Boolean(this.serious())), list);
   }
 
@@ -160,9 +162,11 @@ export class MindClient {
     this.d.setStatus?.('thinking');
     this.feel('thinking');
     // like a person: an answer at once («أبشر»، «لحظة…»), and a spoken word if the thinking takes a while
-    const FILLERS = ['أبشر 👍', 'لحظة…', 'تم، ثواني', 'همم… خلني أشوف', 'على طول', 'من عيوني'];
-    const filler = FILLERS[Math.floor(Math.random() * FILLERS.length)];
-    if (!opts.silent) this.d.showBubble(filler, 'focused');
+    // 3.32: the reaction fits what he asked («خلنا نحسبها سوا…» for a sum, «أبشر» for a command)
+    const react = quickReaction(text, { last: this.lastReact });
+    this.lastReact = react.line;
+    if (!opts.silent) this.d.showBubble(react.line, 'focused');
+    this.d.note?.(`times: reaction (${react.kind}) ${Date.now() - (opts.t0 || this.askedAt)} ms after speech ended`);
     // 3.13: no first sentence ~700 ms after the teacher stopped talking: a short waiting phrase
     // (in his own voice when the library has it; never twice the same in a row)
     const thinking = setTimeout(() => {
@@ -178,7 +182,7 @@ export class MindClient {
     this.silent = Boolean(opts.silent);
     this.d.voiceOut?.beginTurn?.();
     const res = await this.d.bridge.mind.ask(text, {
-      via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], notes: m.claudeNotes || [],
+      via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], hideNames: m.hideNames === true, notes: m.claudeNotes || [],
       period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', humor: [0, 1, 2].includes(m.humor) ? m.humor : 1, ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
     }, opts.image || null);
     clearTimeout(thinking);
