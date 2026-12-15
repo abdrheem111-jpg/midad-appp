@@ -12,6 +12,7 @@ import { numberLines, linesHint, resolveTarget, officeRects, officeLines, screen
 import { parseOcrOutput } from '../ocr.js';
 import { bmpFromBgra } from './bmp.js';
 import { maskBitmap } from '../../core/privacy.js';
+import { nameBoxes } from '../../core/outbound.js';
 
 export const PICTURE_MAX = 1568;
 // Claude's own resize limit is on the area too (about 1.15 megapixels): a 1568×882 picture would be
@@ -75,6 +76,18 @@ export function createEyes(deps) {
     const safe = await masked(shot);
     if (!safe) return null;
     return { shot: safe, map, display };
+  }
+
+  /** Paints over the OCR words that belong to a student's name (physical pixels, like the words). */
+  async function hideNames(shot, words, students) {
+    const rects = nameBoxes(words, students);
+    if (!rects.length || !deps.electron.nativeImage) return shot;
+    const size = shot.getSize();
+    const buf = Buffer.from(shot.toBitmap());
+    const n = maskBitmap(buf, size.width, size.height, rects);
+    if (!n) return shot;
+    deps.log?.('privacy: hid', n, 'name word(s) in the picture');
+    return deps.electron.nativeImage.createFromBitmap(buf, { width: size.width, height: size.height });
   }
 
   /** Covers camera and video-call windows (students' faces) before the picture is used at all. */
@@ -198,11 +211,15 @@ export function createEyes(deps) {
   async function look({ zoom } = {}) {
     const c = await capture();
     if (!c) return { ok: false, error: 'no_screen' };
-    const { shot, map } = c;
+    let { shot } = c;
+    const { map } = c;
     const t0 = Date.now();
     // Reading the text runs in another process while the picture is made here.
     // one pass here (the picture goes along); read_screen and find_text read small letters again enlarged
     const reading = ocrWords(shot, { hash: hashOf(shot) });
+    // 3.31: with a class list, the words of students' names are painted over before the picture leaves
+    const students = deps.students?.() || [];
+    if (students.length) shot = await hideNames(shot, await reading, students);
     const winP = deps.activeWindow?.().catch(() => null);
     let img;
     if (zoom && zoom.w > 4 && zoom.h > 4) {

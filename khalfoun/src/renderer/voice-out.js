@@ -28,6 +28,7 @@ import { VisemePlayer, blendLoudness, wordAt, estimateSeconds } from '../core/vi
 import { soundBounds, fadeEdges, gapAfter } from '../core/audio-join.js';
 import { alignLite, shiftTiming, timedVisemeTrack, captionMarks } from '../core/speech-timing.js';
 import { speechHygiene } from '../core/style-guard.js';
+import { teacherMath } from '../core/teacher-math.js';
 
 /**
  * Text as it should be spoken: no emoji, no «(قول ...)» hints, maths and numbers read as words,
@@ -36,7 +37,8 @@ import { speechHygiene } from '../core/style-guard.js';
  */
 export function speakableText(text, lexicon) {
   // 3.22: no spelt-out laughter, «همم» or «…» read aloud as noises (core/style-guard.js)
-  return prepareForTTS(speechHygiene(String(text ?? '')), lexicon || {});
+  // 3.31: brackets, fractions, units and Latin letters said as a maths teacher says them
+  return prepareForTTS(teacherMath(speechHygiene(String(text ?? ''))), lexicon || {});
 }
 
 /** Cloud errors that will not change if the same piece is asked for again a moment later. */

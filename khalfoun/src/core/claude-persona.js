@@ -123,6 +123,8 @@ export function turnContext(c = {}) {
   if (c.window) parts.push(`النافذة قدامه: ${String(c.window).slice(0, 80)}${c.app ? ` (${c.app})` : ''}`);
   if (c.period) parts.push(`الحصة: ${c.period}`);
   if (c.students?.length) parts.push(`طلاب الصف: ${c.students.slice(0, 40).join('، ')}`);
+  // 3.31: the names stay on the PC; Claude knows the students as «طالب ١» … «طالب N»
+  else if (c.classSize > 0) parts.push(`طلاب الصف: ${c.classSize}، أسماؤهم تبقى على جهاز المعلم: سمّهم «طالب 1» إلى «طالب ${c.classSize}» (بترتيب قائمة الصف)، وخلفون يقولهم ويكتبهم بأسمائهم`);
   if (c.notes?.length) parts.push(`تتذكر: ${c.notes.slice(-12).join(' | ')}`);
   if (c.profile) parts.push(`ملفه: ${String(c.profile).replace(/\s*\n\s*/g, ' ').slice(0, 700)}`);
   if (c.lesson) parts.push(`ذاكرة الحصص: ${String(c.lesson).slice(0, 600)}`);

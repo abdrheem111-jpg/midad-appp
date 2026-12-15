@@ -5,6 +5,7 @@
 // arrows from the note to its target, step numbers, and how long each step stays before the next.
 // Pure code; the page (renderer/on-screen.js) only draws what is planned.
 
+import { safeHex } from './safe-colors.js';
 import { normalize } from './arabic.js';
 import { itemById, itemLabel } from './screen-state.js';
 import { parseDeixis, resolveDeixis } from './deixis.js';
@@ -143,7 +144,8 @@ export function planOnScreen(steps, state, o = {}) {
     if (!item) { missing.push(String(st.target || '')); continue; }
     const rect = B(item);
     const color = ON_SCREEN_COLORS[st.color] ? st.color : STYLE_COLOR[op];
-    const out = { op, id: item.id, label: itemLabel(item), rect, color, hex: ON_SCREEN_COLORS[color], say: String(st.say || '').slice(0, 300) };
+    // 3.31: o.safe → the colour-blind-safe hex for the same colour name (core/safe-colors.js)
+    const out = { op, id: item.id, label: itemLabel(item), rect, color, hex: o.safe ? safeHex(color, ON_SCREEN_COLORS[color]) : ON_SCREEN_COLORS[color], say: String(st.say || '').slice(0, 300) };
     const text = rewrite(String(st.text || '').trim().slice(0, 140));
     if (op === 'number') { num += 1; out.num = Number(st.text) > 0 ? Number(st.text) : num; }
     else if (text) {

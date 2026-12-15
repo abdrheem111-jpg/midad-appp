@@ -4,6 +4,7 @@
 // controls, voice, pauses and Khalfoun reactions. Same rules as 3.16: one canvas, ≤ 30 frames a second,
 // drawn only while something moves; reduced effects drop the surprises.
 
+import { SAFE, SAFE_SERIES } from '../core/safe-colors.js';
 import { drawHelper } from './live-explain.js';
 import { graphValue, graphText, termOf, matrixResult, CHANCE_COLORS } from '../core/maths-scenes.js';
 import { tween as tweenT } from '../core/transform2d.js';
@@ -18,9 +19,21 @@ const backOut = (t) => { const c = 1.7; return 1 + (c + 1) * (t - 1) ** 3 + c * 
 const bump = (t) => Math.sin(Math.PI * clamp01(t));
 const AR = '٠١٢٣٤٥٦٧٨٩';
 const INK = '#173257';
-const COLORS = { red: '#e0483e', blue: '#2f6fd1', green: '#23935a', yellow: '#f2b51b', orange: '#f08a24', purple: '#7d4fd8', teal: '#16948f' };
+const CLASSIC = Object.freeze({ red: '#e0483e', blue: '#2f6fd1', green: '#23935a', yellow: '#f2b51b', orange: '#f08a24', purple: '#7d4fd8', teal: '#16948f' });
+const COLORS = { ...CLASSIC };
 const SPIN = ['#e0483e', '#2f6fd1', '#23935a', '#f2b51b'];
 const HELPERS = ['#2f6fd1', '#d23b3b', '#23935a'];
+
+/**
+ * 3.31: the colour-blind-safe palette (core/safe-colors.js) or the old bright one. The drawings
+ * read these objects every frame, so switching takes effect at once.
+ */
+export function useSafeColors(on = true) {
+  Object.assign(COLORS, on ? { ...CLASSIC, ...Object.fromEntries(Object.keys(CLASSIC).map((k) => [k, SAFE[k]])) } : CLASSIC);
+  SPIN.splice(0, 4, ...(on ? SAFE_SERIES.slice(0, 4) : ['#e0483e', '#2f6fd1', '#23935a', '#f2b51b']));
+  HELPERS.splice(0, 3, ...(on ? [SAFE.blue, SAFE.red, SAFE.green] : ['#2f6fd1', '#d23b3b', '#23935a']));
+  return { ...COLORS };
+}
 const LETTERS = ['أ', 'ب', 'ج', 'د'];
 
 /** «3x - 5» inside an Arabic line: س، Arabic digits, a real minus. */
@@ -494,11 +507,13 @@ const M = {
       const final = -Math.PI / 2 - targetMid + TAU * 3; const rot = final * spin + (b.surprise === 'wobble' && b.op === 'spin' && !this.calm() ? Math.sin(u * 40) * 0.05 * (1 - u) : 0);
       ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
       for (const p of pieces) { ctx.fillStyle = SPIN[p.ci]; ctx.globalAlpha = B.count && p.ci !== B.target ? 0.35 : 1; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, p.a0, p.a1); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3 * k; ctx.stroke(); }
+      // 3.31: each piece carries its colour's number too, so the colour is never the only clue
+      for (const p of pieces) { const m = (p.a0 + p.a1) / 2; this.words(ctx, this.num(p.ci + 1), Math.cos(m) * R * 0.7, Math.sin(m) * R * 0.7, 18 * k, '#fff', { weight: 900 }); }
       ctx.restore();
       ctx.fillStyle = '#fff'; ctx.strokeStyle = INK; ctx.lineWidth = 3 * k; ctx.beginPath(); ctx.arc(cx, cy, 14 * k, 0, TAU); ctx.fill(); ctx.stroke();
       ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(cx, cy - R + 12 * k); ctx.lineTo(cx - 14 * k, cy - R - 22 * k); ctx.lineTo(cx + 14 * k, cy - R - 22 * k); ctx.closePath(); ctx.fill();
       const lx = this.dir === 'rtl' ? cw * 0.8 : cw * 0.2;
-      parts.forEach((n, ci) => { const y = ch * 0.24 + ci * 40 * k; ctx.fillStyle = SPIN[ci]; ctx.fillRect(lx + 60 * k, y - 12 * k, 24 * k, 24 * k); this.words(ctx, `${CHANCE_COLORS[ci]}: ${this.num(n)}`, lx, y, 22 * k, ci === B.target ? INK : 'rgba(23,50,87,0.6)', { weight: ci === B.target ? 900 : 700 }); });
+      parts.forEach((n, ci) => { const y = ch * 0.24 + ci * 40 * k; ctx.fillStyle = SPIN[ci]; ctx.fillRect(lx + 60 * k, y - 12 * k, 24 * k, 24 * k); this.words(ctx, this.num(ci + 1), lx + 72 * k, y, 16 * k, '#fff', { weight: 900 }); this.words(ctx, `${CHANCE_COLORS[ci]}: ${this.num(n)}`, lx, y, 22 * k, ci === B.target ? INK : 'rgba(23,50,87,0.6)', { weight: ci === B.target ? 900 : 700 }); });
       if (showP) this.maths(ctx, `${B.fav}/${B.total}`, lx, ch * 0.7, 52 * k, COLORS.red);
       this.helperAt(ctx, cx + R + 70 * k, ch * 0.95, 115 * k, b.op === 'spin' ? (u < 0.25 ? 'cheer' : 'think') : b.op === 'done' ? 'cheer' : 'point', HELPERS[0], -1);
       this.focus = { x: cx, y: cy - R };
@@ -575,11 +590,11 @@ const M = {
         const pop = B.label && i === top ? 12 * k : 0; const mid = acc + a / 2;
         ctx.fillStyle = SPIN[i % 4]; ctx.beginPath(); ctx.moveTo(cx + Math.cos(mid) * pop, cy + Math.sin(mid) * pop); ctx.arc(cx + Math.cos(mid) * pop, cy + Math.sin(mid) * pop, R, acc, acc + a); ctx.closePath(); ctx.fill();
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 3 * k; ctx.stroke();
-        if (g > 0.95) this.words(ctx, `${this.num(Math.round((v / tot) * 360))}°`, cx + Math.cos(mid) * R * 0.62, cy + Math.sin(mid) * R * 0.62, 20 * k, '#fff', { weight: 900 });
+        if (g > 0.95) this.words(ctx, `(${this.num(i + 1)}) ${this.num(Math.round((v / tot) * 360))}°`, cx + Math.cos(mid) * R * 0.62, cy + Math.sin(mid) * R * 0.62, 20 * k, '#fff', { weight: 900 });
         acc += (v / tot) * TAU;
       });
       const lx = this.dir === 'rtl' ? cw * 0.8 : cw * 0.2;
-      vals.forEach((v, i) => { const y = ch * 0.3 + i * 40 * k; ctx.fillStyle = SPIN[i % 4]; ctx.fillRect(lx + 70 * k, y - 12 * k, 24 * k, 24 * k); this.words(ctx, `${B.labels[i]}: ${this.num(v)}`, lx, y, 22 * k, INK, { weight: i === top && B.label ? 900 : 700 }); });
+      vals.forEach((v, i) => { const y = ch * 0.3 + i * 40 * k; ctx.fillStyle = SPIN[i % 4]; ctx.fillRect(lx + 70 * k, y - 12 * k, 24 * k, 24 * k); this.words(ctx, this.num(i + 1), lx + 82 * k, y, 16 * k, '#fff', { weight: 900 }); this.words(ctx, `${B.labels[i]}: ${this.num(v)}`, lx, y, 22 * k, INK, { weight: i === top && B.label ? 900 : 700 }); });
       this.helperAt(ctx, lx, ch * 0.95, 110 * k, b.op === 'grow' ? 'cut' : b.op === 'mark' ? 'point' : b.op === 'done' ? 'cheer' : 'stand', HELPERS[0], -1);
       this.focus = { x: cx, y: cy };
     } else {
