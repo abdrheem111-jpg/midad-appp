@@ -229,10 +229,14 @@
       <label class="check"><input id="k3-ask" type="checkbox"> اسألني قبل ما تنفذ (الافتراضي: ينفذ مباشرة)</label>
       <label class="check"><input id="k3-safe" type="checkbox" checked> وضع الحصة الآمن: يسألني قبل «إرسال» أو «حذف» أو «حفظ الدرجات» أو «تسليم» بس</label>
       <label class="check"><input id="k3-roomear" type="checkbox"> أذن الصف: يسمع ضحك الصف وتصفيقهم ويتفاعل (على جهازك، ما يسجل شي، ويحتاج «يا خلفون» شغال)</label>
+      <label class="check"><input id="k3-voiceowner" type="checkbox"> الأوامر الحساسة («إرسال»، «حذف»، «حفظ الدرجات»، «تسليم») بصوتي بس: يعرف صوتك من تسجيلك في «صوتي»</label>
+      <label class="check"><input id="k3-voicelock" type="checkbox"> قفل على صوت المنادي: بعد «يا خلفون» يسمع للي ناداه بس، وأصوات الطلاب ما تنحسب أوامر</label>
       <label class="check"><input id="k3-yellow" type="checkbox"> قبل إغلاق نافذة أو حفظ نسخة: اعرض ٣ ثواني وأقدر ألغي</label>
       <label class="check"><input id="k3-barge" type="checkbox"> المقاطعة: إذا تكلمت وهو يتكلم (أو قلت «خلاص» أو «اسكت») يسكت على طول ويسمعك</label>
       <label class="check"><input id="k3-fx" type="checkbox"> المؤثرات (تكريفس، حرق، طيارة…)</label>
       <label class="check"><input id="k3-safecolors" type="checkbox"> ألوان تنفع لعمى الألوان (ومع كل لون رقم)</label>
+      <div class="setup-controls"><button id="k3-earbench" type="button" class="ghost">🎙️ اختبار السمع العُماني (اقرأ ٦٠ جملة، وأقارن مين يسمعك أحسن)</button><button id="k3-earbench-forget" type="button" class="ghost danger">امسح تسجيلات الاختبار</button></div>
+      <p id="k3-earbench-note" class="fine" aria-live="polite"></p>
       <label class="check"><input id="k3-hidenames" type="checkbox"> إخفاء أسماء الطلاب عن Claude (يسمّيهم «طالب 1»…)</label>
       <label class="field"><span>شكل خلفون</span><select id="k3-avatar"><option value="3d">ثلاثي الأبعاد (3D)</option><option value="vrm">3D من ملفي (VRM)</option><option value="2d">الرسم العادي (2D)</option></select></label>
       <div class="setup-controls"><button id="k3-avatar-pick" type="button" class="ghost">🧍 اختار ملف VRM (شخصية من VRoid أو Blender)</button></div>

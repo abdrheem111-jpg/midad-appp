@@ -380,6 +380,9 @@ export function khalfounTools(ctx) {
           id = el.id;
         }
         const risk = el ? riskOf(el.name) : null;
+        // 3.39 «بصمة صوتك»: a risky press asked by a voice that is not the teacher's is refused
+        const voice = risk ? ctx.voiceOk?.() : null;
+        if (voice && voice.ok === false) { did('ui_press', `ما ضغطت «${el.name}» (الصوت مو صوت المعلم)`, false); return fail(voice.say); }
         if (risk && safeClass() && !(await ask(riskQuestion(el.name, risk)))) { did('ui_press', `ما ضغطت «${el.name}» (المعلم ما وافق)`, false); return text('المعلم ما وافق، ما ضغطت.'); }
         const res = await ctx.run({ type: 'ui_do', params: { index: id, op: 'invoke' } });
         did('ui_press', `ضغطت «${el?.name || `عنصر ${id}`}»`, res.ok);

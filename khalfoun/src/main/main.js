@@ -55,6 +55,8 @@ import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } fro
 import { VOICE_MOODS } from '../core/prosody.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
+import { createVoicePrint } from './voice/voice-print-model.js';
+import { createEarBench } from './voice/ear-bench-run.js';
 import { createRoomEar } from './voice/room-ear-model.js';
 import { createLocalVoice, LOCAL_VOICE_IDS } from './voice/local-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
@@ -129,6 +131,7 @@ let updates = null; // 3.21: self-updating from the project's releases (installe
 let settingsStore = null; // for the tray's «تحديث تلقائي» switch
 let settings = { ...DEFAULT_SETTINGS };
 let voice = null; // the speaking-voice router (main/voice/providers.js)
+let voicePrint = null; // 3.39 «بصمة صوتك» (main/voice/voice-print-model.js)
 let myVoice = null; // «صوتي»: his own voice made on this PC (main/voice/my-voice.js)
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
 // 3.32: whisper-server keeps the speech model in memory (whisper-cli stays the fallback)
@@ -1277,6 +1280,42 @@ function setupIpc(stores, executor) {
     return roomEar.tag(samples);
   });
   app.on('will-quit', () => roomEar.close());
+  // 3.39 «بصمة صوتك» and «قفل على صوت المنادي»: whose voice a sentence is, on this PC, off unless he turns it on
+  voicePrint = createVoicePrint({ dir: join(app.getPath('userData'), 'voice-print'), store: new JsonStore(app.getPath('userData'), 'voice-print.json', {}), log: (...a) => diag.write(...a), fetchFn: (url, init) => net.fetch(url, init) });
+  ipcMain.handle('voicePrint:status', async (event) => (fromApp(event) ? voicePrint.status() : null));
+  ipcMain.handle('voicePrint:install', async (event) => (fromApp(event) ? voicePrint.install() : { ok: false, error: 'forbidden' }));
+  ipcMain.handle('voicePrint:enroll', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const ref = await myVoice?.reference?.().catch(() => null);
+    if (!ref) return { ok: false, error: 'no_recording' };
+    const inst = await voicePrint.install();
+    if (!inst.ok) return inst;
+    return voicePrint.enroll(Buffer.isBuffer(ref) ? ref : Buffer.from(ref));
+  });
+  ipcMain.handle('voicePrint:settings', async (event, patch) => (fromApp(event) && patch && typeof patch === 'object' ? voicePrint.settings({ ownerOn: patch.ownerOn === true, lockOn: patch.lockOn === true, forget: patch.forget === true }) : null));
+  ipcMain.handle('voicePrint:note', async (event, wav) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (!(wav instanceof Uint8Array) || wav.length > 4e6) return { ok: false, error: 'bad_audio' };
+    return voicePrint.note(Buffer.from(wav.buffer, wav.byteOffset, wav.byteLength));
+  });
+  ipcMain.handle('voicePrint:wake', async (event) => (fromApp(event) ? voicePrint.wake() : false));
+  app.on('will-quit', () => voicePrint.close());
+  // 3.39 «اختبار السمع العُماني»: his 60 sentences heard by every engine he has now (whisper on the PC, Azure, Gemini)
+  const earBench = createEarBench({
+    dir: join(app.getPath('userData'), 'ear-bench'),
+    log: (...a) => diag.write(...a),
+    engines: () => {
+      const out = {};
+      if (whisper.available) out['Whisper على الجهاز'] = (b) => transcribe(whisper, b, { purpose: 'command', threads: Math.min(8, Math.max(2, cpus().length - 1)), words: [], fast: false, server: whisperServer });
+      if (secrets.azure) out.Azure = (b) => transcribeAzure(secrets.azure, b, { timeoutMs: 10000 });
+      if (secrets.geminiKey) out.Gemini = (b) => { geminiEars ||= new GeminiAgent({ key: secrets.geminiKey, fetchFn: (url, init) => net.fetch(url, init) }); return geminiEars.transcribe(b, { timeoutMs: 12000 }); };
+      return out;
+    },
+  });
+  ipcMain.handle('bench:sentences', async (event) => (fromApp(event) ? { sentences: earBench.sentences, recorded: await earBench.recorded() } : null));
+  ipcMain.handle('bench:save', async (event, n, wav) => (fromApp(event) ? earBench.save(n, wav instanceof Uint8Array ? wav : null) : { ok: false, error: 'forbidden' }));
+  ipcMain.handle('bench:run', async (event) => (fromApp(event) ? earBench.run() : { ok: false, error: 'forbidden' }));
+  ipcMain.handle('bench:forget', async (event) => (fromApp(event) ? earBench.forget() : { ok: false, error: 'forbidden' }));
   // The trained ear (khalfoun-ear.onnx + ear.json in userData/ear), with the two shared models.
   ipcMain.handle('ear:models', async (event) => {
     if (!fromApp(event)) return null;
@@ -1445,6 +1484,7 @@ function setupIpc(stores, executor) {
     const fg = await activeWindow().catch(() => null);
     const im = payload?.image;
     const image = im && typeof im.data === 'string' && im.data.length < 12e6 && ['image/jpeg', 'image/png'].includes(im.mime) ? { data: im.data, mime: im.mime } : null;
+    if (c.via === 'typed') voicePrint?.typed(); else voicePrint?.spoken();
     return mind.ask(text, {
       name: String(c.name || '').slice(0, 60), via: c.via === 'typed' ? 'typed' : 'voice', session: c.session === true, voice: c.voice === true,
       students: Array.isArray(c.students) ? c.students.map((x) => String(x).slice(0, 40)).slice(0, 40) : [],
@@ -2316,6 +2356,7 @@ async function start() {
     send: (channel, data) => send(channel === 'mind:event' ? 'mind' : 'mind_ui', { data }),
     log: (...a) => diag.write(...a),
     getSettings: () => settings,
+    voiceOk: () => voicePrint?.allowSensitive() || { ok: true },
     getApiKey: () => secrets.claudeKey || null,
     memory: () => memoryDb,
     math: mathEngine,

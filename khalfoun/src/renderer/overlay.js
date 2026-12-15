@@ -793,6 +793,9 @@ const periodNow = () => { try { return currentClass(brain.memory.data.schedule |
 // 3.31 «حارس الجد»: «وضع جاد» from the teacher, a running quiz, a religion lesson, a student's mistake just now
 let seriousManual = false;
 let quizWrongAt = 0;
+// 3.39 «بصمة صوتك»: the two voice options as main reports them, and the check of one sentence's voice
+let voicePrintState = {};
+const noteVoice = (wav) => ((voicePrintState.ownerOn || voicePrintState.lockOn) && bridge.voicePrint?.note ? bridge.voicePrint.note(wav).catch(() => null) : Promise.resolve(null));
 // 3.38 «أذن الصف»: laughing, clapping and chatter heard on this PC (off unless he turns it on)
 let roomHumorCap = 2; // after two jokes nobody laughed at, he jokes less this lesson
 let roomPeriod = '';
@@ -1824,6 +1827,7 @@ async function useCommandWav(wav) {
   // The screenshot is taken now, while the words are being recognised (seconds saved).
   if (mind?.on) bridge.mind?.prefetch?.();
   const t0 = performance.now();
+  noteVoice(wav); // whose voice gave this command (3.39), while it is being read
   const res = await bridge.transcribe(wav, 'command');
   if (res?.ok && res.text) showHeard(res.text, (performance.now() - t0) / 1000);
   if (!res?.ok) { handle(brain.event(res?.error === 'stt_unavailable' ? 'stt_unavailable' : /^stt_failed/.test(res?.error || '') ? 'stt_failed' : 'stt_empty')); return; }
@@ -1958,6 +1962,7 @@ function renderK3() {
   $('k3-ask').checked = d.askFirst === true;
   if ($('k3-safe')) $('k3-safe').checked = d.safeClass !== false;
   if ($('k3-roomear')) $('k3-roomear').checked = d.roomEar === true;
+  bridge.voicePrint?.status?.().then((st) => { voicePrintState = st || {}; if ($('k3-voiceowner')) $('k3-voiceowner').checked = st?.ownerOn === true; if ($('k3-voicelock')) $('k3-voicelock').checked = st?.lockOn === true; }).catch(() => {});
   $('k3-barge').checked = d.bargeIn !== false;
   $('k3-fx').checked = d.fxEnabled !== false;
   if ($('k3-safecolors')) $('k3-safecolors').checked = d.safeColors !== false;
@@ -1994,6 +1999,69 @@ $('k3-roomear')?.addEventListener('change', async () => {
   }
   setK3({ roomEar: true });
   showBubble('أذن الصف شغالة: أسمع ضحككم وتصفيقكم 👂', 'happy');
+});
+// 3.39 «بصمة صوتك»: the speaker model (about 30 MB) comes down once; his print is made from his «صوتي» recording
+async function setVoicePrint(which, on) {
+  const vp = bridge.voicePrint;
+  if (!vp) return false;
+  const st = await vp.status().catch(() => null);
+  if (on && !st?.installed) {
+    showBubble(`أنزل نموذج بصمة الصوت (${st?.sizeMB || 30} ميجا) مرة وحدة…`, 'focused');
+    const r = await vp.install().catch((e) => ({ ok: false, error: String(e) }));
+    if (!r?.ok) { showBubble('ما قدرت أنزل نموذج بصمة الصوت الحين. جرب بعدين.', 'sorry'); return false; }
+  }
+  if (on && which === 'ownerOn' && !st?.enrolled) {
+    const r = await vp.enroll().catch(() => null);
+    if (!r?.ok) { showBubble(r?.error === 'no_recording' ? 'أحتاج تسجيل صوتك أول: سجّل في «صوتي» (دقيقة كلام)، وبعدها شغّل هالخيار.' : 'ما قدرت أعرف صوتك من التسجيل. جرب تسجيل أطول في «صوتي».', 'sorry'); return false; }
+  }
+  voicePrintState = await vp.settings({ ...voicePrintState, [which]: on }).catch(() => voicePrintState) || voicePrintState;
+  return voicePrintState[which] === on;
+}
+for (const [id, key, said] of [['k3-voiceowner', 'ownerOn', 'تمام، الأوامر الحساسة ما تنفذ إلا بصوتك أو من جهازك 🔒'], ['k3-voicelock', 'lockOn', 'تمام، بعد «يا خلفون» أسمع للي ناداني بس 👂']]) {
+  $(id)?.addEventListener('change', async () => {
+    const el = $(id);
+    const ok = await setVoicePrint(key, el.checked);
+    if (!ok) { el.checked = voicePrintState[key] === true; return; }
+    if (el.checked) showBubble(said, 'happy');
+  });
+}
+// 3.39 «اختبار السمع العُماني»: he reads the sentences he hasn't recorded yet (two silent tries in a row pause it),
+// then every engine he has hears all of them and the board says which hears him best
+let benchBusy = false;
+$('k3-earbench')?.addEventListener('click', async () => {
+  if (benchBusy || !bridge.bench) return;
+  benchBusy = true;
+  const note = (t) => { if ($('k3-earbench-note')) $('k3-earbench-note').textContent = t; };
+  try {
+    const info = await bridge.bench.sentences();
+    const done = new Set(info?.recorded || []);
+    const all = info?.sentences || [];
+    let silent = 0;
+    for (let i = 0; i < all.length; i += 1) {
+      const n = i + 1;
+      if (done.has(n)) continue;
+      note(`(${n} من ${all.length}) اقرأ بصوتك العادي: «${all[i]}»`);
+      showBubble(`اقرأ: «${all[i]}»`, 'focused', true);
+      const { wav, spoke } = await recorder.record(() => {}, { maxMs: 12000 });
+      if (!spoke) { silent += 1; if (silent >= 2) { note(`وقفت عند الجملة ${n}. اضغط الزر مرة ثانية وتكمل من نفس المكان.`); return; } i -= 1; continue; }
+      silent = 0;
+      await bridge.bench.save(n, wav);
+      done.add(n);
+    }
+    note('سجلت كل الجمل. أخلي كل محرك يسمعها الحين…');
+    showBubble('أقارن المحركات على صوتك…', 'focused', true);
+    const r = await bridge.bench.run();
+    if (!r?.ok) { note(r?.error === 'no_engine' ? 'ما فيه محرك سماع شغال الحين (لا Whisper ولا Azure ولا Gemini).' : 'ما قدرت أسوي الاختبار الحين.'); return; }
+    note(r.text);
+    showBubble(`نتيجة اختبار السمع (${r.sentences} جملة):\n${r.text}`, 'happy', true);
+  } catch (err) {
+    note('الميكروفون ما اشتغل. تأكد إنه موصول وجرب مرة ثانية.');
+    bridge.note?.(`ear bench: ${err?.message || err}`);
+  } finally { benchBusy = false; }
+});
+$('k3-earbench-forget')?.addEventListener('click', async () => {
+  await bridge.bench?.forget?.();
+  if ($('k3-earbench-note')) $('k3-earbench-note').textContent = 'مسحت تسجيلات الاختبار من جهازك.';
 });
 // 3.32 hiding the students' names from Claude: off unless he turns it on
 $('k3-hidenames')?.addEventListener('change', () => brain.memory.set({ hideNames: $('k3-hidenames').checked }));
@@ -2355,6 +2423,8 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   }
   // In a session every sentence is read as a command (accurate), not just checked for his name.
   const session = inSession();
+  // 3.39: in a session every sentence may be a command, so its voice is checked while it is read
+  const voiceCheck = session ? noteVoice(wav) : null;
   // A sentence starts the screenshot now, while it is being turned into words (seconds saved).
   if (session && mind?.on) bridge.mind?.prefetch?.();
   // Khalfoun's own ear decides first whether his name was in it: when it is trusted ('on'), a
@@ -2414,6 +2484,10 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     if (full?.ok && full.text) { res = full; const again = findWakeWord(full.text, wakeOpts); hit = again.found ? again : { found: true, rest: full.text }; }
   }
   if (session) {
+    // 3.39 «قفل على صوت المنادي»: his name again locks to this voice; another voice is not a command
+    const v = await voiceCheck;
+    if (hit.found) bridge.voicePrint?.wake?.();
+    else if (v?.caller === false) { bridge.note?.(`voice lock: another voice (${v.callerScore?.toFixed?.(2)}), not taken as a command`); return; }
     const said = turn.merge((hit.found ? hit.rest : res.text).trim());
     if (!said) { startSession(); return; }
     showHeard(said);
@@ -2432,11 +2506,12 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   if (!hit.found) {
     // A follow-up right after he answered needs no name; Claude (or the rules) decide
     // whether it was meant for him, and he stays quiet if not.
-    if (Date.now() < followUntil && !chatting) hear(res.text, { quietIfUnknown: true });
+    if (Date.now() < followUntil && !chatting) { noteVoice(wav); hear(res.text, { quietIfUnknown: true }); }
     return;
   }
   els.ear.classList.add('heard');
   setTimeout(() => els.ear.classList.remove('heard'), 900);
+  noteVoice(wav).then((v) => { if (v?.ok) bridge.voicePrint?.wake?.(); }); // 3.39: lock to the voice that called
   const wasAsleep = brain.emotions.asleep;
   if (hit.rest && !['call', 'empty'].includes(recognize(hit.rest).intent)) {
     // «يا خلفون افتح الحاسبة» in one breath: do it, and keep listening for the next one.

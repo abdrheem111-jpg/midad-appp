@@ -19,6 +19,22 @@ contextBridge.exposeInMainWorld('khalfoun', {
     install: () => ipcRenderer.invoke('roomEar:install'),
     tag: (samples) => ipcRenderer.invoke('roomEar:tag', samples instanceof Float32Array ? samples : new Float32Array(0)),
   },
+  // 3.39 «بصمة صوتك»: whose voice a sentence is (numbers on this PC, never a recording kept)
+  voicePrint: {
+    status: () => ipcRenderer.invoke('voicePrint:status'),
+    install: () => ipcRenderer.invoke('voicePrint:install'),
+    enroll: () => ipcRenderer.invoke('voicePrint:enroll'),
+    settings: (patch) => ipcRenderer.invoke('voicePrint:settings', patch),
+    note: (wav) => ipcRenderer.invoke('voicePrint:note', wav instanceof Uint8Array ? wav : new Uint8Array(0)),
+    wake: () => ipcRenderer.invoke('voicePrint:wake'),
+  },
+  // 3.39 «اختبار السمع العُماني»: his recorded sentences and the board of the engines' mistakes
+  bench: {
+    sentences: () => ipcRenderer.invoke('bench:sentences'),
+    save: (n, wav) => ipcRenderer.invoke('bench:save', Number(n), wav instanceof Uint8Array ? wav : new Uint8Array(0)),
+    run: () => ipcRenderer.invoke('bench:run'),
+    forget: () => ipcRenderer.invoke('bench:forget'),
+  },
   phone: {
     start: () => ipcRenderer.invoke('phone:start'),
     stop: () => ipcRenderer.invoke('phone:stop'),
