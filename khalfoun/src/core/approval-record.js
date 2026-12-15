@@ -1,0 +1,143 @@
+// Khalfoun 4.0 «ملف الاعتماد»: what Khalfoun keeps on the teacher's PC, what leaves it and where,
+// and which third-party parts and models it uses, in one place. The documents in docs/approval/
+// are written from this file by tools/approval-docs.mjs, and the tests check that every data file
+// and every outside address in the app's code is listed here, so the record cannot quietly fall
+// behind the program. It is a working record for the school and its legal adviser, not a legal
+// opinion.
+
+/** Files Khalfoun writes in its own folder (%APPDATA%\Khalfoun). */
+export const DATA_FILES = Object.freeze([
+  { file: 'settings.json', holds: 'إعدادات البرنامج', students: false },
+  { file: 'cloud.json', holds: 'إعدادات الخدمات السحابية (المفاتيح نفسها مشفرة بنظام ويندوز)', students: false },
+  { file: 'memory.json', holds: 'ذاكرة خلفون القديمة (ملاحظات المعلم)', students: 'ممكن' },
+  { file: 'khalfoun-memory.json', holds: 'الذاكرة الطويلة: ملاحظات وملخصات الحصص', students: 'ممكن' },
+  { file: 'teacher-notes.json', holds: 'عادات المعلم اللي تعلمها خلفون', students: false },
+  { file: 'class-book.json', holds: 'سجل الصفوف: أسماء الطلاب وملاحظاتهم، التقويم المدرسي، العبارات المعتمدة', students: true },
+  { file: 'lesson-state.json', holds: 'الدرس الحالي ووين وصل', students: false },
+  { file: 'notebook.json', holds: 'دفتر الملاحظات والبطاقات', students: 'ممكن' },
+  { file: 'reminders.json', holds: 'التذكيرات', students: 'ممكن' },
+  { file: 'organize-journal.json', holds: 'سجل نقل الملفات لترتيب التحميلات (للتراجع)', students: false },
+  { file: 'metrics.json', holds: 'أزمنة الاستجابة للتشخيص', students: false },
+  { file: 'migrated-from-khalfoun2.json', holds: 'علامة إن بيانات خلفون ٢ انتقلت', students: false },
+  { file: 'crash-at.json', holds: 'وقت آخر توقف مفاجئ', students: false },
+  { file: 'phone-cert.json', holds: 'شهادة الاتصال المحلي مع جوال المعلم', students: false },
+  { file: 'voice-print.json', holds: 'بصمة صوت المعلم (أرقام فقط، بدون تسجيل)', students: false, biometric: true },
+  { file: 'queue.json', holds: 'طابور تسجيلات صوت المعلم (مجلد my-voice)', students: false, biometric: true },
+  { file: 'results.json', holds: 'نتائج مقارنة السماع (مجلد ear-bench)', students: false },
+  { file: 'ear.json', holds: 'إعداد أذن «يا خلفون»', students: false },
+  { file: 'selftest.json', holds: 'فحص أذن «يا خلفون» عند التشغيل', students: false },
+  { file: 'model.json', holds: 'معلومات نموذج منزّل (الاسم، النسخة، الرخصة)', students: false },
+  { file: 'tokenizer.json', holds: 'ملف من نموذج الذاكرة المنزّل', students: false },
+  { file: 'tts.json', holds: 'ملف من نموذج الصوت المحلي المنزّل', students: false },
+]);
+
+/** Folders with recordings or pictures. */
+export const DATA_FOLDERS = Object.freeze([
+  { folder: 'my-voice', holds: 'تسجيلات قصيرة لصوت المعلم يسجلها بنفسه', biometric: true },
+  { folder: 'voice-print', holds: 'نموذج بصمة الصوت (CAM++) وبصمة المعلم', biometric: true },
+  { folder: 'wake-data', holds: 'تسجيلات «يا خلفون» لتدريب الأذن', biometric: false },
+  { folder: 'ear-bench', holds: '٦٠ جملة يسجلها المعلم لمقارنة محركات السماع', biometric: false },
+  { folder: 'ear-room', holds: 'نموذج سماع أصوات الصف (ضحك، تصفيق) بدون تسجيل', biometric: false },
+  { folder: 'voice-cache', holds: 'جمل خلفون المنطوقة المحفوظة مؤقتًا', biometric: false },
+  { folder: 'claude-work', holds: 'مجلد عمل Claude المؤقت', biometric: false },
+  { folder: 'Documents\\خلفون', holds: 'الملفات اللي يصنعها خلفون للمعلم (أوراق عمل، تقارير)', biometric: false },
+]);
+
+/** Everything that can leave the PC, when, and what protects it. */
+export const OUTBOUND = Object.freeze([
+  { host: 'api.anthropic.com', who: 'Anthropic (Claude)', country: 'خارج عمان (الولايات المتحدة)', what: 'جملة المعلم، صورة الشاشة ونصها، ملخص الذاكرة', when: 'لما المعلم يختار عقل Claude ويربط حسابه', guard: 'أسماء الطلاب تطلع «طالب ١، طالب ٢» وتنمسح من صورة الشاشة؛ نص الشاشة معلّم أنه بيانات مب أوامر' },
+  { host: 'stt/tts.speech.microsoft.com (Azure)', who: 'Microsoft Azure Speech', country: 'حسب المنطقة اللي يختارها المعلم', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Azure', guard: 'المفتاح مشفر على الجهاز؛ Whisper المحلي بديل بدون إنترنت' },
+  { host: 'generativelanguage.googleapis.com', who: 'Google Gemini', country: 'خارج عمان', what: 'نص خلفون للنطق، أو جملة للفهم', when: 'بس لو المعلم حط مفتاح Gemini', guard: 'اختياري؛ الصوت المحلي بديل' },
+  { host: 'api.elevenlabs.io', who: 'ElevenLabs', country: 'خارج عمان', what: 'نص خلفون للنطق', when: 'بس لو المعلم حط مفتاحه', guard: 'اختياري' },
+  { host: 'github.com', who: 'GitHub', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: تنزيل التحديثات والنماذج فقط', when: 'فحص التحديث وتنزيل النماذج', guard: 'الملفات المنزلة يتحقق من بصمتها (sha256)' },
+  { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط', when: 'لما المعلم يضغط تنزيل نموذج', guard: 'نسخة مثبتة من النموذج' },
+  { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude', when: 'تثبيت عقل Claude', guard: 'نسخة مثبتة' },
+  { host: 'download.pytorch.org', who: 'PyTorch', country: 'خارج عمان', what: 'لا شي: تنزيل أدوات تدريب الصوت', when: 'لما المعلم يشغل تدريب صوته', guard: 'اختياري' },
+  { host: 'ollama.com', who: 'Ollama', country: 'خارج عمان', what: 'لا شي: رابط تنزيل يفتحه المعلم بنفسه', when: 'لما يضغط الرابط', guard: '' },
+  { host: 'translate.google.com · www.almaany.com · web.whatsapp.com · www.google.com · www.youtube.com', who: 'مواقع يفتحها خلفون في المتصفح بطلب المعلم', country: 'خارج عمان', what: 'ما يكتبه المعلم في البحث', when: 'بطلب المعلم', guard: 'خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة' },
+  { host: 'الشبكة المحلية (جوال المعلم)', who: 'جوال المعلم نفسه', country: 'داخل المدرسة', what: 'الملاحظات والأوامر بين الجوال والحاسوب', when: 'لما يربط الجوال', guard: 'اتصال مشفر بشهادة محلية' },
+]);
+
+/** Models and files that are not npm packages: shipped in assets/ or downloaded on a button press. */
+export const MODELS = Object.freeze([
+  { name: 'openWakeWord (melspectrogram, embedding)', where: 'مع البرنامج', license: 'CC BY-NC-SA 4.0 (النماذج المدربة)', nc: true },
+  { name: 'YuNet face detection', where: 'مع البرنامج', license: 'MIT' },
+  { name: 'Silero VAD v5', where: 'مع البرنامج', license: 'MIT' },
+  { name: 'SymPy 1.13.3 · mpmath 1.3.0', where: 'مع البرنامج', license: 'BSD-3-Clause' },
+  { name: 'Tajawal font', where: 'مع البرنامج', license: 'SIL Open Font License 1.1' },
+  { name: 'whisper.cpp + Whisper model', where: 'تنزيل', license: 'MIT' },
+  { name: 'multilingual-e5-small', where: 'تنزيل', license: 'MIT' },
+  { name: 'CED tiny (أصوات الصف)', where: 'تنزيل', license: 'Apache-2.0' },
+  { name: 'CAM++ (بصمة الصوت)', where: 'تنزيل', license: 'Apache-2.0' },
+  { name: 'Supertonic 3 (الصوت المحلي)', where: 'تنزيل', license: 'ملف LICENSE داخل الأرشيف: يحتاج مراجعة', review: true },
+]);
+
+const row = (cells) => `| ${cells.map((c) => String(c ?? '').replace(/\|/g, '\\|')).join(' | ')} |`;
+
+/** docs/approval/processing-record.md */
+export function processingRecordMd() {
+  const yes = (v) => (v === true ? 'نعم' : v === false ? 'لا' : v);
+  return [
+    '# سجل معالجة البيانات في خلفون',
+    '',
+    '> هذا الملف مكتوب آليًا من `src/core/approval-record.js` (شغّل `node tools/approval-docs.mjs`). الفحوص تتأكد إن كل ملف بيانات وكل عنوان خارجي في كود خلفون مذكور هنا.',
+    '> **يحتاج مراجعة من المدرسة ومستشار قانوني قبل الاعتماد.**',
+    '',
+    '## الملفات على جهاز المعلم',
+    '',
+    'كلها في مجلد خلفون داخل `%APPDATA%` على جهاز المعلم، وما تطلع منه إلا كما في الجدول الثالث.',
+    '',
+    row(['الملف', 'فيه', 'بيانات طلاب', 'بيانات حيوية (صوت)']),
+    row(['---', '---', '---', '---']),
+    ...DATA_FILES.map((f) => row([`\`${f.file}\``, f.holds, yes(f.students), f.biometric ? 'نعم' : 'لا'])),
+    '',
+    '## المجلدات',
+    '',
+    row(['المجلد', 'فيه', 'بيانات حيوية (صوت)']),
+    row(['---', '---', '---']),
+    ...DATA_FOLDERS.map((f) => row([`\`${f.folder}\``, f.holds, f.biometric ? 'نعم' : 'لا'])),
+    '',
+    '## اللي يطلع من الجهاز',
+    '',
+    row(['إلى', 'الجهة', 'الدولة', 'ايش يطلع', 'متى', 'الحماية']),
+    row(['---', '---', '---', '---', '---', '---']),
+    ...OUTBOUND.map((o) => row([`\`${o.host}\``, o.who, o.country, o.what, o.when, o.guard || '—'])),
+    '',
+  ].join('\n');
+}
+
+/**
+ * docs/approval/licenses.md, from package-lock.json (production packages only) and MODELS.
+ * @param {{packages: Record<string, {license?: string, dev?: boolean, devOptional?: boolean, optional?: boolean, version?: string}>}} lock
+ */
+export function licensesMd(lock) {
+  const pkgs = Object.entries(lock?.packages || {})
+    .filter(([k, v]) => k.startsWith('node_modules/') && !v.dev && !v.devOptional)
+    .map(([k, v]) => ({ name: k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version || '', license: v.license || '' }))
+    .filter((p, i, all) => all.findIndex((q) => q.name === p.name && q.version === p.version) === i)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const counts = {};
+  for (const p of pkgs) counts[p.license || 'غير معروف'] = (counts[p.license || 'غير معروف'] || 0) + 1;
+  const note = (l) => (/NC/.test(l) ? 'غير تجاري' : /^SEE|LICENSE/.test(l) ? 'يحتاج مراجعة' : /GPL/.test(l) && !/ OR /.test(l) ? 'GPL' : '');
+  return [
+    '# الرخص',
+    '',
+    '> مكتوب آليًا من `package-lock.json` و `src/core/approval-record.js`. **يحتاج مراجعة قانونية.**',
+    '> خلفون مجاني الحين. أي شي مكتوب جنبه «غير تجاري» يمنع بيع خلفون أو التعاقد عليه بمقابل إلى أن ينبدل.',
+    '',
+    '## النماذج والملفات',
+    '',
+    row(['الاسم', 'وين', 'الرخصة', 'ملاحظة']),
+    row(['---', '---', '---', '---']),
+    ...MODELS.map((m) => row([m.name, m.where, m.license, m.nc ? 'غير تجاري' : m.review ? 'يحتاج مراجعة' : ''])),
+    '',
+    `## حزم البرنامج (${pkgs.length})`,
+    '',
+    Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([l, n]) => `- ${l}: ${n}`).join('\n'),
+    '',
+    row(['الحزمة', 'النسخة', 'الرخصة', 'ملاحظة']),
+    row(['---', '---', '---', '---']),
+    ...pkgs.map((p) => row([p.name, p.version, p.license, note(p.license)])),
+    '',
+  ].join('\n');
+}
