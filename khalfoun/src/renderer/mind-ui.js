@@ -3,6 +3,7 @@
 // where Claude decided, asks the teacher yes/no questions, runs the ready classroom features
 // and keeps what Claude chose to remember.
 
+import { isClassQuestion } from '../core/spontaneous.js';
 import { calmFeeling, calmText, allowEffect } from '../core/serious-guard.js';
 import { restoreNames } from '../core/screen-state.js';
 import { quickReaction } from '../core/quick-react.js';
@@ -97,6 +98,8 @@ export class MindClient {
     if (feeling) this.feel(feeling);
     const t = this.bodyCue(words);
     if (!t) return;
+    // 3.38 وقت الانتظار: a question to the class gets a quiet thinking wait after it is said
+    if (isClassQuestion(t)) this.d.onClassQuestion?.(t);
     this.spoken += `${t}\n`;
     if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
     this.d.setStatus?.('speaking');
@@ -129,7 +132,10 @@ export class MindClient {
   serious() { try { return this.d.serious?.() || ''; } catch { return ''; } }
 
   feel(feeling) {
-    const look = FEELING_LOOK[calmFeeling(feeling, Boolean(this.serious()))];
+    const calm = calmFeeling(feeling, Boolean(this.serious()));
+    // 3.38: a playful line is a joke the room ear listens for a laugh after
+    if (calm === 'laughing') this.d.onJoke?.();
+    const look = FEELING_LOOK[calm];
     if (!look) return;
     this.mood = look[0];
     this.d.character.setEmotion({ emotion: look[0], intensity: 2 });
@@ -183,7 +189,7 @@ export class MindClient {
     this.d.voiceOut?.beginTurn?.();
     const res = await this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], hideNames: m.hideNames === true, notes: m.claudeNotes || [],
-      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', humor: [0, 1, 2].includes(m.humor) ? m.humor : 1, ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
+      period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', humor: Math.min([0, 1, 2].includes(m.humor) ? m.humor : 1, this.d.humorCap?.() ?? 2), ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
     }, opts.image || null);
     clearTimeout(thinking);
     this.d.voiceOut?.endTurn?.();

@@ -91,7 +91,7 @@ export function workerPath(p) {
 const exists = async (p) => { try { await stat(p); return true; } catch { return false; } };
 
 /** The system's tar (bsdtar on Windows 10+, GNU tar elsewhere) unpacks the .tar.bz2. */
-function untar(file, dir, platform = process.platform, spawnFn = spawn) {
+export function untar(file, dir, platform = process.platform, spawnFn = spawn) {
   const exe = platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
   return new Promise((resolve, reject) => {
     let err = '';

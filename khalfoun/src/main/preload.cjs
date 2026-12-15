@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('khalfoun', {
     voices: () => ipcRenderer.invoke('ear:tts'),
     models: () => ipcRenderer.invoke('ear:models'),
   },
+  // 3.38 «أذن الصف»: one second of the room → the names of its sounds (on this PC)
+  roomEar: {
+    status: () => ipcRenderer.invoke('roomEar:status'),
+    install: () => ipcRenderer.invoke('roomEar:install'),
+    tag: (samples) => ipcRenderer.invoke('roomEar:tag', samples instanceof Float32Array ? samples : new Float32Array(0)),
+  },
   phone: {
     start: () => ipcRenderer.invoke('phone:start'),
     stop: () => ipcRenderer.invoke('phone:stop'),

@@ -27,6 +27,7 @@ import { ANALOGIES, makeAnalogy, guardAnalogy } from '../../core/omani-analogies
 import { newEscape, tryLock } from '../../core/escape-room.js';
 import { ClassBook, TONES, PACES } from '../../core/class-book.js';
 import { SchoolCalendar, todayKey } from '../../core/school-calendar.js';
+import { PhraseBank, PHRASE_KINDS, exitTicket, tallyVotes, fistToFive, lessonSurprise, waitTimeMs } from '../../core/spontaneous.js';
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
@@ -125,6 +126,7 @@ export function khalfounTools(ctx) {
   let escape = null; // 3.36 the Nizwa Fort escape room in play
   // 3.37 «يعرف صفك»: the class book and the school calendar (kept on the PC by the brain; in memory here otherwise)
   const classes = ctx.classes || { book: new ClassBook(), cal: new SchoolCalendar(), current: () => '', save: () => {} };
+  classes.phrases ||= new PhraseBank();
   const act = async (action, okText) => {
     const res = await ctx.run(action);
     did(action.type, okText || action.type, res.ok, UNDO[action.type] || null);
@@ -814,9 +816,9 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
     },
     {
       name: 'class_book',
-      description: '«يعرف صفك»: what Khalfoun knows about each class, on this PC (class names and topics only, no student names). class: the class name («عاشر ٢»); left out = the class of the period now. op: status (what is known: the understanding gauge, topics they didn\'t get, the way that works with them, tone, reviews due, before/after gains); understood (value: how many got it, «٧ من ١٠» or «٧٠٪»; with topic it also schedules that topic\'s review); not_got (topic: the class said they didn\'t understand; at three times offer another way — use explain_another_way); way (way id and ok: how an explanation way went with this class); persona (tone calm|lively|firm|playful, pace slow|normal|fast: how to be with this class — keep to it in this class); review (topic + value: a review result; the next review date comes from memory science, FSRS, and skips days off); due (topics to review today); impact_before / impact_after (topic + value: a quick check before teaching and after, for دفتر الأثر); calendar (where the school year stands); calendar_set (kind term|break, name, start, end as ١/٢/٢٠٢٧ — only dates the teacher says; never guess ministry dates); calendar_remove (name). Say the result in one short sentence.',
+      description: '«يعرف صفك»: what Khalfoun knows about each class, on this PC (class names and topics only, no student names). class: the class name («عاشر ٢»); left out = the class of the period now. op: status (what is known: the understanding gauge, topics they didn\'t get, the way that works with them, tone, reviews due, before/after gains); understood (value: how many got it, «٧ من ١٠» or «٧٠٪»; with topic it also schedules that topic\'s review); not_got (topic: the class said they didn\'t understand; at three times offer another way — use explain_another_way); way (way id and ok: how an explanation way went with this class); persona (tone calm|lively|firm|playful, pace slow|normal|fast: how to be with this class — keep to it in this class); lore (nickname, joke, dance: the class\'s own nickname, running joke and victory dance, as the teacher gives them — no student names); review (topic + value: a review result; the next review date comes from memory science, FSRS, and skips days off); due (topics to review today); impact_before / impact_after (topic + value: a quick check before teaching and after, for دفتر الأثر); calendar (where the school year stands); calendar_set (kind term|break, name, start, end as ١/٢/٢٠٢٧ — only dates the teacher says; never guess ministry dates); calendar_remove (name). Say the result in one short sentence.',
       schema: {
-        op: z.enum(['status', 'understood', 'not_got', 'way', 'persona', 'review', 'due', 'impact_before', 'impact_after', 'calendar', 'calendar_set', 'calendar_remove']),
+        op: z.enum(['status', 'understood', 'not_got', 'way', 'persona', 'lore', 'review', 'due', 'impact_before', 'impact_after', 'calendar', 'calendar_set', 'calendar_remove']),
         class: z.string().max(60).optional(),
         topic: z.string().max(80).optional(),
         value: z.string().max(30).optional(),
@@ -828,6 +830,9 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         name: z.string().max(40).optional(),
         start: z.string().max(20).optional(),
         end: z.string().max(20).optional(),
+        nickname: z.string().max(80).optional(),
+        joke: z.string().max(80).optional(),
+        dance: z.string().max(80).optional(),
       },
       handler: async (a) => {
         const { book, cal } = classes;
@@ -841,6 +846,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
           case 'not_got': r = book.notGot(cls, a.topic || ''); break;
           case 'way': r = book.way(cls, a.way, a.ok !== false); break;
           case 'persona': r = book.persona(cls, { ...(a.tone ? { tone: a.tone } : {}), ...(a.pace ? { pace: a.pace } : {}) }); break;
+          case 'lore': r = book.lore(cls, { nickname: a.nickname, joke: a.joke, dance: a.dance }, classes.names?.() || []); break;
           case 'review': r = book.review(cls, a.topic || '', a.value ?? '', cal); break;
           case 'due': {
             const d = book.due(cls, 5);
@@ -856,6 +862,80 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         if (!r.ok) return fail(r.say);
         await classes.save();
         return text(r.say);
+      },
+    },
+    {
+      name: 'phrases',
+      description: '«بنك العبارات المعتمد»: the short Omani lines Khalfoun may use for praise, encouragement, thinking, a slip, a celebration and waiting. Only lines the teacher approved are used (they come with each turn). op list (what is approved, and our suggestions waiting for his yes); approve (kind + text: only when the teacher himself says to approve or add a line); drop (text). kind: praise|encourage|thinking|oops|celebrate|wait.',
+      schema: { op: z.enum(['list', 'approve', 'drop']), kind: z.enum(Object.keys(PHRASE_KINDS)).optional(), text: z.string().max(80).optional() },
+      handler: async ({ op, kind, text: line }) => {
+        const bank = classes.phrases;
+        if (op === 'list') {
+          const kinds = kind ? [kind] : Object.keys(PHRASE_KINDS);
+          return text(kinds.map((k) => `${PHRASE_KINDS[k]}: معتمدة (${bank.approved[k].join(' | ') || 'ولا وحدة'}) · مقترحة (${bank.suggestions(k).join(' | ') || '—'})`).join('\n'));
+        }
+        if (op === 'approve') {
+          const r = bank.approve(kind || '', line || '');
+          if (!r.ok) return fail(r.say);
+          await classes.save();
+          return text(r.say);
+        }
+        if (!line) return fail('أي عبارة؟');
+        bank.drop(line);
+        await classes.save();
+        return text(`شلت «${line}».`);
+      },
+    },
+    {
+      name: 'class_check',
+      description: '«عدّة التقييم» and lesson surprises. op exit_ticket (kind equation|fractions|percent: three questions easy→hard to end the lesson; show them on the board, never say the answers first); vote (votes: the hands count like «أ٣ ب١٢ ج٢ د١», right: the right letter; gives the percent and, when the class is known, moves its understanding gauge); fist (fingers: «٥ ٤ ٣ ٢ ٥…», 0–5 each; same); surprise (a surprise that IS the lesson: a planted mistake, a ten-second challenge or a mystery number — never fun unrelated to the lesson); wait (question: how many seconds to wait after asking the class — wait quietly with a thinking look, don\'t answer it yourself).',
+      schema: {
+        op: z.enum(['exit_ticket', 'vote', 'fist', 'surprise', 'wait']),
+        kind: z.enum(['equation', 'fractions', 'percent']).optional(),
+        seed: z.number().int().optional(),
+        votes: z.string().max(80).optional(),
+        right: z.string().max(4).optional(),
+        fingers: z.string().max(200).optional(),
+        question: z.string().max(300).optional(),
+        grade: z.number().int().min(1).max(12).optional(),
+        class: z.string().max(60).optional(),
+      },
+      handler: async (a) => {
+        const latin = (t) => String(t || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+        const cls = String(a.class || classes.current() || '').trim();
+        const feed = async (percent) => {
+          if (!cls || percent == null) return '';
+          const r = classes.book.understood(cls, percent);
+          if (r.ok) await classes.save();
+          return r.ok ? ` ${r.say}` : '';
+        };
+        switch (a.op) {
+          case 'exit_ticket': {
+            const t = exitTicket(a.kind || 'equation', a.seed ?? (Date.now() % 1000));
+            return text(`بطاقة الخروج:\n${t.map((q) => `${q.n}. (${q.level}) ${q.q}`).join('\n')}\nالأجوبة (لك بس): ${t.map((q) => q.answer).join('، ')}`);
+          }
+          case 'vote': {
+            const votes = {};
+            for (const m of latin(a.votes).matchAll(/([أابجدabcd])\s*[:=]?\s*(\d+)/gi)) votes[m[1]] = (votes[m[1]] || 0) + Number(m[2]);
+            const r = tallyVotes(votes, a.right || '');
+            if (!r.total) return fail('ما فهمت الأصوات: قلها مثل «أ٣ ب١٢ ج٢ د١».');
+            return text(r.say + (await feed(r.percent)));
+          }
+          case 'fist': {
+            const r = fistToFive((latin(a.fingers).match(/\d/g) || []).map(Number));
+            if (!r.ok) return fail(r.say);
+            return text(r.say + (await feed(r.percent)));
+          }
+          case 'surprise': {
+            const r = lessonSurprise(a.kind || 'equation', a.seed ?? (Date.now() % 100000));
+            return text(`${r.say}\n(الجواب لك بس: ${r.answer})`);
+          }
+          case 'wait': {
+            const ms = waitTimeMs(a.question || '', { grade: a.grade || 0 });
+            return text(`انتظر ${ms / 1000} ثواني بنظرة تفكير قبل ما تقبل جواب أو تساعد.`);
+          }
+          default: return fail('ما أعرف هالأمر.');
+        }
       },
     },
     {
