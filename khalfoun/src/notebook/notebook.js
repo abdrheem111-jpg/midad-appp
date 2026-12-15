@@ -148,7 +148,7 @@ async function runTool(mode, button) {
       toast('لخصته على جهازك (ملخص بسيط).');
       return;
     }
-    toast('هذي مب متوفرة في الدفتر.', 4200);
+    toast('هذي تحتاج مخ Claude: شغّله من إعدادات خلفون.', 4200);
     return;
   }
   document.querySelectorAll('.tool').forEach((b) => { b.disabled = true; });

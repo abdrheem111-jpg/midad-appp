@@ -22,6 +22,7 @@ import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
 import { findWhisper, transcribe, wavSeconds } from './stt.js';
 import { findServer, createWhisperServer } from './whisper-server.js';
+import { TASK_MODES, notebookTask, cleanTaskReply } from '../core/notebook-tasks.js';
 import { transcribeAzure, sampleAzure, verifyAzure, ClaudeAgent, GeminiAgent } from './cloud.js';
 import { CloudSecrets, DEFAULT_CLOUD } from './secrets.js';
 import { WindowWatcher } from './windows-watcher.js';
@@ -1576,8 +1577,8 @@ function setupIpc(stores, executor) {
   const notebookStore = stores.notebook;
   ipcMain.handle('nb:load', async (event) => {
     if (!fromNotebook(event)) return null;
-    // ai: false since 4.1 (the local model is gone); the notebook keeps its offline summary.
-    return { data: await notebookStore.read(), ai: false, kidsMode: !!settings.kidsMode };
+    // 4.1: the smart tools run on the Claude mind (the local model is gone); offline summary otherwise
+    return { data: await notebookStore.read(), ai: settings.mind === 'claude' && Boolean(mind?.oneShot), kidsMode: !!settings.kidsMode };
   });
   ipcMain.handle('nb:save', async (event, data) => {
     if (!fromNotebook(event)) return { ok: false, error: 'forbidden' };
@@ -1586,7 +1587,20 @@ function setupIpc(stores, executor) {
     return { ok: true };
   });
   // The notebook's AI tools needed the local model (removed in 4.1): it never offers them now.
-  ipcMain.handle('nb:task', (event) => (fromNotebook(event) ? { ok: false, error: 'chat_unavailable' } : { ok: false, error: 'forbidden' }));
+  ipcMain.handle('nb:task', async (event, payload) => {
+    if (!fromNotebook(event)) return { ok: false, error: 'forbidden' };
+    if (settings.mind !== 'claude' || !mind?.oneShot) return { ok: false, error: 'chat_unavailable' };
+    const p = payload && typeof payload === 'object' ? payload : {};
+    if (!TASK_MODES.includes(p.mode)) return { ok: false, error: 'bad_mode' };
+    send('tool-busy', { tool: 'notebook', mode: p.mode });
+    const t0 = Date.now();
+    const { system, user } = notebookTask({ mode: p.mode, text: String(p.text || '').slice(0, 4000), kidsMode: !!settings.kidsMode });
+    const out = await mind.oneShot(system, user, { label: 'notebook' });
+    const res = out ? { ok: true, text: cleanTaskReply(out, p.mode), ms: Date.now() - t0 } : { ok: false, error: 'chat_unavailable' };
+    diag.write('notebook task (claude)', p.mode, '→', res.ok ? `${res.text.length} chars` : 'failed');
+    send('tool-done', { tool: 'notebook', mode: p.mode, ok: res.ok });
+    return res;
+  });
   // The notebook tells Khalfoun what happened so he can react (a card answered, a note saved...).
   ipcMain.on('nb:tell', (event, what, data) => {
     if (!fromNotebook(event)) return;
