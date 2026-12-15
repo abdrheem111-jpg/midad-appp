@@ -26,7 +26,9 @@ import { threeLevels, LEVEL_KINDS } from '../../core/three-levels.js';
 import { ANALOGIES, makeAnalogy, guardAnalogy } from '../../core/omani-analogies.js';
 import { newEscape, tryLock } from '../../core/escape-room.js';
 import { ClassBook, TONES, PACES } from '../../core/class-book.js';
-import { SchoolCalendar, todayKey } from '../../core/school-calendar.js';
+import { SchoolCalendar, todayKey, parseDate } from '../../core/school-calendar.js';
+import { parentMessages, unitPlan, levelPrintout, afterLesson, RoutineBook, describeScene } from '../../core/colleague.js';
+import { templateFields, fillTemplate } from '../office/template-fill.js';
 import { PhraseBank, PHRASE_KINDS, exitTicket, tallyVotes, fistToFive, lessonSurprise, waitTimeMs } from '../../core/spontaneous.js';
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
@@ -127,6 +129,11 @@ export function khalfounTools(ctx) {
   // 3.37 «يعرف صفك»: the class book and the school calendar (kept on the PC by the brain; in memory here otherwise)
   const classes = ctx.classes || { book: new ClassBook(), cal: new SchoolCalendar(), current: () => '', save: () => {} };
   classes.phrases ||= new PhraseBank();
+  classes.routines ||= new RoutineBook(); // 3.40 «علّمني مرة»: hand plans kept under a name
+  let lastPlan = null; // the last plan of steps that went through to the end
+  let template = null; // 3.40 the school's Word form picked this session: {name, bytes, fields}
+  let lastScene = null; // 3.40 the last live scene, for «وش صار؟» told in words
+  const dateOut = (d) => `${d.getDate()}/${d.getMonth() + 1}`;
   const act = async (action, okText) => {
     const res = await ctx.run(action);
     did(action.type, okText || action.type, res.ok, UNDO[action.type] || null);
@@ -411,10 +418,114 @@ export function khalfounTools(ctx) {
       handler: async ({ steps }) => {
         const byName = new Map(tools.map((t) => [t.name, t]));
         const r = await runSteps(steps, (name, args) => byName.get(name).handler(args), { allowed: (n) => n !== 'do_steps' && n !== 'ask_user' && byName.has(n) });
+        if (r.stoppedAt === null) lastPlan = steps;
         const head = r.stoppedAt === null ? `خلصت ${r.done} خطوات.` : `وقفت عند الخطوة ${r.stoppedAt + 1} من ${r.total}.`;
         const body = `${head}\n${r.lines.join('\n')}`;
         return r.stoppedAt === null || !r.isError ? text(body) : fail(body);
       },
+    },
+    {
+      name: 'hand_routine',
+      description: '«علّمني مرة» (3.40): keep the last plan of hand steps that went through to the end (do_steps) under a name the teacher gives, and run it again later in one go without working it out again. op: save (name: keeps the last finished do_steps plan), run (name), list, drop (name). Only after he asks to keep it («احفظها باسم…»). Running one is the same as doing its steps: the safe class question and the voice check still apply to each step.',
+      schema: { op: z.enum(['save', 'run', 'list', 'drop']), name: z.string().max(60).optional() },
+      handler: async ({ op, name }) => {
+        const book = classes.routines;
+        const byName = new Map(tools.map((t) => [t.name, t]));
+        if (op === 'list') { const l = book.list(); return text(l.length ? l.join('\n') : 'ما فيه خطوات محفوظة بعد.'); }
+        if (!name) return fail('وش الاسم؟');
+        if (op === 'save') {
+          if (!lastPlan) return fail('ما فيه خطوات خلصت للآخر أحفظها. سو المهمة أول بخطوات (do_steps)، وبعدها احفظها.');
+          const r = book.save(name, lastPlan, (n) => byName.has(n));
+          if (!r.ok) return fail(r.why === 'name' ? 'الاسم طويل أو فاضي.' : 'هالخطوات ما تنحفظ.');
+          await classes.save?.();
+          return text(`حفظتها باسم «${name}» (${lastPlan.length} خطوات). قل «${name}» وأسويها دفعة وحدة.`);
+        }
+        if (op === 'drop') { const ok = book.drop(name); if (ok) await classes.save?.(); return ok ? text(`مسحت «${name}».`) : fail('ما لقيت خطوات بهالاسم.'); }
+        const r = book.get(name);
+        if (!r) return fail(`ما لقيت خطوات محفوظة باسم «${name}».`);
+        book.used(name);
+        return byName.get('do_steps').handler({ steps: r.steps });
+      },
+    },
+    {
+      name: 'school_template',
+      description: '«قالب مدرستك» (3.40): fill the school\'s own Word form. op: fields (the teacher picks the .docx on his PC in a window; returns its fields: {{field}} marks and «label: ......» blanks); fill (values: {field: text} — fills a COPY in Documents\\خلفون and opens it; the school\'s file is never changed). Fill only what you know (the lesson, the class, the date, objectives…); leave a field you don\'t know empty and say which ones are left. Never put a student\'s name in it.',
+      schema: { op: z.enum(['fields', 'fill']), values: z.record(z.string().max(1500)).optional() },
+      handler: async ({ op, values }) => {
+        if (op === 'fields' || !template) {
+          if (!ctx.pickWord) return fail('اختيار الملفات مو متاح هني.');
+          const f = await ctx.pickWord();
+          if (!f?.ok) return fail(f?.error === 'cancelled' ? 'ما اختار ملف.' : 'ما قدرت أفتح الملف.');
+          let fields;
+          try { fields = await templateFields(f.bytes); } catch { return fail('هذا مو ملف وورد (.docx).'); }
+          template = { name: f.name, bytes: f.bytes, fields };
+          if (op === 'fields') return text(fields.length ? `القالب «${f.name}» فيه ${fields.length} خانة: ${fields.map((x) => `«${x.key}»`).join('، ')}` : `ما لقيت خانات في «${f.name}». خلّه يكتب {{اسم الخانة}} في القالب مرة وحدة مكان كل شي يبغاه يتعبى.`);
+        }
+        const v = values || {};
+        const r = await fillTemplate(template.bytes, v);
+        if (!r.filled.length) return fail('ما تعبّت ولا خانة: تأكد من أسماء الخانات.');
+        const saved = await ctx.saveFile?.(`${template.name.replace(/\.docx$/i, '')} - معبّى.docx`, r.bytes);
+        if (!saved?.ok) return fail('ما قدرت أحفظ النسخة المعبّاة.');
+        return text(`عبيت ${r.filled.length} خانة وفتحت النسخة.${r.missing.length ? ` باقي فاضي: ${r.missing.map((k) => `«${k}»`).join('، ')}.` : ''}`);
+      },
+    },
+    {
+      name: 'unit_plan',
+      description: 'خطة الوحدة أسبوع بأسبوع (3.40): the unit\'s lessons spread over school weeks from a start date (day first, like ١٥/١٢/٢٠٢٦; left out = this week), per_week lessons a week, skipping the breaks the teacher entered in the school calendar (class_book calendar). Saved as a Word table in Documents\\خلفون and opened.',
+      schema: { unit: z.string().min(1).max(80), lessons: z.array(z.string().min(1).max(120)).min(1).max(40), per_week: z.number().int().min(1).max(10).optional(), start: z.string().max(20).optional() },
+      handler: async ({ unit, lessons, per_week: perWeek, start }) => {
+        const from = start ? parseDate(start) : new Date();
+        if (!from) return fail('التاريخ مو واضح: اكتبه يوم/شهر/سنة.');
+        const weeks = unitPlan(lessons, { start: from, perWeek: perWeek || 3, cal: classes.cal });
+        if (!weeks.length) return fail('ما قدرت أوزع الدروس.');
+        const plan = { kind: 'table', title: `خطة وحدة: ${unit}`, columns: ['الأسبوع', 'من', 'إلى', 'الدروس'], rows: weeks.map((w) => [String(w.week), dateOut(w.from), dateOut(w.to), w.lessons.join('، ')]) };
+        const r = await ctx.saveDoc?.(`خطة وحدة - ${unit}`, plan);
+        if (!r?.ok) return fail('ما قدرت أحفظ الخطة.');
+        return text(`الخطة ${weeks.length} أسابيع، من ${dateOut(weeks[0].from)} إلى ${dateOut(weeks.at(-1).to)}. فتحتها في وورد.`);
+      },
+    },
+    {
+      name: 'print_levels',
+      description: `Printouts at three levels (3.40): count exercises for each level (سهل / متوسط / متقدم), each level on its own page and the answers on a last page for the teacher, all worked out here. kind: ${LEVEL_KINDS.join(' | ')}. Saved in Word in Documents\\خلفون and opened.`,
+      schema: { kind: z.enum(LEVEL_KINDS), count: z.number().int().min(1).max(20).optional(), title: z.string().max(80).optional() },
+      handler: async ({ kind, count, title }) => {
+        const plan = levelPrintout(kind, { count: count || 6, seed: Date.now() % 100000, title });
+        if (!plan) return fail('ما قدرت أبني التمارين.');
+        const r = await ctx.saveDoc?.(plan.title, { kind: 'document', title: plan.title, blocks: plan.blocks });
+        return r?.ok ? text(`جهزت ${count || 6} تمارين لكل مستوى مع الأجوبة، وفتحتها في وورد.`) : fail('ما قدرت أحفظ الملف.');
+      },
+    },
+    {
+      name: 'parent_messages',
+      description: 'رسائل أولياء الأمور أو ملاحظات التقرير (3.40): write ONE short, kind message in Omani Arabic with [الاسم] where the student\'s name goes (no names, links or phone numbers of your own). Khalfoun puts each student\'s name in on this PC (the names never come to you), saves them in one Word file in Documents\\خلفون and opens it for the teacher to check and send himself. Nothing is sent by Khalfoun.',
+      schema: { text: z.string().min(10).max(1200), title: z.string().max(60).optional() },
+      handler: async ({ text: t, title }) => {
+        const r = parentMessages(t, classes.names?.() || []);
+        if (!r.ok) return fail({ no_name_mark: 'حط [الاسم] مكان اسم الطالب.', link: 'شيل الرابط من الرسالة.', phone: 'شيل رقم الهاتف من الرسالة.', no_students: 'ما فيه أسماء طلاب محفوظة على الجهاز.', real_name: 'لا تكتب أسماء طلاب: حط [الاسم] بس.', empty: 'الرسالة فاضية.' }[r.why] || 'ما قدرت أجهز الرسائل.');
+        const name = title || 'رسائل أولياء الأمور';
+        const plan = { kind: 'document', title: name, blocks: r.messages.flatMap((m) => [{ type: 'heading', text: m.name }, { type: 'paragraph', text: m.text }]) };
+        const saved = await ctx.saveDoc?.(name, plan);
+        return saved?.ok ? text(`جهزت ${r.messages.length} رسالة بأسماء الطلاب في ملف وورد على جهاز المعلم. هو يراجعها ويرسلها بنفسه.`) : fail('ما قدرت أحفظ الملف.');
+      },
+    },
+    {
+      name: 'after_lesson',
+      description: 'ملخص ما بعد الحصة (3.40), for the teacher ONLY: how much the class understood, what they didn\'t get, what was done on the PC, reviews due. It goes to his phone; never show it on the class screen or say it aloud to the class. notes: up to 3 short things worth remembering from this lesson (no student names).',
+      schema: { class: z.string().max(60).optional(), notes: z.array(z.string().max(160)).max(3).optional() },
+      handler: async ({ class: cls, notes }) => {
+        const name = cls || classes.current() || '';
+        const entry = name ? classes.book.classes?.[String(name).replace(/\s+/g, ' ').trim().slice(0, 60)] || null : null;
+        const due = name ? classes.book.due(name).map((d) => d.topic) : [];
+        const body = afterLesson({ cls: name, entry, did: hands.recent(30, 60 * 60 * 1000), due, notes: notes || [] });
+        const r = await ctx.ui('note', { title: `ملخص الحصة${name ? ` — ${name}` : ''}`, body });
+        return r?.ok ? text('أرسلت الملخص لجوال المعلم.') : text(`الجوال مو متصل. الملخص (للمعلم بس، لا تعرضه للصف):\n${body}`);
+      },
+    },
+    {
+      name: 'describe_scene',
+      description: 'The last live scene told in words, step by step (3.40 accessibility: for a student who can\'t see the screen well). Say it slowly.',
+      schema: {},
+      handler: async () => { const d = describeScene(lastScene); return d ? text(d) : fail('ما فيه مشهد قبل.'); },
     },
     {
       name: 'what_i_did',
@@ -612,6 +723,7 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
         if (!check.ok) return fail(check.error || 'ما قدرت أبني هالشرح.');
         const r = await ctx.ui('live', { op: 'show', kind: p.kind, equation: p.equation, steps, data: p.data, lines: p.lines, ask: p.ask, place: p.place });
         if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أعرض الشرح.');
+        lastScene = check;
         return text(`بديت «${check.title}»: ${check.beats.length} خطوات. الكلام: ${check.beats.map((b, i) => `${i + 1}) ${b.say}`).join(' ')}`.slice(0, 1500));
       },
     },

@@ -6,6 +6,7 @@
 import { ActionLog } from '../../core/action-log.js';
 import { ClassBook } from '../../core/class-book.js';
 import { SchoolCalendar } from '../../core/school-calendar.js';
+import { RoutineBook, DYSCALCULIA_LINE } from '../../core/colleague.js';
 import { PhraseBank } from '../../core/spontaneous.js';
 import { classOf } from '../../core/lesson-memory.js';
 import { JsonStore } from '../storage.js';
@@ -114,15 +115,16 @@ export function createClaudeMind(deps) {
   const hands = deps.actions || new ActionLog();
   // 3.37 «يعرف صفك»: the class book and the school calendar, in userData/class-book.json
   const classStore = deps.classStore || new JsonStore(deps.userData, 'class-book.json', { classes: {}, calendar: {} }, { log });
-  const classes = { book: new ClassBook(), cal: new SchoolCalendar(), phrases: new PhraseBank(), current: () => classOf(periodNow), names: () => lastStudents };
+  const classes = { book: new ClassBook(), cal: new SchoolCalendar(), phrases: new PhraseBank(), routines: new RoutineBook(), current: () => classOf(periodNow), names: () => lastStudents };
   const classesReady = classStore.read().then((d) => {
     classes.book = new ClassBook(d || {});
     classes.cal = new SchoolCalendar(d?.calendar || {});
     classes.phrases = new PhraseBank(d?.phrases || {});
+    classes.routines = new RoutineBook(d?.routines || {});
   }).catch(() => {});
-  classes.save = async () => { await classesReady; await classStore.write({ ...classes.book.toJSON(), calendar: classes.cal.toJSON(), phrases: classes.phrases.toJSON() }); };
+  classes.save = async () => { await classesReady; await classStore.write({ ...classes.book.toJSON(), calendar: classes.cal.toJSON(), phrases: classes.phrases.toJSON(), routines: classes.routines.toJSON() }); };
   const tools = khalfounTools({
-    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, voiceOk: () => deps.voiceOk?.() || { ok: true }, actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
+    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, voiceOk: () => deps.voiceOk?.() || { ok: true }, saveDoc: deps.saveDoc, saveFile: deps.saveFile, pickWord: deps.pickWord, actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
     ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
     screenState: (o) => screenWatch.get(o), students: () => gated(), hideNames: () => hideNames,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
@@ -331,6 +333,8 @@ export function createClaudeMind(deps) {
     await classesReady;
     const classLine = periodNow ? classes.book.line(classOf(periodNow)) : '';
     if (classLine) turn = `${classLine}\n${turn}`;
+    // 3.40 accessibility: dyscalculia mode (a setting) changes how every explanation is given
+    if (deps.getSettings?.().dyscalculia === true) turn = `${DYSCALCULIA_LINE}\n${turn}`;
     // 3.38: the praise and encouragement lines the teacher approved (only these are his to use)
     const okLines = ['praise', 'encourage'].flatMap((k) => classes.phrases.approved[k] || []).slice(0, 6);
     if (okLines.length) turn = `[عبارات معتمدة من المعلم: ${okLines.join(' | ')}]\n${turn}`;

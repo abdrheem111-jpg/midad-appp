@@ -807,6 +807,7 @@ function sanitizeSettingsPatch(patch) {
   if ('avatar' in patch && ['3d', 'vrm', '2d'].includes(patch.avatar)) out.avatar = patch.avatar;
   if ('proactivity' in patch && ['silent', 'suggest', 'act'].includes(patch.proactivity)) out.proactivity = patch.proactivity;
   for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
+  if ('dyscalculia' in patch) out.dyscalculia = patch.dyscalculia === true; // 3.40 accessibility
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   // 3.24 «روح عُمانية»: how Khalfoun addresses the teacher and the class (never guessed from names)
   if ('teacherTitle' in patch && ['أستاذ', 'أستاذة', ''].includes(patch.teacherTitle)) out.teacherTitle = patch.teacherTitle;
@@ -2199,6 +2200,23 @@ async function openLongMemory(userData, stores) {
   }, 60000).unref?.();
 }
 
+/** 3.40: a file Khalfoun made, in Documents\خلفون (a free name, never over another file), opened for the teacher. */
+async function saveKhalfounFile(name, bytes) {
+  try {
+    const dir = join(SMOKE ? app.getPath('temp') : app.getPath('documents'), 'خلفون');
+    await mkdir(dir, { recursive: true });
+    const clean = String(name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().slice(0, 90) || 'ملف.docx';
+    const dot = clean.lastIndexOf('.');
+    const stem = dot > 0 ? clean.slice(0, dot) : clean; const ext = dot > 0 ? clean.slice(dot) : '';
+    let file = join(dir, clean);
+    for (let i = 2; existsSync(file) && i < 100; i += 1) file = join(dir, `${stem} (${i})${ext}`);
+    await writeFile(file, bytes);
+    if (!SMOKE) shell.openPath(file).catch(() => {});
+    diag.write('file saved', file);
+    return { ok: true, file };
+  } catch (err) { return { ok: false, error: String(err?.message || err).slice(0, 120) }; }
+}
+
 async function start() {
   serveAppProtocol();
   setupPermissions();
@@ -2360,6 +2378,21 @@ async function start() {
     getApiKey: () => secrets.claudeKey || null,
     memory: () => memoryDb,
     math: mathEngine,
+    // 3.40 «زميل المعلم»: a Word document or a file in Documents\خلفون (opened for him), and his school form picked by him
+    saveDoc: async (title, plan) => {
+      try { return await saveKhalfounFile(`${title}.docx`, await buildDocx(plan, { digits: settings.digits || 'arabic' })); } catch (err) { return { ok: false, error: String(err?.message || err).slice(0, 120) }; }
+    },
+    saveFile: (name, bytes) => saveKhalfounFile(name, bytes),
+    pickWord: async () => {
+      if (SMOKE || !win) return { ok: false, error: 'cancelled' };
+      const pick = await dialog.showOpenDialog(win, { title: 'اختار قالب المدرسة (وورد)', properties: ['openFile'], filters: [{ name: 'Word', extensions: ['docx'] }] });
+      if (pick.canceled || !pick.filePaths[0]) return { ok: false, error: 'cancelled' };
+      try {
+        const st = await stat(pick.filePaths[0]);
+        if (st.size > 20e6) return { ok: false, error: 'too_big' };
+        return { ok: true, name: basename(pick.filePaths[0]), bytes: await readFile(pick.filePaths[0]) };
+      } catch { return { ok: false, error: 'unreadable' }; }
+    },
     // a lesson prepared from a page: a Word file in Documents\خلفون, opened for the teacher
     saveLesson: async (l) => {
       try {
