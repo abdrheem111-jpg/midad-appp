@@ -11,6 +11,9 @@ export const DEFAULT_CLOUD = {
   azureRegion: '',
   elevenKey: '', // encrypted, base64 (optional voice)
   elevenVoice: '', // encrypted, base64 (the ElevenLabs voice id he chose)
+  groq: '', // encrypted, base64 (4.4: Groq's free key, a backup mind)
+  deepseek: '', // encrypted, base64 (4.4: his DeepSeek key, a mind for his own work only)
+  kimi: '', // encrypted, base64 (4.4: his Kimi key, a mind for his own work only)
   use: { hear: true, brain: true, voice: true },
   usage: { day: '', wakeSeconds: 0, seconds: 0 },
 };
@@ -56,6 +59,9 @@ export class CloudSecrets {
 
   get geminiKey() { return this.decrypt(this.data.gemini); }
 
+  /** 4.4: the key for a mind reached with his own key (groq, deepseek, kimi), or ''. */
+  mindKey(id) { return ['groq', 'deepseek', 'kimi'].includes(id) ? this.decrypt(this.data[id]) : ''; }
+
   /** The person's Claude key as a brain, or none. The Gemini key is for the voice only (since 4.1). */
   get brain() {
     return this.data.claude ? 'claude' : null;
@@ -81,6 +87,9 @@ export class CloudSecrets {
       azure: Boolean(this.data.azureKey && this.data.azureRegion),
       azureRegion: this.data.azureRegion,
       eleven: Boolean(this.data.elevenKey && this.data.elevenVoice),
+      groq: Boolean(this.data.groq),
+      deepseek: Boolean(this.data.deepseek),
+      kimi: Boolean(this.data.kimi),
       use: { ...this.data.use },
       encryption: this.safe.isEncryptionAvailable(),
     };
@@ -117,6 +126,16 @@ export class CloudSecrets {
       const v = String(p.elevenVoice).trim();
       if (v && !/^[A-Za-z0-9]{10,40}$/.test(v)) return 'bad_eleven_voice';
       this.data.elevenVoice = this.encrypt(v);
+    }
+    for (const [field, id, re] of [
+      ['groqKey', 'groq', /^gsk_[A-Za-z0-9]{20,120}$/],
+      ['deepseekKey', 'deepseek', /^sk-[A-Za-z0-9]{20,120}$/],
+      ['kimiKey', 'kimi', /^sk-[A-Za-z0-9_-]{20,160}$/],
+    ]) {
+      if (p[field] === undefined) continue;
+      const k = String(p[field]).trim();
+      if (k && !re.test(k)) return `bad_${id}_key`;
+      this.data[id] = this.encrypt(k);
     }
     if (p.azureRegion !== undefined) {
       const r = String(p.azureRegion).trim().toLowerCase().replace(/\s+/g, '');

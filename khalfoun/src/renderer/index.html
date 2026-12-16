@@ -97,6 +97,8 @@
           <label><input type="radio" name="md-brain" value="chatgpt"><span>ChatGPT</span></label>
           <label><input type="radio" name="md-brain" value="local"><span>على الجهاز</span></label>
           <label><input type="radio" name="md-brain" value="groq"><span>Groq (مجاني)</span></label>
+          <label><input type="radio" name="md-brain" value="deepseek"><span>DeepSeek (لشغلك)</span></label>
+          <label><input type="radio" name="md-brain" value="kimi"><span>Kimi (لشغلك)</span></label>
         </div>
       </div>
       <p id="md-brains" class="fine" role="status" aria-live="polite"></p>
@@ -313,6 +315,10 @@
       <label class="field"><span>منطقة Azure</span><input id="cl-region" type="text" autocomplete="off" spellcheck="false" placeholder="uaenorth" dir="ltr" maxlength="26"></label>
       <label class="field"><span>مفتاح ElevenLabs (اختياري، للصوت) <small id="cl-eleven-state" class="pill"></small></span><input id="cl-eleven" type="password" autocomplete="off" spellcheck="false" placeholder="sk_..." dir="ltr"></label>
       <label class="field"><span>رقم صوت ElevenLabs (Voice ID)</span><input id="cl-eleven-voice" type="password" autocomplete="off" spellcheck="false" placeholder="مثل: 21m00Tcm4TlvDq8ikWAM" dir="ltr" maxlength="40"></label>
+      <p class="fine">عقول بمفتاحك (٤.٤): Groq مجاني ويشتغل احتياط لما Claude وChatGPT ما يقدرون (حد مجاني بالدقيقة واليوم، فيكون أبطأ لو ضغطت عليه). DeepSeek وKimi مدفوعة من رصيدك عندهم، وخوادمها في الصين: خلفون ما يستخدمها إلا لما تختارها أنت بالاسم، وأبدًا وضع الطلاب شغال.</p>
+      <label class="field"><span>مفتاح Groq (مجاني) <small id="cl-groq-state" class="pill"></small></span><input id="cl-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..." dir="ltr"></label>
+      <label class="field"><span>مفتاح DeepSeek (لشغلك أنت) <small id="cl-deepseek-state" class="pill"></small></span><input id="cl-deepseek" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." dir="ltr"></label>
+      <label class="field"><span>مفتاح Kimi (لشغلك أنت) <small id="cl-kimi-state" class="pill"></small></span><input id="cl-kimi" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." dir="ltr"></label>
       <div class="setup-controls">
         <button id="cl-save" type="button" class="small-btn">احفظ وجرّب</button>
         <button id="cl-test" type="button" class="ghost">جرّب</button>
