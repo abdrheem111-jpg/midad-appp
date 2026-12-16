@@ -120,6 +120,17 @@
         </div>
         <label class="check"><input id="cg-priority" type="checkbox"> سرعة مضاعفة من ChatGPT (يصرف من الاشتراك أسرع)</label>
       </section>
+      <section class="setup local-mind" aria-labelledby="lm-title">
+        <h3 id="lm-title">العقل اللي على الجهاز (بدون نت) <small id="lm-state" class="pill"></small></h3>
+        <p class="fine">عقل صغير يشتغل على جهازك نفسه، بدون إنترنت وبدون اشتراك: Gemma 4 من Google (رخصة Apache مجانية) عبر برنامج llama.cpp المفتوح المصدر. يرد لما ينقطع النت أو لما العقول الثانية ما تقدر. أبطأ وأبسط من Claude وChatGPT، ويستخدم أدوات خلفون الأساسية بس. التنزيل حوالي ٤٫٧ جيجا مرة وحدة.</p>
+        <div id="lm-steps" class="setup-controls">
+          <button id="lm-install" type="button" class="small-btn">نزّل العقل اللي على الجهاز</button>
+          <button id="lm-warm" type="button" class="small-btn" hidden>جهّزه الحين</button>
+          <button id="lm-remove" type="button" class="ghost danger" hidden>احذفه من الجهاز</button>
+        </div>
+        <div id="lm-progress" class="progress" hidden><span></span></div>
+        <p id="lm-result" class="fine" role="status" aria-live="polite"></p>
+      </section>
       <details id="learned-box">
         <summary>🧠 شو تعلّم خلفون عني</summary>
         <p class="fine">كل ما تستخدمه يتعلمك أكثر: كلماتك، وطريقتك اللي تحبها، والأشياء اللي صحّحتها له، والأوامر اللي تكررها (يسويها على طول بعد مرتين). تقدر تحذف أي شي.</p>

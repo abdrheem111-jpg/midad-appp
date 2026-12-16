@@ -34,6 +34,7 @@ import { ocrImage } from './ocr.js';
 import { findOnScreen } from '../core/screen-find.js';
 import { createClaudeMind } from './brain/index.js';
 import { createChatGptBrain } from './brain/chatgpt-brain.js';
+import { createLocalBrain } from './brain/local-brain.js';
 import { LatencyMeter } from '../core/latency.js';
 import { createMathEngine } from './math/engine.js';
 import { createStreamSession } from './stream-stt.js';
@@ -1494,6 +1495,19 @@ function setupIpc(stores, executor) {
     return r;
   });
   ipcMain.handle('chatgpt:signout', async (event) => (fromApp(event) && chatgpt() ? chatgpt().signOut() : { ok: false }));
+  // 4.3 the mind on this PC (llama.cpp + Gemma 4, no internet needed once downloaded)
+  const localMind = () => mind?.brains?.get('local') || null;
+  ipcMain.handle('local:status', async (event) => (fromApp(event) && localMind() ? localMind().status() : null));
+  ipcMain.handle('local:install', async (event) => {
+    if (!fromApp(event) || !localMind()) return { ok: false, error: 'forbidden' };
+    diag.write('local mind install', 'start');
+    const r = await localMind().install((p) => send('mind', { data: { type: 'install', brain: 'local', ...p } }));
+    diag.write('local mind install', r.ok ? 'ok' : `failed: ${r.error}`);
+    if (r.ok) mind.brains.clear('local');
+    return r;
+  });
+  ipcMain.handle('local:warm', async (event) => (fromApp(event) && localMind() ? localMind().warm() : { ok: false }));
+  ipcMain.handle('local:remove', async (event) => (fromApp(event) && localMind() ? localMind().remove() : { ok: false }));
   // «شو تعلّم خلفون عني»: the notes and habits, and forgetting one of them.
   ipcMain.handle('mind:learned', async (event) => (fromApp(event) && mind ? mind.learned() : null));
   ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
@@ -2265,7 +2279,7 @@ async function start() {
     // 4.1: «خلك على ChatGPT» is kept for the next start
     onBrainPin: (p) => { settings = { ...settings, brainPin: p || null }; stores.settings.write(settings).catch(() => {}); },
     // 4.2: ChatGPT on the teacher's own ChatGPT plan (OpenAI's Codex program, set up from the settings)
-    brains: [(a) => createChatGptBrain({ ...a, log: (...x) => diag.write(...x) })],
+    brains: [(a) => createChatGptBrain({ ...a, log: (...x) => diag.write(...x) }), (a) => createLocalBrain({ ...a, log: (...x) => diag.write(...x) })],
     voiceOk: () => voicePrint?.allowSensitive() || { ok: true },
     getApiKey: () => secrets.claudeKey || null,
     memory: () => memoryDb,
