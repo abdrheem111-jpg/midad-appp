@@ -12,6 +12,7 @@ import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm
 import { poseToRig, expressionWeights, EXPRESSION_NAMES } from '../core/pose3d.js';
 import { addHand, createGestureBody } from './gesture-body.js';
 import { sampleWorld, localsOf } from '../core/mocap.js';
+import { teachClip } from '../core/teach-motions.js';
 import { screenToWorld } from '../core/arm-ik.js';
 import { profileFor, nextBlink, blinkLid, nextDart, canChangeFace } from '../core/idle-profile.js';
 
@@ -463,6 +464,7 @@ export function createCharacter3d(container, options = {}) {
     applyRig(rig);
     const gx = gestures.apply(dt, { talk, free: opts?.free !== false });
     if (motion) applyMotion(dt); // 5.0 a motion-captured clip over the pose and the gestures
+    fadeMotionFx(); // 5.1 the ink and the things he put down fade a little after the clip
     if (!vrm) {
       body.props.tassel.rotation.set(0.12, 0, clamp(spring.tassel, -0.7, 0.7));
       body.props.kumma.position.y = 62 + rig.props.kummaY;
@@ -530,9 +532,11 @@ export function createCharacter3d(container, options = {}) {
     costume = ['flag', 'bisht', 'lantern'].includes(name) ? name : null;
     if (!vrm) body.props.bisht.visible = costume === 'bisht';
   }
+  let penHex = '#1f5fbf';
   function setPenColor(hex) {
     if (!/^#[0-9a-f]{6}$/i.test(String(hex))) return;
-    body.props.penMat.color.set(hex);
+    penHex = hex;
+    if (body?.props?.penMat) body.props.penMat.color.set(hex);
   }
   // 5.0 «آلاف الحركات»: a whole-body clip from the motion library (core/mocap.js world rotations),
   // blended in and out over a third of a second, on the VRM body or the built-in one (same bone names).
@@ -541,8 +545,137 @@ export function createCharacter3d(container, options = {}) {
   const motionQ = new THREE.Quaternion();
   function playMotion(clip, { loop = false, speed = 1 } = {}) {
     if (!clip?.rot || !(clip.frames > 1) || !(clip.fps > 0)) return false;
+    // 5.1: a teaching clip is written for a human body; the built-in cartoon body gets its own version
+    if (clip.teach && !vrm && clip.body !== 'cartoon') clip = teachClip(clip.id, { body: 'cartoon' }) || clip;
     motion = { clip, t: 0, loop: Boolean(loop), speed: clamp(Number(speed) || 1, 0.25, 3), w: motion?.w || 0, ending: false };
+    startMotionFx(clip);
     return true;
+  }
+  // 5.1 «حركات الشرح»: what a teaching clip adds: the body walking out and back (root, metres),
+  // the hand shapes, things in his hand (marker, ball, box, card) and the ink the pen leaves.
+  const MOTION_UNITS = 145; // scene units per metre (core/teach-motions.js UNITS_PER_METRE)
+  const fx = { props: [], trails: [], fadeAt: Infinity, group: new THREE.Group() };
+  scene.add(fx.group);
+  const tmpV1 = new THREE.Vector3();
+  const tmpV2b = new THREE.Vector3();
+  const Y_UP = new THREE.Vector3(0, 1, 0);
+  function sampleRoot(clip, t, loop) {
+    const r = clip.root; if (!Array.isArray(r) || r.length < 6) return null;
+    const n = Math.floor(r.length / 3); const dur = (n - 1) / clip.fps;
+    const tt = loop && dur > 0 ? ((t % dur) + dur) % dur : clamp(t, 0, dur);
+    const x = tt * clip.fps; const i = Math.min(n - 1, Math.floor(x)); const j = Math.min(n - 1, i + 1); const u = x - i;
+    return [0, 1, 2].map((k) => r[i * 3 + k] + (r[j * 3 + k] - r[i * 3 + k]) * u);
+  }
+  /** Where his fingertips are now (scene units). */
+  function tipOf(key, out = new THREE.Vector3()) {
+    const hand = boneNode(key === 'R' ? 'rightHand' : 'leftHand');
+    const fore = boneNode(key === 'R' ? 'rightLowerArm' : 'leftLowerArm');
+    if (!hand || !fore) return null;
+    hand.getWorldPosition(out); fore.getWorldPosition(tmpV1);
+    return out.add(tmpV2b.copy(out).sub(tmpV1).multiplyScalar(0.36));
+  }
+  function propMesh(kind) {
+    const mat = (c) => new THREE.MeshToonMaterial({ color: c });
+    if (kind === 'ball') return new THREE.Mesh(new THREE.SphereGeometry(14, 16, 12), mat(0xe2522f));
+    if (kind === 'box') return new THREE.Mesh(new THREE.BoxGeometry(26, 26, 26), mat(0xc68a46));
+    if (kind === 'card') return new THREE.Mesh(new THREE.BoxGeometry(30, 21, 1.2), mat(0xfff3b0));
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 17, 8), mat(kind === 'chalk' ? 0xf4f4f4 : new THREE.Color(penHex).getHex()));
+    m.userData.pen = true;
+    return m;
+  }
+  function clearFx() {
+    for (const o of [...fx.group.children]) { fx.group.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
+    fx.props = []; fx.trails = []; fx.fadeAt = Infinity; fx.leftBusy = false;
+    if (body?.props?.cane) body.props.cane.visible = true;
+    gestures.handShape?.('R', null); gestures.handShape?.('L', null);
+  }
+  /** Poses him at time t for a moment to find where a hand will be (a prop waits there until he picks it up). */
+  function tipAt(clip, t, key) {
+    const world = {};
+    for (const b of clip.bones) { const q = sampleWorld(clip, b, t); if (q) world[b] = q; }
+    const flip = Boolean(vrm) && String(vrm.meta?.metaVersion) === '0';
+    const saved = [];
+    for (const [b, q] of Object.entries(localsOf(world, (n) => Boolean(boneNode(n))))) {
+      const node = boneNode(b); saved.push([node, node.quaternion.clone()]);
+      node.quaternion.set(flip ? -q[0] : q[0], q[1], flip ? -q[2] : q[2], q[3]);
+    }
+    const pos = current.position.clone();
+    const r = sampleRoot(clip, t, false); if (r) current.position.add(tmpV1.set(r[0], r[1], r[2]).multiplyScalar(MOTION_UNITS));
+    current.updateMatrixWorld(true);
+    const out = tipOf(key, new THREE.Vector3());
+    for (const [node, q] of saved) node.quaternion.copy(q);
+    current.position.copy(pos); current.updateMatrixWorld(true);
+    return out;
+  }
+  /** True when a clip moves his left arm (the cane hand): the cane is put away meanwhile. */
+  function leftArmMoves(clip) {
+    const a = clip.rot?.leftLowerArm; if (!a) return false;
+    for (let f = 5; f < clip.frames; f += 5) {
+      const d = Math.abs(a[0] * a[f * 4] + a[1] * a[f * 4 + 1] + a[2] * a[f * 4 + 2] + a[3] * a[f * 4 + 3]);
+      if (d < 0.97) return true; // more than about 28 degrees from where it started
+    }
+    return false;
+  }
+  function startMotionFx(clip) {
+    clearFx();
+    fx.leftBusy = Boolean(clip.teach) && leftArmMoves(clip);
+    for (const spec of Array.isArray(clip.props) ? clip.props.slice(0, 6) : []) {
+      const mesh = propMesh(spec.kind); mesh.visible = false; fx.group.add(mesh);
+      const waitAt = spec.grab > (spec.show || 0) + 0.05 ? tipAt(clip, spec.grab, spec.hand) : null;
+      fx.props.push({ spec, mesh, waitAt, placed: false });
+    }
+    for (const tr of Array.isArray(clip.trail) ? clip.trail.slice(0, 80) : []) fx.trails.push({ spec: tr, mesh: null, n: 0, last: null });
+  }
+  const DOT = new THREE.CircleGeometry(2.1, 10);
+  function inkAt(trail, p) {
+    if (!trail.mesh) {
+      trail.mesh = new THREE.InstancedMesh(DOT, new THREE.MeshBasicMaterial({ color: new THREE.Color(trail.spec.color === 'chalk' ? penHex : trail.spec.color || penHex), transparent: true, depthTest: false }), 900);
+      trail.mesh.count = 0; trail.mesh.renderOrder = 5; fx.group.add(trail.mesh);
+    }
+    const m = new THREE.Matrix4();
+    const from = trail.last || p.clone();
+    const steps = Math.min(40, Math.max(1, Math.ceil(from.distanceTo(p) / 1.2)));
+    for (let i = 1; i <= steps && trail.n < 900; i += 1) {
+      tmpV1.copy(from).lerp(p, i / steps);
+      trail.mesh.setMatrixAt(trail.n, m.makeTranslation(tmpV1.x, tmpV1.y, tmpV1.z + 30));
+      trail.n += 1;
+    }
+    trail.mesh.count = trail.n; trail.mesh.instanceMatrix.needsUpdate = true;
+    trail.last = p.clone();
+  }
+  function updateMotionFx(m) {
+    const t = m.t;
+    current.updateMatrixWorld(true);
+    for (const key of ['R', 'L']) {
+      const seg = (m.clip.hands || []).find((h) => h.hand === key && t >= h.from && t < h.to);
+      gestures.handShape?.(key, m.w > 0.4 && !m.ending && seg ? seg.shape : null);
+    }
+    for (const pr of fx.props) {
+      const s = pr.spec;
+      const shown = t >= (s.show || 0) && t < (s.hide ?? Infinity) && !m.ending;
+      pr.mesh.visible = shown || (pr.placed && t < (s.hide ?? Infinity) + 0.1);
+      if (!pr.mesh.visible) continue;
+      const held = t >= (s.grab ?? 0) && (s.release == null || t < s.release);
+      if (held) {
+        const tip = tipOf(s.hand, tmpV1); if (!tip) continue;
+        if (pr.mesh.userData.pen) { pr.mesh.position.copy(tip); pr.mesh.quaternion.setFromUnitVectors(Y_UP, tmpV2b.set(0.15, 0.35, 1).normalize()); } else { pr.mesh.position.copy(tip).add(tmpV2b.set(0, 0, 6)); }
+        pr.placed = false;
+      } else if (s.release != null && t >= s.release) {
+        pr.placed = true; // stays where he put it
+      } else if (pr.waitAt) pr.mesh.position.copy(pr.waitAt);
+    }
+    for (const tr of fx.trails) {
+      if (t < tr.spec.from || t > tr.spec.to + 1 / 30) continue;
+      const hand = tr.spec.hand === 'L' ? 'L' : 'R';
+      const tip = tipOf(hand, new THREE.Vector3());
+      if (tip) inkAt(tr, tip);
+    }
+  }
+  function fadeMotionFx() {
+    if (!fx.group.children.length || clock < fx.fadeAt) return;
+    const a = clamp(1 - (clock - fx.fadeAt) / 1.2, 0, 1);
+    for (const o of fx.group.children) { if (o.material) { o.material.transparent = true; o.material.opacity = a; } }
+    if (a <= 0) clearFx();
   }
   function stopMotion() { if (motion) motion.ending = true; }
   function applyMotion(dt) {
@@ -550,7 +683,15 @@ export function createCharacter3d(container, options = {}) {
     m.t += dt * m.speed;
     if (!m.loop && m.t >= (m.clip.frames - 1) / m.clip.fps) m.ending = true;
     m.w = clamp(m.w + (m.ending ? -dt : dt) / 0.33, 0, 1);
-    if (m.ending && m.w <= 0) { motion = null; return; }
+    if (m.ending && m.w <= 0) { motion = null; gestures.handShape?.('R', null); gestures.handShape?.('L', null); fx.fadeAt = clock + 2.5; if (body?.props?.cane) body.props.cane.visible = true; return; }
+    const r = sampleRoot(m.clip, m.t, m.loop);
+    if (r) {
+      // out and back: the clip's root (metres) turned with him and eased in and out like the rest
+      const k = m.w * m.w * (3 - 2 * m.w) * MOTION_UNITS;
+      const a = current.rotation.y; const c = Math.cos(a); const sn = Math.sin(a);
+      current.position.x += (r[0] * c + r[2] * sn) * k; current.position.y += r[1] * k; current.position.z += (-r[0] * sn + r[2] * c) * k;
+      shadow.position.x = current.position.x;
+    }
     const world = {};
     for (const b of m.clip.bones) { const q = sampleWorld(m.clip, b, m.t, { loop: m.loop }); if (q) world[b] = q; }
     const flip = Boolean(vrm) && String(vrm.meta?.metaVersion) === '0'; // VRM 0.x is turned to face us: x and z swap sign
@@ -559,6 +700,10 @@ export function createCharacter3d(container, options = {}) {
       const node = boneNode(b);
       motionQ.set(flip ? -q[0] : q[0], q[1], flip ? -q[2] : q[2], q[3]);
       node.quaternion.slerp(motionQ, k);
+    }
+    if (m.clip.teach) {
+      if (body?.props?.cane) body.props.cane.visible = !(fx.leftBusy && m.w > 0.3);
+      updateMotionFx(m);
     }
   }
   /** 3.19: a gesture from core/gestures.js by name (false if unknown). */

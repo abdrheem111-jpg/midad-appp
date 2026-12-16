@@ -56,7 +56,7 @@ export function qFromTo(a, b) {
   return qNorm([c[0], c[1], c[2], 1 + d]);
 }
 /** A rotation from a 3×3 basis (columns = where X, Y, Z go). */
-function qFromBasis(x, y, z) {
+export function qFromBasis(x, y, z) {
   const m00 = x[0]; const m11 = y[1]; const m22 = z[2]; const tr = m00 + m11 + m22;
   let q;
   if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; q = [(y[2] - z[1]) / s, (z[0] - x[2]) / s, (x[1] - y[0]) / s, 0.25 * s]; }

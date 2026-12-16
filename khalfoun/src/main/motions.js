@@ -5,6 +5,7 @@
 import { readdir, readFile, writeFile, mkdir, stat, rm } from 'node:fs/promises';
 import { join, extname, basename } from 'node:path';
 import { parseBvh, bvhSource, vrmaSource, retarget, motionTags, parseMotionIndex, searchMotions, motionId } from '../core/mocap.js';
+import { TEACH_CATALOGUE, TEACH_CATEGORIES, isTeachId, teachClip, teachBvh, teachFileName } from '../core/teach-motions.js';
 
 export const MOTION_EXTS = Object.freeze(['.bvh', '.vrma']);
 export const MAX_MOTION_FILES = 6000;
@@ -84,10 +85,35 @@ export function createMotionLibrary({ dir, store, log = () => {} }) {
     importFolder,
     get busy() { return busy; },
     async count() { return (await ready()).length; },
-    async search(text, limit = 8) { return searchMotions(await ready(), text, { limit }).map(({ id, name, about, seconds }) => ({ id, name, about, seconds })); },
+    /** 5.1: the teaching motions built into Khalfoun (core/teach-motions.js), always there. */
+    builtIn: TEACH_CATALOGUE.length,
+    /** Imported clips and the built-in teaching ones together, best first (an imported clip wins a tie). */
+    async search(text, limit = 8, { cat = null } = {}) {
+      const teach = cat ? TEACH_CATALOGUE.filter((c) => c.cat === cat) : TEACH_CATALOGUE;
+      const all = cat ? teach : [...(await ready()), ...teach];
+      return searchMotions(all, text, { limit }).map(({ id, name, about, seconds, catName }) => ({ id, name, about, seconds, ...(catName ? { cat: catName } : {}) }));
+    },
+    /** 5.1: the built-in teaching motions grouped by kind, for the settings list. */
+    catalogue() {
+      return Object.entries(TEACH_CATEGORIES).map(([cat, name]) => ({ cat, name, clips: TEACH_CATALOGUE.filter((c) => c.cat === cat).map(({ id, name: n }) => ({ id, name: n })) }));
+    },
     async get(id) {
       if (!/^[A-Za-z0-9_-]{1,60}$/.test(String(id || ''))) return null;
+      if (isTeachId(id)) return teachClip(id);
       try { return JSON.parse(await readFile(join(dir, `${id}.json`), 'utf8')); } catch { return null; }
+    },
+    /** 5.1: writes every built-in teaching motion as BVH (for Blender) into a folder. */
+    async exportTeach(folder) {
+      await mkdir(folder, { recursive: true });
+      let n = 0;
+      for (const c of TEACH_CATALOGUE) {
+        const clip = teachClip(c.id);
+        await writeFile(join(folder, teachFileName(clip)), teachBvh(clip));
+        n += 1;
+        if (n % 25 === 0) await new Promise((r) => setImmediate(r));
+      }
+      await writeFile(join(folder, 'index.txt'), `${TEACH_CATALOGUE.map((c) => `${c.id.slice(3)}.bvh\t${c.catName}\t${c.name}`).join('\n')}\n`, 'utf8');
+      return { ok: true, count: n, folder };
     },
     async clear() { await ready(); index = []; await save(); await rm(dir, { recursive: true, force: true }).catch(() => {}); return true; },
   };
