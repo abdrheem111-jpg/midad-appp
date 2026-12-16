@@ -115,7 +115,9 @@ contextBridge.exposeInMainWorld('khalfoun', {
   motions: { // 5.0 «آلاف الحركات»
     status: () => ipcRenderer.invoke('motions:status'),
     importFolder: () => ipcRenderer.invoke('motions:import'),
-    search: (t) => ipcRenderer.invoke('motions:search', String(t || '').slice(0, 80)),
+    search: (t, cat) => ipcRenderer.invoke('motions:search', String(t || '').slice(0, 80), cat ? String(cat).slice(0, 20) : null),
+    catalogue: () => ipcRenderer.invoke('motions:catalogue'),
+    exportTeach: () => ipcRenderer.invoke('motions:exportTeach'),
     get: (id) => ipcRenderer.invoke('motions:get', String(id || '').slice(0, 60)),
     clear: () => ipcRenderer.invoke('motions:clear'),
   },

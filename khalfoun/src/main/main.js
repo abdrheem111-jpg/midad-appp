@@ -995,14 +995,22 @@ function setupIpc(stores, executor) {
     try { const bytes = await readFile(avatarFile); return isGlb(bytes) ? new Uint8Array(bytes) : null; } catch { return null; }
   });
   // 5.0 «آلاف الحركات»: motion files the teacher imports once (BVH, VRMA), kept on his PC as clips
-  ipcMain.handle('motions:status', async (event) => (fromApp(event) ? { count: await motionLib.count(), busy: motionLib.busy } : null));
+  ipcMain.handle('motions:status', async (event) => (fromApp(event) ? { count: await motionLib.count(), busy: motionLib.busy, builtIn: motionLib.builtIn || 0 } : null));
   ipcMain.handle('motions:import', async (event) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     const pick = await dialog.showOpenDialog(win, { title: 'اختار مجلد الحركات (BVH أو VRMA)', properties: ['openDirectory'] });
     if (pick.canceled || !pick.filePaths?.[0]) return { ok: false, error: 'canceled' };
     return motionLib.importFolder(pick.filePaths[0], { progress: (done, total) => send('motions-progress', { done, total }) });
   });
-  ipcMain.handle('motions:search', async (event, text) => (fromApp(event) ? motionLib.search(String(text || '').slice(0, 80), 8) : []));
+  ipcMain.handle('motions:search', async (event, text, cat) => (fromApp(event) ? motionLib.search(String(text || '').slice(0, 80), 8, { cat: typeof cat === 'string' ? cat.slice(0, 20) : null }) : []));
+  // 5.1 the built-in teaching motions: the list for the settings, and a copy as BVH files for Blender
+  ipcMain.handle('motions:catalogue', (event) => (fromApp(event) ? motionLib.catalogue() : []));
+  ipcMain.handle('motions:exportTeach', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const pick = await dialog.showOpenDialog(win, { title: 'اختار مجلد تحط فيه حركات الشرح (BVH لبلندر)', properties: ['openDirectory', 'createDirectory'] });
+    if (pick.canceled || !pick.filePaths?.[0]) return { ok: false, error: 'canceled' };
+    try { return { ok: true, ...(await motionLib.exportTeach(pick.filePaths[0])) }; } catch (e) { console.warn('motions export failed:', e?.message); return { ok: false, error: 'write' }; }
+  });
   ipcMain.handle('motions:get', async (event, id) => (fromApp(event) ? motionLib.get(id) : null));
   ipcMain.handle('motions:clear', async (event) => (fromApp(event) ? motionLib.clear() : false));
   ipcMain.handle('myvoice:status', (event) => (fromApp(event) ? myVoiceStatus() : null));

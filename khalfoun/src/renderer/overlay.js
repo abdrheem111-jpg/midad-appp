@@ -1988,8 +1988,37 @@ $('k3-avatar-pick')?.addEventListener('click', async () => {
 // ----- 5.0 «آلاف الحركات»: the motion library (main/motions.js) and a quick try
 async function motionsNote(extra = '') {
   const st = await bridge.motions?.status?.().catch(() => null);
-  if (st && $('k3-motions-note')) $('k3-motions-note').textContent = `${extra}${st.count ? `في المكتبة ${st.count} حركة. قول «خلفون ارقص» أو «امشِ» أو «لوّح للصف».` : 'المكتبة فاضية.'}`;
+  if (!st || !$('k3-motions-note')) return;
+  const built = st.builtIn ? `عندي ${arNum(st.builtIn)} حركة شرح جاهزة (كتابة ورسم وإشارة وسحب ومشي). ` : '';
+  $('k3-motions-note').textContent = `${extra}${built}${st.count ? `وفي مكتبتك ${arNum(st.count)} حركة مستوردة. ` : ''}قول «خلفون ارسم دائرة» أو «اكتب على السبورة» أو «امشِ يمين».`;
 }
+function arNum(n) { return String(n).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]); }
+// 5.1 the built-in teaching motions: pick a kind, pick one, watch it
+let teachList = [];
+function fillTeachClips() {
+  const cat = teachList.find((c) => c.cat === $('k3-teach-cat')?.value) || teachList[0];
+  const sel = $('k3-teach-clip'); if (!sel || !cat) return;
+  sel.replaceChildren(...cat.clips.map((c) => Object.assign(document.createElement('option'), { value: c.id, textContent: c.name })));
+}
+async function fillTeachKinds() {
+  teachList = (await bridge.motions?.catalogue?.().catch(() => [])) || [];
+  const sel = $('k3-teach-cat'); if (!sel) return;
+  sel.replaceChildren(...teachList.map((c) => Object.assign(document.createElement('option'), { value: c.cat, textContent: `${c.name} (${arNum(c.clips.length)})` })));
+  fillTeachClips();
+}
+$('k3-teach-cat')?.addEventListener('change', fillTeachClips);
+$('k3-teach-play')?.addEventListener('click', async () => {
+  const id = $('k3-teach-clip')?.value;
+  const clip = id ? await bridge.motions?.get?.(id) : null;
+  if (!clip) { $('k3-motions-note').textContent = 'ما لقيت الحركة.'; return; }
+  $('k3-motions-note').textContent = character.playMotion(clip) ? `يسوي: ${clip.name}` : 'الحركات تشتغل على الشكل الثلاثي الأبعاد بس.';
+});
+$('k3-teach-export')?.addEventListener('click', async () => {
+  $('k3-motions-note').textContent = 'اختار المجلد…';
+  const r = await bridge.motions?.exportTeach?.();
+  $('k3-motions-note').textContent = r?.ok ? `حفظت ${arNum(r.count)} ملف BVH في المجلد. افتحها في بلندر: File ← Import ← Motion Capture (.bvh).` : r?.error === 'canceled' ? '' : 'ما قدرت أحفظ في هذا المجلد.';
+});
+fillTeachKinds().catch(() => {});
 $('k3-motions-import')?.addEventListener('click', async () => {
   $('k3-motions-note').textContent = 'اختار المجلد…';
   const r = await bridge.motions?.importFolder?.();

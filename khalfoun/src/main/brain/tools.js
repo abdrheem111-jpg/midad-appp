@@ -15,6 +15,7 @@ import { checkScene } from '../../core/scene-check.js';
 import { IN_PLACE as VERBS_IN_PLACE } from '../../core/motion-verbs.js';
 import { allLessons, searchLessons, lessonById } from '../../core/maths-lessons.js';
 import { z } from 'zod';
+import { TEACH_CATALOGUE, TEACH_CATEGORIES, SHAPE_NAMES, searchTeach, teachClip, isTeachId } from '../../core/teach-motions.js';
 import { riskOf, riskQuestion } from '../../core/risky-action.js';
 import { ActionLog } from '../../core/action-log.js';
 import { runSteps } from '../../core/do-steps.js';
@@ -164,23 +165,32 @@ export function khalfounTools(ctx) {
     {
       // 5.0 «آلاف الحركات»: real motion-captured movements the teacher imported (walk, jump, dance, wave, clap, bow...)
       name: 'body_motion',
-      description: 'Play a whole-body movement from the teacher\'s motion library (thousands of motion-captured clips he imported: walking, running, jumping, dancing, waving, clapping, bowing, sports, exercises...). Use it when the teacher asks Khalfoun to move, act something out or celebrate with his body, or when acting out a word problem helps («يمشي ٣ خطوات», «يقفز»). op play (default): what = the movement in the teacher\'s words (Arabic or English) or id from a list; loop for walking/dancing on the spot. op list: what = words, gives up to 8 matches. op stop.',
-      schema: { op: z.enum(['play', 'list', 'stop']).optional(), what: z.string().max(80).optional(), id: z.string().max(60).optional(), loop: z.boolean().optional(), speed: z.number().min(0.25).max(3).optional() },
-      handler: async ({ op = 'play', what = '', id, loop, speed }) => {
+      description: `Khalfoun's whole-body movements. BUILT IN (always there, no import): ${TEACH_CATALOGUE.length} teaching motions in 8 kinds: كتابة (writes a word, sentence, number, equation, fraction or underlined word on the board in front of him in 9 places «فوق/بالنص/تحت × يمين/وسط/يسار», a paragraph, a list, numbered steps, column addition, a big question mark...), رسم (draws ${SHAPE_NAMES.length} shapes, big or small: دائرة مربع مثلث مستطيل سهم نجمة قلب خط الأعداد محورين منحنى أعمدة بيانية دائرة مقسمة شريط كسور زاوية ساعة مكعب بيت شجرة...), إشارة (points at a place, taps it, traces under a row, circles an area, «هذا الطرف والطرف الثاني», counts things on the board), سحب وتحريك (drags a ball, box or card from place to place, lifts it to show the class, tosses it), مشي (walks out and back left/right/forward, steps aside, turns round, jumps, bows, walks over to point or write there), عد وأرقام (fingers 1 to 10, counting up and down, + − × ÷ = with his arms, angles 30° to 180° with his arms, clock hours 1 to 12 with his arms), أحجام ومقارنة (small, big, tall, grow, shrink, more, less, equal, half, heavier, balance, rising and falling trend), تعابير الشرح (think, idea, question, welcome, listen, stop, wait, wave, clap, nod, shake head, beats for emphasis, step by step, connect, separate, your turn...). Plus the motion-captured clips the teacher imported (dancing, sports...). Use them WHILE you explain: write or draw as you put something on the screen, point at what you talk about, act out a word problem (drag the balls, walk the steps), show the size or the count. op play (default): what = the movement in words (Arabic or English) or an id from op list, kind narrows the search; op list: up to 8 ids; op kinds: what each kind holds; op stop.`,
+      schema: { op: z.enum(['play', 'list', 'kinds', 'stop']).optional(), what: z.string().max(80).optional(), id: z.string().max(60).optional(), kind: z.enum(Object.keys(TEACH_CATEGORIES)).optional(), loop: z.boolean().optional(), speed: z.number().min(0.25).max(3).optional() },
+      handler: async ({ op = 'play', what = '', id, kind, loop, speed }) => {
         if (op === 'stop') { await ctx.ui('motion', { op: 'stop' }, 2000).catch(() => null); return text('وقف.'); }
-        const lib = ctx.motions;
-        const count = lib ? await lib.count() : 0;
-        if (!count) return text('مكتبة الحركات فاضية: المعلم يستوردها مرة وحدة من الإعدادات ← «🕺 مكتبة الحركات» (مثلا مكتبة CMU المجانية). إلى ذاك الوقت استخدم الإيماءات العادية.');
-        if (op === 'list') {
-          const hits = await lib.search(what, 8);
-          return text(hits.length ? hits.map((h) => `${h.id}: ${h.about || h.name} (${h.seconds} ث)`).join('\n') : `ما لقيت حركة لـ«${what}» من ${count} حركة.`);
+        // the built-in teaching motions work even with no library (tests, a fresh install)
+        const lib = ctx.motions || { count: async () => 0, search: async (t, n, o) => searchTeach(t, { limit: n, cat: o?.cat }), get: async (x) => teachClip(x) };
+        const count = await lib.count();
+        if (op === 'kinds') {
+          return text(Object.entries(TEACH_CATEGORIES).map(([k, ar]) => {
+            const list = TEACH_CATALOGUE.filter((c) => c.cat === k);
+            return `${ar} (${k}): ${list.length} حركة، مثل: ${list.filter((_, i) => i % Math.max(1, Math.floor(list.length / 4)) === 0).slice(0, 4).map((c) => c.name).join('، ')}`;
+          }).join('\n') + (count ? `\nوفيه ${count} حركة مستوردة.` : ''));
         }
-        const pick = id ? { id } : (await lib.search(what, 1))[0];
+        if (op === 'list') {
+          const hits = await lib.search(what, 8, { cat: kind || null });
+          return text(hits.length ? hits.map((h) => `${h.id}: ${h.name && isTeachId(h.id) ? h.name : h.about || h.name}${h.seconds ? ` (${h.seconds} ث)` : ''}`).join('\n') : `ما لقيت حركة لـ«${what}». جرّب op kinds أو كلمات ثانية.`);
+        }
+        const pick = id ? { id } : (await lib.search(what, 1, { cat: kind || null }))[0];
         const clip = pick ? await lib.get(pick.id) : null;
-        if (!clip) return fail(`ما لقيت حركة لـ«${what || id}». جرّب op list بكلمات ثانية.`);
-        const r = await ctx.ui('motion', { op: 'play', clip, loop: Boolean(loop), speed: speed || 1, name: pick.about || pick.name || pick.id }, 3000).catch(() => null);
+        if (!clip) return fail(`ما لقيت حركة لـ«${what || id}». جرّب op list أو op kinds.`);
+        const label = clip.teach ? clip.name : pick.about || pick.name || pick.id;
+        const r = await ctx.ui('motion', { op: 'play', clip, loop: Boolean(loop), speed: speed || 1, name: label }, 3000).catch(() => null);
         if (r && r.ok === false) return fail(r.error === 'flat' ? 'الحركات تشتغل على جسم خلفون الثلاثي الأبعاد بس.' : 'ما قدر يسوي الحركة.');
-        return text(`يسوي الحركة: ${pick.about || pick.name || pick.id} (${pick.seconds || Math.round((clip.frames / clip.fps) * 10) / 10} ث)${loop ? '، تتكرر لين تقول وقف' : ''}.`);
+        const secs = clip.seconds || Math.round(((clip.frames - 1) / clip.fps) * 10) / 10;
+        const hint = count ? '' : '\n(للحركات المصوّرة الحقيقية مثل الرقص والرياضة: المعلم يستورد مكتبة مرة وحدة من الإعدادات ← «🕺 مكتبة الحركات».)';
+        return text(`يسوي الحركة: ${label} (${secs} ث)${loop ? '، تتكرر لين تقول وقف' : ''}.${hint}`);
       },
     },
     {

@@ -288,8 +288,9 @@
       <div class="setup-controls"><button id="k3-avatar-pick" type="button" class="ghost">🧍 اختار ملف VRM (شخصية من VRoid أو Blender)</button></div>
       <p id="k3-avatar-note" class="fine" aria-live="polite"></p>
       <div class="setup-controls"><button id="k3-motions-import" type="button" class="ghost">🕺 مكتبة الحركات: استورد مجلد حركات (BVH أو VRMA)</button><button id="k3-motions-clear" type="button" class="ghost danger">امسح المكتبة</button></div>
-      <div class="setup-controls"><input id="k3-motions-try" type="text" maxlength="80" placeholder="جرّب حركة: يرقص، يقفز، يلوح…"><button id="k3-motions-play" type="button" class="ghost">▶️ سوّها</button></div>
-      <p id="k3-motions-note" class="fine" aria-live="polite">آلاف الحركات المجانية: نزّل مكتبة CMU (ملفات BVH) أو حركات من Mixamo أو صدّر من Blender، وبعدين اختار مجلدها هنا مرة وحدة.</p>
+      <div class="setup-controls"><select id="k3-teach-cat" aria-label="نوع حركة الشرح"></select><select id="k3-teach-clip" aria-label="حركة الشرح"></select><button id="k3-teach-play" type="button" class="ghost">▶️ شوفها</button></div>
+      <div class="setup-controls"><input id="k3-motions-try" type="text" maxlength="80" placeholder="جرّب حركة: يكتب على السبورة، يرسم دائرة، يمشي يمين، يسحب الصندوق…"><button id="k3-motions-play" type="button" class="ghost">▶️ سوّها</button><button id="k3-teach-export" type="button" class="ghost">📤 صدّر حركات الشرح لبلندر</button></div>
+      <p id="k3-motions-note" class="fine" aria-live="polite">في خلفون حركات شرح جاهزة (كتابة ورسم وإشارة وسحب ومشي). وتقدر تزيد عليها آلاف الحركات المجانية: نزّل مكتبة CMU (ملفات BVH) أو حركات من Mixamo أو صدّر من Blender، وبعدين اختار مجلدها هنا مرة وحدة.</p>
       <label class="check"><input id="k3-suggest" type="checkbox"> اقتراحات خلفون أثناء الحصة (بدون صوت، على الجوال أو أيقونة صغيرة)</label>
       <label class="field"><span>اقتراح واحد كل (دقيقة)</span><input id="k3-every" type="number" min="5" max="60" step="5" dir="ltr"></label>
       <label class="field"><span>لما يطلع تمرين أو شريحة جديدة</span><select id="k3-proactive"><option value="silent">ساكت (ما يقترح شي)</option><option value="suggest">يقترح (فقاعة صغيرة فيها ٣ خيارات)</option><option value="act">ينفذ (يشرح لحاله على الصفحة)</option></select></label>

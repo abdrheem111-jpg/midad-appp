@@ -158,8 +158,11 @@ export function createGestureBody({ bone, root, cane = false, ownsHipsY = false 
     node.quaternion.multiply(tmpQ);
   }
 
+  const fingerOverride = { R: null, L: null };
   return {
     setLevel(l) { levelK = motionScale(l); },
+    /** 5.1: a hand shape (HAND_SHAPES name) held on a hand while a motion clip plays; null gives the hand back. */
+    handShape(key, shape) { if (key === 'R' || key === 'L') fingerOverride[key] = shape && HAND_SHAPES[shape] ? HAND_SHAPES[shape] : null; },
     get playing() { return player.playing; },
     get pointing() { return point ? point.key : null; },
     play: (name) => player.play(name),
@@ -260,6 +263,7 @@ export function createGestureBody({ bone, root, cane = false, ownsHipsY = false 
         if (!arm) continue;
         const busy = (g && g[key] && g[key].w > 0.05) || (point && point.key === key);
         if (!busy) setFingers(arm, key === 'L' && cane ? HAND_SHAPES.grip : HAND_SHAPES.relaxed, step);
+        if (fingerOverride[key]) setFingers(arm, fingerOverride[key], step); // 5.1 a motion clip's hand shape wins
       }
 
       // gaze: the pointed thing, the gesturing hand, or the class
