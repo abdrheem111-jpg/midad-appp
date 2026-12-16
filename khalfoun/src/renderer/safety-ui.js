@@ -1,6 +1,7 @@
 // What the teacher sees of Khalfoun's safety rules:
 //   • the yellow countdown — «بسكّر وورد… ٣» with a cancel button, before an action that can annoy;
 //   • the click marker — a ring where Claude is about to click, just before it does;
+//   • 4.7: Khalfoun's cursor with a word, and the checklist of a hand task with a stop button;
 //   • the emergency banner — everything stopped until Ctrl+Alt+End (or the phone) lets go.
 
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -55,12 +56,59 @@ export class SafetyUi {
     return true;
   }
 
-  /** A ring where the click is about to land (screen coordinates of the overlay). */
-  marker(x, y) {
+  /**
+   * A ring where the click is about to land (screen coordinates of the overlay). 4.7: Khalfoun's
+   * own cursor glides there first with a word on what it will do («أضغط هني»), so the class sees it.
+   */
+  marker(x, y, label = '') {
     const m = el('div', 'click-marker');
     m.style.left = `${x}px`; m.style.top = `${y}px`;
     this.parent.append(m);
     setTimeout(() => m.remove(), 900);
+    // the checklist never sits where Khalfoun is about to click
+    if (this.stepsBox) {
+      const r = this.stepsBox.getBoundingClientRect();
+      if (x >= r.left - 20 && x <= r.right + 20 && y >= r.top - 20 && y <= r.bottom + 20) this.stepsBox.classList.toggle('other-side');
+    }
+    if (!this.cursor) {
+      this.cursor = el('div', 'ai-cursor');
+      this.cursor.append(el('span', 'ai-cursor-tip'), el('span', 'ai-cursor-label'));
+      this.parent.append(this.cursor);
+    }
+    this.cursor.style.left = `${x}px`; this.cursor.style.top = `${y}px`;
+    this.cursor.querySelector('.ai-cursor-label').textContent = label || '';
+    this.cursor.classList.toggle('labelled', Boolean(label));
+    this.cursor.classList.add('on');
+    clearTimeout(this.cursorTimer);
+    this.cursorTimer = setTimeout(() => this.cursor?.classList.remove('on'), 2500);
+  }
+
+  /** 4.7: the steps of a hand task as a checklist, with a stop button. null hides it. */
+  steps(p) {
+    if (!p || !Array.isArray(p.items) || !p.items.length) {
+      if (this.stepsBox) { this.stepsBox.remove(); this.stepsBox = null; }
+      return;
+    }
+    if (!this.stepsBox) {
+      this.stepsBox = el('div', 'hands-steps fx-ui');
+      const stop = el('button', 'hands-stop', '✋ وقف');
+      stop.type = 'button';
+      stop.addEventListener('click', () => { this.d.onStop?.(); this.steps(null); });
+      this.stepsBox.append(el('b', 'hands-title', 'خلفون يشتغل'), el('ol', 'hands-list'), stop);
+      // only clickable under the mouse (like the bubble): Khalfoun's own clicks pass through the overlay
+      this.parent.append(this.stepsBox);
+    }
+    const list = this.stepsBox.querySelector('.hands-list');
+    list.textContent = '';
+    p.items.forEach((t, i) => {
+      const done = i < p.at || (i === p.at && p.state === 'done');
+      const mark = i === p.at && p.state === 'failed' ? '✗' : done ? '✓' : i === p.at ? '●' : '○';
+      const li = el('li', done ? 'done' : i === p.at ? `now ${p.state}` : '', `${mark} ${t}`);
+      list.append(li);
+    });
+    clearTimeout(this.stepsTimer);
+    const last = p.at >= p.items.length - 1 && p.state === 'done';
+    if (last || p.state === 'failed') this.stepsTimer = setTimeout(() => this.steps(null), last ? 2500 : 6000);
   }
 
   /** The emergency stop. */

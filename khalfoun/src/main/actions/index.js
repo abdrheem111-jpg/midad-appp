@@ -152,7 +152,15 @@ export function createExecutor(deps) {
     if (deps.softConfirm && deps.getSettings().yellowCountdown === true && colorOf(action, deps.getSettings()) === 'yellow') {
       if (!(await deps.softConfirm(action))) return { ok: false, error: 'cancelled' };
     }
+    // 4.7: the teacher took the mouse, or the same action again and again: not done
+    if (deps.handsGuard) {
+      let pointer = null;
+      try { pointer = deps.pointer?.() || null; } catch { pointer = null; }
+      const g = deps.handsGuard.check(action, pointer);
+      if (!g.ok) { try { deps.onHandsStop?.(g.error, action); } catch { /* only a notice */ } return { ok: false, error: g.error }; }
+    }
     const res = await perform(action);
+    if (res?.ok) deps.handsGuard?.done(action, res);
     if (res?.ok) { const u = undoFor(action); if (u) lastUndo = { action: u, from: action.type, at: Date.now() }; }
     try { deps.onDone?.(action, res); } catch { /* the log never gets in the way */ }
     return res;
@@ -235,10 +243,10 @@ export function createExecutor(deps) {
         case 'type_text':
           if (p.here === true && deps.hands && platform.pasteHere) return await platform.pasteHere(p.text, () => hands('keys', { keys: 'ctrl+v' }));
           return await platform.typeText(p.text);
-        case 'mouse_click': await deps.beforeClick?.(p); return await hands('click', { x: p.x, y: p.y, button: p.button || 'left', double: p.clicks === 2, triple: p.clicks === 3, modifiers: p.modifiers || '' });
+        case 'mouse_click': await deps.beforeClick?.(p, action); return await hands('click', { x: p.x, y: p.y, button: p.button || 'left', double: p.clicks === 2, triple: p.clicks === 3, modifiers: p.modifiers || '' });
         case 'mouse_move': return await hands('move', { x: p.x, y: p.y });
-        case 'mouse_drag': return await hands('drag', { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 });
-        case 'mouse_scroll': return await hands('scroll', { x: p.x, y: p.y, direction: p.direction, amount: p.amount });
+        case 'mouse_drag': await deps.beforeClick?.({ x: p.x1, y: p.y1 }, action); return await hands('drag', { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 });
+        case 'mouse_scroll': await deps.beforeClick?.(p, action); return await hands('scroll', { x: p.x, y: p.y, direction: p.direction, amount: p.amount });
         case 'key_combo': return await hands('keys', { keys: p.keys, times: p.times || 1 });
         case 'find_files': return { ok: true, data: await findFiles(deps.fileRoots || [], String(p.query || ''), { kind: p.kind }) };
         case 'open_file': {
@@ -258,7 +266,7 @@ export function createExecutor(deps) {
           const m = res?.ok && /^click:(-?\d+),(-?\d+)$/.exec(String(res.data || ''));
           if (!m) return res;
           const at = { x: Number(m[1]), y: Number(m[2]) };
-          await deps.beforeClick?.(at);
+          await deps.beforeClick?.(at, action);
           const clicked = await hands('click', { ...at, button: 'left', double: false, triple: false, modifiers: '' });
           if (!clicked?.ok || p.op !== 'set') return clicked?.ok ? { ok: true, data: { clicked: at } } : clicked;
           return await platform.pasteHere?.(p.text, () => hands('keys', { keys: 'ctrl+v' })) ?? { ok: false, error: 'unsupported' };

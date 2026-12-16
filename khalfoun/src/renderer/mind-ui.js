@@ -12,7 +12,8 @@ import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
 import { createSentenceStream } from '../core/sentence-stream.js';
 import { extractBodyTags } from '../core/gesture-cues.js';
-import { pickWaiting, waitDelay } from '../core/waiting-phrases.js';
+import { waitDelay } from '../core/waiting-phrases.js';
+import { spokenReaction, narrationFor, shouldNarrate } from '../core/spoken-react.js';
 
 const squash = (t) => String(t || '').replace(/\[[a-z]+\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
 
@@ -102,6 +103,7 @@ export class MindClient {
     // 3.38 وقت الانتظار: a question to the class gets a quiet thinking wait after it is said
     if (isClassQuestion(t)) this.d.onClassQuestion?.(t);
     this.spoken += `${t}\n`;
+    this.lastTalkAt = Date.now();
     if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
     this.d.setStatus?.('speaking');
     const shown = stripTashkeel(t);
@@ -156,7 +158,7 @@ export class MindClient {
       if (a) { this.answer(a); return true; }
     }
     if (isStop(text)) {
-      if (this.busy) { this.d.bridge.mind.stop(); this.speech = []; this.stream.reset(); this.d.voiceOut.stop?.(); this.feel('calm'); this.say('وقفت.'); return true; }
+      if (this.busy) { this.stopNow(); return true; }
       return false;
     }
     this.busy = true;
@@ -179,10 +181,11 @@ export class MindClient {
     const thinking = setTimeout(() => {
       const v = this.d.voiceOut;
       if (!this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
-      const p = pickWaiting(this.lastWait);
+      // 4.6: the spoken reaction fits what he asked («خلنا نحسبها سوا»), a general one otherwise
+      const p = spokenReaction(react.kind, this.lastWait);
       if (!p) return;
       this.lastWait = p;
-      if (v.filler ? v.filler(p) : v.speak(p)) this.d.note?.(`voice: waiting phrase «${p}»`);
+      if (v.filler ? v.filler(p) : v.speak(p)) { this.lastTalkAt = Date.now(); this.d.note?.(`voice: waiting phrase «${p}»`); }
     }, waitDelay(opts.t0, Date.now()));
     const m = this.d.brain.memory.data;
     // a whispered command (typed on his phone): the answer is shown, not spoken
@@ -259,6 +262,7 @@ export class MindClient {
       if (!this.firstNoted && this.askedAt) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
       this.d.setStatus?.('acting');
       this.d.onTool?.(e.name, e.input);
+      this.narrate(e.name);
       if (['click', 'type_text', 'press_keys', 'drag', 'scroll'].includes(e.name)) this.d.animator.play('point');
       if (e.name === 'look_screen' || e.name === 'find_text') this.d.animator.play('look_around');
     } else if (e.type === 'tool_stream') {
@@ -269,6 +273,27 @@ export class MindClient {
     }
   }
 
+  /** «وقف» or the stop button on the steps: everything he is doing stops at once. */
+  stopNow() {
+    if (!this.busy) return false;
+    this.d.bridge.mind.stop(); this.speech = []; this.stream.reset(); this.d.voiceOut.stop?.(); this.feel('calm'); this.say('وقفت.');
+    this.d.handsSteps?.(null);
+    return true;
+  }
+
+  /** 4.6: a few spoken words for what he is doing, when he has been quiet a moment. */
+  narrate(toolName) {
+    const v = this.d.voiceOut;
+    if (!this.busy || this.silent || !this.streaming || !v?.enabled || !v.filler) return false;
+    const now = Date.now();
+    if (!shouldNarrate({ now, speaking: Boolean(v.speaking), lastTalkAt: Math.max(this.lastTalkAt || 0, this.lastSayAt || 0), lastNarrateAt: this.lastNarrateAt })) return false;
+    const line = narrationFor(toolName, this.lastNarrate);
+    if (!line || !v.filler(line)) return false;
+    this.lastNarrate = line; this.lastNarrateAt = now; this.lastTalkAt = now;
+    this.d.note?.(`voice: doing «${line}» (${toolName})`);
+    return true;
+  }
+
   /** A tool needs the page: returns the answer to main. */
   async onUi(msg) {
     const { id, kind, payload: p = {} } = msg || {};
@@ -276,6 +301,7 @@ export class MindClient {
     try {
       switch (kind) {
         case 'feel': this.feel(p.feeling); return reply({ ok: true });
+        case 'hands_steps': this.d.handsSteps?.(p); return reply({ ok: true });
         case 'ink': return reply(this.ink(p));
         case 'ask': return this.ask_(id, p.question, reply);
         case 'classroom': return reply(this.classroom(p.command));
