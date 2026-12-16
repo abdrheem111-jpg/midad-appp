@@ -141,6 +141,13 @@ export function createClaudeMind(deps) {
   } }));
   const toolByName = new Map(tools.map((t) => [t.name, t]));
 
+  /** Khalfoun's persona, the same for every mind (Claude, ChatGPT...). */
+  function personaText() {
+    const st = deps.getSettings();
+    return personaPrompt({ kidsMode: !!st.kidsMode, level: st.level || 1, digits: st.digits || 'arabic', learned: notes.promptBlock(),
+      teacherTitle: st.teacherTitle || '', classGender: st.classGender || 'mixed', stage: st.stage || '', humor: humorNow });
+  }
+
   function makeBrain() {
     const s = deps.getSettings();
     return new ClaudeBrain({
@@ -148,11 +155,7 @@ export function createClaudeMind(deps) {
       exePath: exe(),
       makeServer: () => khalfounServer(sdk, tools),
       toolNames: tools.map((t) => t.name),
-      persona: () => {
-        const st = deps.getSettings();
-        return personaPrompt({ kidsMode: !!st.kidsMode, level: st.level || 1, digits: st.digits || 'arabic', learned: notes.promptBlock(),
-          teacherTitle: st.teacherTitle || '', classGender: st.classGender || 'mixed', stage: st.stage || '', humor: humorNow });
-      },
+      persona: personaText,
       model: MODELS[s.mindModel] || MODELS.smart,
       effort: 'low',
       cwd: join(deps.userData, 'claude-work'),
@@ -172,8 +175,9 @@ export function createClaudeMind(deps) {
   const claudeBrain = {
     id: 'claude',
     kind: 'cloud',
-    // always tried: Claude's own program says when it is missing or signed out (no_program / auth)
-    ready: () => true,
+    // tried unless Khalfoun already knows he signed out (then the next mind answers at once);
+    // otherwise Claude's own program says when it is missing or signed out (no_program / auth)
+    ready: () => !(auth.checked && !auth.loggedIn && deps.exePath === undefined),
     ask: async (turn, opts) => {
       if (!brain) {
         await mkdir(join(deps.userData, 'claude-work'), { recursive: true }).catch(() => {});
@@ -199,8 +203,24 @@ export function createClaudeMind(deps) {
     pin: (id) => { const p = router.pin(id); deps.onBrainPin?.(p); return p; },
     setOrder: (order) => router.setOrder(order),
     clear: (id) => router.clear(id),
+    get: (id) => router.brains.get(id) || null,
+    // «وقف» / «انسى» reach every mind, not only Claude
+    each: (fn) => { for (const b of router.brains.values()) if (b.id !== 'claude') { try { fn(b); } catch { /* one mind failing never stops the others */ } } },
   };
-  for (const make of deps.brains || []) { try { const b = make({ hands: handsServer, log, getSettings: deps.getSettings }); if (b) router.add(b); } catch (err) { log('brain not added', String(err?.message || err).slice(0, 120)); } }
+  for (const make of deps.brains || []) {
+    try {
+      const b = make({ hands: handsServer, log, getSettings: deps.getSettings, emit, persona: personaText, userData: deps.userData });
+      if (b) router.add(b);
+    } catch (err) { log('brain not added', String(err?.message || err).slice(0, 120)); }
+  }
+  /** Another mind (ChatGPT...) installed and signed in: Khalfoun can think even without Claude. */
+  async function othersReady() {
+    for (const b of router.brains.values()) {
+      if (b.id === 'claude') continue;
+      if (await Promise.resolve(b.ready()).catch(() => false)) return true;
+    }
+    return false;
+  }
 
   async function run(args, timeoutMs = 20000) {
     const file = exe();
@@ -233,6 +253,8 @@ export function createClaudeMind(deps) {
       supported: Boolean(CLAUDE_PROGRAM[platform]) || deps.exePath !== undefined,
       installed, loggedIn: installed && auth.loggedIn, email: auth.email, plan: auth.plan, method: auth.method,
       on: s.mind === 'claude', model: s.mindModel || 'smart', busy: Boolean(brain?.busy), signingIn: Boolean(login),
+      // 4.2: a mind is ready to think (Claude, or ChatGPT / another mind when Claude is not linked)
+      ready: (installed && auth.loggedIn) || await othersReady(),
     };
   }
 
@@ -480,11 +502,11 @@ export function createClaudeMind(deps) {
     toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },
-    stop: () => brain?.stop(),
-    reset: () => brain?.reset(),
+    stop: () => { brain?.stop(); brains.each((b) => b.stop?.()); },
+    reset: () => { brain?.reset(); brains.each((b) => b.reset?.()); },
     setModel: (m) => brain?.setModel(m),
     brains,
-    close: () => { brain?.close(); brain = null; handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },
+    close: () => { brain?.close(); brain = null; brains.each((b) => b.close?.()); handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },
     tools,
   };
 }

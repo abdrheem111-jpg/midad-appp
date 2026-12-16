@@ -231,12 +231,19 @@ function createPreviewBridge() {
         async addEpisode(e) { await ready; const ep = store.addEpisode(e); save(); return ep; }, // for the UI check
       };
     })(),
+    // 4.2: ChatGPT in the preview (no program: shows the setup steps)
+    chatgpt: {
+      async status() { return { supported: true, installed: Boolean(window.__chatgptInstalled), loggedIn: Boolean(window.__chatgptLoggedIn), method: window.__chatgptLoggedIn ? 'chatgpt' : null, signingIn: false, busy: false, speed: 'fast' }; },
+      async install() { window.__chatgptInstalled = true; return { ok: true }; },
+      async signIn() { window.__chatgptLoggedIn = true; return { ok: true }; },
+      async signOut() { window.__chatgptLoggedIn = false; return { ok: true }; },
+    },
     // The Claude mind in the preview: a scripted Claude (window.__fakeMind(text) → steps) so the
     // page side (speaking, feelings, ink, questions, classroom) is checked in a browser.
     mind: {
       async status() {
         const st = readJSON(SET_KEY) || {};
-        return { supported: true, installed: true, loggedIn: Boolean(window.__mindLoggedIn), on: st.mind === 'claude', model: st.mindModel || 'smart', plan: 'pro' };
+        return { supported: true, installed: true, loggedIn: Boolean(window.__mindLoggedIn), on: st.mind === 'claude', model: st.mindModel || 'smart', plan: 'pro', ready: Boolean(window.__mindLoggedIn || window.__chatgptLoggedIn) };
       },
       async install() { return { ok: true }; },
       async brains() { const st = readJSON(SET_KEY) || {}; return [{ id: 'claude', name: 'Claude', kind: 'cloud', pinned: st.brainPin === 'claude', cooling: false, why: null, ms: 2100, last: true }]; },

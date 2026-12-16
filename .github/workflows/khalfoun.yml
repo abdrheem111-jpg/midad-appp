@@ -41,6 +41,9 @@ jobs:
       - name: Real Claude install (download from npm, verify, unpack, run)
         if: runner.os == 'Windows'
         run: node tools/claude-install-check.mjs
+      - name: Real ChatGPT install (download Codex from npm, verify, unpack, answer one sentence)
+        if: runner.os == 'Windows'
+        run: node tools/codex-install-check.mjs
       - name: Real voice setup (download, verify, install and run whisper)
         if: runner.os == 'Windows'
         env:

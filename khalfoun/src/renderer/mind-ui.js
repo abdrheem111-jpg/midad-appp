@@ -59,7 +59,8 @@ export class MindClient {
     this.timer = setInterval(() => this.speakNext(), 200);
   }
 
-  get on() { return Boolean(this.info.on && this.info.loggedIn); }
+  // 4.2: on when a mind can think (Claude, or ChatGPT when Claude is not linked)
+  get on() { return Boolean(this.info.on && (this.info.ready ?? this.info.loggedIn)); }
 
   async refresh() {
     try { this.info = (await this.d.bridge.mind?.status()) || this.info; } catch { /* keeps the last */ }

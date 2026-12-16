@@ -100,6 +100,26 @@
         </div>
       </div>
       <p id="md-brains" class="fine" role="status" aria-live="polite"></p>
+      <section class="setup chatgpt" aria-labelledby="cg-title">
+        <h3 id="cg-title">ChatGPT (من اشتراكك) <small id="cg-state" class="pill"></small></h3>
+        <p class="fine">عقل ثاني لخلفون من اشتراكك في ChatGPT (Plus أو أكبر): إذا خلص رصيد Claude أو تعطّل، يكمل ChatGPT بنفس الأدوات. يشتغل ببرنامج Codex الرسمي المفتوح المصدر من OpenAI، وما يقدر يسوي شي على الجهاز إلا بأدوات خلفون وموافقتها.</p>
+        <div id="cg-steps" class="setup-controls">
+          <button id="cg-install" type="button" class="small-btn">١. نزّل ChatGPT</button>
+          <button id="cg-signin" type="button" class="small-btn">٢. اربط ChatGPT</button>
+          <button id="cg-signout" type="button" class="ghost danger" hidden>افصل ChatGPT</button>
+        </div>
+        <div id="cg-progress" class="progress" hidden><span></span></div>
+        <p id="cg-result" class="fine" role="status" aria-live="polite"></p>
+        <div class="row">
+          <span class="row-label">سرعة ChatGPT</span>
+          <div class="seg" role="radiogroup" aria-label="سرعة ChatGPT">
+            <label><input type="radio" name="cg-speed" value="fast"><span>الأسرع ★</span></label>
+            <label><input type="radio" name="cg-speed" value="smart"><span>متوازن</span></label>
+            <label><input type="radio" name="cg-speed" value="best"><span>يفكر أعمق (أبطأ)</span></label>
+          </div>
+        </div>
+        <label class="check"><input id="cg-priority" type="checkbox"> سرعة مضاعفة من ChatGPT (يصرف من الاشتراك أسرع)</label>
+      </section>
       <details id="learned-box">
         <summary>🧠 شو تعلّم خلفون عني</summary>
         <p class="fine">كل ما تستخدمه يتعلمك أكثر: كلماتك، وطريقتك اللي تحبها، والأشياء اللي صحّحتها له، والأوامر اللي تكررها (يسويها على طول بعد مرتين). تقدر تحذف أي شي.</p>

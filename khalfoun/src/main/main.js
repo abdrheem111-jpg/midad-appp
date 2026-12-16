@@ -33,6 +33,7 @@ import { DiagLog } from './diag.js';
 import { ocrImage } from './ocr.js';
 import { findOnScreen } from '../core/screen-find.js';
 import { createClaudeMind } from './brain/index.js';
+import { createChatGptBrain } from './brain/chatgpt-brain.js';
 import { LatencyMeter } from '../core/latency.js';
 import { createMathEngine } from './math/engine.js';
 import { createStreamSession } from './stream-stt.js';
@@ -781,6 +782,8 @@ function sanitizeSettingsPatch(patch) {
   if ('roomEar' in patch) out.roomEar = patch.roomEar === true;
   if ('mind' in patch) out.mind = patch.mind === 'claude' ? 'claude' : 'classic';
   if ('mindModel' in patch && ['fast', 'smart', 'best', 'auto'].includes(patch.mindModel)) out.mindModel = patch.mindModel;
+  if ('chatgptSpeed' in patch && ['fast', 'smart', 'best'].includes(patch.chatgptSpeed)) out.chatgptSpeed = patch.chatgptSpeed; // 4.2
+  if ('chatgptPriority' in patch) out.chatgptPriority = patch.chatgptPriority === true; // 4.2 ChatGPT's own «Fast» tier (uses more of his plan)
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
   if ('voiceName' in patch && VOICE_IDS.includes(patch.voiceName)) out.voiceName = patch.voiceName;
   if ('voiceProvider' in patch && VOICE_PROVIDERS.includes(patch.voiceProvider)) out.voiceProvider = patch.voiceProvider;
@@ -1474,6 +1477,23 @@ function setupIpc(stores, executor) {
     if (!fromApp(event) || !mind?.brains) return null;
     return mind.brains.pin(['claude', 'chatgpt', 'groq', 'local'].includes(id) ? id : null);
   });
+  // 4.2 ChatGPT (his own ChatGPT plan through OpenAI's Codex program): set up like Claude
+  const chatgpt = () => mind?.brains?.get('chatgpt') || null;
+  ipcMain.handle('chatgpt:status', async (event) => (fromApp(event) && chatgpt() ? chatgpt().status() : null));
+  ipcMain.handle('chatgpt:install', async (event) => {
+    if (!fromApp(event) || !chatgpt()) return { ok: false, error: 'forbidden' };
+    diag.write('chatgpt install', 'start');
+    const r = await chatgpt().install((done, total, phase) => send('mind', { data: { type: 'install', brain: 'chatgpt', done, total, phase } }));
+    diag.write('chatgpt install', r.ok ? 'ok' : `failed: ${r.error}`);
+    return r;
+  });
+  ipcMain.handle('chatgpt:signin', async (event) => {
+    if (!fromApp(event) || !chatgpt()) return { ok: false };
+    const r = await chatgpt().signIn();
+    if (r.ok) mind.brains.clear('chatgpt');
+    return r;
+  });
+  ipcMain.handle('chatgpt:signout', async (event) => (fromApp(event) && chatgpt() ? chatgpt().signOut() : { ok: false }));
   // «شو تعلّم خلفون عني»: the notes and habits, and forgetting one of them.
   ipcMain.handle('mind:learned', async (event) => (fromApp(event) && mind ? mind.learned() : null));
   ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
@@ -2244,6 +2264,8 @@ async function start() {
     getSettings: () => settings,
     // 4.1: «خلك على ChatGPT» is kept for the next start
     onBrainPin: (p) => { settings = { ...settings, brainPin: p || null }; stores.settings.write(settings).catch(() => {}); },
+    // 4.2: ChatGPT on the teacher's own ChatGPT plan (OpenAI's Codex program, set up from the settings)
+    brains: [(a) => createChatGptBrain({ ...a, log: (...x) => diag.write(...x) })],
     voiceOk: () => voicePrint?.allowSensitive() || { ok: true },
     getApiKey: () => secrets.claudeKey || null,
     memory: () => memoryDb,
