@@ -324,6 +324,8 @@ export function createClaudeMind(deps) {
   function prefetch() {
     if (early && Date.now() - early.at < 5000) return;
     early = { at: Date.now(), promise: eyes.look().catch(() => null) };
+    // 4.5: the screen state too, so a «حل» lands beside the question without a second wait
+    screenWatch.get({ maxAge: 1500 }).catch(() => null);
   }
 
   // Commands done at once from his habits, told to Claude in his next message (so it knows).

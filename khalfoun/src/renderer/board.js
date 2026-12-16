@@ -553,7 +553,13 @@ export class LessonBoard {
     if (p.op === 'drawn') {
       // what Khalfoun has drawn, where it shows now (overlay pixels): Claude cannot see it in its pictures
       const items = this.state.objects.filter((o) => !o.hidden && o.rect && o.kind !== 'rail').map((o) => ({ name: KIND_NAMES[o.kind] || o.kind, kind: o.kind, thumb: Boolean(o.thumb), box: toPixels(o.rect, this.W, this.H) }));
-      return { ok: true, items };
+      // 4.5: Khalfoun himself and his speech bubble (where new writing must not go)
+      const keep = (this.d.keepClear?.() || []).filter((b) => b && b.width > 4 && b.height > 4).map((b) => ({ x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }));
+      // 4.5: the white page is open: where its question is (the answer is written under it, on the page)
+      const qb = this.d.questionBoard;
+      const qr = qb?.open && qb.root ? qb.root.querySelector('.qboard-q')?.getBoundingClientRect() : null;
+      const page = qr && qr.width > 4 && qr.height > 4 ? { x: Math.round(qr.left), y: Math.round(qr.top), w: Math.round(qr.width), h: Math.round(qr.height) } : null;
+      return { ok: true, items, keep, page };
     }
     if (p.op === 'list') return { ok: true, items: this.results.items.map((it) => ({ label: it.label, expr: it.expr, answer: it.answer, uses: it.uses })) };
     if (p.op === 'use') return this.use({ ref: p.ref, mode: p.mode, into: p.into ?? null, expr: p.expr });
