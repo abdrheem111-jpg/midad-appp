@@ -9,11 +9,17 @@
 /** The brains Khalfoun knows, in the default order (fastest strong one first, the PC last). */
 export const BRAIN_IDS = Object.freeze(['claude', 'chatgpt', 'groq', 'local']);
 
+/** 4.4: minds he picks by name only (his own DeepSeek or Kimi key): never in the automatic order. */
+export const EXTRA_BRAIN_IDS = Object.freeze(['deepseek', 'kimi']);
+const PINNABLE = new Set([...BRAIN_IDS, ...EXTRA_BRAIN_IDS]);
+
 export const BRAIN_NAMES = Object.freeze({
   claude: 'Claude',
   chatgpt: 'ChatGPT',
   groq: 'Groq (مجاني)',
   local: 'العقل اللي على الجهاز',
+  deepseek: 'DeepSeek',
+  kimi: 'Kimi',
 });
 
 /**
@@ -45,7 +51,7 @@ export class BrainRouter {
     this.brains = new Map();
     for (const b of o.brains || []) this.add(b);
     this.preferred = Array.isArray(o.order) ? o.order.filter((id) => BRAIN_IDS.includes(id)) : [...BRAIN_IDS];
-    this.pinned = o.pinned && BRAIN_IDS.includes(o.pinned) ? o.pinned : null;
+    this.pinned = o.pinned && PINNABLE.has(o.pinned) ? o.pinned : null;
     this.now = o.now || Date.now;
     this.log = o.log || (() => {});
     this.health = new Map(); // id → {until, why, ms (smoothed), ok, fails}
@@ -61,7 +67,7 @@ export class BrainRouter {
 
   /** «خلك على ChatGPT»: that brain first while it can answer. null = automatic. */
   pin(id) {
-    this.pinned = id && BRAIN_IDS.includes(id) ? id : null;
+    this.pinned = id && PINNABLE.has(id) ? id : null;
     return this.pinned;
   }
 
@@ -81,7 +87,8 @@ export class BrainRouter {
 
   /** The order for the next sentence: pinned first, then his order; cooling brains last (still a last try). */
   order() {
-    const known = this.preferred.filter((id) => this.brains.has(id));
+    // a mind he picks by name only (manual) is never tried unless it is the one he picked
+    const known = this.preferred.filter((id) => this.brains.has(id) && !this.brains.get(id).manual);
     const first = this.pinned && this.brains.has(this.pinned) ? [this.pinned] : [];
     const rest = known.filter((id) => !first.includes(id));
     const list = [...first, ...rest];

@@ -9,6 +9,8 @@ const NAMES = [
   ['chatgpt', /(?:شات|تشات|جات)\s*(?:جي\s*بي\s*تي|gpt|جبت)|chat\s*gpt|chatgpt|\bgpt\b|جي\s*بي\s*تي|اوبن\s*اي\s*اي|openai/],
   ['claude', /كلود|كلاود|claude/],
   ['groq', /جروك|قروك|groq/],
+  ['deepseek', /دي[بب]\s*سي[كق]|ديبسي[كق]|deep\s*seek/],
+  ['kimi', /كيمي|kimi|مون\s*شوت|moonshot/],
   ['local', /(?:العقل|المخ|النموذج)\s*(?:اللي|الي)?\s*(?:علي|في)\s*(?:الجهاز|اللابتوب|الكمبيوتر|الحاسوب)|(?:اللي|الي)?\s*(?:علي|في)\s*(?:الجهاز|اللابتوب)|المحلي|بدون\s*(?:نت|انترنت)|اوفلاين|offline/],
   ['auto', /تلقا(?:ئ|ي)ي(?:\s|$)|اوتوماتيك|اوتو(?:\s|$)|auto|الاسرع|(?:اللي|الي)\s*يشتغل|كلهم/],
 ];
@@ -19,7 +21,7 @@ const ASK = /(?:اي|اي\s*واحد|وش|شو|ايش|منو|ويش)\s*(?:الع
 
 /**
  * @param {string} text what the teacher said
- * @returns {{op: 'pin', brain: 'claude'|'chatgpt'|'groq'|'local'|null} | {op: 'which'} | null}
+ * @returns {{op: 'pin', brain: 'claude'|'chatgpt'|'groq'|'local'|'deepseek'|'kimi'|null} | {op: 'which'} | null}
  *   brain null = automatic (the fastest that can answer)
  */
 export function parseBrainSwitch(text) {
@@ -46,8 +48,10 @@ export function parseBrainSwitch(text) {
 
 /** What Khalfoun says after a switch. */
 export function switchLine(brain, available) {
-  const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', groq: 'Groq', local: 'العقل اللي على الجهاز' };
+  const NAME = { claude: 'Claude', chatgpt: 'ChatGPT', groq: 'Groq', local: 'العقل اللي على الجهاز', deepseek: 'DeepSeek', kimi: 'Kimi' };
   if (!brain) return 'تمام، أختار الأسرع اللي يشتغل لحالي.';
+  // 4.4: his own-key minds in China answer his own work only, never the pupils
+  if ((brain === 'deepseek' || brain === 'kimi') && available === 'not_for_pupils') return `${NAME[brain]} لشغلك أنت بس، ما أستخدمه والطلاب يكلموني. أكمل بالعقل اللي شغال.`;
   if (!available) return `${NAME[brain]} مو مربوط عندي للحين. اربطه من الإعدادات ← العقول، وأكمل الحين بالعقل اللي شغال.`;
   return `تمام، خليتها على ${NAME[brain]}. ولو تعطّل أتحول للي بعده لحالي.`;
 }

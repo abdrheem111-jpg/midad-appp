@@ -2731,6 +2731,7 @@ function renderCloud() {
   $('cl-azure-state').textContent = s.azure ? `مضبوط ✓ (${s.azureRegion})` : 'ما فيه مفتاح';
   $('cl-region').value = s.azureRegion || '';
   if ($('cl-eleven-state')) { $('cl-eleven-state').textContent = s.eleven ? 'مضبوط ✓' : 'ما فيه مفتاح'; $('cl-eleven').value = ''; $('cl-eleven-voice').value = ''; }
+  for (const id of ['groq', 'deepseek', 'kimi']) if ($(`cl-${id}-state`)) { $(`cl-${id}-state`).textContent = s[id] ? 'مضبوط ✓' : 'ما فيه مفتاح'; $(`cl-${id}`).value = ''; } // 4.4
   $('cl-use-hear').checked = s.use?.hear !== false;
   $('cl-use-voice').checked = s.use?.voice !== false;
   $('cl-claude').value = '';
@@ -2739,7 +2740,7 @@ function renderCloud() {
 
 const CLOUD_ERRORS = {
   bad_claude_key: 'مفتاح Claude شكله غلط. لازم يبدأ بـ sk-ant-', bad_gemini_key: 'مفتاح Gemini شكله غلط. لازم يبدأ بـ AQ. أو AIza', bad_azure_key: 'مفتاح Azure شكله غلط (حروف وأرقام بس).',
-  bad_region: 'اسم المنطقة غلط. مثال: uaenorth', bad_eleven_key: 'مفتاح ElevenLabs شكله غلط.', bad_eleven_voice: 'رقم صوت ElevenLabs غلط (حروف وأرقام بس).', encryption_unavailable: 'ويندوز ما سمح بتشفير المفاتيح على هالجهاز.',
+  bad_region: 'اسم المنطقة غلط. مثال: uaenorth', bad_eleven_key: 'مفتاح ElevenLabs شكله غلط.', bad_eleven_voice: 'رقم صوت ElevenLabs غلط (حروف وأرقام بس).', bad_groq_key: 'مفتاح Groq شكله غلط. لازم يبدأ بـ gsk_', bad_deepseek_key: 'مفتاح DeepSeek شكله غلط. لازم يبدأ بـ sk-', bad_kimi_key: 'مفتاح Kimi شكله غلط. لازم يبدأ بـ sk-', encryption_unavailable: 'ويندوز ما سمح بتشفير المفاتيح على هالجهاز.',
 };
 
 async function saveCloud(patch) {
@@ -2978,6 +2979,7 @@ $('cl-save').addEventListener('click', async () => {
   if ($('cl-region').value.trim() !== (cloudInfo.azureRegion || '')) patch.azureRegion = $('cl-region').value.trim();
   if ($('cl-eleven')?.value.trim()) patch.elevenKey = $('cl-eleven').value.trim();
   if ($('cl-eleven-voice')?.value.trim()) patch.elevenVoice = $('cl-eleven-voice').value.trim();
+  for (const id of ['groq', 'deepseek', 'kimi']) if ($(`cl-${id}`)?.value.trim()) patch[`${id}Key`] = $(`cl-${id}`).value.trim(); // 4.4
   if (!Object.keys(patch).length) { $('cl-result').textContent = 'ما فيه شي جديد.'; return; }
   if (await saveCloud(patch)) $('cl-test').click();
 });
@@ -2986,9 +2988,9 @@ $('cl-test').addEventListener('click', async () => {
   $('cl-result').textContent = 'أجرب المفاتيح...';
   const r = await bridge.cloud.test();
   const say = (x, name) => (!x ? '' : x.ok ? `${name}: يشتغل ✓${x.ms ? ` (${(x.ms / 1000).toFixed(1)} ث)` : ''}` : `${name}: ${{ bad_key: 'المفتاح غلط', no_credit: 'ما فيه رصيد', offline: 'ما فيه نت', timeout: 'تأخر', quota: 'خلص الحد المجاني لليوم', key_type: 'جوجل رفضت نوع المفتاح (مشكلة من جوجل)', api_disabled: 'خدمة Gemini مب مفعّلة في المشروع', region_blocked: 'جوجل ما تسمح بالخدمة من منطقتك' }[x.error] || x.error}`);
-  $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
+  $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure'), say(r?.groq, 'Groq'), say(r?.deepseek, 'DeepSeek'), say(r?.kimi, 'Kimi')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
 });
-$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '' }));
+$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '' }));
 for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-voice', 'voice']]) {
   $(id).addEventListener('change', () => saveCloud({ use: { [key]: $(id).checked } }));
 }

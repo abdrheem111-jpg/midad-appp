@@ -216,7 +216,7 @@ export function createClaudeMind(deps) {
   /** Another mind (ChatGPT...) installed and signed in: Khalfoun can think even without Claude. */
   async function othersReady() {
     for (const b of router.brains.values()) {
-      if (b.id === 'claude') continue;
+      if (b.id === 'claude' || (b.manual && router.pinned !== b.id)) continue;
       if (await Promise.resolve(b.ready()).catch(() => false)) return true;
     }
     return false;
@@ -382,7 +382,8 @@ export function createClaudeMind(deps) {
       const ready = known && sw.brain ? await Promise.resolve(router.brains.get(sw.brain).ready()).catch(() => false) : known;
       if (ready || !sw.brain) brains.pin(sw.brain);
       log('brain pinned', sw.brain || 'auto', ready ? '' : '(not connected)');
-      return { ok: true, say: speakable(switchLine(sw.brain, Boolean(ready))), ms: 0, brains: true };
+      const pupils = (sw.brain === 'deepseek' || sw.brain === 'kimi') && deps.getSettings().kidsMode;
+      return { ok: true, say: speakable(switchLine(sw.brain, pupils ? 'not_for_pupils' : Boolean(ready))), ms: 0, brains: true };
     }
     // 4.0: a few requests are refused here on the PC, before anything goes to Claude
     const guard = checkRequest(text);
