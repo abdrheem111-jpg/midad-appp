@@ -13,6 +13,9 @@ export const SMALL_HANDS = Object.freeze([
   'find_text', 'read_screen', 'ui_press', 'ui_fill', 'screen_write', 'feel', 'what_i_did',
 ]);
 
+/** A sentence that asks for something done on the PC («افتح الحاسبة», «اكتب...»): a small mind must use a hand. */
+export const COMMAND_RE = /^(?:يا\s*خلفون[\s،,]*)?(?:لو\s*سمحت\s*)?(?:افتح|فتح|اكتب|اضغط|سكر|سكّر|اقفل|شغل|شغّل|روح|ابحث|دور|اقرا|اقرأ|كبر|كبّر|صغر|صغّر|انسخ|الصق|امسح|حط|ارسم|اختار|اختر|نزل|طلع)(?:\s|$)/;
+
 /** MCP tools → the chat-completions «tools» list (only the names asked for, in that order). */
 export function toChatTools(mcpTools, names = null) {
   const byName = new Map(mcpTools.map((t) => [t.name, t]));
@@ -36,9 +39,13 @@ export function toolResultText(res) {
 }
 
 /** The server's answer as the router's words. */
-export function httpError(status, body = '') {
+export function httpError(status, body = '', retryAfter = null) {
   const t = String(body || '');
   if (status === 401 || status === 403) return 'auth';
+  // a per-minute allowance (Groq's free plan): wait a few seconds, not the long «out of credit» rest
+  const wait = retryAfter === null || retryAfter === undefined || retryAfter === '' ? NaN : Number(retryAfter);
+  if (status === 429 && Number.isFinite(wait) && wait >= 0 && wait <= 90) return 'busy';
+  if (status === 402 || /insufficient.?balance|insufficient_quota/i.test(t)) return 'limit';
   if (status === 429 || /rate.?limit|quota|tokens per (?:minute|day)/i.test(t)) return 'limit';
   if (status === 413 || /context|too (?:long|large)/i.test(t)) return 'failed';
   if (status >= 500) return 'busy';
@@ -117,7 +124,15 @@ export class OpenAiBrain {
         const left = (this.o.turnTimeoutMs ?? 180000) - (this.now() - started);
         if (left <= 0) return this.end(t, { ok: false, error: t.acted ? 'timeout' : 'no_answer' });
         const wait = t.heard ? left : Math.min(left, this.o.firstWordMs ?? 30000);
-        const reply = await this.call(t, messages, wait);
+        // a small mind that answers a command with words only («أفتح الحاسبة») is asked again, this time
+        // to use a hand: it must never say it did something it did not do
+        let reply = await this.call(t, messages, wait);
+        if (reply.ok && step === 0 && this.o.forceToolOnCommand && this.tools.length && COMMAND_RE.test(text.trim())
+          && !(reply.message?.tool_calls || []).length) {
+          this.log('mind answered a command without a hand; asking again with tools required');
+          const again = await this.call(t, messages, Math.max(1000, (this.o.turnTimeoutMs ?? 180000) - (this.now() - started)), { tool_choice: 'required' });
+          if (again.ok && (again.message?.tool_calls || []).length) reply = again;
+        }
         if (!reply.ok) return this.end(t, reply);
         t.heard = true;
         const msg = reply.message;
@@ -129,7 +144,8 @@ export class OpenAiBrain {
           this.remember(text, answer);
           return this.end(t, { ok: Boolean(answer) || t.acted, text: answer, error: answer || t.acted ? undefined : 'failed', usage: reply.usage });
         }
-        messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls });
+        // a thinking model (Kimi) needs its own reasoning back beside its tool calls; never read aloud
+        messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls, ...(msg.reasoning_content ? { reasoning_content: msg.reasoning_content } : {}) });
         for (const c of calls) {
           if (t.stopped) return this.end(t, { ok: false, error: 'stopped' });
           let args = {};
@@ -153,14 +169,14 @@ export class OpenAiBrain {
     }
   }
 
-  async call(t, messages, waitMs) {
+  async call(t, messages, waitMs, more = {}) {
     const ctrl = new AbortController();
     t.ctrl = ctrl;
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, waitMs);
     try {
       const body = { model: this.o.model(), messages, tools: this.tools.length ? this.tools : undefined, stream: false,
-        temperature: this.o.temperature ?? 0.4, max_tokens: this.o.maxTokens ?? 600, ...(this.o.extraBody || {}) };
+        temperature: this.o.temperature === null ? undefined : (this.o.temperature ?? 0.4), max_tokens: this.o.maxTokens ?? 600, ...(this.o.extraBody || {}), ...more };
       const res = await this.fetchFn(`${this.o.baseUrl().replace(/\/$/, '')}/chat/completions`, {
         method: 'POST', signal: ctrl.signal,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${this.o.apiKey()}` },
@@ -169,7 +185,7 @@ export class OpenAiBrain {
       if (!res.ok) {
         const why = await res.text().catch(() => '');
         this.log('mind http', res.status, why.replace(/\s+/g, ' ').slice(0, 200));
-        return { ok: false, error: httpError(res.status, why) };
+        return { ok: false, error: httpError(res.status, why, res.headers?.get?.('retry-after')) };
       }
       const data = await res.json();
       const message = data?.choices?.[0]?.message;

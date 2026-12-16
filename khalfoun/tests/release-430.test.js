@@ -287,3 +287,31 @@ test('4.3: the local brain is ready once downloaded, starts its server and answe
     await chat.close(); await hands.close();
   }
 });
+
+test('4.3: a small mind that answers «افتح الحاسبة» with words only is asked again to use a hand', async () => {
+  const { COMMAND_RE } = await import('../src/main/brain/openai-brain.js');
+  assert.ok(COMMAND_RE.test('افتح الحاسبة'));
+  assert.ok(COMMAND_RE.test('يا خلفون اكتب اسمي'));
+  assert.ok(!COMMAND_RE.test('قول للطلاب صباح الخير'));
+  assert.ok(!COMMAND_RE.test('شو عاصمة عمان'));
+  const log = [];
+  const hands = handsWith(log);
+  const srv = await chatServer([{ text: 'أفتح الحاسبة يا أستاذ' }, { calls: [{ name: 'open_app', args: { name: 'الحاسبة' } }] }, { text: 'فتحتها' }]);
+  const mk = (force) => new OpenAiBrain({ baseUrl: () => srv.url, apiKey: () => 'k', model: () => 'm', hands, persona: () => 'خلفون', forceToolOnCommand: force, firstWordMs: 5000 });
+  const b = mk(true);
+  const r = await b.ask('افتح الحاسبة');
+  assert.equal(r.ok, true);
+  assert.equal(r.acted, true);
+  assert.equal(r.text, 'فتحتها');
+  assert.equal(srv.seen[1].body.tool_choice, 'required');
+  assert.equal(srv.seen[0].body.tool_choice, undefined);
+  assert.deepEqual(log, [['open_app', { name: 'الحاسبة' }]]);
+  b.close();
+  // a plain sentence is answered as it is, with no second request
+  const b2 = mk(true);
+  const n = srv.seen.length;
+  assert.equal((await b2.ask('قول للطلاب صباح الخير')).text, 'تم');
+  assert.equal(srv.seen.length, n + 1);
+  b2.close();
+  await srv.close(); await hands.close();
+});

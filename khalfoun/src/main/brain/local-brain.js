@@ -41,7 +41,7 @@ export function createLocalBrain(deps) {
     fetchFn: deps.fetchFn, log, onEvent: deps.emit,
     // the processor reads the persona and the hands once, then they stay in its memory
     firstWordMs: deps.firstWordMs ?? 90000, turnTimeoutMs: deps.turnTimeoutMs ?? 240000,
-    temperature: 0.3, maxTokens: 400,
+    temperature: 0.3, maxTokens: 400, forceToolOnCommand: true,
   });
   const have = () => localInstalled(deps.userData, { platform, model: modelId(), runtime });
 
