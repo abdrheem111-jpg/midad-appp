@@ -30,6 +30,7 @@ export const DATA_FILES = Object.freeze([
   { file: 'tokenizer.json', holds: 'ملف من نموذج الذاكرة المنزّل', students: false },
   { file: 'tts.json', holds: 'ملف من نموذج الصوت المحلي المنزّل', students: false },
   { file: 'khalfoun.json', holds: 'نسخة برنامج ChatGPT المنزّل وبصمته', students: false },
+  { file: 'motions.json', holds: 'فهرس مكتبة الحركات المستوردة (أسماء الحركات وكلمات البحث)', students: false },
   { file: 'codex-package.json', holds: 'ملف من برنامج ChatGPT المنزّل (Codex)', students: false },
 ]);
 
@@ -40,6 +41,7 @@ export const DATA_FOLDERS = Object.freeze([
   { folder: 'wake-data', holds: 'تسجيلات «يا خلفون» لتدريب الأذن', biometric: false },
   { folder: 'ear-bench', holds: '٦٠ جملة يسجلها المعلم لمقارنة محركات السماع', biometric: false },
   { folder: 'ear-room', holds: 'نموذج سماع أصوات الصف (ضحك، تصفيق) بدون تسجيل', biometric: false },
+  { folder: 'motions', holds: 'حركات الجسم اللي استوردها المعلم (BVH/VRMA) بعد تحويلها لجسم خلفون', biometric: false },
   { folder: 'voice-cache', holds: 'جمل خلفون المنطوقة المحفوظة مؤقتًا', biometric: false },
   { folder: 'claude-work', holds: 'مجلد عمل Claude المؤقت', biometric: false },
   { folder: 'Documents\\خلفون', holds: 'الملفات اللي يصنعها خلفون للمعلم (أوراق عمل، تقارير)', biometric: false },

@@ -112,6 +112,13 @@ contextBridge.exposeInMainWorld('khalfoun', {
     catchKey: (id) => ipcRenderer.invoke('cloud:catch-key', String(id || '').slice(0, 16)), // 4.8
     catchStop: () => ipcRenderer.invoke('cloud:catch-stop'),
   },
+  motions: { // 5.0 «آلاف الحركات»
+    status: () => ipcRenderer.invoke('motions:status'),
+    importFolder: () => ipcRenderer.invoke('motions:import'),
+    search: (t) => ipcRenderer.invoke('motions:search', String(t || '').slice(0, 80)),
+    get: (id) => ipcRenderer.invoke('motions:get', String(id || '').slice(0, 60)),
+    clear: () => ipcRenderer.invoke('motions:clear'),
+  },
   mind: {
     status: () => ipcRenderer.invoke('mind:status'),
     install: () => ipcRenderer.invoke('mind:install'),

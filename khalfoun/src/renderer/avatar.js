@@ -131,5 +131,9 @@ export function createAvatar(container, options = {}) {
     get pointing() { return impl.pointing || null; },
     /** Where a hand is on the screen (3D only; null on the flat body). */
     handPoint: (k) => impl.handPoint?.(k) || null,
+    /** 5.0: a whole-body clip from the motion library (3D only: false on the flat body). */
+    playMotion: (clip, o = {}) => (typeof impl.playMotion === 'function' ? impl.playMotion(clip, o) : false),
+    stopMotion: () => impl.stopMotion?.(),
+    get moving() { return Boolean(impl.moving); },
   };
 }

@@ -1985,6 +1985,27 @@ $('k3-avatar-pick')?.addEventListener('click', async () => {
   await character.use('vrm');
   $('k3-avatar-note').textContent = character.kind === '3d' ? 'تمام، هذا شكلي الجديد.' : 'ما قدرت أفتح الملف.';
 });
+// ----- 5.0 «آلاف الحركات»: the motion library (main/motions.js) and a quick try
+async function motionsNote(extra = '') {
+  const st = await bridge.motions?.status?.().catch(() => null);
+  if (st && $('k3-motions-note')) $('k3-motions-note').textContent = `${extra}${st.count ? `في المكتبة ${st.count} حركة. قول «خلفون ارقص» أو «امشِ» أو «لوّح للصف».` : 'المكتبة فاضية.'}`;
+}
+$('k3-motions-import')?.addEventListener('click', async () => {
+  $('k3-motions-note').textContent = 'اختار المجلد…';
+  const r = await bridge.motions?.importFolder?.();
+  if (!r?.ok) { $('k3-motions-note').textContent = r?.error === 'canceled' ? '' : r?.error === 'busy' ? 'الاستيراد شغال، اصبر شوي.' : 'ما قدرت أقرأ المجلد.'; return; }
+  await motionsNote(r.found ? `أضفت ${r.added} حركة${r.failed ? ` (و${r.failed} ملف ما زبط)` : ''}. ` : 'ما لقيت ملفات BVH أو VRMA في هذا المجلد. ');
+  if (r.added) showBubble('تعلمت حركات جديدة! قول لي «ارقص» أو «اقفز» 🕺');
+});
+$('k3-motions-clear')?.addEventListener('click', async () => { if (await bridge.motions?.clear?.()) motionsNote(); });
+$('k3-motions-play')?.addEventListener('click', async () => {
+  const what = String($('k3-motions-try')?.value || '').trim();
+  const hit = (await bridge.motions?.search?.(what || 'walk'))?.[0];
+  const clip = hit ? await bridge.motions.get(hit.id) : null;
+  if (!clip) { $('k3-motions-note').textContent = 'ما لقيت حركة بهذا الاسم.'; return; }
+  $('k3-motions-note').textContent = character.playMotion(clip) ? `يسوي: ${hit.about || hit.name}` : 'الحركات تشتغل على الشكل الثلاثي الأبعاد بس.';
+});
+motionsNote().catch(() => {});
 // ----- how maths is written: digits, direction («كتب عُمان» right to left), the minus sign
 const MATH_SAMPLES = ['حل: ٢س + ٣ = ١١', 'س = (٥ ± √١٣) / ٢', '(س + ١)/٣ + س^٢ = ٧ − ١/٢س', 'س ≥ −٢٫٥ ، ]−∞ ، ٤]'];
 function renderMathSettings() {
@@ -3529,6 +3550,7 @@ async function start() {
       case 'click-marker': safety.marker(ev.x, ev.y, ev.label || ''); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
+      case 'motions-progress': if ($('k3-motions-note')) $('k3-motions-note').textContent = `أحوّل الحركات لجسمي… ${ev.done} من ${ev.total}`; break; // 5.0
       case 'hands-stop':
         if (ev.why === 'teacher_mouse') { safety.steps(null); showBubble('حسيت إنك مسكت الماوس، فوقفت ✋ قول لي لو تبيني أكمل.', 'calm'); }
         break;

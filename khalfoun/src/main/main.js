@@ -58,6 +58,7 @@ import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } fro
 import { VOICE_MOODS } from '../core/prosody.js';
 import { KEY_PAGES, CATCH_MS, CATCH_EVERY_MS, catchKey, maskKey } from '../core/key-links.js';
 import { CLIP_ELEVEN_VOICE } from '../core/voice-preset.js';
+import { createMotionLibrary } from './motions.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
 import { createVoicePrint } from './voice/voice-print-model.js';
@@ -156,6 +157,7 @@ let officeHost = null; // the PowerShell that writes and draws inside Office (Wi
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
+let motionLib = null; // 5.0 the motion library (main/motions.js)
 let mind = null; // the Claude mind (the teacher's own Claude subscription) // the smoke test's own Downloads/Documents folder
 let voiceDirs = [];
 let diag = { write() {} }; // DiagLog once the profile folder is known
@@ -992,6 +994,17 @@ function setupIpc(stores, executor) {
     if (!fromApp(event) || !existsSync(avatarFile)) return null;
     try { const bytes = await readFile(avatarFile); return isGlb(bytes) ? new Uint8Array(bytes) : null; } catch { return null; }
   });
+  // 5.0 «آلاف الحركات»: motion files the teacher imports once (BVH, VRMA), kept on his PC as clips
+  ipcMain.handle('motions:status', async (event) => (fromApp(event) ? { count: await motionLib.count(), busy: motionLib.busy } : null));
+  ipcMain.handle('motions:import', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const pick = await dialog.showOpenDialog(win, { title: 'اختار مجلد الحركات (BVH أو VRMA)', properties: ['openDirectory'] });
+    if (pick.canceled || !pick.filePaths?.[0]) return { ok: false, error: 'canceled' };
+    return motionLib.importFolder(pick.filePaths[0], { progress: (done, total) => send('motions-progress', { done, total }) });
+  });
+  ipcMain.handle('motions:search', async (event, text) => (fromApp(event) ? motionLib.search(String(text || '').slice(0, 80), 8) : []));
+  ipcMain.handle('motions:get', async (event, id) => (fromApp(event) ? motionLib.get(id) : null));
+  ipcMain.handle('motions:clear', async (event) => (fromApp(event) ? motionLib.clear() : false));
   ipcMain.handle('myvoice:status', (event) => (fromApp(event) ? myVoiceStatus() : null));
   ipcMain.handle('myvoice:import', async (event) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
@@ -2179,6 +2192,8 @@ async function start() {
     cloud: new JsonStore(userData, 'cloud.json', DEFAULT_CLOUD),
   };
   secrets = await new CloudSecrets(stores.cloud, safeStorage).load();
+  // 5.0 «آلاف الحركات»: motion files the teacher imports once, kept here as clips (main/motions.js)
+  motionLib = createMotionLibrary({ dir: join(userData, 'motions'), store: new JsonStore(userData, 'motions.json', { clips: [] }), log: (...a) => diag.write(...a) });
   await openLongMemory(userData, stores);
   settings = { ...DEFAULT_SETTINGS, ...(await stores.settings.read()) };
   // Khalfoun 3.1, once: the teacher asked for his commands to be done directly → full level, no countdown
@@ -2285,6 +2300,7 @@ async function start() {
   });
   mind = createClaudeMind({
     userData: app.getPath('userData'),
+    motions: motionLib,
     electron: { screen, desktopCapturer, nativeImage },
     // students' faces never leave the PC: camera and video-call windows are covered first
     sensitiveRects: async () => {

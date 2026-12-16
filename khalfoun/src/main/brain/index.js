@@ -133,6 +133,7 @@ export function createClaudeMind(deps) {
     screenState: (o) => screenWatch.get(o), students: () => gated(), hideNames: () => hideNames,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
     // 3.14: the long memory (main/memory-db.js), when main opened it
+    motions: deps.motions, // 5.0 the motion library (main/motions.js)
     memory: deps.memory ? { remember: (f) => deps.memory().remember(f), recall: (q) => deps.memory().recall(q), now: () => Date.now() } : undefined,
   }).map((t) => ({ ...t, handler: async (a0) => {
     // 3.31: Claude knows the students as «طالب N»; what it asks a tool to write or say gets the real names back here

@@ -11,6 +11,7 @@
 import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm.bundle.js';
 import { poseToRig, expressionWeights, EXPRESSION_NAMES } from '../core/pose3d.js';
 import { addHand, createGestureBody } from './gesture-body.js';
+import { sampleWorld, localsOf } from '../core/mocap.js';
 import { screenToWorld } from '../core/arm-ik.js';
 import { profileFor, nextBlink, blinkLid, nextDart, canChangeFace } from '../core/idle-profile.js';
 
@@ -461,6 +462,7 @@ export function createCharacter3d(container, options = {}) {
 
     applyRig(rig);
     const gx = gestures.apply(dt, { talk, free: opts?.free !== false });
+    if (motion) applyMotion(dt); // 5.0 a motion-captured clip over the pose and the gestures
     if (!vrm) {
       body.props.tassel.rotation.set(0.12, 0, clamp(spring.tassel, -0.7, 0.7));
       body.props.kumma.position.y = 62 + rig.props.kummaY;
@@ -532,6 +534,33 @@ export function createCharacter3d(container, options = {}) {
     if (!/^#[0-9a-f]{6}$/i.test(String(hex))) return;
     body.props.penMat.color.set(hex);
   }
+  // 5.0 «آلاف الحركات»: a whole-body clip from the motion library (core/mocap.js world rotations),
+  // blended in and out over a third of a second, on the VRM body or the built-in one (same bone names).
+  let motion = null;
+  const boneNode = (n) => (vrm ? vrm.humanoid.getNormalizedBoneNode(n) : body?.bones[n]) || null;
+  const motionQ = new THREE.Quaternion();
+  function playMotion(clip, { loop = false, speed = 1 } = {}) {
+    if (!clip?.rot || !(clip.frames > 1) || !(clip.fps > 0)) return false;
+    motion = { clip, t: 0, loop: Boolean(loop), speed: clamp(Number(speed) || 1, 0.25, 3), w: motion?.w || 0, ending: false };
+    return true;
+  }
+  function stopMotion() { if (motion) motion.ending = true; }
+  function applyMotion(dt) {
+    const m = motion;
+    m.t += dt * m.speed;
+    if (!m.loop && m.t >= (m.clip.frames - 1) / m.clip.fps) m.ending = true;
+    m.w = clamp(m.w + (m.ending ? -dt : dt) / 0.33, 0, 1);
+    if (m.ending && m.w <= 0) { motion = null; return; }
+    const world = {};
+    for (const b of m.clip.bones) { const q = sampleWorld(m.clip, b, m.t, { loop: m.loop }); if (q) world[b] = q; }
+    const flip = Boolean(vrm) && String(vrm.meta?.metaVersion) === '0'; // VRM 0.x is turned to face us: x and z swap sign
+    const k = m.w * m.w * (3 - 2 * m.w);
+    for (const [b, q] of Object.entries(localsOf(world, (n) => Boolean(boneNode(n))))) {
+      const node = boneNode(b);
+      motionQ.set(flip ? -q[0] : q[0], q[1], flip ? -q[2] : q[2], q[3]);
+      node.quaternion.slerp(motionQ, k);
+    }
+  }
   /** 3.19: a gesture from core/gestures.js by name (false if unknown). */
   function gesture(name) { return gestures.play(name); }
   /** 3.19: a screen point (CSS px) as a point in front of him in the 3D view. */
@@ -581,6 +610,8 @@ export function createCharacter3d(container, options = {}) {
     setListening: (on) => { listening = Boolean(on); },
     setViseme, setEmotion, lookAt, setFacing, setVelocity, setCostume, setPenColor, render, dispose,
     gesture, pointAt, lookAtPoint, handPoint,
+    playMotion, stopMotion,
+    get moving() { return Boolean(motion); },
     get gesturing() { return gestures.playing; },
     get pointing() { return gestures.pointing; },
     get emotion() { return emotion; },

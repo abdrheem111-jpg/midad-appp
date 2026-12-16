@@ -315,6 +315,13 @@ export class MindClient {
         case 'quiz_results': return reply(this.d.quizResults ? { ok: true, results: this.d.quizResults() } : { ok: false }); // 3.28 the class's results only, no names
         case 'sign': return reply({ ok: Boolean(this.d.signs?.show(p.name, p)) });
         case 'mark': return reply({ ok: Boolean(this.d.signs?.mark(p.kind, p.rect, p)) });
+        case 'motion': { // 5.0 «آلاف الحركات»
+          const c = this.d.character;
+          if (p.op === 'stop') { c?.stopMotion?.(); return reply({ ok: true }); }
+          if (!c?.playMotion || c.kind === '2d' || !c.playMotion(p.clip, { loop: p.loop, speed: p.speed })) return reply({ ok: false, error: 'flat' });
+          this.d.note?.(`motion: ${String(p.name || '').slice(0, 60)}`);
+          return reply({ ok: true });
+        }
         case 'move': { if (!this.d.playMove) return reply({ ok: false }); this.d.playMove(p.name); return reply({ ok: true }); }
         case 'qboard': return reply({ ok: Boolean(this.d.questionBoard?.show(p)) });
         case 'steps': { const label = this.d.board?.beforeSteps?.(p.meta) || ''; return reply({ ok: Boolean(this.d.stepsDeck?.start(p)), label }); }
