@@ -1002,3 +1002,19 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .gs-step.s1 { height: 200px; } .gs-step.s2 { height: 150px; animation-delay: .3s; } .gs-step.s3 { height: 110px; animation-delay: .6s; }
 .gs-medal { font-size: 40px; }
 @media (prefers-reduced-motion: reduce) { .gs-time.urgent, .gs-drum, .gs-step, .gs-plus { animation: none; } }
+
+/* 4.7: Khalfoun's own cursor (glides to where it will click, with a word), and the checklist of a hand task */
+.ai-cursor { position: fixed; z-index: 32; left: 0; top: 0; pointer-events: none; opacity: 0; transition: left .22s ease-out, top .22s ease-out, opacity .2s; }
+.ai-cursor.on { opacity: 1; }
+.ai-cursor-tip { position: absolute; left: -4px; top: -4px; width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-bottom: 22px solid #E8A33D; transform: rotate(-35deg); filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
+.ai-cursor-label { position: absolute; left: 18px; top: 16px; white-space: nowrap; font: 700 15px 'Tajawal', sans-serif; color: #fff; background: #1D70B8; border-radius: 10px; padding: 3px 10px; display: none; direction: rtl; }
+.ai-cursor.labelled .ai-cursor-label { display: block; }
+.hands-steps { position: fixed; z-index: 33; top: 16px; left: 16px; min-width: 220px; max-width: 320px; direction: rtl; background: rgba(255,255,255,.96); color: #1b1b1b; border: 2px solid #1D70B8; border-radius: 14px; padding: 10px 14px; font: 500 15px 'Tajawal', sans-serif; box-shadow: 0 6px 18px rgba(0,0,0,.18); pointer-events: auto; }
+.hands-steps .hands-title { display: block; margin-bottom: 4px; color: #1D70B8; }
+.hands-steps .hands-list { margin: 0; padding: 0; list-style: none; }
+.hands-steps li { padding: 2px 0; opacity: .6; }
+.hands-steps li.done { opacity: .85; color: #2e7d32; }
+.hands-steps li.now { opacity: 1; font-weight: 700; }
+.hands-steps li.now.failed { color: #c62828; }
+.hands-steps .hands-stop { margin-top: 8px; width: 100%; border: 0; border-radius: 10px; padding: 6px; background: #c62828; color: #fff; font: 700 15px 'Tajawal', sans-serif; cursor: pointer; }
+.hands-steps.other-side { left: auto; right: 16px; }

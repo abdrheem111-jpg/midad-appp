@@ -531,6 +531,7 @@ const safety = new SafetyUi(document.body, {
   answer: (id, ok) => bridge.safety?.answer?.(id, ok),
   onInteractive: (on) => { if (on) setInteractive(true); else if (!panelsOpen()) setInteractive(false); },
   note: (t) => bridge.note?.(t),
+  onStop: () => { mind?.stopNow?.(); },
 });
 const quizBoard = new QuizBoard(document.body, {
   celebrate: () => effects.play('confetti'),
@@ -3399,7 +3400,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, handsSteps: (p) => safety.steps(p), screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -3486,7 +3487,11 @@ async function start() {
       case 'phone-intruder': showBubble('جهاز ثاني حاول يتصل بخلفون من رمز الجوال، وما خليته 🛡️ (لو هو جوالك الجديد: فك الربط من الإعدادات وامسح الرمز من جديد)', 'happy'); break;
       case 'live': if (ev.kind === 'start') startLive('phone'); else if (livePick.source === 'phone') livePick.close(); break;
       case 'stt-partial': if (streaming && ev.text) { showHeard(String(ev.text)); turn?.partial(String(ev.text)); } break;
-      case 'click-marker': safety.marker(ev.x, ev.y); break;
+      case 'click-marker': safety.marker(ev.x, ev.y, ev.label || ''); break;
+      // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
+      case 'hands-stop':
+        if (ev.why === 'teacher_mouse') { safety.steps(null); showBubble('حسيت إنك مسكت الماوس، فوقفت ✋ قول لي لو تبيني أكمل.', 'calm'); }
+        break;
       case 'emergency': setHalted(Boolean(ev.on)); break;
       case 'wake-limit':
         showBubble(`خلص وقت سماع «يا خلفون» لليوم. ${fallbackHint()}، وبكرة يرجع السماع.`, 'sorry', true);

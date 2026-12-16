@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { riskOf, riskQuestion } from '../../core/risky-action.js';
 import { ActionLog } from '../../core/action-log.js';
 import { runSteps } from '../../core/do-steps.js';
+import { stepLabel } from '../../core/hands-guard.js';
 import { WAYS, WaysTracker, RUNG_AR, wayFromWords } from '../../core/explain-ways.js';
 import { HintLadder } from '../../core/hint-ladder.js';
 import { likelyMistakes } from '../../core/misconceptions.js';
@@ -92,6 +93,8 @@ function why(res) {
     no_window: 'النافذة ما عادت موجودة.', bad_window: 'رقم نافذة غير صحيح.',
     blocked_program: 'خلفون ما يفتح موجه الأوامر أو البرامج اللي تشغّل أوامر (للأمان).', blocked_keys: 'هالاختصار ممنوع للأمان.',
     blocked_window: 'ما أكتب في موجه الأوامر أو نافذة «تشغيل» (للأمان).', needs_yes: 'هذا يحتاج موافقة المعلم أول.',
+    teacher_mouse: 'المعلم مسك الماوس بنفسه، فوقفت. لا تكمل بالماوس أو الكيبورد لين يطلب منك المعلم من جديد، وقول له بجملة إنك وقفت.',
+    loop: 'نفس الحركة في نفس المكان ثلاث مرات وما تغيّر شي. لا تعيدها: شوف الشاشة من جديد (look_screen) وجرّب طريقة ثانية أو اسأل المعلم.',
     stale: 'القائمة قديمة (النافذة تغيّرت): اطلب ui_elements من جديد.', bad_element: 'رقم عنصر غير صحيح.',
   };
   return map[e] || e;
@@ -420,7 +423,10 @@ export function khalfounTools(ctx) {
       schema: { steps: z.array(z.object({ tool: z.string().min(1).max(40), args: z.record(z.any()).optional() })).min(1).max(12) },
       handler: async ({ steps }) => {
         const byName = new Map(tools.map((t) => [t.name, t]));
-        const r = await runSteps(steps, (name, args) => byName.get(name).handler(args), { allowed: (n) => n !== 'do_steps' && n !== 'ask_user' && byName.has(n) });
+        // 4.7: the class sees the steps as a checklist with a stop button
+        const items = steps.slice(0, 12).map((s) => stepLabel(s.tool, s.args));
+        const show = (st) => { ctx.ui('hands_steps', { items, at: st.i, state: st.state }, 2000).catch(() => {}); };
+        const r = await runSteps(steps, (name, args) => byName.get(name).handler(args), { allowed: (n) => n !== 'do_steps' && n !== 'ask_user' && byName.has(n), onStep: show });
         if (r.stoppedAt === null) lastPlan = steps;
         const head = r.stoppedAt === null ? `خلصت ${r.done} خطوات.` : `وقفت عند الخطوة ${r.stoppedAt + 1} من ${r.total}.`;
         const body = `${head}\n${r.lines.join('\n')}`;

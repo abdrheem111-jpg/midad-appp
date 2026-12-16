@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
+import { HandsGuard, cursorLabel } from '../core/hands-guard.js';
 import { findWhisper, transcribe, wavSeconds } from './stt.js';
 import { findServer, createWhisperServer } from './whisper-server.js';
 import { TASK_MODES, notebookTask, cleanTaskReply } from '../core/notebook-tasks.js';
@@ -150,6 +151,7 @@ async function startWhisperServer() {
 let watcher = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
+const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
 let mind = null; // the Claude mind (the teacher's own Claude subscription) // the smoke test's own Downloads/Documents folder
@@ -484,10 +486,10 @@ function softConfirm(action) {
     softWaits.set(id, (ok) => { clearTimeout(t); softWaits.delete(id); diag.write('yellow', action.type, ok ? 'went ahead' : 'cancelled by the teacher'); resolve(ok); });
   });
 }
-async function showClickMarker(p) {
+async function showClickMarker(p, action = null) {
   if (!win || win.isDestroyed() || SMOKE) return;
   const sf = screen.getPrimaryDisplay().scaleFactor || 1;
-  send('click-marker', { x: Math.round(p.x / sf), y: Math.round(p.y / sf) });
+  send('click-marker', { x: Math.round(p.x / sf), y: Math.round(p.y / sf), label: cursorLabel(action || { type: 'mouse_click', params: p }) });
   await new Promise((r) => setTimeout(r, 220));
 }
 let remoteAccel = null;
@@ -1467,6 +1469,7 @@ function setupIpc(stores, executor) {
     const im = payload?.image;
     const image = im && typeof im.data === 'string' && im.data.length < 12e6 && ['image/jpeg', 'image/png'].includes(im.mime) ? { data: im.data, mime: im.mime } : null;
     if (c.via === 'typed') voicePrint?.typed(); else voicePrint?.spoken();
+    handsGuard.reset(); // a new request: his hands are free again
     return mind.ask(text, {
       name: String(c.name || '').slice(0, 60), via: c.via === 'typed' ? 'typed' : 'voice', session: c.session === true, voice: c.voice === true,
       students: Array.isArray(c.students) ? c.students.map((x) => String(x).slice(0, 40)).slice(0, 40) : [],
@@ -2209,6 +2212,9 @@ async function start() {
   handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, log: (...a) => diag.write(...a) });
   const executor = createExecutor({
     isHalted: () => halted, softConfirm, beforeClick: showClickMarker,
+    handsGuard,
+    pointer: () => { const sf = screen.getPrimaryDisplay().scaleFactor || 1; const c = screen.getCursorScreenPoint(); return { x: c.x * sf, y: c.y * sf }; },
+    onHandsStop: (why) => { diag.write('hands stopped', why); send('hands-stop', { why }); },
     // every action Khalfoun did, for the teacher to look through (settings → سجل اللي سواه خلفون)
     onDone: (action, res) => {
       const p = action.params || {};
