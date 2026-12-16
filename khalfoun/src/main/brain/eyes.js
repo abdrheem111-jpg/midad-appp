@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findOnScreen } from '../../core/screen-find.js';
 import { numberLines, linesHint, resolveTarget, officeRects, officeLines, screenHash, LruCache, upscaleFor, medianHeight } from '../../core/screen-text.js';
+import { doubtfulLines, betterReading, rereadRect, lineDoubt } from '../../core/ocr-check.js';
 import { parseOcrOutput } from '../ocr.js';
 import { bmpFromBgra } from './bmp.js';
 import { maskBitmap } from '../../core/privacy.js';
@@ -317,6 +318,21 @@ export function createEyes(deps) {
       last = { at: Date.now(), changes, words, map };
     }
     const text = { ok: true, source: 'ocr', at: Date.now(), languages: ocrInfo.langs, lines: numberLines(words, { scale: map.scale, max: 120 }) };
+    // 4.9: the few lines that came out broken are read again, cut out and enlarged; the better reading wins
+    if (!region) {
+      const unsure = [];
+      for (const ln of doubtfulLines(text.lines, { max: 3 })) {
+        const r = rereadRect(ln.rect, { width: map.picture?.width ?? Infinity, height: map.picture?.height ?? Infinity });
+        const p1 = map.toPhysical(r.x, r.y); const p2 = map.toPhysical(r.x + r.w, r.y + r.h);
+        const again = await ocrWords(shot, { region: { x: p1.x, y: p1.y, width: Math.max(8, p2.x - p1.x), height: Math.max(8, p2.y - p1.y) }, hash }).catch(() => []);
+        const second = numberLines(again, { scale: map.scale, max: 4 }).map((l) => l.text).join(' ');
+        const keep = betterReading(ln.text, second);
+        const target = text.lines.find((l) => l.id === ln.id);
+        if (keep !== ln.text && target) { target.text = keep; target.reread = true; }
+        if (lineDoubt(keep).score >= 0.35) unsure.push(ln.id);
+      }
+      if (unsure.length) text.unsure = unsure;
+    }
     lastText = { text, acts, at: Date.now() };
     deps.log?.('screen read: OCR', `${text.lines.length} lines`, region ? 'region' : '', ocrInfo.langs ? ocrInfo.langs.join('+') : '', `${Date.now() - t0} ms`);
     return text;

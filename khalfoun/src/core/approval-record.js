@@ -30,6 +30,7 @@ export const DATA_FILES = Object.freeze([
   { file: 'tokenizer.json', holds: 'ملف من نموذج الذاكرة المنزّل', students: false },
   { file: 'tts.json', holds: 'ملف من نموذج الصوت المحلي المنزّل', students: false },
   { file: 'khalfoun.json', holds: 'نسخة برنامج ChatGPT المنزّل وبصمته', students: false },
+  { file: 'motions.json', holds: 'فهرس مكتبة الحركات المستوردة (أسماء الحركات وكلمات البحث)', students: false },
   { file: 'codex-package.json', holds: 'ملف من برنامج ChatGPT المنزّل (Codex)', students: false },
 ]);
 
@@ -40,6 +41,7 @@ export const DATA_FOLDERS = Object.freeze([
   { folder: 'wake-data', holds: 'تسجيلات «يا خلفون» لتدريب الأذن', biometric: false },
   { folder: 'ear-bench', holds: '٦٠ جملة يسجلها المعلم لمقارنة محركات السماع', biometric: false },
   { folder: 'ear-room', holds: 'نموذج سماع أصوات الصف (ضحك، تصفيق) بدون تسجيل', biometric: false },
+  { folder: 'motions', holds: 'حركات الجسم اللي استوردها المعلم (BVH/VRMA) بعد تحويلها لجسم خلفون', biometric: false },
   { folder: 'voice-cache', holds: 'جمل خلفون المنطوقة المحفوظة مؤقتًا', biometric: false },
   { folder: 'claude-work', holds: 'مجلد عمل Claude المؤقت', biometric: false },
   { folder: 'Documents\\خلفون', holds: 'الملفات اللي يصنعها خلفون للمعلم (أوراق عمل، تقارير)', biometric: false },
@@ -54,6 +56,7 @@ export const OUTBOUND = Object.freeze([
   { host: 'stt/tts.speech.microsoft.com (Azure)', who: 'Microsoft Azure Speech', country: 'حسب المنطقة اللي يختارها المعلم', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Azure', guard: 'المفتاح مشفر على الجهاز؛ Whisper المحلي بديل بدون إنترنت' },
   { host: 'generativelanguage.googleapis.com', who: 'Google Gemini', country: 'خارج عمان', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Gemini', guard: 'اختياري؛ الصوت المحلي بديل' },
   { host: 'api.elevenlabs.io', who: 'ElevenLabs', country: 'خارج عمان', what: 'نص خلفون للنطق', when: 'بس لو المعلم حط مفتاحه', guard: 'اختياري' },
+  { host: 'console.groq.com · aistudio.google.com · portal.azure.com · elevenlabs.io · platform.deepseek.com · platform.moonshot.ai · console.anthropic.com', who: 'صفحات المفاتيح الرسمية (٤.٨ «جيب المفتاح»)', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: المتصفح يفتح صفحة الخدمة والمعلم يسجّل دخوله بنفسه', when: 'بس لما المعلم يضغط «🔑 جيب المفتاح»', guard: 'خلفون يفتح الصفحة بس؛ يلقط من الحافظة المفتاح اللي شكله شكل مفتاح تلك الخدمة فقط، ولمدة ٤ دقايق، ويحفظه مشفّر' },
   { host: 'github.com', who: 'GitHub', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: تنزيل التحديثات والنماذج فقط', when: 'فحص التحديث وتنزيل النماذج', guard: 'الملفات المنزلة يتحقق من بصمتها (sha256)' },
   { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط (منها عقل الحاسوب Gemma 4)', when: 'لما المعلم يضغط تنزيل نموذج أو «نزّل العقل اللي على الجهاز»', guard: 'نسخة مثبتة من النموذج وبصمتها (sha256) تتحقق قبل الاستخدام؛ العقل المحلي يشتغل على الحاسوب وكلام الصف ما يطلع' },
   { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude وبرنامج ChatGPT (Codex)', when: 'تثبيت عقل Claude أو ChatGPT', guard: 'نسخة مثبتة' },
