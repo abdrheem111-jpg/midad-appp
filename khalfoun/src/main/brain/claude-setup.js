@@ -41,28 +41,45 @@ export async function claudeInstalled(userData, platform = process.platform) {
  * Plain ustar/pax entries, as npm packs them.
  */
 export function extractFromTgz(tgzPath, entryName, dest) {
+  return extractManyFromTgz(tgzPath, { [entryName]: dest }).then(() => dest);
+}
+
+/**
+ * 4.2: several files out of one .tgz in a single pass (ChatGPT's program comes with its helpers).
+ * @param {string} tgzPath
+ * @param {Record<string, string>} wanted entry name → where to write it
+ */
+export function extractManyFromTgz(tgzPath, wanted) {
   return new Promise((resolve, reject) => {
     const gunzip = createGunzip();
     const src = createReadStream(tgzPath);
+    const missing = new Set(Object.keys(wanted));
     let buf = Buffer.alloc(0);
     let skip = 0; // bytes of the current entry still to skip (data + padding)
     let out = null;
     let left = 0; // bytes of the wanted entry still to write
-    let pad = 0;
-    let found = false;
     let finished = false;
     let longName = null;
+    let writing = Promise.resolve();
     const fail = (err) => { if (finished) return; finished = true; src.destroy(); gunzip.destroy(); out?.destroy(); reject(err); };
-    const done = () => {
+    const allDone = () => {
       if (finished) return;
       finished = true;
       src.destroy(); gunzip.destroy();
-      out.end(() => resolve(dest));
+      writing.then(() => resolve(Object.values(wanted)), reject);
+    };
+    const close = (pad) => {
+      const o = out;
+      out = null;
+      writing = writing.then(() => new Promise((r) => o.end(r)));
+      skip = pad;
+      if (!missing.size) allDone();
     };
     gunzip.on('data', (chunk) => {
       if (finished) return;
       buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
       for (;;) {
+        if (finished) return;
         if (out && left > 0) {
           if (!buf.length) return;
           const take = Math.min(left, buf.length);
@@ -70,8 +87,8 @@ export function extractFromTgz(tgzPath, entryName, dest) {
           buf = buf.subarray(take);
           left -= take;
           if (left > 0) return;
-          done();
-          return;
+          close(out.pad);
+          continue;
         }
         if (skip > 0) {
           const take = Math.min(skip, buf.length);
@@ -87,9 +104,9 @@ export function extractFromTgz(tgzPath, entryName, dest) {
         const size = parseInt(field(124, 12).trim() || '0', 8);
         const type = String.fromCharCode(header[156] || 48);
         const prefix = field(345, 155);
-        let name = longName || (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100));
+        const name = longName || (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100));
         longName = null;
-        pad = (512 - (size % 512)) % 512;
+        const pad = (512 - (size % 512)) % 512;
         if (type === 'L') {
           // GNU long name: the next entry's name is the data of this one
           if (buf.length < size + pad) { buf = Buffer.concat([header, buf]); return; }
@@ -97,19 +114,19 @@ export function extractFromTgz(tgzPath, entryName, dest) {
           buf = buf.subarray(size + pad);
           continue;
         }
-        if ((type === '0' || type === '\0') && name === entryName) {
-          found = true;
-          out = createWriteStream(dest, { mode: 0o755 });
+        if ((type === '0' || type === '\0') && missing.has(name)) {
+          missing.delete(name);
+          out = createWriteStream(wanted[name], { mode: 0o755 });
+          out.pad = pad;
           out.on('error', fail);
           left = size;
-          if (!size) { done(); return; }
+          if (!size) close(pad);
           continue;
         }
         skip = size + pad;
-        name = null;
       }
     });
-    gunzip.on('end', () => { if (!found) fail(new Error('entry_not_found')); });
+    gunzip.on('end', () => { if (missing.size) fail(new Error('entry_not_found')); });
     gunzip.on('error', fail);
     src.on('error', fail);
     src.pipe(gunzip);

@@ -29,6 +29,8 @@ export const DATA_FILES = Object.freeze([
   { file: 'model.json', holds: 'معلومات نموذج منزّل (الاسم، النسخة، الرخصة)', students: false },
   { file: 'tokenizer.json', holds: 'ملف من نموذج الذاكرة المنزّل', students: false },
   { file: 'tts.json', holds: 'ملف من نموذج الصوت المحلي المنزّل', students: false },
+  { file: 'khalfoun.json', holds: 'نسخة برنامج ChatGPT المنزّل وبصمته', students: false },
+  { file: 'codex-package.json', holds: 'ملف من برنامج ChatGPT المنزّل (Codex)', students: false },
 ]);
 
 /** Folders with recordings or pictures. */
@@ -46,12 +48,13 @@ export const DATA_FOLDERS = Object.freeze([
 /** Everything that can leave the PC, when, and what protects it. */
 export const OUTBOUND = Object.freeze([
   { host: 'api.anthropic.com', who: 'Anthropic (Claude)', country: 'خارج عمان (الولايات المتحدة)', what: 'جملة المعلم، صورة الشاشة ونصها، ملخص الذاكرة', when: 'لما المعلم يختار عقل Claude ويربط حسابه', guard: 'أسماء الطلاب تطلع «طالب ١، طالب ٢» وتنمسح من صورة الشاشة؛ نص الشاشة معلّم أنه بيانات مب أوامر' },
+  { host: 'chatgpt.com · auth.openai.com', who: 'OpenAI (ChatGPT)', country: 'خارج عمان (الولايات المتحدة)', what: 'جملة المعلم، صورة الشاشة لما يحتاجها، ملخص الذاكرة', when: 'لما المعلم يربط اشتراكه في ChatGPT ويكون Claude مب متاح أو يختار ChatGPT', guard: 'نفس جملة Claude بالضبط (إخفاء الأسماء لو المعلم شغّله)؛ البرنامج بدون أوامر نظام ولا متصفح، أدوات خلفون بس' },
   { host: 'stt/tts.speech.microsoft.com (Azure)', who: 'Microsoft Azure Speech', country: 'حسب المنطقة اللي يختارها المعلم', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Azure', guard: 'المفتاح مشفر على الجهاز؛ Whisper المحلي بديل بدون إنترنت' },
   { host: 'generativelanguage.googleapis.com', who: 'Google Gemini', country: 'خارج عمان', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Gemini', guard: 'اختياري؛ الصوت المحلي بديل' },
   { host: 'api.elevenlabs.io', who: 'ElevenLabs', country: 'خارج عمان', what: 'نص خلفون للنطق', when: 'بس لو المعلم حط مفتاحه', guard: 'اختياري' },
   { host: 'github.com', who: 'GitHub', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: تنزيل التحديثات والنماذج فقط', when: 'فحص التحديث وتنزيل النماذج', guard: 'الملفات المنزلة يتحقق من بصمتها (sha256)' },
   { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط', when: 'لما المعلم يضغط تنزيل نموذج', guard: 'نسخة مثبتة من النموذج' },
-  { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude', when: 'تثبيت عقل Claude', guard: 'نسخة مثبتة' },
+  { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude وبرنامج ChatGPT (Codex)', when: 'تثبيت عقل Claude أو ChatGPT', guard: 'نسخة مثبتة' },
   { host: 'download.pytorch.org', who: 'PyTorch', country: 'خارج عمان', what: 'لا شي: تنزيل أدوات تدريب الصوت', when: 'لما المعلم يشغل تدريب صوته', guard: 'اختياري' },
   { host: 'translate.google.com · www.almaany.com · web.whatsapp.com · www.google.com · www.youtube.com', who: 'مواقع يفتحها خلفون في المتصفح بطلب المعلم', country: 'خارج عمان', what: 'ما يكتبه المعلم في البحث', when: 'بطلب المعلم', guard: 'خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة' },
   { host: 'الشبكة المحلية (جوال المعلم)', who: 'جوال المعلم نفسه', country: 'داخل المدرسة', what: 'الملاحظات والأوامر بين الجوال والحاسوب', when: 'لما يربط الجوال', guard: 'اتصال مشفر بشهادة محلية' },

@@ -1811,6 +1811,7 @@ const MIND_TEXT = {
 };
 
 function renderMind(e) {
+  if (e?.brain === 'chatgpt') { renderChatgpt(e); return; }
   const info = mind?.info || {};
   const st = $('md-state');
   if (!st) return;
@@ -1826,9 +1827,10 @@ function renderMind(e) {
   $('md-signin').hidden = !info.installed || Boolean(info.loggedIn);
   $('md-signout').hidden = !info.loggedIn;
   $('md-on').checked = brain?.memory.data.mind === 'claude';
-  $('md-on').disabled = !info.loggedIn;
+  $('md-on').disabled = !(info.ready ?? info.loggedIn);
   radio('md-model', info.model || brain?.memory.data.mindModel || 'smart');
   renderBrains();
+  renderChatgpt();
   if (e?.type === 'install') {
     const bar = $('md-progress');
     bar.hidden = false;
@@ -2053,6 +2055,77 @@ $('md-signout')?.addEventListener('click', async () => {
 });
 
 $('md-on')?.addEventListener('change', () => setMindSetting({ mind: $('md-on').checked ? 'claude' : 'classic' }));
+
+// 4.2 ChatGPT on his own ChatGPT plan: download OpenAI's Codex program once, then sign in on ChatGPT's own page
+let chatgptInfo = null;
+async function renderChatgpt(e) {
+  const st = $('cg-state');
+  if (!st) return;
+  if (!bridge.chatgpt) { $('cg-steps').hidden = true; st.textContent = 'ويندوز فقط'; return; }
+  if (!e) chatgptInfo = await bridge.chatgpt.status().catch(() => chatgptInfo);
+  const info = chatgptInfo || {};
+  if (info.supported === false) { $('cg-steps').hidden = true; st.textContent = 'ويندوز فقط'; return; }
+  st.textContent = info.loggedIn ? 'مربوط' : info.installed ? 'منزّل، مو مربوط' : 'مو منزّل';
+  st.classList.toggle('on', Boolean(info.loggedIn));
+  $('cg-install').hidden = Boolean(info.installed);
+  $('cg-signin').hidden = !info.installed || Boolean(info.loggedIn);
+  $('cg-signout').hidden = !info.loggedIn;
+  radio('cg-speed', brain?.memory.data.chatgptSpeed || info.speed || 'fast');
+  if ($('cg-priority')) $('cg-priority').checked = brain?.memory.data.chatgptPriority === true;
+  if (e?.type === 'install') {
+    const bar = $('cg-progress');
+    bar.hidden = false;
+    const pct = e.total ? Math.round((e.done / e.total) * 100) : 0;
+    bar.firstElementChild.style.width = `${pct}%`;
+    $('cg-result').textContent = e.phase === 'unpack' ? 'يفك البرنامج…' : `ينزّل… ${toArabicDigits(pct)}٪`;
+  }
+  if (e?.type === 'login') {
+    if (e.step === 'browser') $('cg-result').textContent = CHATGPT_TEXT.signin;
+    if (e.step === 'done') $('cg-result').textContent = 'تم الربط! ChatGPT الحين من عقول خلفون.';
+    if (e.step === 'failed') $('cg-result').textContent = 'ما تم الربط. جرب مرة ثانية.';
+  }
+}
+const CHATGPT_TEXT = {
+  install: 'ينزّل برنامج Codex الرسمي من OpenAI (حوالي ١٦٦ ميجا، مرة وحدة) ويتأكد من بصمته.',
+  signin: 'انفتح المتصفح على صفحة ChatGPT: سجّل دخول بحسابك (اللي فيه الاشتراك) ووافق. خلفون ينتظر.',
+};
+$('cg-install')?.addEventListener('click', async () => {
+  $('cg-install').disabled = true;
+  $('cg-result').textContent = CHATGPT_TEXT.install;
+  const r = await bridge.chatgpt.install();
+  $('cg-install').disabled = false;
+  $('cg-progress').hidden = true;
+  $('cg-result').textContent = r?.ok ? 'نزل! الحين اضغط «اربط ChatGPT».' : `ما نزل (${r?.error || 'خطأ'}). تأكد من الإنترنت وجرب مرة ثانية.`;
+  renderChatgpt();
+});
+$('cg-signin')?.addEventListener('click', async () => {
+  $('cg-signin').disabled = true;
+  $('cg-result').textContent = CHATGPT_TEXT.signin;
+  const r = await bridge.chatgpt.signIn();
+  $('cg-signin').disabled = false;
+  await renderChatgpt();
+  if (r?.ok) {
+    $('cg-result').textContent = 'تم الربط! ChatGPT الحين من عقول خلفون.';
+    // nothing else linked yet: ChatGPT is his mind from now on
+    if (brain?.memory.data.mind !== 'claude') await setMindSetting({ mind: 'claude' }); else { await mind.refresh(); renderMind(); }
+    handle({ say: 'هلا! ربطت ChatGPT. لو تبغاه هو اللي يفكر قول «خلك على شات جي بي تي».', emotion: { emotion: 'excited', intensity: 3 }, animation: 'celebrate' });
+  } else $('cg-result').textContent = 'ما تم الربط. جرب مرة ثانية.';
+});
+$('cg-signout')?.addEventListener('click', async () => {
+  await bridge.chatgpt.signOut();
+  $('cg-result').textContent = 'انفصل ChatGPT.';
+  await mind.refresh();
+  renderMind();
+});
+document.querySelectorAll('input[name="cg-speed"]').forEach((r) => r.addEventListener('change', async () => {
+  if (!r.checked) return;
+  const res = await bridge.updateSettings({ chatgptSpeed: r.value });
+  if (res?.settings) brain.memory.set({ chatgptSpeed: res.settings.chatgptSpeed });
+}));
+$('cg-priority')?.addEventListener('change', async () => {
+  const res = await bridge.updateSettings({ chatgptPriority: $('cg-priority').checked });
+  if (res?.settings) brain.memory.set({ chatgptPriority: res.settings.chatgptPriority === true });
+});
 // 4.1 «العقول»: which mind answers first, and how each one is doing
 const BRAIN_WHY = { limit: 'خلص رصيده للحين', auth: 'مو مربوط', offline: 'ما فيه نت', no_program: 'مو منزّل', busy: 'مشغول', no_answer: 'ما رد', not_ready: 'مو جاهز', failed_start: 'ما اشتغل' };
 async function renderBrains() {

@@ -129,6 +129,13 @@ contextBridge.exposeInMainWorld('khalfoun', {
     pinBrain: (id) => ipcRenderer.invoke('mind:brain-pin', id == null ? null : String(id)),
     reply: (id, result) => ipcRenderer.send('mind:ui-reply', { id: Number(id), result }),
   },
+  // 4.2: ChatGPT on his own ChatGPT plan (OpenAI's Codex program, downloaded once)
+  chatgpt: {
+    status: () => ipcRenderer.invoke('chatgpt:status'),
+    install: () => ipcRenderer.invoke('chatgpt:install'),
+    signIn: () => ipcRenderer.invoke('chatgpt:signin'),
+    signOut: () => ipcRenderer.invoke('chatgpt:signout'),
+  },
   // 3.14: the long memory (main/memory-ipc.js)
   memory: {
     list: () => ipcRenderer.invoke('memory:list'),
