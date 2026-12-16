@@ -47,6 +47,7 @@ import { rangeOf } from '../../core/recall.js';
 import { stateHint, redactNames } from '../../core/screen-state.js';
 import { gateText, namesFor } from '../../core/outbound.js';
 import { ON_SCREEN_OPS, ON_SCREEN_COLORS, findTarget } from '../../core/on-screen-plan.js';
+import { placeAnswer, textBlockSize, splitAnswer, placeWords } from '../../core/free-space.js';
 
 const RANGE_WORDS = { today: 'اليوم', yesterday: 'امس', this_week: 'هالاسبوع', last_week: 'الاسبوع الماضي', this_month: 'هالشهر', last_month: 'الشهر الماضي' };
 const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -122,6 +123,8 @@ export function khalfounTools(ctx) {
   // safe class mode is on unless the teacher turned it off: ask before send / delete / grades / submit
   const safeClass = () => ctx.safeClass?.() !== false;
   let lastUi = []; // the last ui_elements list, so a press knows the button's name
+  let lastWrite = null; // 4.5: the last answer block written on the screen, so the next one goes under it
+  const written = []; // 4.5: the blocks written since the screen was last cleared (picture pixels)
   // 3.35 «يشرح بعشر طرق»: which ways were tried for each idea, and how far each stuck question climbed the hint ladder
   const ways = ctx.ways || new WaysTracker();
   const hints = ctx.hints || new HintLadder();
@@ -541,12 +544,45 @@ export function khalfounTools(ctx) {
     },
     {
       name: 'screen_write',
-      description: 'Write text ON the screen itself (a transparent board over everything, like a smart pen). Maths («2x/3 + 1 = 5», «x^2», «sqrt(13)») is typeset like the Omani book: stacked fractions, raised powers, Arabic digits, right to left. x,y = the CENTRE of the text in picture pixels (e.g. top middle: x = half the picture width from look_screen, y=80). Without x,y it goes near the middle top. size = letter height in picture pixels (default about 40). Use for writing on a PDF, a picture, a slide being shown, or anything not editable. No need to look first unless the place depends on what is on the screen.',
-      schema: { text: z.string().min(1).max(300), x: z.number().optional(), y: z.number().optional(), size: z.number().min(12).max(160).optional(), color: z.enum(COLOR_IDS).optional() },
+      description: 'Write text ON the screen itself (a transparent board over everything, like a smart pen). THE DEFAULT for answers, solutions and notes: «حل», «اكتب الجواب», «وضح». Maths («2x/3 + 1 = 5», «x^2», «sqrt(13)») is typeset like the Omani book: stacked fractions, raised powers, Arabic digits, right to left. Several lines: separate them with a new line (up to 8). PLACE: leave x,y out and give near = what it answers (a screen_state id like "q3", or the teacher\'s words «السؤال الثالث», «المعادلة»): Khalfoun reads the screen and writes in the nearest empty space beside it (left of it on an Arabic page, else under, right, above), never over the page\'s text or his own drawings, smaller if the space is tight; the next write for the same question goes under the last one. Without near either, it goes next to the selected text or the only exercise, else in empty space at the top. x,y (picture pixels, the CENTRE) only when the teacher names an exact place («اكتب هنا» = the mouse). size = letter height in picture pixels (default about 40).',
+      schema: { text: z.string().min(1).max(300), near: z.string().max(60).optional(), x: z.number().optional(), y: z.number().optional(), size: z.number().min(12).max(160).optional(), color: z.enum(COLOR_IDS).optional() },
       handler: async (a) => {
-        const at = a.x !== undefined && a.y !== undefined ? ctx.screen.toOverlay(a.x, a.y) : null;
-        await ctx.ui('ink', { op: 'write', text: mathText(a.text, { digits: digitsNow() }), raw: a.text, at, anchor: 'center', size: a.size ? Math.round(a.size * ctx.screen.pictureScale()) : null, color: a.color || 'blue' });
-        return text('كتبت على الشاشة.');
+        const scale = ctx.screen.pictureScale();
+        const color = a.color || 'blue';
+        const write = (line, at, size) => ctx.ui('ink', { op: 'write', text: mathText(line, { digits: digitsNow() }), raw: line, at, anchor: 'center', size: size ? Math.round(size * scale) : null, color });
+        if (a.x !== undefined && a.y !== undefined) {
+          await write(a.text, ctx.screen.toOverlay(a.x, a.y), a.size);
+          lastWrite = null;
+          return text('كتبت على الشاشة.');
+        }
+        // 4.5: no place given: read the screen and find the empty space beside what it answers
+        const view = ctx.screen.size?.();
+        const drawn = view ? await ctx.ui('board', { op: 'drawn' }).catch(() => null) : null;
+        const toPic = (b) => (ctx.screen.boxFromOverlay ? ctx.screen.boxFromOverlay(b) : b);
+        // the white page (question_board) is open: the answer goes beside the question there, not on the book under it
+        const page = drawn?.page || null;
+        const r = page ? { ok: true, state: { rtl: true, items: [{ id: 'board', kind: 'exercise', n: '', text: '', box: toPic(page) }] } }
+          : ctx.screenState && view ? await ctx.screenState({ maxAge: 2500 }).catch(() => null) : null;
+        if (!r?.ok || !r.state) {
+          await write(a.text, null, a.size);
+          return text('كتبت على الشاشة (فوق في النص، ما قدرت أقرأ الشاشة عشان أختار مكان فاضي).');
+        }
+        const size = a.size || 40;
+        const lines = splitAnswer(a.text);
+        const need = textBlockSize(lines.join('\n'), size);
+        const own = [...(drawn?.items || []).filter((d) => !(page && d.kind === 'question')).map((d) => d.box), ...(drawn?.keep || [])].filter(Boolean).map(toPic);
+        for (const w of written) own.push(w);
+        const p = placeAnswer({ view: { w: view.width, h: view.height }, need, state: r.state, near: page ? 'board' : a.near || '', last: lastWrite, own });
+        const lh = (p.box.h - 8 * p.scale) / Math.max(1, lines.length);
+        for (let i = 0; i < lines.length; i += 1) {
+          const cy = p.box.y + 4 * p.scale + lh * (i + 0.5);
+          await write(lines[i], ctx.screen.toOverlay(p.box.x + p.box.w / 2, cy), size * p.scale);
+        }
+        lastWrite = { box: p.box, scale: p.scale, target: p.target?.id || '', at: Date.now() };
+        written.push(p.box); if (written.length > 12) written.shift();
+        log('screen_write placed', p.side, `${p.box.x},${p.box.y} ${p.box.w}x${p.box.h}`, `scale ${p.scale}`, p.target?.id || '-');
+        if (a.near && !page && !findTarget(r.state, a.near)) return text(`ما لقيت «${a.near}» في الشاشة، فكتبت ${placeWords(p)}.`);
+        return text(`كتبت على الشاشة ${placeWords(p)}.`);
       },
     },
     {
@@ -1306,7 +1342,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
       name: 'screen_clear',
       description: 'Erase everything Khalfoun wrote or drew on the screen.',
       schema: {},
-      handler: async () => { await ctx.ui('ink', { op: 'clear' }); return text('مسحت.'); },
+      handler: async () => { await ctx.ui('ink', { op: 'clear' }); written.length = 0; lastWrite = null; return text('مسحت.'); },
     },
     {
       name: 'office_write',
