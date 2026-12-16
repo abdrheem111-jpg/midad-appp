@@ -1812,6 +1812,7 @@ const MIND_TEXT = {
 
 function renderMind(e) {
   if (e?.brain === 'chatgpt') { renderChatgpt(e); return; }
+  if (e?.brain === 'local') { renderLocalMind(e); return; }
   const info = mind?.info || {};
   const st = $('md-state');
   if (!st) return;
@@ -1831,6 +1832,7 @@ function renderMind(e) {
   radio('md-model', info.model || brain?.memory.data.mindModel || 'smart');
   renderBrains();
   renderChatgpt();
+  renderLocalMind();
   if (e?.type === 'install') {
     const bar = $('md-progress');
     bar.hidden = false;
@@ -2125,6 +2127,54 @@ document.querySelectorAll('input[name="cg-speed"]').forEach((r) => r.addEventLis
 $('cg-priority')?.addEventListener('change', async () => {
   const res = await bridge.updateSettings({ chatgptPriority: $('cg-priority').checked });
   if (res?.settings) brain.memory.set({ chatgptPriority: res.settings.chatgptPriority === true });
+});
+// 4.3 the mind on this PC: llama.cpp and Gemma 4, downloaded once, works without internet
+let localInfo = null;
+const LOCAL_STEP = { program: 'البرنامج', model: 'العقل', draft: 'مسرّع العقل' };
+async function renderLocalMind(e) {
+  const st = $('lm-state');
+  if (!st) return;
+  if (!bridge.localMind) { $('lm-steps').hidden = true; st.textContent = 'ويندوز فقط'; return; }
+  if (!e) localInfo = await bridge.localMind.status().catch(() => localInfo);
+  const info = localInfo || {};
+  if (info.supported === false) { $('lm-steps').hidden = true; st.textContent = 'ويندوز فقط'; return; }
+  st.textContent = info.ready ? (info.running ? 'شغال' : 'منزّل') : info.installing ? 'ينزّل' : 'مو منزّل';
+  st.classList.toggle('on', Boolean(info.ready));
+  $('lm-install').hidden = Boolean(info.ready);
+  $('lm-warm').hidden = !info.ready || Boolean(info.running);
+  $('lm-remove').hidden = !info.ready;
+  if (e?.type === 'install') {
+    const bar = $('lm-progress');
+    bar.hidden = e.step === 'done';
+    const pct = e.total ? Math.round((e.done / e.total) * 100) : 0;
+    bar.firstElementChild.style.width = `${pct}%`;
+    if (e.step !== 'done') $('lm-result').textContent = `ينزّل ${LOCAL_STEP[e.step] || ''}… ${toArabicDigits(pct)}٪`;
+  }
+}
+$('lm-install')?.addEventListener('click', async () => {
+  $('lm-install').disabled = true;
+  $('lm-result').textContent = 'ينزّل البرنامج والعقل من صفحاتهم الرسمية ويتأكد من بصمتهم. تقدر تكمل شغلك، ولو انقطع يكمل من مكانه.';
+  const r = await bridge.localMind.install();
+  $('lm-install').disabled = false;
+  $('lm-progress').hidden = true;
+  $('lm-result').textContent = r?.ok ? 'نزل! خلفون الحين يقدر يفكر بدون نت.' : `ما نزل (${r?.error || 'خطأ'}). تأكد من الإنترنت والمساحة وجرب مرة ثانية.`;
+  if (r?.ok && brain?.memory.data.mind !== 'claude') await setMindSetting({ mind: 'claude' });
+  await mind.refresh();
+  renderMind();
+});
+$('lm-warm')?.addEventListener('click', async () => {
+  $('lm-warm').disabled = true;
+  $('lm-result').textContent = 'يحمّل العقل في الذاكرة… (أول مرة ممكن تاخذ دقيقة)';
+  const r = await bridge.localMind.warm();
+  $('lm-warm').disabled = false;
+  $('lm-result').textContent = r?.ok ? 'جاهز.' : 'ما اشتغل. جرب مرة ثانية أو احذفه ونزله من جديد.';
+  renderLocalMind();
+});
+$('lm-remove')?.addEventListener('click', async () => {
+  await bridge.localMind.remove();
+  $('lm-result').textContent = 'انحذف العقل اللي على الجهاز.';
+  await mind.refresh();
+  renderMind();
 });
 // 4.1 «العقول»: which mind answers first, and how each one is doing
 const BRAIN_WHY = { limit: 'خلص رصيده للحين', auth: 'مو مربوط', offline: 'ما فيه نت', no_program: 'مو منزّل', busy: 'مشغول', no_answer: 'ما رد', not_ready: 'مو جاهز', failed_start: 'ما اشتغل' };

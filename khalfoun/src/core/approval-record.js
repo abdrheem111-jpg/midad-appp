@@ -53,7 +53,7 @@ export const OUTBOUND = Object.freeze([
   { host: 'generativelanguage.googleapis.com', who: 'Google Gemini', country: 'خارج عمان', what: 'صوت المعلم للتحويل لنص، ونص خلفون للنطق', when: 'بس لو المعلم حط مفتاح Gemini', guard: 'اختياري؛ الصوت المحلي بديل' },
   { host: 'api.elevenlabs.io', who: 'ElevenLabs', country: 'خارج عمان', what: 'نص خلفون للنطق', when: 'بس لو المعلم حط مفتاحه', guard: 'اختياري' },
   { host: 'github.com', who: 'GitHub', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: تنزيل التحديثات والنماذج فقط', when: 'فحص التحديث وتنزيل النماذج', guard: 'الملفات المنزلة يتحقق من بصمتها (sha256)' },
-  { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط', when: 'لما المعلم يضغط تنزيل نموذج', guard: 'نسخة مثبتة من النموذج' },
+  { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط (منها عقل الحاسوب Gemma 4)', when: 'لما المعلم يضغط تنزيل نموذج أو «نزّل العقل اللي على الجهاز»', guard: 'نسخة مثبتة من النموذج وبصمتها (sha256) تتحقق قبل الاستخدام؛ العقل المحلي يشتغل على الحاسوب وكلام الصف ما يطلع' },
   { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude وبرنامج ChatGPT (Codex)', when: 'تثبيت عقل Claude أو ChatGPT', guard: 'نسخة مثبتة' },
   { host: 'download.pytorch.org', who: 'PyTorch', country: 'خارج عمان', what: 'لا شي: تنزيل أدوات تدريب الصوت', when: 'لما المعلم يشغل تدريب صوته', guard: 'اختياري' },
   { host: 'translate.google.com · www.almaany.com · web.whatsapp.com · www.google.com · www.youtube.com', who: 'مواقع يفتحها خلفون في المتصفح بطلب المعلم', country: 'خارج عمان', what: 'ما يكتبه المعلم في البحث', when: 'بطلب المعلم', guard: 'خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة' },

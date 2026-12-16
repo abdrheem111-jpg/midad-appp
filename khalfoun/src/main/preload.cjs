@@ -136,6 +136,13 @@ contextBridge.exposeInMainWorld('khalfoun', {
     signIn: () => ipcRenderer.invoke('chatgpt:signin'),
     signOut: () => ipcRenderer.invoke('chatgpt:signout'),
   },
+  // 4.3: the mind on this PC (downloaded once, works without internet)
+  localMind: {
+    status: () => ipcRenderer.invoke('local:status'),
+    install: () => ipcRenderer.invoke('local:install'),
+    warm: () => ipcRenderer.invoke('local:warm'),
+    remove: () => ipcRenderer.invoke('local:remove'),
+  },
   // 3.14: the long memory (main/memory-ipc.js)
   memory: {
     list: () => ipcRenderer.invoke('memory:list'),

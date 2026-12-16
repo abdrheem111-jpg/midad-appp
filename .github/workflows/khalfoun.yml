@@ -70,6 +70,27 @@ jobs:
           path: khalfoun/ui-shots
           if-no-files-found: ignore
 
+  local-mind:
+    # 4.3: the real mind on this PC (llama.cpp + Gemma 4 E4B, ~4.7 GB download), on a runner without
+    # a graphics card like the teacher's laptop. Informational: a slow download must not block a version.
+    name: Local mind (real Gemma 4 on CPU, informational)
+    if: github.ref != 'refs/heads/claude/omani-cartoon-ai-assistant-f2oxcq'
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: khalfoun/package-lock.json
+      - run: npm ci
+      - name: Download, verify and start the local mind, then answer two sentences
+        run: node tools/local-mind-check.mjs
   installer:
     name: Windows installer
     needs: test

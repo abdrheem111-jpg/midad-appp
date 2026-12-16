@@ -238,6 +238,13 @@ function createPreviewBridge() {
       async signIn() { window.__chatgptLoggedIn = true; return { ok: true }; },
       async signOut() { window.__chatgptLoggedIn = false; return { ok: true }; },
     },
+    // 4.3: the mind on this PC in the preview (nothing is downloaded: shows the steps)
+    localMind: {
+      async status() { return { supported: true, program: Boolean(window.__localReady), hasModel: Boolean(window.__localReady), ready: Boolean(window.__localReady), installing: false, running: false, model: 'gemma-4-e4b' }; },
+      async install() { window.__localReady = true; return { ok: true }; },
+      async warm() { return { ok: Boolean(window.__localReady) }; },
+      async remove() { window.__localReady = false; return { ok: true }; },
+    },
     // The Claude mind in the preview: a scripted Claude (window.__fakeMind(text) → steps) so the
     // page side (speaking, feelings, ink, questions, classroom) is checked in a browser.
     mind: {
