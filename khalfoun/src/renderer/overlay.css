@@ -1018,3 +1018,6 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .hands-steps li.now.failed { color: #c62828; }
 .hands-steps .hands-stop { margin-top: 8px; width: 100%; border: 0; border-radius: 10px; padding: 6px; background: #c62828; color: #fff; font: 700 15px 'Tajawal', sans-serif; cursor: pointer; }
 .hands-steps.other-side { left: auto; right: 16px; }
+
+/* 4.8 «جيب المفتاح»: a small button under each key box */
+.key-get { display: block; margin: -4px 0 10px; padding: 4px 12px; font-size: 13px; }

@@ -56,6 +56,8 @@ import { createPhoneMic } from './phone-mic.js';
 import { VOICE_IDS } from '../core/speech-text.js';
 import { createVoiceRouter, PROVIDERS as VOICE_PROVIDERS, GEMINI_VOICE_IDS } from './voice/providers.js';
 import { VOICE_MOODS } from '../core/prosody.js';
+import { KEY_PAGES, CATCH_MS, CATCH_EVERY_MS, catchKey, maskKey } from '../core/key-links.js';
+import { CLIP_ELEVEN_VOICE } from '../core/voice-preset.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
 import { createVoicePrint } from './voice/voice-print-model.js';
@@ -849,15 +851,49 @@ function setupIpc(stores, executor) {
     if (!err) setTimeout(() => voice?.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).catch(() => {}), 3000).unref?.();
     return err ? { ok: false, error: err, status: secrets.status() } : { ok: true, status: secrets.status() };
   });
-  ipcMain.handle('cloud:test', async (event) => {
-    if (!fromApp(event)) return null;
+  async function cloudTest() {
     const out = {};
     if (secrets.data.claude || secrets.data.gemini) Object.assign(out, await getAgent().verifyAll());
     if (secrets.azure) out.azure = await verifyAzure(secrets.azure);
     for (const id of Object.keys(KEY_MINDS)) if (secrets.mindKey(id)) out[id] = await checkKey(id, secrets.mindKey(id), { fetchFn: (u, i) => net.fetch(u, i) }); // 4.4
     diag.write('cloud test', out);
     return out;
+  }
+  ipcMain.handle('cloud:test', async (event) => (fromApp(event) ? cloudTest() : null));
+  // 4.8 «جيب المفتاح»: open the service's own key page, then catch the key from the clipboard when he copies it
+  let keyCatch = null;
+  const stopCatch = () => { if (keyCatch) { clearInterval(keyCatch.timer); keyCatch = null; } };
+  ipcMain.handle('cloud:catch-key', async (event, id) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    const page = KEY_PAGES[String(id || '')];
+    if (!page) return { ok: false, error: 'unknown' };
+    stopCatch();
+    const before = clipboard.readText();
+    const until = Date.now() + CATCH_MS;
+    keyCatch = { id, timer: setInterval(async () => {
+      if (!keyCatch) return;
+      if (Date.now() > until) { stopCatch(); send('cloud-key', { id, timeout: true }); return; }
+      const got = catchKey(clipboard.readText(), { expect: id, before });
+      if (!got) return;
+      stopCatch();
+      const patch = { [got.field]: got.key };
+      if (id === 'eleven' && !secrets.eleven?.voice) patch.elevenVoice = CLIP_ELEVEN_VOICE; // a voice to start with: the Gulf one
+      if (id === 'azure' && !secrets.data.azureRegion) patch.azureRegion = 'uaenorth'; // the region the steps tell him to pick
+      let err;
+      try { err = await secrets.update(patch); } catch (e) { err = String(e?.message || e); }
+      agent = null; geminiEars = null;
+      if (KEY_MINDS[id]) mind?.brains?.clear(id);
+      diag.write('key caught', id, err || 'saved');
+      if (err) { send('cloud-key', { id, ok: false, error: err }); return; }
+      const test = await cloudTest().catch(() => ({}));
+      send('cloud-key', { id, ok: true, masked: maskKey(got.key), test: test[id === 'eleven' ? 'eleven' : id] || null, status: secrets.status() });
+    }, CATCH_EVERY_MS) };
+    keyCatch.timer.unref?.();
+    shell.openExternal(page.url).catch(() => {});
+    diag.write('key page', id);
+    return { ok: true };
   });
+  ipcMain.handle('cloud:catch-stop', (event) => { if (fromApp(event)) stopCatch(); return true; });
   // Writing a document, deck, table or diagram with the person's Claude key (the Claude mind writes with its own tools).
   ipcMain.handle('office:compose', async (event, payload) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };

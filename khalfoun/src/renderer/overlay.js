@@ -93,6 +93,8 @@ import { createBackchannel } from '../core/listen-backchannel.js';
 import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
 import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js';
 import { VoiceLab } from './voice-lab.js';
+import { KEY_PAGES, catchHint } from '../core/key-links.js';
+import { clipVoicePreset } from '../core/voice-preset.js';
 import { MyVoicePanel } from './my-voice-ui.js';
 import { memoryVoice } from './memory-voice.js';
 import { createScreenUi } from './screen-ui.js';
@@ -2992,6 +2994,33 @@ $('cl-test').addEventListener('click', async () => {
   $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure'), say(r?.groq, 'Groq'), say(r?.deepseek, 'DeepSeek'), say(r?.kimi, 'Kimi')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
 });
 $('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '' }));
+// 4.8 «جيب المفتاح»: one button beside each key opens its page; Khalfoun catches the key when he copies it
+const KEY_BOXES = { groq: 'cl-groq', gemini: 'cl-gemini', azure: 'cl-azure', eleven: 'cl-eleven', deepseek: 'cl-deepseek', kimi: 'cl-kimi', claude: 'cl-claude' };
+for (const [id, box] of Object.entries(KEY_BOXES)) {
+  const label = $(box)?.closest('label');
+  if (!label || !bridge.cloud?.catchKey) continue;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'ghost key-get'; b.dataset.key = id;
+  b.textContent = `🔑 جيب مفتاح ${KEY_PAGES[id].name}${KEY_PAGES[id].free ? ' (مجاني)' : ''}`;
+  b.addEventListener('click', async () => {
+    const r = await bridge.cloud.catchKey(id);
+    $('cl-result').textContent = r?.ok ? catchHint(id) : 'ما قدرت أفتح الصفحة.';
+    if (r?.ok) showBubble(`فتحت لك صفحة ${KEY_PAGES[id].name}. انسخ المفتاح وأنا ألقطه 👌`, 'calm');
+  });
+  label.after(b);
+}
+const KEY_ERRORS = { bad_key: 'المفتاح ما اشتغل', no_credit: 'ما فيه رصيد', offline: 'ما فيه نت', timeout: 'تأخر', quota: 'خلص الحد المجاني لليوم' };
+function keyCaught(ev) {
+  const name = KEY_PAGES[ev.id]?.name || ev.id;
+  if (ev.timeout) { $('cl-result').textContent = `ما وصلني مفتاح ${name}. اضغط الزر مرة ثانية لما تكون جاهز.`; return; }
+  if (!ev.ok) { $('cl-result').textContent = `لقطت مفتاح ${name} بس ما انحفظ: ${CLOUD_ERRORS[ev.error] || ev.error}`; return; }
+  if (ev.status) cloudInfo = ev.status;
+  applyCloud(); renderCloud();
+  const t = ev.test;
+  const tail = !t ? '' : t.ok ? ' وجربته: يشتغل ✓' : ` بس ${KEY_ERRORS[t.error] || t.error}${ev.id === 'azure' ? ' (لو اخترت منطقة غير uaenorth اكتبها في «منطقة Azure»)' : ''}`;
+  $('cl-result').textContent = `لقطت مفتاح ${name} (${ev.masked}) وحفظته مشفّر${tail}.`;
+  showBubble(t?.ok === false ? `لقطت مفتاح ${name}، بس فيه مشكلة. شوف الإعدادات.` : `تمام! مفتاح ${name} صار عندي 🔑`, t?.ok === false ? 'calm' : 'happy');
+}
 for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-voice', 'voice']]) {
   $(id).addEventListener('change', () => saveCloud({ use: { [key]: $(id).checked } }));
 }
@@ -3061,6 +3090,16 @@ $('voice-mood')?.addEventListener('change', async () => { await saveVoiceSetting
 $('voice-style')?.addEventListener('change', () => saveVoiceSettings({ voiceStyle: $('voice-style').value }));
 const voiceLab = new VoiceLab({ bridge, el: $('voice-lab'), before: () => voiceOut.stop(), onChoose: (patch) => patch && saveVoiceSettings(patch) });
 $('voice-lab-go')?.addEventListener('click', () => voiceLab.open());
+// 4.8 «صوت مثل المقطع»: the young Gulf voice he liked, with the best service he has keys for
+$('voice-clip')?.addEventListener('click', async () => {
+  const p = clipVoicePreset({ azure: !!cloudInfo.azure, eleven: !!(cloudInfo.eleven || cloudInfo.elevenKey), gemini: !!cloudInfo.gemini, offline: true });
+  if (p.cloud) await saveCloud(p.cloud);
+  await saveVoiceSettings(p.settings);
+  if ($('voice-mood')) $('voice-mood').value = 'lively';
+  if ($('voice-provider')) $('voice-provider').value = p.provider;
+  voiceOut.speak(p.say);
+  if ($('voice-clip-note')) $('voice-clip-note').textContent = p.missing ? 'أقرب صوت للمقطع هو «فهد» الكويتي من Azure (مجاني). اضغط «🔑 جيب مفتاح Azure Speech» تحت في «السحابة».' : '';
+});
 // 3.25 «صوت خلفون»: the offline voice (main/voice/local-voice.js): download, progress, choose, hear
 let offlineTimer = null;
 function playWav(bytes) {
@@ -3489,6 +3528,7 @@ async function start() {
       case 'stt-partial': if (streaming && ev.text) { showHeard(String(ev.text)); turn?.partial(String(ev.text)); } break;
       case 'click-marker': safety.marker(ev.x, ev.y, ev.label || ''); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
+      case 'cloud-key': keyCaught(ev); break; // 4.8
       case 'hands-stop':
         if (ev.why === 'teacher_mouse') { safety.steps(null); showBubble('حسيت إنك مسكت الماوس، فوقفت ✋ قول لي لو تبيني أكمل.', 'calm'); }
         break;

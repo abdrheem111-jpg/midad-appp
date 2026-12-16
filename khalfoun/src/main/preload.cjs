@@ -109,6 +109,8 @@ contextBridge.exposeInMainWorld('khalfoun', {
     status: () => ipcRenderer.invoke('cloud:status'),
     set: (patch) => ipcRenderer.invoke('cloud:set', patch),
     test: () => ipcRenderer.invoke('cloud:test'),
+    catchKey: (id) => ipcRenderer.invoke('cloud:catch-key', String(id || '').slice(0, 16)), // 4.8
+    catchStop: () => ipcRenderer.invoke('cloud:catch-stop'),
   },
   mind: {
     status: () => ipcRenderer.invoke('mind:status'),
