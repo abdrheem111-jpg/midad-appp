@@ -65,6 +65,8 @@ import { createVoicePrint } from './voice/voice-print-model.js';
 import { createEarBench } from './voice/ear-bench-run.js';
 import { createRoomEar } from './voice/room-ear-model.js';
 import { createLocalVoice, LOCAL_VOICE_IDS } from './voice/local-voice.js';
+import { createAudarVoice } from './voice/audar-voice.js';
+import { HF_PAGES, catchHfToken } from '../core/audar-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
 import { buildCorpus } from '../core/voice-corpus.js';
 import { prepareForTTS } from '../core/voice-text.js';
@@ -138,6 +140,7 @@ let settings = { ...DEFAULT_SETTINGS };
 let voice = null; // the speaking-voice router (main/voice/providers.js)
 let voicePrint = null; // 3.39 «بصمة صوتك» (main/voice/voice-print-model.js)
 let myVoice = null; // «صوتي»: his own voice made on this PC (main/voice/my-voice.js)
+let audarVoice = null; // 5.2 trial: the Audar Gulf voice made on this PC (main/voice/audar-voice.js)
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
 // 3.32: whisper-server keeps the speech model in memory (whisper-cli stays the fallback)
 let whisperServer = null;
@@ -941,9 +944,21 @@ function setupIpc(stores, executor) {
     fetchFn: (url, init) => net.fetch(url, init), log: (...a) => diag.write(...a),
   });
   localVoice.check().catch(() => {});
-  app.on('before-quit', () => { localVoice.close(); whisperServer?.stop(); });
+  // 5.2 «صوت Audar الخليجي (تجربة)»: a Gulf voice made on this PC, copying his offline voice
+  const audarEngine = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Khalfoun3', 'audar-voice');
+  audarVoice = createAudarVoice({
+    engineDir: audarEngine, dataDir: join(app.getPath('userData'), 'audar-voice'),
+    workerScript: () => placeWorker(join(ROOT, 'src', 'main', 'voice', 'audar_worker.py'), audarEngine, 'khalfoun_audar_voice.py'),
+    spawnFn: spawn, log: (...a) => diag.write(...a),
+    makeRef: async (v, text) => {
+      if (!localVoice.ready) return null;
+      const r = await localVoice.speak(prepareForTTS(text), { voice: v, rate: 0, timeoutMs: 60000 });
+      return r.ok ? r.audio : null;
+    },
+  });
+  app.on('before-quit', () => { localVoice.close(); audarVoice?.stop(); whisperServer?.stop(); });
   voice = createVoiceRouter({
-    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice,
+    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice,
     log: (...a) => diag.write(...a),
     saveVoice: (provider, name) => {
       if (provider !== 'azure' || !VOICE_IDS.includes(name)) return;
@@ -1070,6 +1085,76 @@ function setupIpc(stores, executor) {
     const v = LOCAL_VOICE_IDS.includes(id) ? id : voice.voiceFor('offline');
     return localVoice.speak(prepareForTTS(OFFLINE_SAMPLE), { voice: v, rate: settings.voiceRate ?? -5, timeoutMs: 60000 });
   });
+  // ----- 5.2: the Audar trial voice in settings (free Hugging Face token, install, a sample)
+  let audarInstall = null; // {step, error, done} while it is being installed
+  let hfCatch = null;
+  const audarStatus = () => ({
+    ...audarVoice.status(), voice: voice.voiceFor('audar'), hf: Boolean(secrets.data.hfToken), localReady: Boolean(localVoice.ready),
+    unsupported: process.platform !== 'win32', installing: Boolean(audarInstall && !audarInstall.done), step: audarInstall?.step || '',
+    ...(audarInstall?.done && audarInstall.error ? { error: audarInstall.error } : {}),
+  });
+  ipcMain.handle('audar:status', (event) => (fromApp(event) ? audarStatus() : null));
+  ipcMain.handle('audar:catch-token', (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (hfCatch) clearInterval(hfCatch);
+    const before = clipboard.readText();
+    const until = Date.now() + CATCH_MS;
+    hfCatch = setInterval(async () => {
+      if (Date.now() > until) { clearInterval(hfCatch); hfCatch = null; send('audar-token', { timeout: true }); return; }
+      const token = catchHfToken(clipboard.readText(), before);
+      if (!token) return;
+      clearInterval(hfCatch); hfCatch = null;
+      let err;
+      try { err = await secrets.update({ hfToken: token }); } catch (e) { err = String(e?.message || e); }
+      diag.write('hugging face token caught', err || 'saved');
+      send('audar-token', err ? { ok: false, error: err } : { ok: true, masked: maskKey(token), status: audarStatus() });
+    }, CATCH_EVERY_MS);
+    hfCatch.unref?.();
+    shell.openExternal(HF_PAGES.terms).catch(() => {});
+    setTimeout(() => shell.openExternal(HF_PAGES.token).catch(() => {}), 1500).unref?.();
+    return { ok: true };
+  });
+  ipcMain.handle('audar:catch-stop', (event) => { if (fromApp(event) && hfCatch) { clearInterval(hfCatch); hfCatch = null; } return true; });
+  ipcMain.handle('audar:forget-token', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    await secrets.update({ hfToken: '' });
+    return { ok: true, status: audarStatus() };
+  });
+  ipcMain.handle('audar:install', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (process.platform !== 'win32') return { ok: false, error: 'unsupported' };
+    const token = secrets.hfToken;
+    if (!token) return { ok: false, error: 'no_token' };
+    if (audarInstall && !audarInstall.done) return { ok: true, status: audarStatus() };
+    audarInstall = { step: 'start', done: false };
+    const script = await placeWorker(join(ROOT, 'src', 'main', 'voice', 'audar-setup.ps1'), audarEngine, 'khalfoun_audar_setup.ps1');
+    // the token goes in the environment of this one download, never on a command line or in a file
+    const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Base', audarEngine], { windowsHide: true, env: { ...process.env, HF_TOKEN: token } });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (t) => {
+      for (const line of String(t).split(/\r?\n/)) {
+        const m = /^(STEP|FAIL|DONE)\s*(\w*)/.exec(line.trim());
+        if (!m) continue;
+        if (m[1] === 'STEP') audarInstall.step = m[2];
+        if (m[1] === 'FAIL') audarInstall = { ...audarInstall, error: m[2], done: true };
+        if (m[1] === 'DONE') { audarInstall = { step: 'done', done: true }; send('audar-ready'); }
+        diag.write('audar install:', line.trim());
+      }
+    });
+    child.on('exit', (code) => { if (!audarInstall.done) audarInstall = { ...audarInstall, done: true, error: code ? `exit ${code}` : '' }; });
+    return { ok: true, status: audarStatus() };
+  });
+  ipcMain.handle('audar:preview', async (event) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (!localVoice.ready) return { ok: false, error: 'no_local_voice' };
+    await audarVoice.warm();
+    for (let i = 0; i < 120 && audarVoice.status().warming; i += 1) await new Promise((r) => setTimeout(r, 1000)); // the first load takes a while
+    const r = await audarVoice.speak(prepareForTTS(OFFLINE_SAMPLE), { voice: voice.voiceFor('audar'), timeoutMs: 120000 });
+    return r.ok ? { ok: true, audio: r.audio, audio_s: r.audio_s, took_s: r.took_s, status: audarStatus() } : { ok: false, error: r.error, status: audarStatus() };
+  });
+  setInterval(() => audarVoice.tick(), 60000).unref?.();
+  // chosen as his voice: the engine starts a little after Khalfoun opens, so the first lesson is ready
+  setTimeout(() => { if (!SMOKE && settings.voiceProvider === 'audar') audarVoice.warm().catch(() => {}); }, 20000).unref?.();
   // a teacher with no cloud voice gets his natural voice on the first day, without a button:
   // downloaded quietly once (off in settings for a slow or metered connection)
   setTimeout(async () => {
@@ -1282,6 +1367,8 @@ function setupIpc(stores, executor) {
       next.level = 1;
     }
     const providerChanged = (next.provider || 'subscription') !== (settings.provider || 'subscription');
+    if (next.offlineVoice !== settings.offlineVoice) audarVoice?.forgetReferences().catch(() => {}); // 5.2 Audar copies the new voice
+    if (next.voiceProvider === 'audar' && settings.voiceProvider !== 'audar') audarVoice?.warm().catch(() => {});
     const prev = settings;
     settings = next;
     await stores.settings.write(settings);

@@ -17,6 +17,9 @@
 | CED tiny (أصوات الصف) | تنزيل | Apache-2.0 |  |
 | CAM++ (بصمة الصوت) | تنزيل | Apache-2.0 |  |
 | Supertonic 3 (الصوت المحلي) | تنزيل | ملف LICENSE داخل الأرشيف: يحتاج مراجعة | يحتاج مراجعة |
+| Audar-TTS-V1-Flash (صوت Audar الخليجي، تجربة) | تنزيل | AudarAI Open License v1.0 (مجاني وتجاري) |  |
+| NeuCodec (مفكك صوت Audar) | تنزيل | Apache-2.0 (يحتاج موافقة المعلم على شروط الصفحة في Hugging Face) |  |
+| w2v-bert-2.0 (مع NeuCodec) | تنزيل | MIT |  |
 
 ## حزم البرنامج (223)
 

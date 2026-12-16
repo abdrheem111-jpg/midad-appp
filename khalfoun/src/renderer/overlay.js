@@ -42,6 +42,7 @@ import { isShowcaseAsk } from '../core/showcase.js';
 import { ShowcasePlayer } from './showcase-player.js';
 import { parseStageRequest } from '../core/stage-intents.js';
 import { catalogScript, galleryScript } from '../core/anim-catalog.js';
+import { HF_STEPS, audarStatusText, speedNote } from '../core/audar-voice.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
 import { parseLessonRequest } from '../core/lesson-intents.js';
@@ -3124,6 +3125,7 @@ function renderVoiceService() {
   $('voice-style').value = voiceSettings.voiceStyle || '';
   $('voice-style').placeholder = 'معلّم عُماني دافئ ومبتسم، لهجة خليجية خفيفة، سرعة ثابتة…';
   renderOffline();
+  renderAudar();
 }
 async function saveVoiceSettings(patch) {
   const r = await bridge.updateSettings?.(patch).catch(() => null);
@@ -3195,6 +3197,52 @@ bridge.localVoice?.onReady?.(() => {
   // said once, in the new voice, so the teacher knows it changed
   setTimeout(() => { if (!voiceOut.speaking) voiceOut.speak('هلا! صار عندي صوت جديد، أوضح من قبل. شو رايكم؟'); }, 1500);
 });
+// 5.2 «صوت Audar الخليجي (تجربة)» (main/voice/audar-voice.js): his free token, install, hear it
+let audarTimer = null;
+async function renderAudar() {
+  const av = bridge.audarVoice;
+  if (!av || !$('audar-row')) return;
+  const st = await av.status().catch(() => null);
+  if (!st) return;
+  $('audar-status').textContent = audarStatusText(st);
+  $('audar-token').hidden = st.unsupported || st.installed;
+  $('audar-token').textContent = st.hf ? '🔑 غيّر مفتاح Hugging Face' : '🔑 جيب مفتاح Hugging Face (مجاني)';
+  $('audar-install').hidden = st.unsupported || st.installed || st.installing || !st.hf;
+  $('audar-try').hidden = !st.installed;
+  clearTimeout(audarTimer);
+  if (st.installing || st.warming) audarTimer = setTimeout(renderAudar, 2000);
+}
+function audarToken(ev) {
+  if (ev.timeout) { $('audar-status').textContent = 'ما وصلني مفتاح Hugging Face. اضغط الزر مرة ثانية لما تكون جاهز.'; return; }
+  if (!ev.ok) { $('audar-status').textContent = 'لقطت المفتاح بس ما انحفظ. تأكد إنه يبدأ بـ hf_ وانسخه مرة ثانية.'; return; }
+  $('audar-steps').hidden = true;
+  renderAudar().then(() => { $('audar-status').textContent = `لقطت مفتاح Hugging Face (${ev.masked}) وحفظته مشفّر ✓ اضغط «ركّب صوت Audar».`; });
+}
+$('audar-token')?.addEventListener('click', async () => {
+  const ol = $('audar-steps');
+  ol.replaceChildren(...HF_STEPS.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  ol.hidden = false;
+  await bridge.audarVoice?.catchToken().catch(() => null);
+});
+$('audar-install')?.addEventListener('click', async () => {
+  const r = await bridge.audarVoice?.install().catch(() => null);
+  if (r && !r.ok) showBubble(r.error === 'no_token' ? 'أحتاج مفتاح Hugging Face أول.' : 'ما قدرت أبدأ التركيب.', 'sorry');
+  renderAudar();
+});
+$('audar-try')?.addEventListener('click', async () => {
+  voiceOut.stop();
+  $('audar-status').textContent = 'لحظة، يشغّل محرك Audar (أول مرة ياخذ وقت)…';
+  const r = await bridge.audarVoice?.preview().catch(() => null);
+  if (r?.ok && r.audio) {
+    playWav(r.audio);
+    const note = speedNote(r.audio_s, r.took_s);
+    if (note) { $('audar-speed').textContent = note; $('audar-speed').hidden = false; }
+  } else {
+    showBubble(r?.error === 'no_local_voice' ? 'Audar يقلّد صوت خلفون، فنزّل «صوت خلفون» أول.' : 'ما قدرت أشغّل صوت Audar الحين. خلفون بيكمل بصوته العادي.', 'sorry');
+  }
+  renderAudar();
+});
+renderAudar();
 // «صوتي»: his own voice (main/voice/my-voice.js); turning it on changes who speaks
 const myVoicePanel = new MyVoicePanel({ bridge, el: $, say: (t) => showBubble(t, 'calm', true), onChange: () => { voiceOut.stop(); applyCloud(); } });
 $('voice-rate')?.addEventListener('change', async () => {
@@ -3579,6 +3627,8 @@ async function start() {
       case 'click-marker': safety.marker(ev.x, ev.y, ev.label || ''); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
+      case 'audar-token': audarToken(ev); break; // 5.2
+      case 'audar-ready': renderAudar(); showBubble('صوت Audar الخليجي تركّب ✓ اضغط «اسمعه» في الإعدادات تجرّبه.', 'happy'); break;
       case 'motions-progress': if ($('k3-motions-note')) $('k3-motions-note').textContent = `أحوّل الحركات لجسمي… ${ev.done} من ${ev.total}`; break; // 5.0
       case 'hands-stop':
         if (ev.why === 'teacher_mouse') { safety.steps(null); showBubble('حسيت إنك مسكت الماوس، فوقفت ✋ قول لي لو تبيني أكمل.', 'calm'); }

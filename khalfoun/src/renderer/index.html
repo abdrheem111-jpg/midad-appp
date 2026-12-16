@@ -193,7 +193,7 @@
       <label class="fine">سرعته: <select id="voice-rate"><option value="-14">أبطأ (أوضح)</option><option value="-5">هادئ ★</option><option value="0">عادي</option><option value="6">أسرع</option></select></label>
     </div>
     <div id="voice-svc-row" class="setup-controls">
-      <label class="fine">خدمة صوته: <select id="voice-provider"><option value="auto">تلقائي ★ (Azure إذا فيه مفتاح، وإلا صوت خلفون)</option><option value="azure">Azure</option><option value="gemini">Gemini (بمفتاح Gemini)</option><option value="elevenlabs">ElevenLabs</option><option value="offline">صوت خلفون (بدون إنترنت)</option><option value="windows">صوت ويندوز</option></select></label>
+      <label class="fine">خدمة صوته: <select id="voice-provider"><option value="auto">تلقائي ★ (Azure إذا فيه مفتاح، وإلا صوت خلفون)</option><option value="azure">Azure</option><option value="gemini">Gemini (بمفتاح Gemini)</option><option value="elevenlabs">ElevenLabs</option><option value="offline">صوت خلفون (بدون إنترنت)</option><option value="audar">Audar خليجي (تجربة)</option><option value="windows">صوت ويندوز</option></select></label>
       <label class="fine" id="gemini-voice-wrap">صوت Gemini: <select id="gemini-voice"></select></label>
       <label class="fine">أسلوب صوته: <select id="voice-mood"><option value="calm">هادئ ★</option><option value="lively">حماسي</option><option value="story">قصصي</option></select></label>
       <button id="voice-lab-go" type="button" class="ghost">🎧 اختبار الأصوات</button>
@@ -210,6 +210,18 @@
         <button id="offline-try" type="button" class="ghost" hidden>▶ اسمعه</button>
       </div>
       <label class="fine"><input type="checkbox" id="offline-auto" checked> نزّله لحاله أول مرة (شيل الصح إذا النت بطيء)</label>
+    </div>
+    <div id="audar-row" class="myvoice">
+      <b>🧪 صوت Audar الخليجي (تجربة، على جهازك)</b>
+      <p id="audar-status" class="fine"></p>
+      <ol id="audar-steps" class="fine" hidden></ol>
+      <div class="setup-controls">
+        <button id="audar-token" type="button" class="ghost">🔑 جيب مفتاح Hugging Face (مجاني)</button>
+        <button id="audar-install" type="button" class="ghost" hidden>⬇️ ركّب صوت Audar (حوالي ٤ جيجا)</button>
+        <button id="audar-try" type="button" class="ghost" hidden>▶ اسمعه</button>
+      </div>
+      <p id="audar-speed" class="fine" hidden></p>
+      <p class="fine">يقلّد صوت خلفون اللي اخترته فوق. إذا تأخر في جملة، يقولها خلفون بصوته العادي.</p>
     </div>
     <div id="voice-lab" class="voice-lab" hidden></div>
     <label class="field" id="voice-style-wrap"><span>أسلوب كلامه (لـ Gemini)</span><textarea id="voice-style" rows="2" maxlength="300" dir="rtl"></textarea></label>

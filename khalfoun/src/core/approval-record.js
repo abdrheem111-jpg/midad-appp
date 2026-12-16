@@ -58,9 +58,10 @@ export const OUTBOUND = Object.freeze([
   { host: 'api.elevenlabs.io', who: 'ElevenLabs', country: 'خارج عمان', what: 'نص خلفون للنطق', when: 'بس لو المعلم حط مفتاحه', guard: 'اختياري' },
   { host: 'console.groq.com · aistudio.google.com · portal.azure.com · elevenlabs.io · platform.deepseek.com · platform.moonshot.ai · console.anthropic.com', who: 'صفحات المفاتيح الرسمية (٤.٨ «جيب المفتاح»)', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: المتصفح يفتح صفحة الخدمة والمعلم يسجّل دخوله بنفسه', when: 'بس لما المعلم يضغط «🔑 جيب المفتاح»', guard: 'خلفون يفتح الصفحة بس؛ يلقط من الحافظة المفتاح اللي شكله شكل مفتاح تلك الخدمة فقط، ولمدة ٤ دقايق، ويحفظه مشفّر' },
   { host: 'github.com', who: 'GitHub', country: 'خارج عمان', what: 'لا شي من بيانات المعلم: تنزيل التحديثات والنماذج فقط', when: 'فحص التحديث وتنزيل النماذج', guard: 'الملفات المنزلة يتحقق من بصمتها (sha256)' },
-  { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط (منها عقل الحاسوب Gemma 4)', when: 'لما المعلم يضغط تنزيل نموذج أو «نزّل العقل اللي على الجهاز»', guard: 'نسخة مثبتة من النموذج وبصمتها (sha256) تتحقق قبل الاستخدام؛ العقل المحلي يشتغل على الحاسوب وكلام الصف ما يطلع' },
+  { host: 'huggingface.co', who: 'Hugging Face', country: 'خارج عمان', what: 'لا شي: تنزيل نماذج فقط (منها عقل الحاسوب Gemma 4 وصوت Audar التجريبي؛ مفتاح Hugging Face المجاني يروح مع تنزيل Audar بس)', when: 'لما المعلم يضغط تنزيل نموذج أو «نزّل العقل اللي على الجهاز»', guard: 'نسخة مثبتة من النموذج وبصمتها (sha256) تتحقق قبل الاستخدام؛ العقل المحلي يشتغل على الحاسوب وكلام الصف ما يطلع' },
   { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude وبرنامج ChatGPT (Codex)', when: 'تثبيت عقل Claude أو ChatGPT', guard: 'نسخة مثبتة' },
   { host: 'download.pytorch.org', who: 'PyTorch', country: 'خارج عمان', what: 'لا شي: تنزيل أدوات تدريب الصوت', when: 'لما المعلم يشغل تدريب صوته', guard: 'اختياري' },
+  { host: 'abetlen.github.io · pypi.org', who: 'llama-cpp-python · PyPI', country: 'خارج عمان', what: 'لا شي: تنزيل مكتبات صوت Audar التجريبي', when: 'بس لما المعلم يضغط «ركّب صوت Audar»', guard: 'اختياري؛ المكتبات تنحط في مجلد خاص بالمستخدم' },
   { host: 'translate.google.com · www.almaany.com · web.whatsapp.com · www.google.com · www.youtube.com', who: 'مواقع يفتحها خلفون في المتصفح بطلب المعلم', country: 'خارج عمان', what: 'ما يكتبه المعلم في البحث', when: 'بطلب المعلم', guard: 'خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة' },
   { host: 'الشبكة المحلية (جوال المعلم)', who: 'جوال المعلم نفسه', country: 'داخل المدرسة', what: 'الملاحظات والأوامر بين الجوال والحاسوب', when: 'لما يربط الجوال', guard: 'اتصال مشفر بشهادة محلية' },
 ]);
@@ -77,6 +78,9 @@ export const MODELS = Object.freeze([
   { name: 'CED tiny (أصوات الصف)', where: 'تنزيل', license: 'Apache-2.0' },
   { name: 'CAM++ (بصمة الصوت)', where: 'تنزيل', license: 'Apache-2.0' },
   { name: 'Supertonic 3 (الصوت المحلي)', where: 'تنزيل', license: 'ملف LICENSE داخل الأرشيف: يحتاج مراجعة', review: true },
+  { name: 'Audar-TTS-V1-Flash (صوت Audar الخليجي، تجربة)', where: 'تنزيل', license: 'AudarAI Open License v1.0 (مجاني وتجاري)' },
+  { name: 'NeuCodec (مفكك صوت Audar)', where: 'تنزيل', license: 'Apache-2.0 (يحتاج موافقة المعلم على شروط الصفحة في Hugging Face)' },
+  { name: 'w2v-bert-2.0 (مع NeuCodec)', where: 'تنزيل', license: 'MIT' },
 ]);
 
 const row = (cells) => `| ${cells.map((c) => String(c ?? '').replace(/\|/g, '\\|')).join(' | ')} |`;
