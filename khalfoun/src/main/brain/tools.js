@@ -52,6 +52,7 @@ import { stateHint, redactNames } from '../../core/screen-state.js';
 import { gateText, namesFor } from '../../core/outbound.js';
 import { ON_SCREEN_OPS, ON_SCREEN_COLORS, findTarget } from '../../core/on-screen-plan.js';
 import { placeAnswer, textBlockSize, splitAnswer, placeWords } from '../../core/free-space.js';
+import { guidedDescription } from '../../core/tool-guide.js';
 
 const RANGE_WORDS = { today: 'اليوم', yesterday: 'امس', this_week: 'هالاسبوع', last_week: 'الاسبوع الماضي', this_month: 'هالشهر', last_month: 'الشهر الماضي' };
 const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -99,8 +100,15 @@ function why(res) {
     teacher_mouse: 'المعلم مسك الماوس بنفسه، فوقفت. لا تكمل بالماوس أو الكيبورد لين يطلب منك المعلم من جديد، وقول له بجملة إنك وقفت.',
     loop: 'نفس الحركة في نفس المكان ثلاث مرات وما تغيّر شي. لا تعيدها: شوف الشاشة من جديد (look_screen) وجرّب طريقة ثانية أو اسأل المعلم.',
     stale: 'القائمة قديمة (النافذة تغيّرت): اطلب ui_elements من جديد.', bad_element: 'رقم عنصر غير صحيح.',
+    // 5.3: every code the executor can give has its Arabic words (a raw «bad_url» was read aloud by some minds)
+    bad_url: 'الرابط لازم يكون صفحة https صحيحة.', bad_text: 'النص طويل أو فيه شي مب مسموح.', bad_app: 'ما أعرف هالبرنامج.',
+    bad_action: 'هالعملية مب معروفة.', bad_folder: 'المجلد مب من مجلداته.', bad_office: 'أمر الأوفيس مب صحيح.', bad_pdf: 'أمر الـ PDF مب صحيح.',
+    bad_reminder: 'وقت التذكير مب صحيح.', bad_search: 'كلمة البحث مب صحيحة.', bad_sheet: 'أمر الجدول مب صحيح.', bad_slide: 'رقم الشريحة مب صحيح.',
+    bad_tool: 'هالأداة مب معروفة.', bad_volume: 'مستوى الصوت مب صحيح.',
   };
-  return map[e] || e;
+  if (map[e]) return map[e];
+  // 5.3: a code with no words (English letters only) never goes back as it is
+  return /^[\w.:-]+$/.test(e) && !/[\u0600-\u06FF]/.test(e) ? 'ما زبطت لسبب ما أعرفه. جرّب طريقة ثانية.' : e;
 }
 
 /**
@@ -580,7 +588,8 @@ export function khalfounTools(ctx) {
     {
       name: 'open_website',
       description: 'Open an https web page in the teacher\'s browser.',
-      schema: { url: z.string().url().max(2000) },
+      // 5.3: https only, said in the schema (the executor checks again)
+      schema: { url: z.string().url().max(2000).refine((u) => { try { const x = new URL(u); return x.protocol === 'https:' && x.hostname.includes('.') && !x.username && !x.password; } catch { return false; } }, 'لازم رابط https لصفحة إنترنت') },
       handler: async ({ url }) => act({ type: 'open_web', params: { url } }, 'فتحت الصفحة.'),
     },
     {
@@ -1498,6 +1507,8 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
       handler: async ({ seconds }) => { await sleep(seconds * 1000); return text('انتظرت.'); },
     },
   ];
+  // 5.3: each tool in a look-alike family says when NOT to use it (core/tool-guide.js)
+  for (const t of tools) t.description = guidedDescription(t.name, t.description);
   return tools;
 }
 
@@ -1507,7 +1518,8 @@ export function khalfounServer(sdk, tools) {
     name: 'khalfoun',
     version: '2.0.0',
     tools: tools.map((t) => sdk.tool(t.name, t.description, t.schema, async (args) => {
-      try { return await t.handler(args); } catch (err) { return fail(`خطأ: ${String(err?.message || err).slice(0, 200)}`); }
+      // 5.3: the program's own English message stays in the log, never in the mind's words
+      try { return await t.handler(args); } catch { return fail('ما انسوى: صار خلل في الأداة. جرّب طريقة ثانية أو قل للمعلم إنها ما زبطت.'); }
     })),
   });
 }

@@ -4,7 +4,38 @@
 // why, so the next sentence goes straight to one that works (that is where the speed comes from:
 // no waiting on a brain that is out of credit or has no internet).
 //
-// Pure logic: the brains are passed in as {id, kind, ready(), ask(turn, opts)} objects.
+// ROUTING TABLE (5.3) — the whole road of one sentence, in order. Each step either answers or passes
+// the sentence down, and exactly one answer comes back (tests/release-530-mind.test.js checks it).
+//
+//   #  where                     what                                                answered by
+//   1  page   overlay.hear       «وقف / بس / كنسل» while a mind works                  every mind stops, «وقفت»
+//   2  page                      maths with numbers («حل ٢س + ٣ = ١١»)                 SymPy on the PC
+//   3  page                      a slide read or marked («اقرا الشريحة»; not «اشرح»)    the PC
+//   4  page                      «تراجع»                                               the PC
+//   5  page   core/fast-layer    a known command at confidence ≥ 0.9, or a compound    the classic engine (core/brain.js)
+//                                 of them (timer, pick a student, reminder, volume…)
+//   6  main   brain/index.ask    «خلك على شات جي بي تي», «أي عقل تستخدم؟»              the PC (core/brain-intents.js)
+//   7  main                      a request the guard refuses (core/request-guard.js)    a fixed Omani line
+//   8  main                      a habit he gave twice the same way (teacher-notes)     the same tools, at once
+//   9  main → THIS ROUTER         everything else, with its context (persona: core/mind-rules.js
+//                                 shared by every mind; screen text wrapped as data)
+//        order: the pinned mind, then his order (default claude → chatgpt → groq → local);
+//        deepseek / kimi only when he pins them, never in kids mode; no internet: local first;
+//        a mind that failed lately goes last (COOL_MS).
+//  10  router: move on           auth, limit, offline, no_program, busy, no_answer,     the next mind, same turn
+//                                 not_ready, failed_start — and only if no tool ran
+//  11  router: stop              timeout, stopped, failed, or anything after a tool ran  no second mind (nothing twice)
+//  12  router: deadline          no answer within turnMs (default 260 s): the mind is   'timeout'
+//                                 told to stop
+//  13  main: failure             {ok: false, error, acted, say} — say is one short Omani line (core/mind-rules.js
+//                                 failLine), never English, never the raw error
+//  14  page: failure             acted or stopped: the line is said, done. Otherwise     the classic engine
+//                                 the classic engine answers the same sentence
+//
+// The minds' own waits: Claude, ChatGPT, Groq / DeepSeek / Kimi — 30 s for a first word, 180 s a
+// turn; the model on the PC — 90 s and 240 s. A mind with no first word says 'no_answer' (step 10).
+//
+// Pure logic: the brains are passed in as {id, kind, ready(), ask(turn, opts), stop?()} objects.
 
 /** The brains Khalfoun knows, in the default order (fastest strong one first, the PC last). */
 export const BRAIN_IDS = Object.freeze(['claude', 'chatgpt', 'groq', 'local']);
@@ -41,13 +72,32 @@ export const COOL_MS = Object.freeze({
   not_ready: 15000,
 });
 
+/** The router's own deadline for one mind's answer (above the slowest mind's own limit, the PC's 240 s). */
+export const TURN_MS = 260000;
+
+/** Asks one brain, with the deadline: a brain that never answers is told to stop and counts as 'timeout'. */
+function askWithin(b, turn, opts, ms) {
+  return new Promise((resolve) => {
+    let done = false;
+    const end = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
+    const timer = setTimeout(() => {
+      try { b.stop?.(); } catch { /* the mind is gone */ }
+      end({ ok: false, error: 'timeout', hung: true });
+    }, ms);
+    Promise.resolve().then(() => b.ask(turn, opts))
+      .then(end, (err) => end({ ok: false, error: 'failed_start', detail: String(err?.message || err) }));
+  });
+}
+
 export class BrainRouter {
   /**
    * @param {{brains: Array<{id: string, kind?: 'cloud'|'local', ready?: () => boolean|Promise<boolean>,
    *   ask: (turn: string, opts?: object) => Promise<{ok: boolean, text?: string, error?: string}>}>,
-   *   order?: string[], pinned?: string|null, now?: () => number, log?: (...a: any[]) => void}} o
+   *   order?: string[], pinned?: string|null, now?: () => number, log?: (...a: any[]) => void, turnMs?: number}} o
    */
   constructor(o) {
+    // 5.3: no mind may hold a sentence longer than this (the minds' own limits are shorter)
+    this.turnMs = Number.isFinite(o.turnMs) && o.turnMs > 0 ? o.turnMs : TURN_MS;
     this.brains = new Map();
     for (const b of o.brains || []) this.add(b);
     this.preferred = Array.isArray(o.order) ? o.order.filter((id) => BRAIN_IDS.includes(id)) : [...BRAIN_IDS];
@@ -137,8 +187,7 @@ export class BrainRouter {
       if (!ready) { tried.push(id); this.note(id, { ok: false, error: 'not_ready' }, 0); continue; }
       tried.push(id);
       const t0 = this.now();
-      let res;
-      try { res = await b.ask(turn, opts); } catch (err) { res = { ok: false, error: 'failed_start', detail: String(err?.message || err) }; }
+      let res = await askWithin(b, turn, opts, this.turnMs);
       res = res && typeof res === 'object' ? res : { ok: false, error: 'failed' };
       this.note(id, res, this.now() - t0);
       if (res.ok) {
@@ -147,7 +196,7 @@ export class BrainRouter {
         return { ...res, brain: id, tried };
       }
       this.log('brain could not answer', id, res.error);
-      lastErr = res;
+      lastErr = { ...res, brain: id };
       if (!MOVE_ON.has(res.error) || res.acted) break; // it started acting: never twice
     }
     return { ...lastErr, ok: false, tried };

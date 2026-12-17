@@ -36,7 +36,7 @@ export function createLocalBrain(deps) {
     hands: deps.hands,
     persona: () => {
       const s = deps.getSettings();
-      return shortPersona({ kidsMode: !!s.kidsMode, digits: s.digits, teacherTitle: s.teacherTitle, classGender: s.classGender });
+      return shortPersona({ kidsMode: !!s.kidsMode, digits: s.digits, teacherTitle: s.teacherTitle, classGender: s.classGender, mind: 'local' });
     },
     fetchFn: deps.fetchFn, log, onEvent: deps.emit,
     // the processor reads the persona and the hands once, then they stay in its memory

@@ -322,7 +322,7 @@ export function createChatGptBrain(deps) {
   async function configure() {
     if (!hands) hands = await deps.hands.start();
     const s = deps.getSettings();
-    const persona = String(deps.persona() || '');
+    const persona = String(deps.persona('chatgpt') || ''); // 5.3: the shared rules + ChatGPT's own adapter
     const instructionsFile = join(home, 'khalfoun-persona.md');
     const toml = codexConfig({ handsUrl: hands.url, persona, instructionsFile, effort: CHATGPT_EFFORT[s.chatgptSpeed] || CHATGPT_EFFORT.fast,
       fast: s.chatgptSpeed === 'fast' && s.chatgptPriority === true, model: s.chatgptModel || null, extra: deps.configExtra, featuresOff: deps.featuresOff });
