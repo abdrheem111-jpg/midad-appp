@@ -10,6 +10,7 @@
 import { spokenMath } from './speech-text.js';
 import { expandShortForms, applyLexicon, pausal, wordKey } from './pronounce.js';
 import { spokenExtras, restoreDiameter } from './spoken-extras.js';
+import { cleanForSpeech, sayLatin, tidySpoken, restoreChoices, ALIF_MARK } from './speech-clean.js';
 
 const TASHKEEL = /[ً-ْٰـ]/g;
 export const stripMarks = (t) => String(t || '').replace(TASHKEEL, '');
@@ -103,15 +104,18 @@ function sayWord(w, mine) {
  * @param {Record<string, string>} [lexicon] the teacher's corrections (key: wordKey(word))
  */
 export function prepareForTTS(text, lexicon = {}) {
-  let t = expandShortForms(spokenExtras(String(text || '')))
+  // 5.3: Markdown, links, arrows and English short forms go first (core/speech-clean.js)
+  let t = expandShortForms(spokenExtras(cleanForSpeech(String(text || ''))))
     .replace(/\[\s*(?:gesture|look)\s*:[^\]]*\]\s*/gi, ' ') // 3.19 body tags are never read out
     .replace(/\[[a-z]+\]\s*/gi, ' ')
     .replace(/\((?:قول|اكتب|مثلاً|مثلا)[^)]*\)/g, ' ');
   t = spokenMath(t.replace(/\r/g, '').replace(/[ \t]*\n[ \t\n]*/g, ' \u0001 ')); // paragraphs survive spokenMath
   t = t.replace(EMOJI, ' ').replace(/[«»"“”*#_~|<>`^\\{}[\]]/g, ' ');
   t = numbersToWords(t);
+  t = t.replace(/أَلِف/g, ALIF_MARK); // an answer letter already said (the line prepared twice) keeps its vowels
   t = t.replace(/[\p{L}\p{M}]+/gu, (w) => (/[؀-ۿA-Za-z]/.test(w) ? sayWord(w, lexicon) : w));
   t = restoreDiameter(pausal(t));
+  t = tidySpoken(restoreChoices(sayLatin(t))); // 5.3: no Latin accent mid-sentence, no symbol read out
   return t.replace(/[ \t]+/g, ' ').replace(/ ([،,.!?؟…:؛])/g, '$1').replace(/([،,])(?:\s*[،,])+/g, '$1').replace(/\s*\u0001\s*/g, '\n').replace(/\n{2,}/g, '\n').replace(/^\n+|\n+$/g, '').trim();
 }
 
@@ -119,16 +123,44 @@ export function prepareForTTS(text, lexicon = {}) {
 
 const SENTENCE_END = /(?<=[.!?؟…])\s+/;
 
+// 5.3: where a sentence too long for one request may be cut, best first: after a clause mark,
+// then before a joining word (so «لأن …» starts the next piece, as a speaker breathes), and only
+// then at any space. The old cut was the last space that fitted: often mid-phrase («نضرب البسط
+// في | البسط»), which a voice says with a falling end and a fresh start: the robotic «reset».
+const JOINERS = /^(?:و|ثم|لأن|لان|لكن|بس|عشان|علشان|إذا|اذا|لو|حتى|يعني|بعدين|وبعدين|أو|او|إذن|اذن|فإن|يعطي|يساوي|بينما|كذلك)$/;
+
+/** The best place (index) to end the first piece of `s`, at most `max` long, at least `min`. */
+export function clauseCut(s, max, min = Math.floor(max * 0.4)) {
+  if (s.length <= max) return s.length;
+  const head = s.slice(0, max + 1);
+  let best = -1;
+  for (const m of head.matchAll(/[،,؛;:](?=\s)/g)) if (m.index + 1 >= min && m.index + 1 <= max) best = m.index + 1;
+  if (best > 0) return best;
+  for (const m of head.matchAll(/\s+(\S+)/g)) {
+    if (m.index < min) continue;
+    if (m.index > max) break;
+    if (JOINERS.test(m[1].replace(/[،,.!?؟]$/, '')) || /^و\S{2,}/.test(m[1]) && JOINERS.test(m[1].slice(1))) best = m.index;
+  }
+  if (best > 0) return best;
+  const sp = head.lastIndexOf(' ');
+  return sp > 0 ? sp : max;
+}
+
 function splitLong(s, max) {
   if (s.length <= max) return [s];
   const out = [];
   let cur = '';
   for (const sentence of s.split(SENTENCE_END)) {
-    const pieces = sentence.length <= max ? [sentence] : sentence.split(' ').reduce((acc, w) => {
-      const last = acc[acc.length - 1];
-      if (last !== undefined && `${last} ${w}`.length <= max) acc[acc.length - 1] = `${last} ${w}`; else acc.push(w);
-      return acc;
-    }, []);
+    const pieces = [];
+    let rest = sentence;
+    while (rest.length > max) {
+      // a little over the limit: two even halves, not a long piece and a stub
+      const aim = rest.length < max * 1.6 ? Math.min(max, Math.ceil(rest.length / 2) + 25) : max;
+      const at = clauseCut(rest, aim, Math.min(Math.floor(aim * 0.4), aim - 1));
+      pieces.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) pieces.push(rest);
     for (const p of pieces) {
       if (!cur) cur = p;
       else if (`${cur} ${p}`.length <= max) cur = `${cur} ${p}`;
@@ -142,9 +174,12 @@ function splitLong(s, max) {
 /**
  * A prepared reply cut into as few requests as the voice allows: the first short sentence alone
  * (so he starts talking at once), then whole paragraphs together up to `max` characters.
- * Never cut at «،». One request = one even tune.
+ * Never cut at «،» between short sentences. One request = one even tune.
+ * 5.3: with a voice made on this PC (short pieces, `max` ≤ 400), a long first sentence gives its
+ * first clause alone (at «،» or before «لأن/ثم…», at most `firstClause` characters): the PC makes
+ * a short piece in about a second, so he no longer waits several seconds before the first word.
  */
-export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = 120 } = {}) {
+export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = 120, firstClause = 90 } = {}) {
   let rest = String(text || '').trim();
   if (!rest) return [];
   const out = [];
@@ -153,6 +188,17 @@ export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = 12
     if (m && m[0].length <= firstMax && rest.length > m[0].length + 1) {
       out.push(m[0].trim());
       rest = rest.slice(m[0].length).trim();
+    } else if (max <= 400 && firstClause > 0) {
+      const line = rest.split('\n')[0];
+      const sentence = (/^[^\n]*?[.!?؟…](?=\s|$)/.exec(line) || [line])[0];
+      if (sentence.length > firstClause + 20) {
+        const at = clauseCut(sentence, firstClause, 20);
+        const next = sentence.slice(at).trim().split(/\s/)[0] || '';
+        if (at < sentence.length && (/[،,؛;:]$/.test(sentence.slice(0, at)) || JOINERS.test(next))) {
+          out.push(sentence.slice(0, at).trim());
+          rest = rest.slice(at).trim();
+        }
+      }
     }
   }
   let cur = '';
