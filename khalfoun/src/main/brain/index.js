@@ -31,6 +31,9 @@ import { BrainRouter, brainLine } from '../../core/brain-router.js';
 import { parseBrainSwitch, switchLine } from '../../core/brain-intents.js';
 import { createHandsServer } from './hands-server.js';
 
+/** 5.3: tools that only look or show a feeling: a turn that used only these has done nothing to redo. */
+const LOOK_ONLY = new Set(['feel', 'body_motion', 'look_screen', 'find_text', 'read_screen', 'windows', 'ui_elements', 'screen_state', 'what_i_did', 'list_results', 'quiz_results', 'recall']);
+
 /** The environment Claude's program runs in, decided by the provider layer (subscription by default). */
 export function childEnv(base = process.env, kind = 'subscription', creds = {}) {
   return providerEnv(kind, creds, base).env;
@@ -136,11 +139,19 @@ export function createClaudeMind(deps) {
     motions: deps.motions, // 5.0 the motion library (main/motions.js)
     memory: deps.memory ? { remember: (f) => deps.memory().remember(f), recall: (q) => deps.memory().recall(q), now: () => Date.now() } : undefined,
   }).map((t) => ({ ...t, handler: async (a0) => {
+    // 5.3: a step of a stopped turn is never done (Claude's program may still be finishing it)
+    if (stoppedNow()) { log('tool refused: the turn was stopped', t.name); return { isError: true, content: [{ type: 'text', text: 'وقف: المعلم أوقف هذا الطلب. لا تكمل.' }] }; }
     // 3.31: Claude knows the students as «طالب N»; what it asks a tool to write or say gets the real names back here
     const a = restoreDeep(a0, gated());
     const r = await t.handler(a); turnSteps?.push({ name: t.name, input: a0, ok: !r?.isError }); return r;
   } }));
   const toolByName = new Map(tools.map((t) => [t.name, t]));
+  // 5.3 «وقف» on the PC side: every stop moves `stopGen` on; a sentence remembers the one it began
+  // under and gives up at its next step when they differ, and a tool step is refused while the
+  // newest sentence began before the last stop (or Claude is still finishing the stopped turn).
+  let stopGen = 0;
+  let liveGen = 0;
+  const stoppedNow = () => liveGen !== stopGen || Boolean(brain?.draining);
 
   /** Khalfoun's persona, the same for every mind (Claude, ChatGPT...). */
   function personaText() {
@@ -334,7 +345,7 @@ export function createClaudeMind(deps) {
   let lastAlone = null;
 
   /** A command he gives often, done again exactly as Claude did it: no waiting for Claude. */
-  async function fromHabit(text, image) {
+  async function fromHabit(text, image, stopped = () => false) {
     await notesReady;
     const said = normalize(text);
     // «لا / مو كذا / غلط» right after one: that habit was wrong, Claude takes it from here.
@@ -348,9 +359,11 @@ export function createClaudeMind(deps) {
     if (!h) return null;
     const t0 = Date.now();
     for (const step of h.plan) {
+      if (stopped()) { log('habit stopped by the teacher', `«${String(text).slice(0, 60)}»`); return null; }
       const tool = toolByName.get(step.name);
       const r = tool ? await tool.handler(step.input).catch(() => ({ isError: true })) : { isError: true };
       if (r?.isError) {
+        if (stopped()) return null; // refused because of «وقف»: not a wrong habit
         log('habit failed, asking Claude', step.name);
         await notes.forgetHabit(text);
         return null;
@@ -365,7 +378,13 @@ export function createClaudeMind(deps) {
     return { ok: true, say: speakable(line), ms: Date.now() - t0, habit: true };
   }
 
-  async function ask(text, ctx = {}, image = null) {
+  async function ask(text, ctx0 = {}, image = null) {
+    // 5.3: the page's turn id goes with Claude's events, never into the sentence
+    const { turn: tag, ...rest } = ctx0 || {};
+    let ctx = rest;
+    const gen = stopGen;
+    liveGen = gen;
+    const stopped = () => gen !== stopGen;
     ocrInit();
     vibe.noteAsk();
     const mood = moodOf(text);
@@ -394,7 +413,8 @@ export function createClaudeMind(deps) {
       log('request guard', guard.kind, `«${String(text).slice(0, 80)}»`);
       return { ok: true, say: speakable(guard.say), ms: 0, guard: guard.kind };
     }
-    const quick = await fromHabit(text, image);
+    const quick = await fromHabit(text, image, stopped);
+    if (stopped()) return { ok: false, error: 'stopped', acted: Boolean(quick) };
     if (quick) return quick;
     const t0 = Date.now();
     if (Array.isArray(ctx.students)) lastStudents = ctx.students.map(String).slice(0, 60);
@@ -408,6 +428,7 @@ export function createClaudeMind(deps) {
     let turn = userTurn(gateText(text, gated()), hideNames ? { ...ctx, students: [], classSize: lastStudents.length, vibe: vibe.line() } : { ...ctx, students: lastStudents, vibe: vibe.line() });
     // 3.37: what Khalfoun knows about this class goes with the turn, in one short line
     await classesReady;
+    if (stopped()) return { ok: false, error: 'stopped' };
     const classLine = periodNow ? classes.book.line(classOf(periodNow)) : '';
     if (classLine) turn = `${classLine}\n${turn}`;
     // 3.40 accessibility: dyscalculia mode (a setting) changes how every explanation is given
@@ -436,8 +457,9 @@ export function createClaudeMind(deps) {
       const want = nextModel(text, autoModel);
       if (want !== autoModel) { log('claude route', autoModel, '→', want); autoModel = want; brain?.setModel(want); }
     }
+    if (stopped()) return { ok: false, error: 'stopped' }; // «وقف» while the screen was being read
     turnSteps = [];
-    const res = await anybrain.ask(turn, pic ? { image: pic } : {});
+    const res = await anybrain.ask(turn, { ...(pic ? { image: pic } : {}), ...(Number.isInteger(tag) ? { tag } : {}) });
     if (res.tried?.length > 1) log('brains tried', res.tried.join(' → '), res.ok ? `answered by ${res.brain}` : `none (${res.error})`);
     const steps = turnSteps;
     turnSteps = null;
@@ -448,7 +470,8 @@ export function createClaudeMind(deps) {
     log('claude turn', `«${String(text).slice(0, 80)}»`, '→', res.ok ? `ok ${((Date.now() - t0) / 1000).toFixed(1)} s «${String(res.text).slice(0, 120)}»` : `failed: ${res.error}`);
     if (!res.ok && res.error === 'auth' && res.tried?.includes('claude')) auth = { ...auth, loggedIn: false, checked: Date.now() };
     if (res.ok) vibe.noteReply(res.text);
-    return res.ok ? { ok: true, say: speakable(res.text), ms: Date.now() - t0, brain: res.brain } : { ok: false, error: res.error };
+    // 5.3: «acted» goes back to the page: a sentence the mind already acted on is never done again by the classic engine
+    return res.ok ? { ok: true, say: speakable(res.text), ms: Date.now() - t0, brain: res.brain } : { ok: false, error: res.error, ...((steps || []).some((st) => !LOOK_ONLY.has(st.name)) ? { acted: true } : {}) };
   }
 
   /**
@@ -506,7 +529,7 @@ export function createClaudeMind(deps) {
     toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },
-    stop: () => { brain?.stop(); brains.each((b) => b.stop?.()); },
+    stop: () => { stopGen += 1; early = null; brain?.stop(); brains.each((b) => b.stop?.()); },
     reset: () => { brain?.reset(); brains.each((b) => b.reset?.()); },
     setModel: (m) => brain?.setModel(m),
     brains,

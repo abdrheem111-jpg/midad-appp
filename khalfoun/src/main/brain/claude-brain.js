@@ -66,7 +66,18 @@ export class ClaudeBrain {
     this.lastUse = 0;
     this.now = o.now || Date.now;
     this.log = o.log || (() => {});
-    this.emit = (e) => { try { o.onEvent?.(e); } catch { /* the UI is gone */ } };
+    // 5.3: every event carries the page's turn id (when it gave one), so a late word of an old
+    // turn is never taken for the new one's
+    this.emit = (e) => {
+      const tag = this.current?.tag;
+      try { o.onEvent?.(tag !== undefined && tag !== null ? { ...e, turn: tag } : e); } catch { /* the UI is gone */ }
+    };
+    // 5.3: after «وقف» the stopped turn's last messages still come out of Claude's program (its
+    // interrupted answer, a tool it had started, its result). Until that result arrives (or
+    // `drainMs`), they are thrown away and the next sentence waits, so none of it is taken for
+    // the next sentence's.
+    this.draining = false;
+    this.drainTimer = null;
   }
 
   setModel(model) {
@@ -128,6 +139,11 @@ export class ClaudeBrain {
     try {
       for await (const msg of session.q) {
         if (this.session !== session) break;
+        // 5.3: what the stopped turn still says is not the next turn's
+        if (this.draining && msg.type !== 'system') {
+          if (msg.type === 'result') this.endDrain('its result came');
+          continue;
+        }
         // Claude answered something: the network and the subscription work (init alone is local)
         if (msg.type !== 'system') this.heard();
         if (msg.type === 'system' && msg.subtype === 'init') {
@@ -178,6 +194,7 @@ export class ClaudeBrain {
   /** The session stopped: pending sentences fail, the next one starts a new session (resumed). */
   lost(reason) {
     this.session = null;
+    this.draining = false; clearTimeout(this.drainTimer); // the session is gone: its last messages too
     this.status = reason === 'auth' ? 'auth' : 'off';
     this.failAll(reason === 'ended' ? 'failed' : reason);
   }
@@ -197,6 +214,7 @@ export class ClaudeBrain {
   }
 
   next() {
+    if (this.draining) return; // the stopped turn's last messages first (endDrain starts the next)
     if (this.current || !this.turns.length) { if (!this.current) this.status = this.session ? 'ready' : this.status; return; }
     const session = this.start();
     if (!session) return;
@@ -228,7 +246,7 @@ export class ClaudeBrain {
       ? [{ type: 'image', source: { type: 'base64', media_type: opts.image.mime, data: opts.image.data } }, { type: 'text', text }]
       : text;
     return new Promise((resolve) => {
-      this.turns.push({ content, resolve, started: this.now() });
+      this.turns.push({ content, resolve, started: this.now(), tag: opts.tag ?? null });
       this.next();
     });
   }
@@ -240,14 +258,43 @@ export class ClaudeBrain {
 
   get busy() { return Boolean(this.current) || this.turns.length > 0; }
 
-  /** «وقف»: stops what Claude is doing now. */
+  /**
+   * «وقف»: stops what Claude is doing now — at once (the turn resolves in this tick). A stop by the
+   * teacher also drops the sentences waiting behind it; a time limit only ends the slow one.
+   */
   async stop(reason = 'stopped') {
     const s = this.session;
-    if (!this.current) return;
+    const t = this.current;
+    const byTeacher = reason !== 'timeout';
+    if (byTeacher && this.turns.length) {
+      const waiting = this.turns.splice(0);
+      for (const w of waiting) w.resolve({ ok: false, error: 'stopped' });
+      this.log('claude stop: dropped waiting sentences', waiting.length);
+    }
+    if (!t) return;
     // 4.1: the router may give a sentence that never got a first word to another brain
-    this.lastQuiet = reason === 'timeout' && Boolean(this.current.quiet);
+    this.lastQuiet = reason === 'timeout' && Boolean(t.quiet);
+    if (s) this.startDrain();
+    this.current = null;
+    clearTimeout(t.timer); clearTimeout(t.quiet);
+    t.resolve({ ok: false, error: byTeacher ? 'stopped' : 'timeout' });
     try { await s?.q.interrupt?.(); } catch { /* already stopped */ }
-    if (this.current) this.finish({ ok: false, error: reason === 'timeout' ? 'timeout' : 'stopped' });
+  }
+
+  startDrain() {
+    clearTimeout(this.drainTimer);
+    this.draining = true;
+    this.drainTimer = setTimeout(() => this.endDrain('waited long enough'), this.o.drainMs ?? 5000);
+    this.drainTimer?.unref?.();
+  }
+
+  endDrain(why) {
+    if (!this.draining) return;
+    this.draining = false;
+    clearTimeout(this.drainTimer);
+    this.drainTimer = null;
+    if (why) this.log('claude: the stopped turn is over', why);
+    this.next();
   }
 
   /** «انسى»: a new conversation. */
@@ -259,6 +306,7 @@ export class ClaudeBrain {
   restart() {
     const s = this.session;
     this.session = null;
+    this.draining = false; clearTimeout(this.drainTimer); // a new session: nothing old to wait for
     if (s) { s.inbox.close(); try { s.q.close?.(); } catch { /* gone */ } }
     if (this.current) { clearTimeout(this.current.timer); clearTimeout(this.current.quiet); this.turns.unshift({ ...this.current, timer: null, quiet: null }); }
     this.current = null;
@@ -268,6 +316,7 @@ export class ClaudeBrain {
   close() {
     const s = this.session;
     this.session = null;
+    this.draining = false; clearTimeout(this.drainTimer);
     this.failAll('stopped');
     if (s) { s.inbox.close(); try { s.q.close?.(); } catch { /* gone */ } }
     this.status = 'off';
