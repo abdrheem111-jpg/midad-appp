@@ -30,6 +30,7 @@ import { isStopWords } from './turn-taking.js';
 
 export const GATE = Object.freeze({
   dupMs: 2500, // the same words within this long are the same command
+  dupNearMs: 1200, // 5.3: … or within this long even with another command between them
   maxQueue: 3, // jobs waiting behind the one being done (a spoken plan of three parts fits)
   // 5.3: longer than the router's own deadline (TURN_MS, 260 s, core/brain-router.js), which is above
   // every mind's own limit (Claude 180 s, the PC's mind 240 s) and the yes/no wait (58 s)
@@ -43,6 +44,8 @@ const CANCEL = new Set(['الغ', 'الغي', 'الغيه', 'الغيها', 'ك�
 const REPEATABLE = new Set(['كمل', 'التالي', 'بعده', 'اللي بعده', 'الي بعده', 'ارجع', 'رجع', 'السابق', 'قبله', 'عيد', 'عيدها', 'كمان', 'زيد', 'نقص', 'اسرع', 'ابطا', 'غيره', 'غيرها',
   // 5.3: a step up or down, and one more student: said twice, meant twice
   'زيد الصوت', 'نزل الصوت', 'علي الصوت', 'ارفع الصوت', 'وطي الصوت', 'قلل الصوت', 'اختار طالب', 'اختر طالب', 'طالب ثاني', 'واحد ثاني']);
+// 5.3: a point or a star counts: said twice on purpose (the camel race, the class stars)
+const COUNTING = /(?:^| )(?:نقطه|نقطتين|نقاط|نجمه|نجمتين|نجوم)(?: |$)/;
 const NAME_WORD = /^(?:يا)?خلف(?:و|ا)ن$/;
 const NO_WORDS = new Set(['لا', 'لاء']);
 // 5.3: not «بدل» nor «خطا»: normalized, «بدّل الشريحة» (change the slide) and «خطأ في السؤال الثاني»
@@ -96,6 +99,7 @@ export class TurnGate {
     this.active = null; // {id, label, key, run, at, timer}
     this.queue = [];
     this.recent = []; // [{key, at}] sentences taken lately (for duplicates)
+    this.lastKey = null; // 5.3: the last command taken (a duplicate comes right after it)
     this.seq = 0;
     this.epoch = 0; // goes up on every cancel: timers a stopped job left behind check it
     this.stats = { started: 0, ended: 0, cancelled: 0, dropped: 0, duplicates: 0 };
@@ -119,14 +123,19 @@ export class TurnGate {
     if (opts.internal) return { act: 'go', kind, key };
     const now = this.now();
     this.recent = this.recent.filter((r) => now - r.at < this.o.dupMs);
-    if (!REPEATABLE.has(key)) {
+    if (!REPEATABLE.has(key) && !COUNTING.test(key)) {
       const inWork = this.active?.key === key || this.queue.some((q) => q.key === key);
-      if (inWork || (!opts.repeat && this.recent.some((r) => r.key === key))) {
+      // 5.3: a second microphone or a repeated wake brings the same words right after the first;
+      // once another command came between them, the same words again are a new command
+      // (a second microphone is never more than `dupNearMs` behind, whatever came between)
+      const again = this.recent.some((r) => r.key === key && (this.lastKey === key || now - r.at < this.o.dupNearMs));
+      if (inWork || (!opts.repeat && again)) {
         this.stats.duplicates += 1;
         this.note(`turn gate: «${key.slice(0, 40)}» heard again ${inWork ? 'while it is still being done' : 'a moment later'} → done once`);
         return { act: 'drop', kind, key, why: 'duplicate' };
       }
     }
+    this.lastKey = key;
     this.recent.push({ key, at: now });
     if (this.recent.length > this.o.recentMax) this.recent.shift();
     return { act: 'go', kind, key };

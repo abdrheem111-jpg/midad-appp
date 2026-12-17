@@ -61,3 +61,22 @@ test('5.3 race: «وقف» at any moment while the first sentence is on its way 
     mind.close?.();
   }
 });
+
+// 5.3 (CI's interface check): the duplicate rule was eating commands said twice on purpose.
+import { TurnGate } from '../src/core/turn-gate.js';
+
+test('5.3: points and stars said twice count twice; the same words after another command are a new command', () => {
+  let t = 0;
+  const gate = new TurnGate({ now: () => t, setTimer: () => 0, clearTimer: () => {} });
+  assert.equal(gate.heard('نقطة للفريق الثاني').act, 'go');
+  assert.equal(gate.heard('نقطة للفريق الثاني').act, 'go', 'the camel race: two points');
+  assert.equal(gate.heard('نجمة لأحمد').act, 'go');
+  assert.equal(gate.heard('نجمة لأحمد').act, 'go', 'two stars');
+  assert.equal(gate.heard('اشرح دورة الماء').act, 'go');
+  t += 800;
+  assert.equal(gate.heard('سكر الشرح').act, 'go');
+  t += 800;
+  assert.equal(gate.heard('اشرح دورة الماء').act, 'go', 'opened again after it was closed');
+  t += 100;
+  assert.equal(gate.heard('يا خلفون اشرح دورة الماء').act, 'drop', 'still: the second microphone right after');
+});
