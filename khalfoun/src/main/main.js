@@ -1624,6 +1624,7 @@ function setupIpc(stores, executor) {
       deixis: String(c.deixis || '').replace(/[<>]/g, ' ').slice(0, 400), // 3.20 what «هذا» was resolved to on the PC
       humor: [0, 1, 2].includes(c.humor) ? c.humor : 1, // 3.24 the teacher's humour setting (the joke budget)
       window: fg?.ok ? fg.data.title : '', app: fg?.ok ? fg.data.process : '',
+      ...(Number.isInteger(c.turn) && c.turn > 0 ? { turn: c.turn } : {}), // 5.3: the page's turn id (its events carry it back)
     }, image);
   });
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });

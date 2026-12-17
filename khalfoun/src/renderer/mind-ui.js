@@ -14,6 +14,7 @@ import { createSentenceStream } from '../core/sentence-stream.js';
 import { extractBodyTags } from '../core/gesture-cues.js';
 import { waitDelay } from '../core/waiting-phrases.js';
 import { spokenReaction, narrationFor, shouldNarrate } from '../core/spoken-react.js';
+import { commandKind } from '../core/turn-gate.js';
 
 const squash = (t) => String(t || '').replace(/\[[a-z]+\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
 
@@ -57,6 +58,15 @@ export class MindClient {
     this.stream = createSentenceStream({ firstClause: 30 }); // 3.32: the first piece is cut sooner
     this.blockShown = '';
     this.lastWait = null;
+    // 5.3 one answer at a time: each sentence has its own turn number (Claude's events carry it
+    // back), a sentence that comes while one is answered waits for it, and a stopped turn is dead:
+    // nothing it still sends is said, shown or done.
+    this.turnSeq = 0;
+    this.turnId = 0;
+    this.cancelGen = 0;
+    this.dead = false;
+    this.inFlight = null; // the sentence being answered (the next one waits for it)
+    this.cancelWaiters = new Set();
     this.timer = setInterval(() => this.speakNext(), 200);
   }
 
@@ -156,11 +166,41 @@ export class MindClient {
     if (this.question) {
       const a = yesNo(text);
       if (a) { this.answer(a); return true; }
+      // 5.3: he moved on without answering: the question is let go (it would hold this sentence back)
+      this.answer(null);
     }
-    if (isStop(text)) {
+    // 5.3: while he works, every stop word stops him («خلاص», «اسكت», «كفاية» too, core/turn-gate.js)
+    if (isStop(text) || (this.busy && commandKind(text) === 'stop')) {
       if (this.busy) { this.stopNow(); return true; }
       return false;
     }
+    const gen = this.cancelGen;
+    const before = this.inFlight;
+    let release;
+    const mine = new Promise((r) => { release = r; });
+    this.inFlight = mine;
+    try {
+      if (before) {
+        this.d.note?.('mind: a sentence waits for the answer before it');
+        await before;
+        if (gen !== this.cancelGen) return true; // stopped while it waited: never asked
+      }
+      return await this.askNow(text, opts, gen);
+    } finally {
+      release();
+      if (this.inFlight === mine) this.inFlight = null;
+    }
+  }
+
+  /** Resolves (as a stopped answer) the moment this turn is cancelled. */
+  cancelled() {
+    return new Promise((resolve) => this.cancelWaiters.add(resolve));
+  }
+
+  async askNow(text, opts, gen) {
+    const turn = ++this.turnSeq;
+    this.turnId = turn;
+    this.dead = false;
     this.busy = true;
     this.spoken = '';
     this.stream.reset();
@@ -180,7 +220,7 @@ export class MindClient {
     // (in his own voice when the library has it; never twice the same in a row)
     const thinking = setTimeout(() => {
       const v = this.d.voiceOut;
-      if (!this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
+      if (turn !== this.turnId || !this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
       // 4.6: the spoken reaction fits what he asked («خلنا نحسبها سوا»), a general one otherwise
       const p = spokenReaction(react.kind, this.lastWait);
       if (!p) return;
@@ -191,11 +231,20 @@ export class MindClient {
     // a whispered command (typed on his phone): the answer is shown, not spoken
     this.silent = Boolean(opts.silent);
     this.d.voiceOut?.beginTurn?.();
-    const res = await this.d.bridge.mind.ask(text, {
+    const stop = this.cancelled();
+    let asked;
+    try {
+      asked = Promise.resolve(this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], hideNames: m.hideNames === true, notes: m.claudeNotes || [],
       period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', humor: Math.min([0, 1, 2].includes(m.humor) ? m.humor : 1, this.d.humorCap?.() ?? 2), ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
-    }, opts.image || null);
+      turn,
+    }, opts.image || null)).catch((err) => ({ ok: false, error: 'failed', detail: String(err?.message || err) }));
+    } catch (err) { asked = Promise.resolve({ ok: false, error: 'failed', detail: String(err?.message || err) }); }
+    const res = await Promise.race([asked, stop]);
     clearTimeout(thinking);
+    this.cancelWaiters.clear();
+    // 5.3: stopped (by «وقف» or a new instruction): whatever comes back now is not said or done
+    if (gen !== this.cancelGen || turn !== this.turnId) return true;
     this.d.voiceOut?.endTurn?.();
     this.busy = false;
     this.stream.reset();
@@ -215,6 +264,8 @@ export class MindClient {
     }
     this.d.note?.(`claude failed: ${res?.error}`);
     if (res?.error === 'stopped') return true;
+    // 5.3: it already did part of it on the PC: the classic engine must not do it a second time
+    if (res?.acted) { this.feel('sorry'); this.say('ما قدرت أكمّل الطلب للآخر، سويت جزء منه. شوف الشاشة وقول لي إذا تبيني أكمّل.'); return true; }
     if (res?.error === 'auth') { this.info.loggedIn = false; this.feel('sorry'); this.say('اشتراك Claude مو مربوط. افتح الإعدادات واضغط «اربط اشتراكي».'); return true; }
     if (res?.error === 'limit') {
       // said once, quietly; after that the local layer just carries on
@@ -241,6 +292,11 @@ export class MindClient {
   /** Live events while Claude works. */
   onEvent(e) {
     if (!e) return;
+    // 5.3: words and steps of another turn, or of a stopped one, are dropped
+    if (['delta', 'text', 'tool', 'tool_stream'].includes(e.type)) {
+      if (e.turn !== undefined && e.turn !== this.turnId) return;
+      if (this.dead) return;
+    }
     if (e.type === 'delta') {
       if (this.busy && this.streaming) for (const piece of this.stream.push(e.text)) this.sayStreamed(piece);
     } else if (e.type === 'text' && this.busy && this.streaming) {
@@ -276,9 +332,33 @@ export class MindClient {
   /** «وقف» or the stop button on the steps: everything he is doing stops at once. */
   stopNow() {
     if (!this.busy) return false;
-    this.d.bridge.mind.stop(); this.speech = []; this.stream.reset(); this.d.voiceOut.stop?.(); this.feel('calm'); this.say('وقفت.');
+    this.cancel();
+    this.feel('calm'); this.say('وقفت.');
     this.d.handsSteps?.(null);
     return true;
+  }
+
+  /**
+   * 5.3: the turn is over at once (the page's turn gate, «وقف», a correction): main is told to
+   * stop, his voice stops, and nothing the turn still sends is said, shown or done. A sentence
+   * waiting behind it is dropped too. Returns true when a turn was being answered.
+   */
+  cancel() {
+    const was = this.busy;
+    this.cancelGen += 1;
+    this.dead = true;
+    if (this.question) this.answer(null);
+    if (was) { try { this.d.bridge.mind?.stop?.(); } catch { /* main is gone */ } }
+    this.busy = false;
+    this.speech = [];
+    this.stream.reset();
+    this.blockShown = '';
+    this.d.voiceOut?.stop?.();
+    this.d.voiceOut?.endTurn?.();
+    for (const r of this.cancelWaiters) r({ ok: false, error: 'stopped' });
+    this.cancelWaiters.clear();
+    if (was) this.d.setStatus?.('idle');
+    return was;
   }
 
   /** 4.6: a few spoken words for what he is doing, when he has been quiet a moment. */

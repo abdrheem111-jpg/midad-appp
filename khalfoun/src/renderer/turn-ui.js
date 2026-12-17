@@ -9,7 +9,7 @@
 //     the next one; Azure's live words make the listener wait longer before ending the sentence.
 // Kept out of overlay.js so it can be tested in Node with stand-ins.
 
-import { BargeIn, turnHoldMs } from '../core/turn-taking.js';
+import { BargeIn, turnHoldMs, isStopWords } from '../core/turn-taking.js';
 import { SileroVad } from './silero-vad.js';
 
 const BARGED_MS = 15000; // a sentence this soon after he was interrupted belongs to the interruption
@@ -130,6 +130,8 @@ export class TurnTaking {
     const h = this.held;
     if (!h) return text;
     this.clearHeld();
+    // 5.3: «افتح…» then «خلاص»: the stop drops the held start, it is not joined to it («افتح خلاص»)
+    if (isStopWords(text)) { this.note(`turn: «${h.text.slice(-40)}» dropped (a stop word came)`); return String(text || '').trim(); }
     return `${h.text} ${String(text || '').trim()}`.trim();
   }
 
