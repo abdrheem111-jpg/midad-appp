@@ -3,6 +3,7 @@
 // copy or paste), the session, Khalfoun's tools, and the page round-trips the tools need
 // (ink, feelings, questions, classroom features, memory).
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ActionLog } from '../../core/action-log.js';
 import { ClassBook } from '../../core/class-book.js';
 import { SchoolCalendar } from '../../core/school-calendar.js';
@@ -13,6 +14,7 @@ import { classOf } from '../../core/lesson-memory.js';
 import { JsonStore } from '../storage.js';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as realSdk from '@anthropic-ai/claude-agent-sdk';
 import { ClaudeBrain, MODELS } from './claude-brain.js';
@@ -117,7 +119,19 @@ export function createClaudeMind(deps) {
   let autoModel = 'smart'; // 3.32 «تلقائي»: the route Claude is on now (Haiku / Sonnet / Opus)
   const gated = () => (hideNames ? lastStudents : []); // the names to hide from what goes to Claude
   // Anything done on the screen makes the last reading of it stale.
-  const runAction = async (action) => { eyes.changed(); return deps.run(action); };
+  // 5.3: a tool step remembers the stop count it began under (and whether Claude's own server ran it).
+  // The hands are reached only after the step's own awaits (approval, the screen…), so a «وقف» that
+  // came meanwhile is checked again here, right before anything is done on the PC.
+  const stepScope = new AsyncLocalStorage();
+  const claudeScope = new AsyncLocalStorage();
+  // 5.3: the stop count a sentence began under, for the minds the router reaches after its own awaits
+  const askScope = new AsyncLocalStorage();
+  const askStopped = () => { const a = askScope.getStore(); return Boolean(a) && a.gen !== stopGen; };
+  const runAction = async (action) => {
+    const step = stepScope.getStore();
+    if (step && (step.gen !== stopGen || (step.claude && brain?.settling))) { log('action refused: the turn was stopped', action?.type); return { ok: false, error: 'stopped' }; }
+    eyes.changed(); return deps.run(action);
+  };
   // What Khalfoun has learned about the teacher (notes + habits), on his computer.
   const notes = deps.notes || new TeacherNotes(join(deps.userData, 'teacher-notes.json'));
   const notesReady = notes.load().catch(() => notes);
@@ -156,7 +170,7 @@ export function createClaudeMind(deps) {
     const a = restoreDeep(checked.input, gated());
     // 5.3: a step whose hands crashed (it may have typed before the error) is still one of the turn's steps
     let r;
-    try { r = await t.handler(a); } catch (err) { turnSteps?.push({ name: t.name, input: a0, ok: false }); throw err; }
+    try { r = await stepScope.run({ gen: stopGen, claude: claudeScope.getStore() === true }, () => t.handler(a)); } catch (err) { turnSteps?.push({ name: t.name, input: a0, ok: false }); throw err; }
     turnSteps?.push({ name: t.name, input: a0, ok: !r?.isError }); return r;
   } }));
   const toolByName = new Map(tools.map((t) => [t.name, t]));
@@ -164,7 +178,7 @@ export function createClaudeMind(deps) {
   // the next sentence was already sent); another mind that took the sentence meanwhile keeps its hands
   const claudeTools = tools.map((t) => ({ ...t, handler: async (a0) => {
     if (brain?.settling) { log('tool refused: Claude is finishing the stopped turn', t.name); return { isError: true, content: [{ type: 'text', text: 'وقف: المعلم أوقف هذا الطلب. لا تكمل.' }] }; }
-    return t.handler(a0);
+    return claudeScope.run(true, () => t.handler(a0));
   } }));
   // 5.3 «وقف» on the PC side: every stop moves `stopGen` on; a sentence remembers the one it began
   // under and gives up at its next step when they differ, and a tool step is refused while the
@@ -217,9 +231,12 @@ export function createClaudeMind(deps) {
     ready: () => !(auth.checked && !auth.loggedIn && deps.exePath === undefined),
     ask: async (turn, opts) => {
       if (!brain) {
-        await mkdir(join(deps.userData, 'claude-work'), { recursive: true }).catch(() => {});
+        // 5.3: made at once (no wait between the sentence being sent and Claude getting it)
+        try { mkdirSync(join(deps.userData, 'claude-work'), { recursive: true }); } catch { /* Claude's program makes do */ }
         brain = makeBrain();
       }
+      // 5.3: «وقف» while Claude was being got ready (the first sentence): never sent afterwards
+      if (askStopped()) return { ok: false, error: 'stopped' };
       const before = turnSteps?.length || 0;
       const res = await brain.ask(turn, opts);
       // no first word at all (no internet, Claude's program stuck): another brain may take it
@@ -488,7 +505,7 @@ export function createClaudeMind(deps) {
     turnSteps = [];
     // 5.3: the tool that fits a plain request («افتح موقع…», «اقرا الشاشة»), for the small minds that pick worst
     const hint = toolHint(text);
-    const res = await anybrain.ask(turn, { ...(pic ? { image: pic } : {}), ...(Number.isInteger(tag) ? { tag } : {}), ...(hint ? { toolHint: hint } : {}) });
+    const res = await askScope.run({ gen }, () => anybrain.ask(turn, { ...(pic ? { image: pic } : {}), ...(Number.isInteger(tag) ? { tag } : {}), ...(hint ? { toolHint: hint } : {}) }));
     if (res.tried?.length > 1) log('brains tried', res.tried.join(' → '), res.ok ? `answered by ${res.brain}` : `none (${res.error})`);
     const steps = turnSteps;
     turnSteps = null;
