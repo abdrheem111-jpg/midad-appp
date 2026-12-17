@@ -9,6 +9,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
 import { matchInstalled } from '../../core/app-match.js';
+import { cleanText, cutText } from '../../core/screen-clean.js';
 
 const WIN_START = {
   calculator: 'calc.exe', notepad: 'notepad.exe', paint: 'mspaint.exe', explorer: 'explorer.exe',
@@ -318,7 +319,9 @@ export function createPlatform(deps) {
     const text = cb.readText();
     cb.writeText(previous);
     if (!r.ok) return { ok: false, error: 'copy_failed' };
-    return { ok: true, data: { text: String(text || '').slice(0, 6000) } };
+    // 5.3: a copy from a PDF in Edge can come with presentation forms in visual order (the
+    // letters backwards) and bidi marks: put right, and cut at a word, never inside one
+    return { ok: true, data: { text: cutText(cleanText(String(text || '')), 6000) } };
   }
 
   /** Presses one key or shortcut from the fixed list in the window the person was using. */

@@ -221,13 +221,15 @@ public static class KText {
     } catch { }
     try { return root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty, true)); } catch { return null; }
   }
-  // "S\ttext\tx,y,w,h" for the selection, "L\ttext\tx,y,w,h" for each visible line (physical pixels)
-  public static List<string> Read(int maxLines, int budgetMs) {
+  // "S\ttext\tx,y,w,h" for the selection, "L\ttext\tx,y,w,h" for each visible line (physical pixels);
+  // "#OWN" when the window in front belongs to one of skip (Khalfoun's own processes: never the page)
+  public static List<string> Read(int maxLines, int budgetMs, int[] skip) {
     var task = Task.Run<List<string>>(() => {
       var res = new List<string>();
       IntPtr w = GetForegroundWindow();
       if (w == IntPtr.Zero) return res;
       var root = AutomationElement.FromHandle(w);
+      if (skip != null && Array.IndexOf(skip, root.Current.ProcessId) >= 0) { res.Add("#OWN"); return res; }
       var el = FindText(root);
       if (el == null) return res;
       var tp = (TextPattern)el.GetCurrentPattern(TextPattern.Pattern);
@@ -269,7 +271,9 @@ function Ui-Text($a) {
   if ($script:ktext -eq 0) {
     try { Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition $script:KTextSource; $script:ktext = 1 } catch { $script:ktext = -1; throw 'unsupported' }
   }
-  try { return ([KText]::Read(140, 1200) -join "`n") } catch { throw (Inner-Message $_) }
+  # Khalfoun's own process ids (from main): his window is never read as the page
+  [int[]]$skip = @($a.skip | Where-Object { "$_" -match '^\d{1,9}$' } | ForEach-Object { [int]$_ })
+  try { return ([KText]::Read(140, 1200, $skip) -join "`n") } catch { throw (Inner-Message $_) }
 }
 
 function Win-List {

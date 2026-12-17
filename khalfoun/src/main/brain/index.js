@@ -100,7 +100,7 @@ export function createClaudeMind(deps) {
     return r?.ok ? r.data : null;
   }, platform, log });
   // 3.20 the screen state (cheapest first; main/screen-watch.js), for «هذا» and the proactive gate
-  const screenWatch = deps.screenWatch || createScreenWatch({ eyes, hands: deps.hands, platform, log, activeWindow: async () => { const r = await deps.activeWindow?.(); return r?.ok ? r.data : null; } });
+  const screenWatch = deps.screenWatch || createScreenWatch({ eyes, hands: deps.hands, platform, log, ownPids: deps.ownPids, activeWindow: async () => { const r = await deps.activeWindow?.(); return r?.ok ? r.data : null; } });
   let lastStudents = []; // the class list from the page
   let hideNames = false; // 3.32: the teacher's choice (off unless he turns it on)
   let autoModel = 'smart'; // 3.32 «تلقائي»: the route Claude is on now (Haiku / Sonnet / Opus)

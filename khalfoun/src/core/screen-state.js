@@ -16,6 +16,7 @@
 
 import { normalize } from './arabic.js';
 import { classify, hasArabic, overlapRatio, union } from './screen-text.js';
+import { cleanLine, dedupeLines, cutText } from './screen-clean.js';
 
 export const KINDS = ['title', 'paragraph', 'equation', 'figure', 'exercise', 'button'];
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -169,11 +170,17 @@ export function lineKind(line, medianH = 0) {
  */
 export function buildScreenState(input = {}) {
   const at = input.at ?? Date.now();
-  const exact = (input.text || []).filter((l) => String(l.text || '').trim() && okBox(l.box)).map((l) => ({ ...l, text: String(l.text).replace(/\s+/g, ' ').trim(), source: l.source || 'uia' }));
+  // 5.3: a program's own text cleaned (invisible marks, a PDF's presentation forms, a backwards
+  // Arabic line — only from UIA/the PDF viewer, which can give visual order) and its repeats taken out
+  const tidy = (t, repair) => cleanLine(String(t ?? ''), { repair }).replace(/\s+/g, ' ').trim();
+  const exact = dedupeLines((input.text || []).filter((l) => String(l.text || '').trim() && okBox(l.box))
+    .map((l) => { const source = l.source || 'uia'; return { ...l, text: tidy(l.text, source === 'uia' || source === 'pdf'), source }; })
+    .filter((l) => l.text));
   // OCR fills only what the program's own text did not cover
   const ocr = (input.ocr || []).filter((l) => String(l.text || '').trim() && okBox(l.box))
     .filter((l) => !exact.some((e) => overlapRatio(e.box, l.box) > 0.5))
-    .map((l) => ({ ...l, text: String(l.text).replace(/\s+/g, ' ').trim(), source: l.source || 'ocr' }));
+    .map((l) => ({ ...l, text: tidy(l.text, false), source: l.source || 'ocr' }))
+    .filter((l) => l.text);
   const lines = [...exact, ...ocr];
   const rtl = lines.length ? lines.filter((l) => hasArabic(l.text)).length >= lines.length / 3 : true;
   // the page's maths script decides how OCR's maths is kept
@@ -296,13 +303,13 @@ export function stateHint(state, { students = [], max = 80 } = {}) {
   if (state.slide) head.push(`الشريحة ${state.slide.index} من ${state.slide.count}`);
   const lines = state.items.filter((i) => !i.in).slice(0, max).map((i) => {
     const kind = i.kind === 'exercise' ? `سؤال ${i.n ?? ''}`.trim() : KIND_AR[i.kind] || i.kind;
-    const t = redactNames(String(i.text).replace(/\n/g, ' / '), students).text.slice(0, 220);
+    const t = cutText(redactNames(String(i.text).replace(/\n/g, ' / '), students).text, 220);
     const parts = i.parts?.length ? ` {${i.parts.join(',')}}` : '';
     const warn = i.uncertain ? ' ⚠ الأرقام/الرموز مختلطة: كبّر (look_screen zoom) قبل الحل' : '';
     return `${i.id} [${kind}] (${Math.round(i.box.x)},${Math.round(i.box.y)} ${Math.round(i.box.w)}×${Math.round(i.box.h)})${parts} ${t}${warn}`;
   });
   const inner = state.items.filter((i) => i.in && i.kind === 'equation').slice(0, 30)
-    .map((i) => `${i.id} [معادلة في ${i.in}] (${Math.round(i.box.x)},${Math.round(i.box.y)} ${Math.round(i.box.w)}×${Math.round(i.box.h)}) ${redactNames(i.text, students).text.slice(0, 120)}`);
+    .map((i) => `${i.id} [معادلة في ${i.in}] (${Math.round(i.box.x)},${Math.round(i.box.y)} ${Math.round(i.box.w)}×${Math.round(i.box.h)}) ${cutText(redactNames(i.text, students).text, 120)}`);
   return `${head.join(' · ')}\n${[...lines, ...inner].join('\n')}`;
 }
 

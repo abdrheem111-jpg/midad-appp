@@ -11,10 +11,15 @@
 // Nothing here works off Windows; there it answers { ok: false, error: 'unsupported' }.
 
 import { buildScreenState, withOverlay, lumaGrid, changedRegions, changedShare, readPlan, patchLines } from '../core/screen-state.js';
+import { cleanLine, dropOwnLines } from '../core/screen-clean.js';
 
-/** «S\ttext\tx,y,w,h» (the selection) and «L\ttext\tx,y,w,h» (visible lines) from hands' ui_text. */
+/**
+ * «S\ttext\tx,y,w,h» (the selection) and «L\ttext\tx,y,w,h» (visible lines) from hands' ui_text;
+ * «#OWN» when the window in front turned out to be Khalfoun's own (own: true, nothing read).
+ */
 export function parseUiText(data) {
   const lines = []; let selection = null;
+  if (String(data || '').split('\n').some((r) => r.trim() === '#OWN')) return { lines, selection, own: true };
   for (const row of String(data || '').split('\n')) {
     const f = row.split('\t');
     if (f.length < 3 || !['S', 'L'].includes(f[0])) continue;
@@ -36,6 +41,7 @@ export function createScreenWatch(d) {
   let state = null; let grid = null; let gridSize = null;
   let lastWin = ''; let ocrKept = []; let pending = []; let busy = null;
   let selection = null; let changes = [];
+  let lastOwn = []; // 5.3: Khalfoun's own places last given by the page (overlay pixels)
   const log = (...a) => d.log?.('screen state:', ...a);
 
   /** Overlay rects (the page's own things) → picture pixels. */
@@ -46,15 +52,19 @@ export function createScreenWatch(d) {
 
   async function uiaText(map) {
     if (!d.hands) return null;
-    const r = await d.hands.call('ui_text', {}, 3000).catch(() => null);
+    // 5.3: the hands refuse to read Khalfoun's own window (his pids), should it be the one in front
+    const skip = (d.ownPids?.() || []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 64);
+    const r = await d.hands.call('ui_text', { skip }, 3000).catch(() => null);
     if (!r?.ok) return null;
     const u = parseUiText(r.data);
+    if (u.own) { log('the window in front is Khalfoun\'s own: not read'); return null; }
     const pic = (rc) => { const a = map.fromPhysical(rc.x, rc.y); const b = map.fromPhysical(rc.x + rc.w, rc.y + rc.h); return { x: a.x, y: a.y, w: Math.max(1, b.x - a.x), h: Math.max(1, b.y - a.y) }; };
     return { lines: u.lines.map((l) => ({ text: l.text, box: pic(l.rect), source: 'uia' })), selection: u.selection ? { text: u.selection.text, box: pic(u.selection.rect) } : null };
   }
 
   function finish(input, map, sel) {
     const t = now();
+    if (sel?.text) sel = { ...sel, text: cleanLine(sel.text) };
     if (sel?.text) {
       if (!selection || selection.text !== sel.text) selection = { ...sel, at: t };
     } else selection = null;
@@ -66,6 +76,8 @@ export function createScreenWatch(d) {
   }
 
   async function update({ own = [] } = {}) {
+    if (own.length) lastOwn = own;
+    own = own.length ? own : lastOwn;
     if (platform !== 'win32') return { ok: false, error: 'unsupported' };
     const t0 = now();
     const win = await d.activeWindow().catch(() => null);
@@ -101,7 +113,9 @@ export function createScreenWatch(d) {
     if (regions.length && !windowChanged && state) { pending.push(...regions); return { ok: true, state, moving: true }; }
     const toRead = [...pending, ...regions];
     pending = [];
-    const plan = readPlan({ process: proc, windowChanged, regions: toRead, share: changedShare(toRead, map.picture.width, map.picture.height), hasPrev: Boolean(state) });
+    let plan = readPlan({ process: proc, windowChanged, regions: toRead, share: changedShare(toRead, map.picture.width, map.picture.height), hasPrev: Boolean(state) });
+    // 5.3: Khalfoun himself is in front (the teacher clicked him): UIA would read his own window
+    if (win?.behind) plan = plan.filter((p) => p !== 'uia_text');
     if (!plan.length) return { ok: true, state };
     let text = []; let sel = null;
     if (plan.includes('uia_text')) {
@@ -121,7 +135,9 @@ export function createScreenWatch(d) {
       }
       ocrKept = ocr;
     } else ocrKept = [];
-    const s = finish({ app: proc, window: title, text, ocr: text.length ? [] : ocr }, map, sel);
+    // 5.3: the glance does not hide Khalfoun: what OCR read on his body, bubble and drawings is his, not the page's
+    const ocrPage = text.length ? [] : dropOwnLines(ocr, ownToPicture(map, own));
+    const s = finish({ app: proc, window: title, text, ocr: ocrPage }, map, sel);
     log(plan.join('+'), `${s.items.length} items`, `${toRead.length} changed`, `${now() - t0} ms`);
     return { ok: true, state: s };
   }
@@ -135,6 +151,6 @@ export function createScreenWatch(d) {
       return busy;
     },
     current: () => state,
-    reset() { state = null; grid = null; ocrKept = []; pending = []; changes = []; lastWin = ''; },
+    reset() { state = null; grid = null; ocrKept = []; pending = []; changes = []; lastWin = ''; }, // (Khalfoun's places are kept: they are not the page's)
   };
 }

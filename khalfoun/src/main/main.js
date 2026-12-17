@@ -699,7 +699,8 @@ async function activeWindow() {
   const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
   const info = await foregroundInfo();
   if (info && !own.has(info.pid)) return { ok: true, data: { process: info.process, title: info.title } };
-  if (lastOther) return { ok: true, data: lastOther };
+  // (behind: Khalfoun himself is in front; the screen watch then reads no window's text through UIA)
+  if (lastOther) return { ok: true, data: { ...lastOther, behind: true } };
   return { ok: false, error: 'unknown_window' };
 }
 let lastOther = null;
@@ -2423,6 +2424,8 @@ async function start() {
     ocrImage,
     hands: handsHost,
     activeWindow,
+    // 5.3: Khalfoun's own processes, so the hands never read his window as the teacher's page
+    ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
     hideWhile,
     slideRead: () => office.slideRead(),
     // Arabic OCR missing from Windows: said once (with how to add it), then never again
