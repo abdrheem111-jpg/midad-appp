@@ -1289,7 +1289,8 @@ function setupIpc(stores, executor) {
   // own = the page's own things (Khalfoun, his bubble, his drawings), left out of «what changed».
   ipcMain.handle('screen:state', async (event, o) => {
     if (!fromApp(event) || !mind?.screenState) return { ok: false, error: 'forbidden' };
-    const own = Array.isArray(o?.own) ? o.own.slice(0, 12).map((r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, w: Math.max(0, Number(r?.w) || 0), h: Math.max(0, Number(r?.h) || 0) })) : [];
+    // 5.3: no list sent is «not told» (the last places are kept), an empty list clears them
+    const own = Array.isArray(o?.own) ? o.own.slice(0, 12).map((r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, w: Math.max(0, Number(r?.w) || 0), h: Math.max(0, Number(r?.h) || 0) })) : undefined;
     return mind.screenState({ maxAge: Math.max(0, Math.min(10000, Number(o?.maxAge) || 2000)), own });
   });
   ipcMain.handle('screen:present', async (event, p) => {

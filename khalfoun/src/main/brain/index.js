@@ -27,15 +27,12 @@ import { TeacherNotes } from './teacher-notes.js';
 import { normalize } from '../../core/arabic.js';
 import { Vibe, moodOf, momentFromSign, doneLine } from '../../core/vibe.js';
 import { nextModel } from '../../core/route-model.js';
-import { BrainRouter, brainLine } from '../../core/brain-router.js';
+import { BrainRouter, brainLine, actedBy } from '../../core/brain-router.js';
 import { parseBrainSwitch, switchLine } from '../../core/brain-intents.js';
 import { createHandsServer } from './hands-server.js';
 import { failLine, spokenGuard, screenData, screenField, looksLikeRawError, dropRawErrors } from '../../core/mind-rules.js';
 import { checkToolInput } from '../../core/tool-guide.js';
 import { toolHint } from '../../core/mind-route.js';
-
-/** 5.3: tools that only look or show a feeling: a turn that used only these has done nothing to redo. */
-const LOOK_ONLY = new Set(['feel', 'body_motion', 'look_screen', 'find_text', 'read_screen', 'windows', 'ui_elements', 'screen_state', 'what_i_did', 'list_results', 'quiz_results', 'recall']);
 
 /** The environment Claude's program runs in, decided by the provider layer (subscription by default). */
 export function childEnv(base = process.env, kind = 'subscription', creds = {}) {
@@ -154,10 +151,13 @@ export function createClaudeMind(deps) {
     if (stoppedNow()) { log('tool refused: the turn was stopped', t.name); return { isError: true, content: [{ type: 'text', text: 'وقف: المعلم أوقف هذا الطلب. لا تكمل.' }] }; }
     // 5.3: the input is checked here, on every path (Claude, the other minds, a habit done again)
     const checked = checkToolInput(t, a0);
-    if (!checked.ok) { turnSteps?.push({ name: t.name, input: a0, ok: false }); return { isError: true, content: [{ type: 'text', text: checked.message }] }; }
+    if (!checked.ok) { turnSteps?.push({ name: t.name, input: a0, ok: false, ran: false }); return { isError: true, content: [{ type: 'text', text: checked.message }] }; }
     // 3.31: Claude knows the students as «طالب N»; what it asks a tool to write or say gets the real names back here
     const a = restoreDeep(checked.input, gated());
-    const r = await t.handler(a); turnSteps?.push({ name: t.name, input: a0, ok: !r?.isError }); return r;
+    // 5.3: a step whose hands crashed (it may have typed before the error) is still one of the turn's steps
+    let r;
+    try { r = await t.handler(a); } catch (err) { turnSteps?.push({ name: t.name, input: a0, ok: false }); throw err; }
+    turnSteps?.push({ name: t.name, input: a0, ok: !r?.isError }); return r;
   } }));
   const toolByName = new Map(tools.map((t) => [t.name, t]));
   // 5.3: a step Claude's stopped turn still takes is refused until that turn's result came (even when
@@ -224,7 +224,8 @@ export function createClaudeMind(deps) {
       const res = await brain.ask(turn, opts);
       // no first word at all (no internet, Claude's program stuck): another brain may take it
       if (!res.ok && res.error === 'timeout' && brain.lastQuiet) return { ...res, error: 'no_answer' };
-      return { ...res, acted: (turnSteps?.length || 0) > before };
+      // 5.3: acted = a step that ran and did more than look (core/brain-router.js actedBy; the router's «never twice» reads this)
+      return { ...res, acted: actedBy(turnSteps?.slice(before)) };
     },
   };
   const router = new BrainRouter({ brains: [claudeBrain], pinned: deps.getSettings().brainPin || null, order: deps.getSettings().brainOrder, log, turnMs: deps.turnMs });
@@ -501,7 +502,7 @@ export function createClaudeMind(deps) {
     // 5.3: «acted» goes back to the page: a sentence the mind already acted on is never done again by the classic engine.
     // One short Omani line on every failure (never English, never the raw error); a raw error inside a reply is never said.
     if (!res.ok) {
-      const acted = Boolean(res.acted) || (steps || []).some((st) => !LOOK_ONLY.has(st.name));
+      const acted = Boolean(res.acted) || actedBy(steps);
       return { ok: false, error: res.error, acted, brain: res.brain || null, say: failLine(res.error, { brain: res.brain, acted }) };
     }
     return { ok: true, say: spokenGuard(speakable(res.text)), ms: Date.now() - t0, brain: res.brain };

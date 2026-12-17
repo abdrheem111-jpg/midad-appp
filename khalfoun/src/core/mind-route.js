@@ -15,10 +15,13 @@ import { parseBrainSwitch } from './brain-intents.js';
 import { checkRequest } from './request-guard.js';
 import { needsScreen } from './claude-persona.js';
 import { routeModel } from './route-model.js';
+import { isStopSentence } from './turn-gate.js';
 
-/** Sentences that stop every mind at once, without asking one (renderer/mind-ui.js uses this set). */
-const STOP = new Set(['وقف', 'وقف وقف', 'بس', 'بس خلاص', 'خلاص وقف', 'الغي', 'الغيه', 'كنسل', 'stop']);
-export const isStop = (text) => STOP.has(normalize(String(text || '')).replace(/[^\p{L}\p{N} ]/gu, '').trim());
+/**
+ * Sentences that stop every mind at once, without asking one (renderer/mind-ui.js uses this).
+ * 5.3: the same list as the turn gate's (core/turn-gate.js), not a second one that disagreed.
+ */
+export const isStop = (text) => isStopSentence(text);
 
 const UNDO = /^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/;
 
@@ -48,7 +51,8 @@ const HINTS = [
   [/وين الغلط|طلع الغلط/, 'find_the_error'],
   [/(?:مسابقه|كويز|اختبار قصير)/, 'quiz_make'],
   [/(?:مكعب|متوازي مستطيلات|منشور|هرم|اسطوانه|مخروط|(?:^|\s)كره(?:\s|$)|مجسم)/, 'solid_3d'],
-  [/(?:المستوي الاحداثي|انعكاس|انسحاب|دوران|النقطه\s+\d)/, 'coordinate_plane'],
+  // 5.3: a question about a transformation («هل الدوران عكس عقارب الساعه؟») is for the mind to answer
+  [/^(?!(?:هل|ليش|ليه|لماذا)\s)(?=.*(?:المستوي الاحداثي|انعكاس|انسحاب|دوران|النقطه\s+\d))/, 'coordinate_plane'],
   [/(?:ارسم|مثل)\s+(?:الداله\s+)?(?:ص|y)\s+\S|ارسم\s+الداله|منحني/, 'graph'],
   [/(?:ارسم|سو)\s+(?:لي\s+)?(?:مثلث|دايره|مربع|مستطيل|زاويه|متوازي اضلاع|شبه منحرف)/, 'geometry'],
   [/(?:بالميزان|بالتمر|بالخبز|بالحلوي|علي خط الاعداد)/, 'live_explain'],

@@ -228,8 +228,10 @@ public static class KText {
       var res = new List<string>();
       IntPtr w = GetForegroundWindow();
       if (w == IntPtr.Zero) return res;
-      var root = AutomationElement.FromHandle(w);
-      if (skip != null && Array.IndexOf(skip, root.Current.ProcessId) >= 0) { res.Add("#OWN"); return res; }
+      // 5.3: a window closing under us throws here: no text, not an error
+      AutomationElement root;
+      try { root = AutomationElement.FromHandle(w); } catch { return res; }
+      try { if (skip != null && Array.IndexOf(skip, root.Current.ProcessId) >= 0) { res.Add("#OWN"); return res; } } catch { return res; }
       var el = FindText(root);
       if (el == null) return res;
       var tp = (TextPattern)el.GetCurrentPattern(TextPattern.Pattern);

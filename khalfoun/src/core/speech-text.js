@@ -11,6 +11,8 @@ export const stripTashkeel = (t) => String(t || '').replace(TASHKEEL, '');
 const SUPER = { '²': ' تربيع', '³': ' تكعيب', '¹': ' أس واحد', '⁴': ' أس أربعة', '⁵': ' أس خمسة', '⁻¹': ' أس سالب واحد' };
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const LETTER_NAMES = { س: 'سين', ص: 'صاد', ع: 'عين' };
+// 5.3: the name of a one-letter unknown said after «سالب» (Latin letters are named later, by sayLatin)
+const UNKNOWN_NAMES = { ...LETTER_NAMES, ن: 'نون', ق: 'قاف', م: 'ميم', ل: 'لام', ك: 'كاف', ب: 'باء', ج: 'جيم', د: 'دال', ه: 'هاء', ر: 'راء', ط: 'طاء', ف: 'فاء', ت: 'تاء', ح: 'حاء', ز: 'زاي', و: 'واو', ي: 'ياء', أ: 'ألف', ا: 'ألف' };
 
 /**
  * Maths symbols and numbers → spoken Arabic words. Only touches symbols; ordinary words are
@@ -24,6 +26,9 @@ export function spokenMath(text) {
   t = t.replace(/⁻¹/g, SUPER['⁻¹']).replace(/[²³¹⁴⁵]/g, (c) => SUPER[c]);
   t = t.replace(/\^\(?\s*([−-]?\d+)\s*\)?/g, (_, n) => (n === '2' ? ' تربيع' : n === '3' ? ' تكعيب' : ` أس ${n.replace(/[−-]/, 'سالب ')}`));
   t = t.replace(/(^|[\s(=])[−-](?=\d)/g, '$1سالب ');
+  // 5.3: a unary minus before a one-letter unknown («ص = -س + ٢», «y = -x», «(-س)») is «سالب», and
+  // the unknown is said by its name (a bare «-» left there was dropped by the last tidy: «ص = س»)
+  t = t.replace(/(^|[\s(=])[−-]([ء-يa-z])(?![\p{L}\p{M}])/gu, (m, pre, l) => `${pre}سالب ${UNKNOWN_NAMES[l] || l}`);
   t = t.replace(/√\s*/g, ' جذر ').replace(/π/g, ' باي ').replace(/∞/g, ' ما لا نهاية ');
   // dates are not fractions: ١٥/٣/٢٠٢٦
   t = t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, '$1 شهر $2 سنة $3');

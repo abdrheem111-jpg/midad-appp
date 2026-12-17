@@ -31,17 +31,23 @@ import { isStopWords } from './turn-taking.js';
 export const GATE = Object.freeze({
   dupMs: 2500, // the same words within this long are the same command
   maxQueue: 3, // jobs waiting behind the one being done (a spoken plan of three parts fits)
-  maxTurnMs: 240000, // longer than the mind's own turn limit (180 s) and its yes/no wait (58 s)
+  // 5.3: longer than the router's own deadline (TURN_MS, 260 s, core/brain-router.js), which is above
+  // every mind's own limit (Claude 180 s, the PC's mind 240 s) and the yes/no wait (58 s)
+  maxTurnMs: 300000,
   recentMax: 16,
 });
 
 // normalized sentences that cancel, besides the stop words of core/turn-taking.js
 const CANCEL = new Set(['الغ', 'الغي', 'الغيه', 'الغيها', 'كنسل', 'stop', 'بطل', 'خلاص وقف', 'وقف وقف', 'لا وقف', 'لا خلاص', 'لا لا وقف', 'وقف خلاص', 'خلاص خلاص']);
 // short stepping words: said twice on purpose
-const REPEATABLE = new Set(['كمل', 'التالي', 'بعده', 'اللي بعده', 'الي بعده', 'ارجع', 'رجع', 'السابق', 'قبله', 'عيد', 'عيدها', 'كمان', 'زيد', 'نقص', 'اسرع', 'ابطا', 'غيره', 'غيرها']);
+const REPEATABLE = new Set(['كمل', 'التالي', 'بعده', 'اللي بعده', 'الي بعده', 'ارجع', 'رجع', 'السابق', 'قبله', 'عيد', 'عيدها', 'كمان', 'زيد', 'نقص', 'اسرع', 'ابطا', 'غيره', 'غيرها',
+  // 5.3: a step up or down, and one more student: said twice, meant twice
+  'زيد الصوت', 'نزل الصوت', 'علي الصوت', 'ارفع الصوت', 'وطي الصوت', 'قلل الصوت', 'اختار طالب', 'اختر طالب', 'طالب ثاني', 'واحد ثاني']);
 const NAME_WORD = /^(?:يا)?خلف(?:و|ا)ن$/;
 const NO_WORDS = new Set(['لا', 'لاء']);
-const CORRECTION_HEAD = /^(?:لا|لاء|مو|مب|غلط|خطا|قصدي|اقصد|بدال|بدل|بالعكس)$/;
+// 5.3: not «بدل» nor «خطا»: normalized, «بدّل الشريحة» (change the slide) and «خطأ في السؤال الثاني»
+// (a mistake in the question) are orders of their own, not corrections of the job being done
+const CORRECTION_HEAD = /^(?:لا|لاء|مو|مب|غلط|قصدي|اقصد|بدال|بالعكس)$/;
 
 /** The words that make two sentences «the same command»: normalized, without his name or punctuation. */
 export function keyOf(text) {
@@ -64,6 +70,13 @@ export function commandKind(text) {
   if (words.length >= 2 && CORRECTION_HEAD.test(words[0]) && !words.every((w) => NO_WORDS.has(w))) return 'correction';
   return 'command';
 }
+
+/**
+ * 5.3: the one list of words that stop everything (core/mind-route.js and the page's mind client use
+ * this too, so «خلاص», «اسكت», «كفاية», «يا خلفون وقف», «الغ» stop the same everywhere).
+ * @param {string} text
+ */
+export const isStopSentence = (text) => commandKind(text) === 'stop';
 
 export class TurnGate {
   /**
@@ -199,7 +212,9 @@ export class TurnGate {
     this.queue = [];
     this.stats.cancelled += waiting.length;
     const a = this.cancelActive(why);
-    if (a === null && waiting.length) this.epoch += 1;
+    // 5.3: a stop always moves the epoch on, also when nothing ran: a guarded timer made while idle
+    // (a local plan's next part, the queue's next step) must not fire after «وقف»
+    if (a === null) this.epoch += 1;
     return a === null ? waiting : [a, ...waiting];
   }
 

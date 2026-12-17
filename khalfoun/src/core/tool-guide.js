@@ -96,6 +96,10 @@ const ISSUE_AR = {
   too_big: 'أطول أو أكبر من اللازم', too_small: 'أقصر أو أصغر من اللازم', invalid_type: 'ناقص أو نوعه غلط',
   invalid_enum_value: 'مب من القيم المسموحة', invalid_string: 'صيغته غلط', invalid_union: 'مب بالشكل المطلوب',
   invalid_literal: 'مب بالقيمة المطلوبة', unrecognized_keys: 'فيه حقول زايدة', not_finite: 'لازم رقم عادي',
+  // 5.3: zod 4 (the one installed) names its issues differently: an enum or a literal is
+  // invalid_value, a url / e-mail / pattern is invalid_format
+  invalid_value: 'مب من القيم المسموحة', invalid_format: 'صيغته غلط', not_multiple_of: 'مب من المضاعفات المطلوبة',
+  invalid_key: 'فيه مفتاح غلط', invalid_element: 'فيه عنصر غلط',
 };
 
 function nonFinite(v, path = []) {

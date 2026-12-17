@@ -60,6 +60,19 @@ export const BRAIN_NAMES = Object.freeze({
  */
 export const MOVE_ON = Object.freeze(new Set(['auth', 'limit', 'offline', 'no_program', 'busy', 'no_answer', 'not_ready', 'failed_start']));
 
+/** 5.3: tools that only look or show a feeling: a turn that used only these has done nothing to redo. */
+export const LOOK_ONLY = Object.freeze(new Set(['feel', 'body_motion', 'look_screen', 'find_text', 'read_screen', 'windows', 'ui_elements', 'screen_state', 'what_i_did', 'list_results', 'quiz_results', 'recall']));
+
+/**
+ * 5.3: the one rule for «the mind already acted» (the router's «never twice» check reads a mind's
+ * `acted`, and Claude's comes from here): a step that does more than look and was really run on the
+ * PC. A step refused before it ran (its input was wrong) is not; a step that ran and then reported
+ * a failure still is: the hands may have typed or clicked before the error (a crash, a timeout), and
+ * a second mind must never do it again.
+ * @param {{name: string, ok?: boolean, ran?: boolean}[]} steps
+ */
+export const actedBy = (steps) => (steps || []).some((s) => s && s.ran !== false && !LOOK_ONLY.has(s.name));
+
 /** How long a brain is skipped after each kind of failure (ms). */
 export const COOL_MS = Object.freeze({
   limit: 20 * 60000, // the period's allowance: try again later, not on every sentence

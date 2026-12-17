@@ -104,7 +104,8 @@ export function failLine(error, { brain = null, acted = false } = {}) {
 // Raw program errors: an exception's name, a Node error code, an HTTP status, a stack line, a key.
 const RAW_ERROR = [
   /\b[A-Z][A-Za-z]*(?:Error|Exception)\b/, /\bError\s*:/i, /\bE(?:CONN\w+|NOTFOUND|TIMEDOUT|ACCES|NOENT|PIPE|AI_AGAIN)\b/,
-  /\bHTTP\s*\d{3}\b/i, /\bstatus(?: code)?\s*:?\s*\d{3}\b/i, /\bat\s+\S+\s*\(?\S+:\d+:\d+\)?/, /\[object \w+\]/,
+  // 5.3: a stack line's place has a letter or a slash in it («at f (/a.js:1:2)»), a time («at 10:30:15») has not
+  /\bHTTP\s*\d{3}\b/i, /\bstatus(?: code)?\s*:?\s*\d{3}\b/i, /\bat\s+\S+\s*\(?[^\s()]*[A-Za-z/\\][^\s()]*:\d+:\d+\)?/, /\[object \w+\]/,
   /\b(?:undefined|null) is not\b/i, /\bCannot (?:read|find|access)\b/, /\bfetch failed\b/i, /\bNot logged in\b/i,
   /\b(?:rate|usage)[ _-]?limit\b/i, /\bInvalid (?:arguments|input|request)\b/i, /\btraceback\b/i,
   /\b(?:bad|no|not|failed)_[a-z_]+\b/, /\b(?:sk-(?:ant-)?|gsk_)[\w-]{8,}/,
@@ -136,17 +137,19 @@ export function spokenGuard(text) {
 export function dropRawErrors(text) {
   const t = String(text || '');
   if (!looksLikeRawError(t)) return t;
-  return t.split(/(?<=[.!؟?\n])\s*/).filter((s) => s.trim() && !looksLikeRawError(s)).join(' ').trim();
+  // 5.3: never inside a number («3.5» is not two sentences)
+  return t.split(/(?<=[.!؟?\n])(?![\d٠-٩])\s*/).filter((s) => s.trim() && !looksLikeRawError(s)).join(' ').trim();
 }
 
 // ------------------------------------------------------------------ text from the screen as data
 
 /**
  * Text read from the screen made safe to put inside a turn: it cannot open or close a tag, so it
- * cannot end the <screen_text> wrapper and pose as the teacher. «x < 5» keeps its meaning.
+ * cannot end the <screen_text> wrapper and pose as the teacher. «x < 5» and «x < y» keep their
+ * meaning (5.3: only a «<» that starts a tag, «<word», «</word», «< /word», «<!», «<?», is changed).
  */
 export function screenData(text, max = 4000) {
-  return String(text ?? '').slice(0, max).replace(/<(?=\s{0,3}\/?\s{0,3}[A-Za-z_\u0600-\u06FF!?])/g, '‹');
+  return String(text ?? '').slice(0, max).replace(/<(?=[A-Za-z_\u0600-\u06FF!?]|\s{0,3}\/)/g, '‹');
 }
 
 /** A short field read from the screen (a window title) for a one-line [context]: no tags, no brackets, no new lines. */

@@ -26,6 +26,7 @@ import { TurnTaking } from './turn-ui.js';
 import { SILERO_URL } from './silero-vad.js';
 import { isStopWords } from '../core/turn-taking.js';
 import { TurnGate, commandKind } from '../core/turn-gate.js';
+import { failLine } from '../core/mind-rules.js';
 import { ScreenFx } from './screen-fx.js';
 import { CameraPick } from './camera-pick.js';
 import { StepsDeck, stepWord } from './steps.js';
@@ -206,6 +207,8 @@ function stopWork(why) {
   turn?.clearHeld?.();
   // «وقف» stops a live explanation too (a correction or a stuck job does not)
   if (!/^(?:replaced|took too long)/.test(String(why)) && liveExplain?.open) liveExplain.control('pause');
+  // 5.3: a job let go because it never ended is said in one short line (never silence)
+  if (why === 'took too long') handle({ say: failLine('timeout'), situation: 'job_overdue' });
 }
 
 // ------------------------------------------------------------------ bubble
@@ -1359,6 +1362,7 @@ function runAction(action) {
 }
 
 async function doAction(action, id) {
+  const ep = gate.epoch; // 5.3: «stopped» is the epoch moving on, not the job having ended by itself
   if (/^open_|^search$|^open_download$/.test(action.type)) ownOpenAt = Date.now();
   let result;
   try {
@@ -1367,7 +1371,7 @@ async function doAction(action, id) {
     result = { ok: false, error: String(err?.message || err) };
   }
   // stopped while it ran (it could not be pulled back): what it says now is not said
-  if (!gate.live(id)) { bridge.note?.(`job ${id}: ${action.type} ended after it was stopped (its reply is dropped)`); return; }
+  if (gate.epoch !== ep) { bridge.note?.(`job ${id}: ${action.type} ended after it was stopped (its reply is dropped)`); return; }
   handle(brain.actionResult(action.id, result));
   nextInQueue();
 }
@@ -1676,10 +1680,11 @@ function hearNow(text, opts = {}) {
       // the job being done; anything else waits for it
       const supersede = g.kind === 'correction' || Boolean(mind.question);
       const key = g.key;
-      screenUi.withDeixis(t, (deixis) => {
+      // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
+      screenUi.withDeixis(t, gate.guard((deixis) => {
         const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true }); }), { key, supersede });
         if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
-      }, { endedAt: opts.t0 });
+      }), { endedAt: opts.t0 });
       return;
     }
   }

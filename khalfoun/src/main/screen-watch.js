@@ -75,9 +75,11 @@ export function createScreenWatch(d) {
     return state;
   }
 
-  async function update({ own = [] } = {}) {
-    if (own.length) lastOwn = own;
-    own = own.length ? own : lastOwn;
+  async function update({ own } = {}) {
+    // 5.3: a list the page sent (even an empty one: nothing of his is up) is the truth; only a
+    // missing list means «not told this time» and keeps the last one
+    if (Array.isArray(own)) lastOwn = own;
+    own = lastOwn;
     if (platform !== 'win32') return { ok: false, error: 'unsupported' };
     const t0 = now();
     const win = await d.activeWindow().catch(() => null);
@@ -144,7 +146,7 @@ export function createScreenWatch(d) {
 
   return {
     /** A fresh state (at most maxAge old); one reading at a time. */
-    async get({ maxAge = 2000, own = [] } = {}) {
+    async get({ maxAge = 2000, own } = {}) {
       if (state && now() - state.at < maxAge) return { ok: true, state };
       if (busy) return busy;
       busy = update({ own }).catch((err) => { log('failed', String(err?.message || err)); return state ? { ok: true, state } : { ok: false, error: 'failed' }; }).finally(() => { busy = null; });

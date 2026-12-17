@@ -82,8 +82,9 @@ export function formEvidence(s) {
 
 const AR_WORD = /[\u0621-\u064A\u0671-\u06D3\u064B-\u0652\u0670]+/g;
 const reverseStr = (s) => [...s].reverse().join('');
-// common words: as they are, and written backwards (a backwards one that is itself a word is left out)
-const COMMON = ['في', 'من', 'على', 'إلى', 'الى', 'عن', 'أن', 'هذا', 'هذه', 'التي', 'الذي', 'أوجد', 'اوجد', 'حل', 'احسب', 'اكتب', 'ثم', 'أو', 'كل', 'بين', 'إذا', 'اذا', 'قيمة', 'العدد', 'المعادلة', 'الشكل', 'السؤال', 'التالية', 'التالي'];
+// common words: as they are, and written backwards (a backwards one that is itself a word is left out).
+// 5.3: no word whose reverse is itself a common word («كل»/«لك», «من»/«نم»): «شكرا لك» is not backwards
+const COMMON = ['في', 'على', 'إلى', 'الى', 'عن', 'أن', 'هذا', 'هذه', 'التي', 'الذي', 'أوجد', 'اوجد', 'حل', 'احسب', 'اكتب', 'ثم', 'أو', 'بين', 'إذا', 'اذا', 'قيمة', 'العدد', 'المعادلة', 'الشكل', 'السؤال', 'التالية', 'التالي'];
 const COMMON_SET = new Set(COMMON);
 const COMMON_REV = new Set(COMMON.map(reverseStr).filter((w) => !COMMON_SET.has(w)));
 // words a line (an exercise, an instruction) usually starts with
@@ -93,27 +94,31 @@ const STARTS = new Set(['أوجد', 'اوجد', 'حل', 'احسب', 'اكتب', 
  * How strongly a line of plain Arabic letters looks written backwards: a word that starts with
  * «ة» or «ى» (never possible in Arabic), a common word backwards («لح», «يف», «دجوأ»), «…لا» where
  * «ال…» was (weak: «مثلا» ends so too) — against the words that are clearly the right way round.
- * @returns {{reversed: number, logical: number}}
+ * @returns {{reversed: number, logical: number, hard: number}} hard: words that start with «ة» or «ى»
  */
 export function letterEvidence(s) {
-  let reversed = 0; let logical = 0;
+  let reversed = 0; let logical = 0; let hard = 0;
   for (const raw of String(s ?? '').match(AR_WORD) || []) {
     const w = raw.replace(/[\u064B-\u0652\u0670]/g, '');
     if (w.length < 2) continue;
-    if (/^[ةى]/.test(w)) reversed += 1;
+    if (/^[ةى]/.test(w)) { reversed += 1; hard += 1; }
     if (COMMON_REV.has(w)) reversed += 1;
     if (w.length >= 4 && w.endsWith('لا') && !w.startsWith('ال')) reversed += 0.5;
     if (COMMON_SET.has(w)) logical += 1;
     if (w.length >= 3 && w.startsWith('ال')) logical += 1;
     if (/[ةى]$/.test(w)) logical += 0.5;
   }
-  return { reversed, logical };
+  return { reversed, logical, hard };
 }
 
-/** True when the plain-letter evidence clearly says the line is backwards. */
+/**
+ * True when the plain-letter evidence clearly says the line is backwards. 5.3: at least one hard
+ * sign is needed (a word that starts with «ة» or «ى», impossible in Arabic): soft signs alone
+ * («…لا», a common word backwards) turned correct lines such as «قل لك أولا شكرا لك».
+ */
 export function looksReversed(s) {
   const e = letterEvidence(s);
-  return e.reversed >= 2 && e.reversed >= 2 * e.logical;
+  return e.hard >= 1 && e.reversed >= 2 && e.reversed >= 2 * e.logical;
 }
 
 // LTR runs that a right-to-left display keeps in their own order: numbers (both digit sets, with
