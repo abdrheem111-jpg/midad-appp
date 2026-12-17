@@ -38,7 +38,9 @@ export function createHandsServer(o) {
       server.registerTool(t.name, { description: t.description, inputSchema: t.schema }, async (args) => {
         state.calls += 1;
         try { return await t.handler(args); } catch (err) {
-          return { isError: true, content: [{ type: 'text', text: `خطأ: ${String(err?.message || err).slice(0, 200)}` }] };
+          // 5.3: the program's English message goes to the log, the mind gets Arabic words
+          log('hands tool failed', t.name, String(err?.message || err).slice(0, 200));
+          return { isError: true, content: [{ type: 'text', text: 'ما انسوى: صار خلل في الأداة. جرّب طريقة ثانية أو قل للمعلم إنها ما زبطت.' }] };
         }
       });
     }

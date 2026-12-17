@@ -17,6 +17,8 @@ export const FAST_INTENTS = Object.freeze([
   'volume', 'stop', 'open_settings', 'come', 'away', 'sleep', 'dance', 'jump', 'sounds', 'hear_check',
   // pages and known files
   'key', 'open_again',
+  // 5.3: reminders are the PC's own (no mind has a reminder tool; they reached Claude, which could only pass them back)
+  'reminder', 'cancel_reminders',
 ]);
 const FAST = new Set(FAST_INTENTS);
 export const FAST_CONFIDENCE = 0.9;

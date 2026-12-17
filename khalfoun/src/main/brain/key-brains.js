@@ -71,7 +71,7 @@ export function createKeyBrain(id, deps) {
     hands: deps.hands,
     persona: () => {
       const s = settings();
-      return shortPersona({ kidsMode: !!s.kidsMode, digits: s.digits, teacherTitle: s.teacherTitle, classGender: s.classGender });
+      return shortPersona({ kidsMode: !!s.kidsMode, digits: s.digits, teacherTitle: s.teacherTitle, classGender: s.classGender, mind: id });
     },
     fetchFn: deps.fetchFn,
     log: deps.log,

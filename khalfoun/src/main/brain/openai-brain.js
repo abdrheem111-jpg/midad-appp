@@ -6,6 +6,7 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { shortDescription } from '../../core/tool-guide.js';
 
 /** The hands a small mind gets: the everyday ones (open, click, type, read the screen, write on it). */
 export const SMALL_HANDS = Object.freeze([
@@ -23,7 +24,8 @@ export function toChatTools(mcpTools, names = null) {
   return pick.map((t) => {
     const params = { ...(t.inputSchema || { type: 'object', properties: {} }) };
     delete params.$schema;
-    return { type: 'function', function: { name: t.name, description: String(t.description || '').slice(0, 600), parameters: params } };
+    // 5.3: cut at the end of a sentence, keeping the «Not for» line (core/tool-guide.js)
+    return { type: 'function', function: { name: t.name, description: shortDescription(t.description, 600), parameters: params } };
   });
 }
 
@@ -105,7 +107,7 @@ export class OpenAiBrain {
     return run;
   }
 
-  async run(text) {
+  async run(text, opts = {}) {
     const idle = this.o.idleResetMs ?? 45 * 60000;
     if (this.lastUse && this.now() - this.lastUse > idle) this.history = [];
     this.lastUse = this.now();
@@ -117,7 +119,9 @@ export class OpenAiBrain {
     const t = { acted: false, heard: false, stopped: false, ctrl: null };
     this.current = t;
     const started = this.now();
-    const messages = [{ role: 'system', content: String(this.o.persona() || '') }, ...this.history, { role: 'user', content: text }];
+    // 5.3: the tool that fits a plain request (core/mind-route.js toolHint), told to the small mind when it has it
+    const hint = opts.toolHint && this.allowed?.has(opts.toolHint) ? `[الأداة الأنسب غالباً: ${opts.toolHint}]\n` : '';
+    const messages = [{ role: 'system', content: String(this.o.persona() || '') }, ...this.history, { role: 'user', content: `${hint}${text}` }];
     const said = [];
     try {
       for (let step = 0; step < (this.o.maxSteps ?? 8); step++) {

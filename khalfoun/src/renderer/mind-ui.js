@@ -8,6 +8,7 @@ import { calmFeeling, calmText, allowEffect } from '../core/serious-guard.js';
 import { restoreNames } from '../core/screen-state.js';
 import { quickReaction } from '../core/quick-react.js';
 import { normalize } from '../core/arabic.js';
+import { isStop } from '../core/mind-route.js';
 import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
 import { createSentenceStream } from '../core/sentence-stream.js';
@@ -35,9 +36,8 @@ export function yesNo(text) {
   return null;
 }
 
-/** Sentences that stop Claude at once, without asking it. */
-const STOP = new Set(['وقف', 'وقف وقف', 'بس', 'بس خلاص', 'خلاص وقف', 'الغي', 'الغيه', 'كنسل', 'stop']);
-export const isStop = (text) => STOP.has(normalize(String(text || '')).replace(/[^\p{L}\p{N} ]/gu, '').trim());
+/** Sentences that stop Claude at once, without asking it (5.3: one list, in core/mind-route.js). */
+export { isStop };
 
 export class MindClient {
   /**
@@ -213,23 +213,25 @@ export class MindClient {
       this.d.note?.(`claude answered in ${(res.ms / 1000).toFixed(1)} s`);
       return true;
     }
-    this.d.note?.(`claude failed: ${res?.error}`);
+    this.d.note?.(`claude failed: ${res?.error}${res?.acted ? ' (after acting)' : ''}`);
     if (res?.error === 'stopped') return true;
-    if (res?.error === 'auth') { this.info.loggedIn = false; this.feel('sorry'); this.say('اشتراك Claude مو مربوط. افتح الإعدادات واضغط «اربط اشتراكي».'); return true; }
+    // 5.3: a mind that already used the hands is never followed by the classic engine (nothing done twice)
+    if (res?.acted) { this.feel('sorry'); this.say(res.say || 'سويت جزء من الشغل وما كملته. شوف وين وصلت، وقل لي أكمل.'); return true; }
+    if (res?.error === 'auth') { this.info.loggedIn = false; this.feel('sorry'); this.say(res.say || 'اشتراك Claude مو مربوط. افتح الإعدادات واضغط «اربط اشتراكي».'); return true; }
     if (res?.error === 'limit') {
       // said once, quietly; after that the local layer just carries on
       if (this.limitSaidAt && Date.now() - this.limitSaidAt < 30 * 60 * 1000) return false;
       this.limitSaidAt = Date.now();
-      this.feel('tired'); this.say('خلص رصيد Claude لهالفترة. الأدوات السريعة (المؤقت والطالب العشوائي والقلم) شغّالة عادي.'); return false;
+      this.feel('tired'); this.say(res.say || 'خلص رصيد Claude لهالفترة. الأدوات السريعة (المؤقت والطالب العشوائي والقلم) شغّالة عادي.'); return false;
     }
-    if (res?.error === 'no_program') { this.feel('sorry'); this.say('برنامج Claude مو منزّل. من الإعدادات اضغط «نزّل مخ Claude».'); return true; }
+    if (res?.error === 'no_program') { this.feel('sorry'); this.say(res.say || 'برنامج Claude مو منزّل. من الإعدادات اضغط «نزّل مخ Claude».'); return true; }
     if (res?.error === 'offline' || res?.error === 'timeout') {
       // said once in a while, so the teacher knows why the answers got simpler; the classic engine answers
       if (!this.slowSaidAt || Date.now() - this.slowSaidAt > 10 * 60 * 1000) {
         this.slowSaidAt = Date.now();
         this.d.note?.('claude unreachable: the classic engine answers');
         // after the classic engine's own answer, so one does not hide the other
-        setTimeout(() => this.d.showBubble('Claude ما يرد الحين (يمكن النت ضعيف). أكمل معك بالأوامر السريعة.', 'sorry', true), 4000);
+        setTimeout(() => this.d.showBubble(res.say || 'Claude ما يرد الحين (يمكن النت ضعيف). أكمل معك بالأوامر السريعة.', 'sorry', true), 4000);
       }
       return false;
     }
