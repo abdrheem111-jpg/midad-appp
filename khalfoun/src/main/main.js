@@ -699,7 +699,8 @@ async function activeWindow() {
   const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
   const info = await foregroundInfo();
   if (info && !own.has(info.pid)) return { ok: true, data: { process: info.process, title: info.title } };
-  if (lastOther) return { ok: true, data: lastOther };
+  // (behind: Khalfoun himself is in front; the screen watch then reads no window's text through UIA)
+  if (lastOther) return { ok: true, data: { ...lastOther, behind: true } };
   return { ok: false, error: 'unknown_window' };
 }
 let lastOther = null;
@@ -1288,7 +1289,8 @@ function setupIpc(stores, executor) {
   // own = the page's own things (Khalfoun, his bubble, his drawings), left out of «what changed».
   ipcMain.handle('screen:state', async (event, o) => {
     if (!fromApp(event) || !mind?.screenState) return { ok: false, error: 'forbidden' };
-    const own = Array.isArray(o?.own) ? o.own.slice(0, 12).map((r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, w: Math.max(0, Number(r?.w) || 0), h: Math.max(0, Number(r?.h) || 0) })) : [];
+    // 5.3: no list sent is «not told» (the last places are kept), an empty list clears them
+    const own = Array.isArray(o?.own) ? o.own.slice(0, 12).map((r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, w: Math.max(0, Number(r?.w) || 0), h: Math.max(0, Number(r?.h) || 0) })) : undefined;
     return mind.screenState({ maxAge: Math.max(0, Math.min(10000, Number(o?.maxAge) || 2000)), own });
   });
   ipcMain.handle('screen:present', async (event, p) => {
@@ -1623,6 +1625,7 @@ function setupIpc(stores, executor) {
       deixis: String(c.deixis || '').replace(/[<>]/g, ' ').slice(0, 400), // 3.20 what «هذا» was resolved to on the PC
       humor: [0, 1, 2].includes(c.humor) ? c.humor : 1, // 3.24 the teacher's humour setting (the joke budget)
       window: fg?.ok ? fg.data.title : '', app: fg?.ok ? fg.data.process : '',
+      ...(Number.isInteger(c.turn) && c.turn > 0 ? { turn: c.turn } : {}), // 5.3: the page's turn id (its events carry it back)
     }, image);
   });
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });
@@ -2423,6 +2426,8 @@ async function start() {
     ocrImage,
     hands: handsHost,
     activeWindow,
+    // 5.3: Khalfoun's own processes, so the hands never read his window as the teacher's page
+    ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
     hideWhile,
     slideRead: () => office.slideRead(),
     // Arabic OCR missing from Windows: said once (with how to add it), then never again

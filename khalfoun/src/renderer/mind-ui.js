@@ -8,14 +8,19 @@ import { calmFeeling, calmText, allowEffect } from '../core/serious-guard.js';
 import { restoreNames } from '../core/screen-state.js';
 import { quickReaction } from '../core/quick-react.js';
 import { normalize } from '../core/arabic.js';
+import { isStop } from '../core/mind-route.js';
 import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
 import { createSentenceStream } from '../core/sentence-stream.js';
 import { extractBodyTags } from '../core/gesture-cues.js';
 import { waitDelay } from '../core/waiting-phrases.js';
 import { spokenReaction, narrationFor, shouldNarrate } from '../core/spoken-react.js';
+import { commandKind } from '../core/turn-gate.js';
+import { dropRawErrors, looksLikeRawError } from '../core/mind-rules.js';
 
 const squash = (t) => String(t || '').replace(/\[[a-z]+\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+// 5.3: letters and digits only: the final answer (markdown, links and emoji taken out) still matches what was streamed
+const bare = (t) => squash(t).replace(/https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Claude's feelings → Khalfoun's face and body. */
 export const FEELING_LOOK = {
@@ -35,9 +40,8 @@ export function yesNo(text) {
   return null;
 }
 
-/** Sentences that stop Claude at once, without asking it. */
-const STOP = new Set(['وقف', 'وقف وقف', 'بس', 'بس خلاص', 'خلاص وقف', 'الغي', 'الغيه', 'كنسل', 'stop']);
-export const isStop = (text) => STOP.has(normalize(String(text || '')).replace(/[^\p{L}\p{N} ]/gu, '').trim());
+/** Sentences that stop Claude at once, without asking it (5.3: one list, in core/mind-route.js). */
+export { isStop };
 
 export class MindClient {
   /**
@@ -57,6 +61,15 @@ export class MindClient {
     this.stream = createSentenceStream({ firstClause: 30 }); // 3.32: the first piece is cut sooner
     this.blockShown = '';
     this.lastWait = null;
+    // 5.3 one answer at a time: each sentence has its own turn number (Claude's events carry it
+    // back), a sentence that comes while one is answered waits for it, and a stopped turn is dead:
+    // nothing it still sends is said, shown or done.
+    this.turnSeq = 0;
+    this.turnId = 0;
+    this.cancelGen = 0;
+    this.dead = false;
+    this.inFlight = null; // the sentence being answered (the next one waits for it)
+    this.cancelWaiters = new Set();
     this.timer = setInterval(() => this.speakNext(), 200);
   }
 
@@ -96,7 +109,13 @@ export class MindClient {
    * words already shown stay, the new ones type on).
    */
   sayStreamed(piece) {
-    const { feeling, text: words } = splitFeeling(this.local(piece));
+    // 5.3: a program's raw error streamed as the mind's words («Error: connect ECONNREFUSED…») is never said,
+    // nor what the sentence splitter left of it (a bare «0. 0. 1:443») before his next real words
+    const kept = dropRawErrors(piece);
+    if (looksLikeRawError(piece)) this.rawCut = true;
+    if (!kept || (this.rawCut && !/[\u0600-\u06FF]/.test(kept))) return;
+    this.rawCut = false;
+    const { feeling, text: words } = splitFeeling(this.local(kept));
     if (feeling) this.feel(feeling);
     const t = this.bodyCue(words);
     if (!t) return;
@@ -156,14 +175,45 @@ export class MindClient {
     if (this.question) {
       const a = yesNo(text);
       if (a) { this.answer(a); return true; }
+      // 5.3: he moved on without answering: the question is let go (it would hold this sentence back)
+      this.answer(null);
     }
-    if (isStop(text)) {
+    // 5.3: while he works, every stop word stops him («خلاص», «اسكت», «كفاية» too, core/turn-gate.js)
+    if (isStop(text) || (this.busy && commandKind(text) === 'stop')) {
       if (this.busy) { this.stopNow(); return true; }
       return false;
     }
+    const gen = this.cancelGen;
+    const before = this.inFlight;
+    let release;
+    const mine = new Promise((r) => { release = r; });
+    this.inFlight = mine;
+    try {
+      if (before) {
+        this.d.note?.('mind: a sentence waits for the answer before it');
+        await before;
+        if (gen !== this.cancelGen) return true; // stopped while it waited: never asked
+      }
+      return await this.askNow(text, opts, gen);
+    } finally {
+      release();
+      if (this.inFlight === mine) this.inFlight = null;
+    }
+  }
+
+  /** Resolves (as a stopped answer) the moment this turn is cancelled. */
+  cancelled() {
+    return new Promise((resolve) => this.cancelWaiters.add(resolve));
+  }
+
+  async askNow(text, opts, gen) {
+    const turn = ++this.turnSeq;
+    this.turnId = turn;
+    this.dead = false;
     this.busy = true;
     this.spoken = '';
     this.stream.reset();
+    this.rawCut = false;
     this.blockShown = '';
     // stream sentence by sentence only when they are spoken (a silent bubble shows whole blocks)
     this.streaming = Boolean(this.d.voiceOut?.enabled) && !opts.silent;
@@ -180,7 +230,7 @@ export class MindClient {
     // (in his own voice when the library has it; never twice the same in a row)
     const thinking = setTimeout(() => {
       const v = this.d.voiceOut;
-      if (!this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
+      if (turn !== this.turnId || !this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
       // 4.6: the spoken reaction fits what he asked («خلنا نحسبها سوا»), a general one otherwise
       const p = spokenReaction(react.kind, this.lastWait);
       if (!p) return;
@@ -191,11 +241,20 @@ export class MindClient {
     // a whispered command (typed on his phone): the answer is shown, not spoken
     this.silent = Boolean(opts.silent);
     this.d.voiceOut?.beginTurn?.();
-    const res = await this.d.bridge.mind.ask(text, {
+    const stop = this.cancelled();
+    let asked;
+    try {
+      asked = Promise.resolve(this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], hideNames: m.hideNames === true, notes: m.claudeNotes || [],
       period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', humor: Math.min([0, 1, 2].includes(m.humor) ? m.humor : 1, this.d.humorCap?.() ?? 2), ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
-    }, opts.image || null);
+      turn,
+    }, opts.image || null)).catch((err) => ({ ok: false, error: 'failed', detail: String(err?.message || err) }));
+    } catch (err) { asked = Promise.resolve({ ok: false, error: 'failed', detail: String(err?.message || err) }); }
+    const res = await Promise.race([asked, stop]);
     clearTimeout(thinking);
+    this.cancelWaiters.clear();
+    // 5.3: stopped (by «وقف» or a new instruction): whatever comes back now is not said or done
+    if (gen !== this.cancelGen || turn !== this.turnId) return true;
     this.d.voiceOut?.endTurn?.();
     this.busy = false;
     this.stream.reset();
@@ -206,30 +265,32 @@ export class MindClient {
     if (res?.ok) {
       const finalText = String(res.say || '').trim();
       // The last piece is usually what was already spoken while Claude worked.
-      if (finalText && !squash(this.spoken).includes(squash(finalText).slice(0, 40))) this.say(finalText);
+      if (finalText && !bare(this.spoken).includes(bare(finalText).slice(0, 40))) this.say(finalText);
       if (!finalText && !this.spoken) this.d.character.setEmotion({ emotion: 'calm', intensity: 1 });
       // 3.33: what he named («السؤال ٣») is remembered for «اللي قلته قبل شوي»
       try { this.d.heard?.(`${this.spoken}\n${finalText}`); } catch { /* only a hint */ }
       this.d.note?.(`claude answered in ${(res.ms / 1000).toFixed(1)} s`);
       return true;
     }
-    this.d.note?.(`claude failed: ${res?.error}`);
+    this.d.note?.(`claude failed: ${res?.error}${res?.acted ? ' (after acting)' : ''}`);
     if (res?.error === 'stopped') return true;
-    if (res?.error === 'auth') { this.info.loggedIn = false; this.feel('sorry'); this.say('اشتراك Claude مو مربوط. افتح الإعدادات واضغط «اربط اشتراكي».'); return true; }
+    // 5.3: a mind that already used the hands is never followed by the classic engine (nothing done twice)
+    if (res?.acted) { this.feel('sorry'); this.say(res.say || 'سويت جزء من الشغل وما كملته. شوف وين وصلت، وقل لي أكمل.'); return true; }
+    if (res?.error === 'auth') { this.info.loggedIn = false; this.feel('sorry'); this.say(res.say || 'اشتراك Claude مو مربوط. افتح الإعدادات واضغط «اربط اشتراكي».'); return true; }
     if (res?.error === 'limit') {
       // said once, quietly; after that the local layer just carries on
       if (this.limitSaidAt && Date.now() - this.limitSaidAt < 30 * 60 * 1000) return false;
       this.limitSaidAt = Date.now();
-      this.feel('tired'); this.say('خلص رصيد Claude لهالفترة. الأدوات السريعة (المؤقت والطالب العشوائي والقلم) شغّالة عادي.'); return false;
+      this.feel('tired'); this.say(res.say || 'خلص رصيد Claude لهالفترة. الأدوات السريعة (المؤقت والطالب العشوائي والقلم) شغّالة عادي.'); return false;
     }
-    if (res?.error === 'no_program') { this.feel('sorry'); this.say('برنامج Claude مو منزّل. من الإعدادات اضغط «نزّل مخ Claude».'); return true; }
+    if (res?.error === 'no_program') { this.feel('sorry'); this.say(res.say || 'برنامج Claude مو منزّل. من الإعدادات اضغط «نزّل مخ Claude».'); return true; }
     if (res?.error === 'offline' || res?.error === 'timeout') {
       // said once in a while, so the teacher knows why the answers got simpler; the classic engine answers
       if (!this.slowSaidAt || Date.now() - this.slowSaidAt > 10 * 60 * 1000) {
         this.slowSaidAt = Date.now();
         this.d.note?.('claude unreachable: the classic engine answers');
         // after the classic engine's own answer, so one does not hide the other
-        setTimeout(() => this.d.showBubble('Claude ما يرد الحين (يمكن النت ضعيف). أكمل معك بالأوامر السريعة.', 'sorry', true), 4000);
+        setTimeout(() => this.d.showBubble(res.say || 'Claude ما يرد الحين (يمكن النت ضعيف). أكمل معك بالأوامر السريعة.', 'sorry', true), 4000);
       }
       return false;
     }
@@ -241,6 +302,11 @@ export class MindClient {
   /** Live events while Claude works. */
   onEvent(e) {
     if (!e) return;
+    // 5.3: words and steps of another turn, or of a stopped one, are dropped
+    if (['delta', 'text', 'tool', 'tool_stream'].includes(e.type)) {
+      if (e.turn !== undefined && e.turn !== this.turnId) return;
+      if (this.dead) return;
+    }
     if (e.type === 'delta') {
       if (this.busy && this.streaming) for (const piece of this.stream.push(e.text)) this.sayStreamed(piece);
     } else if (e.type === 'text' && this.busy && this.streaming) {
@@ -276,9 +342,33 @@ export class MindClient {
   /** «وقف» or the stop button on the steps: everything he is doing stops at once. */
   stopNow() {
     if (!this.busy) return false;
-    this.d.bridge.mind.stop(); this.speech = []; this.stream.reset(); this.d.voiceOut.stop?.(); this.feel('calm'); this.say('وقفت.');
+    this.cancel();
+    this.feel('calm'); this.say('وقفت.');
     this.d.handsSteps?.(null);
     return true;
+  }
+
+  /**
+   * 5.3: the turn is over at once (the page's turn gate, «وقف», a correction): main is told to
+   * stop, his voice stops, and nothing the turn still sends is said, shown or done. A sentence
+   * waiting behind it is dropped too. Returns true when a turn was being answered.
+   */
+  cancel() {
+    const was = this.busy;
+    this.cancelGen += 1;
+    this.dead = true;
+    if (this.question) this.answer(null);
+    if (was) { try { this.d.bridge.mind?.stop?.(); } catch { /* main is gone */ } }
+    this.busy = false;
+    this.speech = [];
+    this.stream.reset();
+    this.blockShown = '';
+    this.d.voiceOut?.stop?.();
+    this.d.voiceOut?.endTurn?.();
+    for (const r of this.cancelWaiters) r({ ok: false, error: 'stopped' });
+    this.cancelWaiters.clear();
+    if (was) this.d.setStatus?.('idle');
+    return was;
   }
 
   /** 4.6: a few spoken words for what he is doing, when he has been quiet a moment. */

@@ -83,7 +83,8 @@ export function unitAgreement(text) {
 export function sayLatinLetters(text) {
   const t = String(text ?? '');
   if (!/[=<>≤≥≠+×÷^²³]|[\d٠-٩]\s*[xyz](?![A-Za-z])/.test(t)) return t;
-  return t.replace(/(?<![A-Za-z])([xyz])(?![A-Za-z])/g, (m, l) => ` ${{ x: 'إكس', y: 'واي', z: 'زِد' }[l]} `).replace(/ {2,}/g, ' ');
+  // 5.3: a unary minus before the letter («y = -x + 2», «(-x)») is «سالب», not a «-» left to the voice
+  return t.replace(/(^|[\s(=])[−-](?=[xyz](?![A-Za-z]))/g, '$1سالب ').replace(/(?<![A-Za-z])([xyz])(?![A-Za-z])/g, (m, l) => ` ${{ x: 'إكس', y: 'واي', z: 'زِد' }[l]} `).replace(/ {2,}/g, ' ');
 }
 
 /** Everything above, in order (fractions before units: «٣/٤ م» is three quarters of a metre). */

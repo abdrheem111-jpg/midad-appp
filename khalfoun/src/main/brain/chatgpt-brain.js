@@ -161,6 +161,7 @@ export class ChatGptBrain {
     this.threadId = null;
     this.current = null;
     this.queue = Promise.resolve();
+    this.stops = 0; // «وقف»s so far (a waiting sentence remembers the count it was asked under)
     this.lastUse = 0;
     this.nextImage = 1;
   }
@@ -174,7 +175,9 @@ export class ChatGptBrain {
    * @returns {Promise<{ok: boolean, text?: string, error?: string, acted?: boolean}>}
    */
   ask(text, opts = {}) {
-    const run = this.queue.then(() => this.run(text, opts));
+    // 5.3: a sentence still waiting behind another when «وقف» came is never asked (nor acted on) afterwards
+    const gen = this.stops;
+    const run = this.queue.then(() => (gen !== this.stops ? { ok: false, error: 'stopped', acted: false } : this.run(text, opts)));
     this.queue = run.catch(() => {});
     return run;
   }
@@ -189,10 +192,10 @@ export class ChatGptBrain {
       const file = join(this.o.cwd, `screen-${process.pid}-${this.nextImage++}.${ext}`);
       try { await mkdir(this.o.cwd, { recursive: true }); await writeFile(file, Buffer.from(opts.image.data, 'base64')); images.push(file); } catch (err) { this.log('chatgpt image not written', String(err?.message || err).slice(0, 120)); }
     }
-    try { return await this.turn(String(text), images); } finally { for (const f of images) rm(f, { force: true }).catch(() => {}); }
+    try { return await this.turn(String(text), images, opts?.tag); } finally { for (const f of images) rm(f, { force: true }).catch(() => {}); }
   }
 
-  turn(text, images) {
+  turn(text, images, tag = null) {
     return new Promise((resolve) => {
       let child;
       const args = codexArgs({ threadId: this.threadId, images, model: this.o.model?.() || null, cwd: this.o.cwd });
@@ -201,6 +204,9 @@ export class ChatGptBrain {
       } catch (err) { resolve({ ok: false, error: codexError(err?.message || err) === 'failed' ? 'failed_start' : codexError(err?.message || err) }); return; }
       const t = { child, heard: false, acted: false, texts: [], failure: null, stderr: '', done: false };
       this.current = t;
+      // 5.3: the words and steps carry the page's turn id (like Claude's); lines Codex still prints after
+      // the turn ended («وقف», a timeout) are never said
+      const emit = (e) => { if (!t.done) this.emit(Number.isInteger(tag) ? { ...e, turn: tag } : e); };
       const finish = (res) => {
         if (t.done) return;
         t.done = true;
@@ -225,11 +231,11 @@ export class ChatGptBrain {
         if (/^item\./.test(ev.type || '') && item && item.type !== 'error' && !t.heard) { t.heard = true; clearTimeout(t.quiet); }
         if (ev.type === 'item.started' && item?.type === 'mcp_tool_call') {
           t.acted = true;
-          this.emit({ type: 'tool', name: toolName(item), input: item.arguments });
+          emit({ type: 'tool', name: toolName(item), input: item.arguments });
         }
         if (ev.type === 'item.completed' && item?.type === 'agent_message' && item.text) {
           t.texts.push(String(item.text));
-          this.emit({ type: 'text', text: String(item.text) });
+          emit({ type: 'text', text: String(item.text) });
         }
         if (ev.type === 'item.completed' && item?.type === 'error') this.log('chatgpt note', String(item.message || '').slice(0, 200));
         if (ev.type === 'turn.failed') t.failure = String(ev.error?.message || 'failed');
@@ -264,7 +270,7 @@ export class ChatGptBrain {
   }
 
   /** «وقف». */
-  stop() { this.current?.stop('stopped'); }
+  stop() { this.stops += 1; this.current?.stop('stopped'); }
 
   /** «انسى»: a new conversation. */
   reset() { this.threadId = null; }
@@ -322,7 +328,7 @@ export function createChatGptBrain(deps) {
   async function configure() {
     if (!hands) hands = await deps.hands.start();
     const s = deps.getSettings();
-    const persona = String(deps.persona() || '');
+    const persona = String(deps.persona('chatgpt') || ''); // 5.3: the shared rules + ChatGPT's own adapter
     const instructionsFile = join(home, 'khalfoun-persona.md');
     const toml = codexConfig({ handsUrl: hands.url, persona, instructionsFile, effort: CHATGPT_EFFORT[s.chatgptSpeed] || CHATGPT_EFFORT.fast,
       fast: s.chatgptSpeed === 'fast' && s.chatgptPriority === true, model: s.chatgptModel || null, extra: deps.configExtra, featuresOff: deps.featuresOff });

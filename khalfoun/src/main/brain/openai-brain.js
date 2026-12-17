@@ -6,6 +6,7 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { shortDescription } from '../../core/tool-guide.js';
 
 /** The hands a small mind gets: the everyday ones (open, click, type, read the screen, write on it). */
 export const SMALL_HANDS = Object.freeze([
@@ -23,7 +24,8 @@ export function toChatTools(mcpTools, names = null) {
   return pick.map((t) => {
     const params = { ...(t.inputSchema || { type: 'object', properties: {} }) };
     delete params.$schema;
-    return { type: 'function', function: { name: t.name, description: String(t.description || '').slice(0, 600), parameters: params } };
+    // 5.3: cut at the end of a sentence, keeping the «Not for» line (core/tool-guide.js)
+    return { type: 'function', function: { name: t.name, description: shortDescription(t.description, 600), parameters: params } };
   });
 }
 
@@ -83,6 +85,7 @@ export class OpenAiBrain {
     this.tools = null;
     this.current = null;
     this.queue = Promise.resolve();
+    this.stops = 0; // «وقف»s so far (a waiting sentence remembers the count it was asked under)
     this.lastUse = 0;
   }
 
@@ -100,12 +103,14 @@ export class OpenAiBrain {
   }
 
   ask(text, opts = {}) {
-    const run = this.queue.then(() => this.run(String(text), opts));
+    // 5.3: a sentence still waiting behind another when «وقف» came is never asked (nor acted on) afterwards
+    const gen = this.stops;
+    const run = this.queue.then(() => (gen !== this.stops ? { ok: false, error: 'stopped', acted: false } : this.run(String(text), opts)));
     this.queue = run.catch(() => {});
     return run;
   }
 
-  async run(text) {
+  async run(text, opts = {}) {
     const idle = this.o.idleResetMs ?? 45 * 60000;
     if (this.lastUse && this.now() - this.lastUse > idle) this.history = [];
     this.lastUse = this.now();
@@ -116,8 +121,12 @@ export class OpenAiBrain {
     }
     const t = { acted: false, heard: false, stopped: false, ctrl: null };
     this.current = t;
+    // 5.3: the words and steps carry the page's turn id (like Claude's), and none go out once this turn was stopped
+    const emit = (e) => { if (!t.stopped) this.emit(Number.isInteger(opts.tag) ? { ...e, turn: opts.tag } : e); };
     const started = this.now();
-    const messages = [{ role: 'system', content: String(this.o.persona() || '') }, ...this.history, { role: 'user', content: text }];
+    // 5.3: the tool that fits a plain request (core/mind-route.js toolHint), told to the small mind when it has it
+    const hint = opts.toolHint && this.allowed?.has(opts.toolHint) ? `[الأداة الأنسب غالباً: ${opts.toolHint}]\n` : '';
+    const messages = [{ role: 'system', content: String(this.o.persona() || '') }, ...this.history, { role: 'user', content: `${hint}${text}` }];
     const said = [];
     try {
       for (let step = 0; step < (this.o.maxSteps ?? 8); step++) {
@@ -137,7 +146,7 @@ export class OpenAiBrain {
         t.heard = true;
         const msg = reply.message;
         const content = cleanReply(msg.content);
-        if (content) { said.push(content); this.emit({ type: 'text', text: content }); }
+        if (content) { said.push(content); emit({ type: 'text', text: content }); }
         const calls = (msg.tool_calls || []).filter((c) => c?.function?.name);
         if (!calls.length) {
           const answer = said.join('\n').trim();
@@ -155,7 +164,7 @@ export class OpenAiBrain {
           else if (args === null || typeof args !== 'object') result = 'المدخلات مب مفهومة، جرب مرة ثانية.';
           else {
             t.acted = true;
-            this.emit({ type: 'tool', name: c.function.name, input: args });
+            emit({ type: 'tool', name: c.function.name, input: args });
             try { result = toolResultText(await this.client.callTool({ name: c.function.name, arguments: args })); } catch (err) { result = `ما انسوى: ${String(err?.message || err).slice(0, 200)}`; }
           }
           messages.push({ role: 'tool', tool_call_id: c.id || c.function.name, content: result });
@@ -212,6 +221,7 @@ export class OpenAiBrain {
 
   /** «وقف». */
   stop() {
+    this.stops += 1;
     const t = this.current;
     if (!t) return;
     t.stopped = true;

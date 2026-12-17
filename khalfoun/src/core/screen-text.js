@@ -11,6 +11,7 @@
 //   languages?: string[], lines: [{ id, text, rect: {x,y,w,h}, lang: 'ar'|'en'|'math', source }] }
 
 import { normalize } from './arabic.js';
+import { cleanLine } from './screen-clean.js';
 
 const AR_LETTER = /[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF]/;
 
@@ -57,17 +58,40 @@ function groupLines(words) {
   return [...m.values()].map((ws) => ({ words: ws, box: union(ws.map(boxOf)) }));
 }
 
-/** Words of one line in reading order: right to left for an Arabic line, with Latin/maths runs kept left to right. */
-export function readingOrder(words) {
+const LATIN = /[A-Za-z]/;
+const AR_INDIC = /[\u0660-\u0669\u06F0-\u06F9]/;
+const WEST_DIGIT = /[0-9]/;
+/** A run of non-Arabic words that reads left to right: Latin letters, or Western digits (2x + 3, 12.5). Arabic-Indic numbers and maths (٣ + ٤ = ٧) read right to left on an Arabic page. */
+const ltrRun = (run) => run.some((w) => LATIN.test(w.text)) || (run.some((w) => WEST_DIGIT.test(w.text)) && !run.some((w) => AR_INDIC.test(w.text)));
+/** Lines with Arabic letters outnumber lines with Latin ones: the page reads right to left. */
+export const pageIsRtl = (texts) => {
+  let ar = 0; let lat = 0;
+  for (const t of texts || []) { if (hasArabic(t)) ar += 1; else if (LATIN.test(t)) lat += 1; }
+  return ar > lat;
+};
+
+/**
+ * Words of one line in reading order: right to left for an Arabic line, with Latin/maths runs kept
+ * left to right. Words far apart (a table's cells) are separate runs, so the cells keep the
+ * columns' order. rtl: the page reads right to left (a line of numbers only, on an Arabic page).
+ */
+export function readingOrder(words, { rtl = false } = {}) {
   const ws = [...words];
   const arabic = ws.filter((w) => hasArabic(w.text)).length;
-  if (!arabic) return ws.sort((a, b) => a.x - b.x);
+  if (!arabic && !(rtl && !ws.some((w) => LATIN.test(w.text)))) return ws.sort((a, b) => a.x - b.x);
   ws.sort((a, b) => b.x - a.x);
+  const hs = ws.map((w) => w.h).filter((h) => h > 0).sort((a, b) => a - b);
+  const cellGap = 2.5 * (hs.length ? hs[Math.floor(hs.length / 2)] : 20);
   const out = [];
   let run = [];
-  const flush = () => { out.push(...run.reverse()); run = []; };
+  const flush = () => { out.push(...(ltrRun(run) ? run.reverse() : run)); run = []; };
+  let prev = null;
   for (const w of ws) {
-    if (hasArabic(w.text)) { flush(); out.push(w); } else run.push(w);
+    if (hasArabic(w.text)) { flush(); out.push(w); } else {
+      if (run.length && prev && prev.x - (w.x + w.w) > cellGap) flush(); // another cell
+      run.push(w);
+    }
+    prev = w;
   }
   flush();
   return out;
@@ -93,7 +117,8 @@ export function mergeOcr(arWords = [], enWords = []) {
     for (const w of el.words) {
       if (hasArabic(w.text)) continue;
       const hits = target.words.filter((a) => overlapRatio(boxOf(a), boxOf(w)) > 0.3);
-      if (hits.some((a) => hasArabic(a.text))) continue; // junk read from Arabic letters
+      // junk read from Arabic letters, or from Arabic-Indic digits (the English engine does not know ٠–٩)
+      if (hits.some((a) => hasArabic(a.text) || AR_INDIC.test(a.text))) continue;
       target.words = target.words.filter((a) => !hits.includes(a));
       target.words.push({ ...w, lang: 'en' });
     }
@@ -102,8 +127,71 @@ export function mergeOcr(arWords = [], enWords = []) {
   }
   const kept = lines.filter((l) => l.words.length).map((l) => ({ ...l, box: union(l.words.map(boxOf)) }));
   kept.sort((a, b) => a.box.y - b.box.y || b.box.x - a.box.x);
+  const rtl = pageIsRtl(kept.map((l) => l.words.map((w) => w.text).join(' ')));
   const out = [];
-  kept.forEach((l, i) => { for (const w of readingOrder(l.words)) out.push({ ...w, line: i }); });
+  kept.forEach((l, i) => { for (const w of readingOrder(l.words, { rtl })) out.push({ ...w, line: i }); });
+  return out;
+}
+
+/**
+ * Lines in reading order: rows top to bottom (a pixel or two of difference is the same row), then
+ * right to left on an Arabic page. Two text columns (an Arabic book's page) are read one column
+ * after the other, the right one first; a full-width line (a title) ends a column section.
+ * @param {Array<{text: string, rect: {x,y,w,h}}>} lines
+ */
+export function orderLines(lines, rtl = true) {
+  const rows = [];
+  for (const l of [...lines].sort((a, b) => a.rect.y - b.rect.y)) {
+    const cy = l.rect.y + l.rect.h / 2;
+    const row = rows.find((r) => Math.abs(r.cy - cy) <= Math.max(2, 0.4 * Math.min(r.h, l.rect.h)));
+    if (row) row.items.push(l); else rows.push({ cy, h: l.rect.h, items: [l] });
+  }
+  rows.sort((a, b) => a.cy - b.cy);
+  const byX = (a, b) => (rtl ? (b.rect.x + b.rect.w) - (a.rect.x + a.rect.w) : a.rect.x - b.rect.x);
+  const flat = rows.flatMap((r) => r.items.sort(byX));
+  return columnOrder(flat, rtl) || flat;
+}
+
+/** Two text columns → the lines of one column, then the other; null when the page is not two text columns. */
+function columnOrder(lines, rtl) {
+  if (lines.length < 6) return null;
+  const x0 = Math.min(...lines.map((l) => l.rect.x)); const x1 = Math.max(...lines.map((l) => l.rect.x + l.rect.w));
+  const width = x1 - x0;
+  if (width <= 0) return null;
+  // the widest vertical gap crossed by few lines, in the middle of the page
+  const bin = Math.max(4, width / 200);
+  const n = Math.ceil(width / bin);
+  const cover = new Array(n).fill(0);
+  // (a full-width line — a title, a footer — is not counted: it is where a column section ends)
+  const narrow = lines.filter((l) => l.rect.w < 0.6 * width);
+  for (const l of narrow) {
+    const a = Math.floor((l.rect.x - x0) / bin); const b = Math.min(n - 1, Math.floor((l.rect.x + l.rect.w - x0 - 1) / bin));
+    for (let i = Math.max(0, a); i <= b; i += 1) cover[i] += 1;
+  }
+  const limit = Math.max(1, Math.floor(narrow.length * 0.15));
+  let best = null; let start = -1;
+  for (let i = 0; i <= n; i += 1) {
+    const low = i < n && cover[i] <= limit && i > n * 0.2 && i < n * 0.8;
+    if (low && start < 0) start = i;
+    if (!low && start >= 0) { if (!best || i - start > best.len) best = { from: start, len: i - start }; start = -1; }
+  }
+  const hs = lines.map((l) => l.rect.h).sort((a, b) => a - b);
+  const mh = hs[Math.floor(hs.length / 2)] || 1;
+  if (!best || best.len * bin < 2 * mh) return null;
+  const gx0 = x0 + best.from * bin; const gx1 = gx0 + best.len * bin;
+  const side = (l) => (l.rect.x + l.rect.w <= gx0 + bin ? 'left' : l.rect.x >= gx1 - bin ? 'right' : 'span');
+  const left = lines.filter((l) => side(l) === 'left'); const right = lines.filter((l) => side(l) === 'right');
+  // text columns, not a table: each side has several long lines of several words
+  const texty = (ls, w) => ls.length >= 3 && ls.filter((l) => l.rect.w >= 0.5 * w && String(l.text).split(/\s+/).length >= 3).length >= 0.6 * ls.length;
+  if (!texty(left, gx0 - x0) || !texty(right, x1 - gx1)) return null;
+  const out = []; let section = [];
+  const flush = () => {
+    const first = section.filter((l) => side(l) === (rtl ? 'right' : 'left'));
+    const second = section.filter((l) => side(l) === (rtl ? 'left' : 'right'));
+    out.push(...first, ...second); section = [];
+  };
+  for (const l of lines) { if (side(l) === 'span') { flush(); out.push(l); } else section.push(l); }
+  flush();
   return out;
 }
 
@@ -114,14 +202,16 @@ export function mergeOcr(arWords = [], enWords = []) {
  */
 export function numberLines(words, { scale = 1, source = 'ocr', max = 120 } = {}) {
   const s = scale > 0 ? scale : 1;
+  // invisible marks and presentation forms out of each word (OCR text is never turned around)
+  const groups = groupLines((words || []).map((w) => (w && typeof w.text === 'string' ? { ...w, text: cleanLine(w.text, { repair: false }) } : w)));
+  const rtl = pageIsRtl(groups.map((l) => l.words.map((w) => w.text).join(' ')));
   const out = [];
-  for (const l of groupLines(words)) {
-    const text = readingOrder(l.words).map((w) => w.text).join(' ').trim();
+  for (const l of groups) {
+    const text = readingOrder(l.words, { rtl }).map((w) => w.text).join(' ').trim();
     if (!text) continue;
     out.push({ text, rect: { x: Math.round(l.box.x / s), y: Math.round(l.box.y / s), w: Math.max(1, Math.round(l.box.w / s)), h: Math.max(1, Math.round(l.box.h / s)) }, lang: classify(text), source });
   }
-  out.sort((a, b) => a.rect.y - b.rect.y || b.rect.x - a.rect.x);
-  return out.slice(0, max).map((l, i) => ({ id: `L${i + 1}`, ...l }));
+  return orderLines(out, rtl).slice(0, max).map((l, i) => ({ id: `L${i + 1}`, ...l }));
 }
 
 /** The lines as Claude reads them: «L1 [ar] (x,y w×h) text». */

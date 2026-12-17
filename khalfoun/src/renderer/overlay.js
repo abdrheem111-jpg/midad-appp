@@ -25,6 +25,8 @@ import { EarStream, EarTrigger } from './ear-model.js';
 import { TurnTaking } from './turn-ui.js';
 import { SILERO_URL } from './silero-vad.js';
 import { isStopWords } from '../core/turn-taking.js';
+import { TurnGate, commandKind } from '../core/turn-gate.js';
+import { failLine } from '../core/mind-rules.js';
 import { ScreenFx } from './screen-fx.js';
 import { CameraPick } from './camera-pick.js';
 import { StepsDeck, stepWord } from './steps.js';
@@ -87,7 +89,7 @@ import { STAR_MILESTONES as STAR_STEPS } from '../core/classfun.js';
 import { InkLayer } from './ink.js';
 import { COLORS } from '../core/office-plan.js';
 import { normalize } from '../core/arabic.js';
-import { MindClient, FEELING_LOOK } from './mind-ui.js';
+import { MindClient, FEELING_LOOK, yesNo } from './mind-ui.js';
 import { createRoomEarLoop } from './room-ear-loop.js';
 import { waitTimeMs } from '../core/spontaneous.js';
 import { createBackchannel } from '../core/listen-backchannel.js';
@@ -187,6 +189,27 @@ function applyMathPrefs() {
 // The voice session: after «يا خلفون», every sentence is a command until «خلاص» or a quiet spell.
 let sessionUntil = 0;
 let waitingQueue = false; // a queued command waits for the step before it (a file, an answer) to finish
+// 5.3 one job at a time (core/turn-gate.js, the rule is written there): a stop word stops every job
+// at once, a correction replaces the job being done, any other command waits its turn, and the
+// same words heard twice are done once. Jobs: the mind's turns and local actions on the PC.
+let hearingKey = null; // the words of the sentence being handled now (its local action carries them)
+let ownJob = null; // the job whose own step is being handled now (the mind's classroom tool): its action is part of it
+const gate = new TurnGate({ note: (t) => bridge.note?.(t), onCancel: (job, why) => stopWork(why) });
+/** Everything the stopped job still had going: the mind, his voice, the countdown, the plan's next parts. */
+function stopWork(why) {
+  bridge.note?.(`stop work (${why})`);
+  mind?.cancel?.();
+  voiceOut.stop();
+  safety.cancel();
+  safety.steps?.(null);
+  waitingQueue = false;
+  if (brain) brain.queue = [];
+  turn?.clearHeld?.();
+  // «وقف» stops a live explanation too (a correction or a stuck job does not)
+  if (!/^(?:replaced|took too long)/.test(String(why)) && liveExplain?.open) liveExplain.control('pause');
+  // 5.3: a job let go because it never ended is said in one short line (never silence)
+  if (why === 'took too long') handle({ say: failLine('timeout'), situation: 'job_overdue' });
+}
 
 // ------------------------------------------------------------------ bubble
 
@@ -377,7 +400,7 @@ function handle(reply) {
   // The next queued command waits for this one's action or writing to finish.
   if (reply.more) {
     if (reply.action || reply.compose) waitingQueue = true;
-    else setTimeout(() => handle(brain.continueQueue()), 1600);
+    else setTimeout(gate.guard(() => handle(brain.continueQueue())), 1600); // 5.3: not after «وقف»
   }
 }
 
@@ -534,7 +557,7 @@ const safety = new SafetyUi(document.body, {
   answer: (id, ok) => bridge.safety?.answer?.(id, ok),
   onInteractive: (on) => { if (on) setInteractive(true); else if (!panelsOpen()) setInteractive(false); },
   note: (t) => bridge.note?.(t),
-  onStop: () => { mind?.stopNow?.(); },
+  onStop: () => { const busy = mind?.busy; if (gate.busy) gate.cancel('stop button'); else mind?.stopNow?.(); if (busy) showBubble('وقفت 👍', 'calm'); },
 });
 const quizBoard = new QuizBoard(document.body, {
   celebrate: () => effects.play('confetti'),
@@ -678,7 +701,7 @@ async function runRoutine(key) {
       hear(step, { typed: true, routineStep: true });
       const t0 = Date.now();
       await new Promise((res) => setTimeout(res, 700));
-      while (mind?.busy && Date.now() - t0 < 40000) await new Promise((res) => setTimeout(res, 300));
+      while ((mind?.busy || gate.busy) && Date.now() - t0 < 40000) await new Promise((res) => setTimeout(res, 300));
     }
   } finally { routineRunning = false; }
 }
@@ -701,7 +724,7 @@ function setHalted(on) {
   safety.halt(on);
   setStatus(on ? 'halted' : 'idle');
   if (on) {
-    voiceOut.stop(); safety.cancel(); cameraPick.close();
+    gate.cancel('emergency'); stopWork('emergency'); cameraPick.close();
     if (recorder.active) recorder.stop();
     if (wake.active) wake.stop();
     endSession?.('emergency');
@@ -999,7 +1022,7 @@ function onPhoneCommand(name) {
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
     case 'clear': ink.clear(); screenFx.clear(); screenUi.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
-    case 'stop': safety.cancel(); mind?.busy && bridge.mind?.stop?.(); voiceOut.stop(); cameraPick.close(); break;
+    case 'stop': gate.cancel('phone stop'); stopWork('phone stop'); cameraPick.close(); break;
     default: break;
   }
   pushPhoneState();
@@ -1331,7 +1354,15 @@ function stopTimer() {
 
 let ownOpenAt = 0; // when Khalfoun himself last opened something (no remark about that window)
 
-async function runAction(action) {
+/** 5.3: an action on the PC is a job: it waits for the job before it, and a stopped one is not done. */
+function runAction(action) {
+  // a step of the job being done (Claude's classroom tool) is part of it, not a job behind it
+  if (ownJob !== null && gate.live(ownJob)) return doAction(action, ownJob);
+  return gate.begin(`action ${action.type}`, (id) => doAction(action, id), { key: hearingKey });
+}
+
+async function doAction(action, id) {
+  const ep = gate.epoch; // 5.3: «stopped» is the epoch moving on, not the job having ended by itself
   if (/^open_|^search$|^open_download$/.test(action.type)) ownOpenAt = Date.now();
   let result;
   try {
@@ -1339,6 +1370,8 @@ async function runAction(action) {
   } catch (err) {
     result = { ok: false, error: String(err?.message || err) };
   }
+  // stopped while it ran (it could not be pulled back): what it says now is not said
+  if (gate.epoch !== ep) { bridge.note?.(`job ${id}: ${action.type} ended after it was stopped (its reply is dropped)`); return; }
   handle(brain.actionResult(action.id, result));
   nextInQueue();
 }
@@ -1346,7 +1379,7 @@ async function runAction(action) {
 function nextInQueue() {
   if (!waitingQueue) return;
   waitingQueue = false;
-  setTimeout(() => handle(brain.continueQueue()), 500);
+  setTimeout(gate.guard(() => handle(brain.continueQueue())), 500);
 }
 
 /** The cloud brain writes the document; then the brain turns it into an action. */
@@ -1371,6 +1404,11 @@ const GENERIC_INTENTS = new Set(['open_app', 'open_installed', 'close_app', 'ope
 const GENERIC_ACTIONS = new Set(['open_app', 'open_installed', 'close_app', 'open_url', 'open_folder', 'search', 'press_key', 'type_text', 'open_download', 'office_put', 'office_format', 'office_draw', 'office_equation', 'office_pdf', 'open_web', 'key_combo']);
 
 function hear(text, opts = {}) {
+  const prev = hearingKey;
+  try { return hearNow(text, opts); } finally { hearingKey = prev; }
+}
+
+function hearNow(text, opts = {}) {
   const t = String(text || '').trim();
   if (!t) return;
   if (haltedUi && !opts.typed) return; // the emergency stop: he hears nothing until it is let go
@@ -1390,6 +1428,16 @@ function hear(text, opts = {}) {
   // «الغ الإملاء» are handled there). No other feature or Claude may take a sentence meant for the page
   // («تراجع», a sum, «اشرح…», a sign word…).
   if (brain.dictation && !opts.routineStep) { localHear(t, opts); return; }
+  // 5.3 the turn gate: «وقف / خلاص / بس» stop every job at once; the same words twice are done once
+  const g = gate.heard(t, { internal: Boolean(opts.local || opts.dictDone || opts.routineStep), repeat: Boolean(opts.typed) });
+  if (g.act === 'drop') { bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
+  if (g.act === 'stop' && g.cancelled.length) {
+    bridge.note?.(`heard «${t}» → stop (jobs ${g.cancelled.join(', ')})`);
+    character.setEmotion({ emotion: 'calm', intensity: 1 });
+    showBubble('وقفت 👍', 'calm');
+    return;
+  }
+  hearingKey = g.key;
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
@@ -1611,7 +1659,7 @@ function hear(text, opts = {}) {
     const plan = !mind.question && !isFast(quick) ? fastPlan(t, recognize) : null;
     if (plan) {
       bridge.note?.(`heard «${t}» → local plan: ${plan.join(' | ')}`);
-      plan.forEach((part, i) => setTimeout(() => { const r = brain.hear(part); handle(r); }, i * 500));
+      plan.forEach((part, i) => setTimeout(gate.guard(() => { const r = brain.hear(part); handle(r); }), i * 500)); // 5.3: «وقف» drops the parts not done yet
       noteLatency('local', opts);
       return;
     }
@@ -1625,7 +1673,18 @@ function hear(text, opts = {}) {
       if (!ink.pen && !panelsOpen()) setInteractive(false);
       // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
       times?.mark('route');
-      screenUi.withDeixis(t, (deixis) => mind.ask(t, { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, deixis }).then((took) => { if (!took) hear(t, { ...opts, local: true }); }), { endedAt: opts.t0 });
+      const askOpts = { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0 };
+      // 5.3: «نعم / لا» answers the question of the job that asked it (that job waits for it)
+      if (mind.question && yesNo(t)) { mind.ask(t, askOpts); return; }
+      // one job at a time: a correction (or a new order instead of answering his question) replaces
+      // the job being done; anything else waits for it
+      const supersede = g.kind === 'correction' || Boolean(mind.question);
+      const key = g.key;
+      // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
+      screenUi.withDeixis(t, gate.guard((deixis) => {
+        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true }); }), { key, supersede });
+        if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
+      }), { endedAt: opts.t0 });
       return;
     }
   }
@@ -1634,7 +1693,9 @@ function hear(text, opts = {}) {
 
 /** The local brain's turn (core/brain.js): his own rules (the Claude mind takes the rest before this). */
 function localHear(t, opts = {}) {
-  const reply = brain.hear(t);
+  let reply = brain.hear(t);
+  // 5.3: said while a job works: his words wait for the job's words (never over them)
+  if (gate.busy && reply?.say && !opts.local) reply = politely(reply);
   bridge.note?.(`heard «${t}» → ${reply?.situation || 'nothing'}${reply?.action ? ` (action ${reply.action.type})` : ''}${reply?.awaitingConfirm ? ' (asks to confirm)' : ''}`);
   followUntil = Date.now() + 9000;
   if (opts.quietIfUnknown && reply?.situation === 'not_understood') return;
@@ -2490,7 +2551,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   if (meta.stopCheck) {
     // Khalfoun 3.15: a short word while he talks: only «خلاص / اسكت / بس…» stops him
     const res = await bridge.transcribe(head, 'command');
-    if (res?.ok && isStopWords(res.text)) turn.bargeIn(`stop words «${res.text}»`);
+    if (res?.ok && isStopWords(res.text)) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); } // 5.3: the work too
     return;
   }
   if (brain.dictation) {
@@ -2575,7 +2636,10 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     if (!said) { startSession(); return; }
     showHeard(said);
     // «خلاص / اسكت» right after interrupting him: stop talking (he did), not the end of the session
-    if (meta.barged && isStopWords(said)) { bridge.note?.(`barge-in: «${said}» → quiet`); return; }
+    if (meta.barged && isStopWords(said)) { bridge.note?.(`barge-in: «${said}» → quiet`); if (gate.busy) gate.cancel('stop words'); return; }
+    // 5.3: «خلاص / بس / وقف» while he is still working stop the work (the session stays open);
+    // only when he has nothing going do they end the session
+    if ((gate.busy || mind?.busy) && commandKind(said) === 'stop') { hear(said, { session: true }); return; }
     if (SESSION_END.has(normalize(said))) { endSession('words'); return; }
     sessionUntil = Date.now() + SESSION_MS(); // each command keeps the session open
     // He may be talking to the class, not to Khalfoun: Claude is told so, and stays quiet then.
@@ -2585,7 +2649,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     return;
   }
   // outside a session: «خلاص / اسكت / بس» after interrupting him only means «be quiet»
-  if (meta.barged && isStopWords(hit.found ? hit.rest || res.text : res.text)) { bridge.note?.(`barge-in: «${res.text}» → quiet`); return; }
+  if (meta.barged && isStopWords(hit.found ? hit.rest || res.text : res.text)) { bridge.note?.(`barge-in: «${res.text}» → quiet`); if (gate.busy) gate.cancel('stop words'); return; }
   if (!hit.found) {
     // A follow-up right after he answered needs no name; Claude (or the rules) decide
     // whether it was meant for him, and he stays quiet if not.
@@ -3549,7 +3613,11 @@ async function start() {
       }
       const r = brain.hear(cmd);
       if (o.onlyClassroom && r?.action && GENERIC_ACTIONS.has(r.action.type)) return { situation: 'not_classroom' };
-      if (r && r.situation !== 'not_understood') handle(r);
+      if (r && r.situation !== 'not_understood') {
+        const prevJob = ownJob;
+        ownJob = gate.active?.id ?? null;
+        try { handle(r); } finally { ownJob = prevJob; }
+      }
       return r;
     },
     note: (t) => bridge.note?.(t),

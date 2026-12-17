@@ -6,6 +6,17 @@
 
 import { execFile } from 'node:child_process';
 import { mergeOcr } from '../core/screen-text.js';
+import { cutText } from '../core/screen-clean.js';
+
+/** At most max words, never half a line of them (a long page loses its last lines whole). */
+function wholeLines(words, max) {
+  if (words.length <= max) return words;
+  const cut = words.slice(0, max);
+  const last = cut[cut.length - 1].line;
+  if (words[max].line !== last) return cut;
+  const whole = cut.filter((w) => w.line !== last);
+  return whole.length ? whole : cut;
+}
 
 /** PowerShell (Windows PowerShell 5.1, which can reach WinRT) that prints one line of text per OCR line. */
 export function ocrScript(imagePath, { words = false } = {}) {
@@ -81,7 +92,8 @@ export function parseOcrOutput(stdout) {
       text = [...byLine.values()].map((ws) => ws.join(' ')).join('\n');
     }
   }
-  return { ok: true, data: { text: text.slice(0, 6000), language: lang, ...(languages ? { languages } : {}), ...(words.length ? { words: words.slice(0, 4000) } : {}) } };
+  // 5.3: a huge page is cut at a whole line (it was cut in the middle of a word)
+  return { ok: true, data: { text: cutText(text, 6000), language: lang, ...(languages ? { languages } : {}), ...(words.length ? { words: wholeLines(words, 4000) } : {}) } };
 }
 
 /**

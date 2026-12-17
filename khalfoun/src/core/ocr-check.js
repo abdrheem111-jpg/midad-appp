@@ -8,6 +8,8 @@
 // Pure: strings in, numbers out.
 
 const AR = /[؀-ۿ]/;
+// letters only (a row of single digits «٣ ٤ ٥ ٦» is a table row, not letters scattered one by one)
+const AR_LETTER = /[\u0621-\u064A\u0671-\u06D3]/;
 const LAT = /[A-Za-z]/;
 const STRAY = /[|¦~`^_\\{}\[\]<>«»•·■□▪◦]/g;
 
@@ -23,7 +25,7 @@ export function lineDoubt(text) {
   const tokens = t.split(/\s+/);
   let score = 0;
   // letters scattered one by one («ا ل م ع ا د ل ة»)
-  const singles = tokens.filter((w) => w.length === 1 && (AR.test(w) || LAT.test(w))).length;
+  const singles = tokens.filter((w) => w.length === 1 && (AR_LETTER.test(w) || LAT.test(w))).length;
   if (tokens.length >= 3 && singles / tokens.length > 0.45) { score += 0.45; why.push('scattered'); }
   // Arabic and Latin letters inside one word («سx2ص»): OCR mixing its two engines
   const glued = tokens.filter((w) => AR.test(w) && LAT.test(w)).length;
@@ -49,10 +51,30 @@ export function doubtfulLines(lines, { max = 3, threshold = 0.35 } = {}) {
     .map((x) => ({ ...x.line, doubt: x.d.score, why: x.d.why }));
 }
 
-/** Of two readings of the same line, the one to keep (the second, enlarged one, only when it is clearly better). */
+// the digits (in either script) and maths symbols of a reading, counted
+const KEEP = /[0-9=+\-−×÷<>≤≥≠±²³√%]/g;
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+function keepCounts(s) {
+  const m = new Map();
+  for (const c of String(s || '').replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d))).match(KEEP) || []) m.set(c, (m.get(c) || 0) + 1);
+  return m;
+}
+/** True when b lost a digit or a maths symbol that a had. */
+export function losesNumbers(a, b) {
+  const want = keepCounts(a); const got = keepCounts(b);
+  for (const [c, n] of want) if ((got.get(c) || 0) < n) return true;
+  return false;
+}
+
+/**
+ * Of two readings of the same line, the one to keep (the second, enlarged one, only when it is
+ * clearly better, and never when it lost a digit or a maths symbol: a table row read again into
+ * fewer numbers is worse whatever its letters look like).
+ */
 export function betterReading(first, second) {
   const a = lineDoubt(first); const b = lineDoubt(second);
   if (!String(second || '').trim()) return first;
+  if (losesNumbers(first, second)) return first;
   if (b.score + 0.1 <= a.score) return second;
   if (b.score <= a.score && String(second).replace(/\s/g, '').length > String(first).replace(/\s/g, '').length) return second;
   return first;
