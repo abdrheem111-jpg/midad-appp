@@ -30,11 +30,35 @@ export const LOCAL_MODEL = {
 export const LOCAL_VOICES = [
   { id: 'boy', label: 'خلفون (ولد) ★', sid: 6, pitch: 1.12 },
   { id: 'boy2', label: 'ولد ثاني', sid: 5, pitch: 1.12 },
+  // 5.3: measured on this engine, «boy» is a deep man's voice (about 93 Hz) raised to about 104 Hz:
+  // still a man's pitch, with the flattest tune of the ten. A woman's voice raised the same way
+  // lands at about 213 Hz, a child's range, with more movement in the tune and the same clarity
+  // (Whisper read back 98.4% of the letters for both). Offered, not forced: the teacher chooses.
+  { id: 'kid', label: 'ولد صغير (أحيا) ✨', sid: 0, pitch: 1.12 },
   { id: 'man', label: 'رجّال هادي', sid: 6, pitch: 1 },
   { id: 'woman', label: 'معلمة', sid: 0, pitch: 1 },
   { id: 'girl', label: 'بنت', sid: 3, pitch: 1.08 },
 ];
 export const LOCAL_VOICE_IDS = LOCAL_VOICES.map((v) => v.id);
+
+/**
+ * 5.3: a prepared line made ready for this engine (Supertonic reads characters one by one):
+ * marks it has no sound for become the pause they mean («؛» and «…» a comma), a line break
+ * without a stop gets one (else two lines run together in one breath), and a lone «و» is joined
+ * to its word as Arabic is written («واحد و سبعة» → «واحد وسبعة»: read alone it can come out «waw»).
+ * @param {string} text
+ */
+export function engineText(text) {
+  return String(text || '')
+    .replace(/[؛;]/g, '،')
+    .replace(/\s*…+\s*|\s*\.{3,}\s*/g, '، ')
+    .replace(/([.!?؟،,:])?[ \t]*\n+[ \t]*/g, (m, p) => (p ? `${p} ` : '. '))
+    .replace(/(^|[\s،,])و\s+(?=[ء-ي])/g, '$1و')
+    .replace(/([،,])\s*([.!?؟])/g, '$2')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+    .replace(/[،,]$/, '.');
+}
 
 /** How fast he speaks for a feeling and the teacher's rate setting (Azure-style −25…+15 %). */
 export function localSpeed({ feeling = '', rate = -5 } = {}) {
@@ -57,10 +81,31 @@ export function floatToPcm16(samples) {
 }
 
 /**
+ * 5.3: how loud the speech itself is: the RMS of the 20 ms frames that carry voice (above a quarter
+ * of the loudest frame), not of the whole piece. A piece with pauses inside («خلنا نشوف، الحين،
+ * بعدين») used to count its pauses and was pushed louder than its neighbours; a short «نعم.» came
+ * out quieter. Measured on the engine: the level from piece to piece now varies less.
+ */
+export function speechRms(samples, sampleRate) {
+  const n = samples.length;
+  if (!n) return 0;
+  const w = Math.max(1, Math.round(sampleRate * 0.02));
+  const frames = [];
+  for (let i = 0; i < n; i += w) {
+    let e = 0; const end = Math.min(n, i + w);
+    for (let j = i; j < end; j++) e += samples[j] * samples[j];
+    frames.push(e / (end - i));
+  }
+  const loudest = Math.max(...frames);
+  const voiced = frames.filter((e) => e >= loudest / 16); // within 12 dB of the loudest frame
+  return Math.sqrt(voiced.reduce((a, b) => a + b, 0) / voiced.length);
+}
+
+/**
  * Quiet ends trimmed (a voice that starts late sounds like a stutter between sentences), a 6 ms
  * fade at each end (no click), and the level brought to the same loudness every time.
  */
-export function tidySamples(samples, sampleRate, { floor = 0.01, keepMs = 60, target = 0.12 } = {}) {
+export function tidySamples(samples, sampleRate, { floor = 0.01, keepMs = 60, target = 0.155 } = {}) {
   const n = samples.length;
   if (!n) return samples;
   let a = 0; while (a < n && Math.abs(samples[a]) < floor) a++;
@@ -69,8 +114,7 @@ export function tidySamples(samples, sampleRate, { floor = 0.01, keepMs = 60, ta
   const keep = Math.round((sampleRate * keepMs) / 1000);
   a = Math.max(0, a - keep); b = Math.min(n - 1, b + keep);
   const out = Float32Array.from(samples.subarray(a, b + 1));
-  let sum = 0; for (const s of out) sum += s * s;
-  const rms = Math.sqrt(sum / out.length);
+  const rms = speechRms(out, sampleRate);
   let peak = 0; for (const s of out) peak = Math.max(peak, Math.abs(s));
   const gain = rms > 0 ? Math.min(target / rms, 0.95 / Math.max(peak, 1e-6), 4) : 1;
   const fade = Math.min(Math.round(sampleRate * 0.006), Math.floor(out.length / 2));
@@ -205,7 +249,7 @@ export function createLocalVoice(d) {
       const timer = setTimeout(() => { waiting.delete(id); resolve({ ok: false, error: 'timeout' }); }, o.timeoutMs || 20000);
       waiting.set(id, { resolve, timer });
       // the pitch trick: slower by the raise, then played faster by it (same length, younger voice)
-      w.postMessage({ id, text: line, sid: v.sid, speed: speed / v.pitch, steps: 8 });
+      w.postMessage({ id, text: engineText(line), sid: v.sid, speed: speed / v.pitch, steps: 8 });
     });
     if (!res.ok) return { ok: false, error: res.error || 'failed' };
     const tidy = tidySamples(res.samples, res.sampleRate);
