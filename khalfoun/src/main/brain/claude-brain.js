@@ -78,6 +78,19 @@ export class ClaudeBrain {
     // the next sentence's.
     this.draining = false;
     this.drainTimer = null;
+    // 5.3: results still owed by stopped turns. Claude's program answers the sentences in order, so
+    // everything before a stopped turn's result is that turn's, even when it comes after `drainMs`
+    // (the next sentence was already sent): it is thrown away until that result (or `owedMs`).
+    this.owed = 0;
+    this.owedUntil = 0;
+  }
+
+  /** True while the stopped turns' last messages may still come (nothing of them is used). */
+  get settling() { return this.draining || this.owes(); }
+
+  owes() {
+    if (this.owed > 0 && this.now() >= this.owedUntil) { this.log('claude: gave up waiting for the stopped turn\'s result'); this.owed = 0; }
+    return this.owed > 0;
   }
 
   setModel(model) {
@@ -140,8 +153,11 @@ export class ClaudeBrain {
       for await (const msg of session.q) {
         if (this.session !== session) break;
         // 5.3: what the stopped turn still says is not the next turn's
-        if (this.draining && msg.type !== 'system') {
-          if (msg.type === 'result') this.endDrain('its result came');
+        if ((this.draining || this.owes()) && msg.type !== 'system') {
+          if (msg.type === 'result') {
+            this.owed = Math.max(0, this.owed - 1);
+            if (!this.owed) this.endDrain('its result came');
+          }
           continue;
         }
         // Claude answered something: the network and the subscription work (init alone is local)
@@ -194,6 +210,7 @@ export class ClaudeBrain {
   /** The session stopped: pending sentences fail, the next one starts a new session (resumed). */
   lost(reason) {
     this.session = null;
+    this.owed = 0;
     this.draining = false; clearTimeout(this.drainTimer); // the session is gone: its last messages too
     this.status = reason === 'auth' ? 'auth' : 'off';
     this.failAll(reason === 'ended' ? 'failed' : reason);
@@ -274,7 +291,7 @@ export class ClaudeBrain {
     if (!t) return;
     // 4.1: the router may give a sentence that never got a first word to another brain
     this.lastQuiet = reason === 'timeout' && Boolean(t.quiet);
-    if (s) this.startDrain();
+    if (s) { this.owed += 1; this.owedUntil = this.now() + (this.o.owedMs ?? 30000); this.startDrain(); }
     this.current = null;
     clearTimeout(t.timer); clearTimeout(t.quiet);
     t.resolve({ ok: false, error: byTeacher ? 'stopped' : 'timeout' });
@@ -306,6 +323,7 @@ export class ClaudeBrain {
   restart() {
     const s = this.session;
     this.session = null;
+    this.owed = 0;
     this.draining = false; clearTimeout(this.drainTimer); // a new session: nothing old to wait for
     if (s) { s.inbox.close(); try { s.q.close?.(); } catch { /* gone */ } }
     if (this.current) { clearTimeout(this.current.timer); clearTimeout(this.current.quiet); this.turns.unshift({ ...this.current, timer: null, quiet: null }); }
@@ -316,6 +334,7 @@ export class ClaudeBrain {
   close() {
     const s = this.session;
     this.session = null;
+    this.owed = 0;
     this.draining = false; clearTimeout(this.drainTimer);
     this.failAll('stopped');
     if (s) { s.inbox.close(); try { s.q.close?.(); } catch { /* gone */ } }

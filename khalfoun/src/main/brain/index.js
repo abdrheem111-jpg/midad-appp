@@ -160,12 +160,19 @@ export function createClaudeMind(deps) {
     const r = await t.handler(a); turnSteps?.push({ name: t.name, input: a0, ok: !r?.isError }); return r;
   } }));
   const toolByName = new Map(tools.map((t) => [t.name, t]));
+  // 5.3: a step Claude's stopped turn still takes is refused until that turn's result came (even when
+  // the next sentence was already sent); another mind that took the sentence meanwhile keeps its hands
+  const claudeTools = tools.map((t) => ({ ...t, handler: async (a0) => {
+    if (brain?.settling) { log('tool refused: Claude is finishing the stopped turn', t.name); return { isError: true, content: [{ type: 'text', text: 'وقف: المعلم أوقف هذا الطلب. لا تكمل.' }] }; }
+    return t.handler(a0);
+  } }));
   // 5.3 «وقف» on the PC side: every stop moves `stopGen` on; a sentence remembers the one it began
   // under and gives up at its next step when they differ, and a tool step is refused while the
-  // newest sentence began before the last stop (or Claude is still finishing the stopped turn).
+  // newest sentence began before the last stop (Claude's own server also refuses while Claude is
+  // still finishing the stopped turn: `claudeTools`).
   let stopGen = 0;
   let liveGen = 0;
-  const stoppedNow = () => liveGen !== stopGen || Boolean(brain?.draining);
+  const stoppedNow = () => liveGen !== stopGen;
 
   /**
    * Khalfoun's persona for Claude and ChatGPT (5.3: the shared rules of core/mind-rules.js, and one
@@ -183,7 +190,7 @@ export function createClaudeMind(deps) {
     return new ClaudeBrain({
       sdk,
       exePath: exe(),
-      makeServer: () => khalfounServer(sdk, tools),
+      makeServer: () => khalfounServer(sdk, claudeTools),
       toolNames: tools.map((t) => t.name),
       persona: () => personaText('claude'),
       model: MODELS[s.mindModel] || MODELS.smart,

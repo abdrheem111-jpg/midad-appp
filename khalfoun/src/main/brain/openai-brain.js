@@ -85,6 +85,7 @@ export class OpenAiBrain {
     this.tools = null;
     this.current = null;
     this.queue = Promise.resolve();
+    this.stops = 0; // «وقف»s so far (a waiting sentence remembers the count it was asked under)
     this.lastUse = 0;
   }
 
@@ -102,7 +103,9 @@ export class OpenAiBrain {
   }
 
   ask(text, opts = {}) {
-    const run = this.queue.then(() => this.run(String(text), opts));
+    // 5.3: a sentence still waiting behind another when «وقف» came is never asked (nor acted on) afterwards
+    const gen = this.stops;
+    const run = this.queue.then(() => (gen !== this.stops ? { ok: false, error: 'stopped', acted: false } : this.run(String(text), opts)));
     this.queue = run.catch(() => {});
     return run;
   }
@@ -118,6 +121,8 @@ export class OpenAiBrain {
     }
     const t = { acted: false, heard: false, stopped: false, ctrl: null };
     this.current = t;
+    // 5.3: the words and steps carry the page's turn id (like Claude's), and none go out once this turn was stopped
+    const emit = (e) => { if (!t.stopped) this.emit(Number.isInteger(opts.tag) ? { ...e, turn: opts.tag } : e); };
     const started = this.now();
     // 5.3: the tool that fits a plain request (core/mind-route.js toolHint), told to the small mind when it has it
     const hint = opts.toolHint && this.allowed?.has(opts.toolHint) ? `[الأداة الأنسب غالباً: ${opts.toolHint}]\n` : '';
@@ -141,7 +146,7 @@ export class OpenAiBrain {
         t.heard = true;
         const msg = reply.message;
         const content = cleanReply(msg.content);
-        if (content) { said.push(content); this.emit({ type: 'text', text: content }); }
+        if (content) { said.push(content); emit({ type: 'text', text: content }); }
         const calls = (msg.tool_calls || []).filter((c) => c?.function?.name);
         if (!calls.length) {
           const answer = said.join('\n').trim();
@@ -159,7 +164,7 @@ export class OpenAiBrain {
           else if (args === null || typeof args !== 'object') result = 'المدخلات مب مفهومة، جرب مرة ثانية.';
           else {
             t.acted = true;
-            this.emit({ type: 'tool', name: c.function.name, input: args });
+            emit({ type: 'tool', name: c.function.name, input: args });
             try { result = toolResultText(await this.client.callTool({ name: c.function.name, arguments: args })); } catch (err) { result = `ما انسوى: ${String(err?.message || err).slice(0, 200)}`; }
           }
           messages.push({ role: 'tool', tool_call_id: c.id || c.function.name, content: result });
@@ -216,6 +221,7 @@ export class OpenAiBrain {
 
   /** «وقف». */
   stop() {
+    this.stops += 1;
     const t = this.current;
     if (!t) return;
     t.stopped = true;

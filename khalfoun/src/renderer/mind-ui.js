@@ -16,8 +16,11 @@ import { extractBodyTags } from '../core/gesture-cues.js';
 import { waitDelay } from '../core/waiting-phrases.js';
 import { spokenReaction, narrationFor, shouldNarrate } from '../core/spoken-react.js';
 import { commandKind } from '../core/turn-gate.js';
+import { dropRawErrors, looksLikeRawError } from '../core/mind-rules.js';
 
 const squash = (t) => String(t || '').replace(/\[[a-z]+\]\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+// 5.3: letters and digits only: the final answer (markdown, links and emoji taken out) still matches what was streamed
+const bare = (t) => squash(t).replace(/https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Claude's feelings → Khalfoun's face and body. */
 export const FEELING_LOOK = {
@@ -106,7 +109,13 @@ export class MindClient {
    * words already shown stay, the new ones type on).
    */
   sayStreamed(piece) {
-    const { feeling, text: words } = splitFeeling(this.local(piece));
+    // 5.3: a program's raw error streamed as the mind's words («Error: connect ECONNREFUSED…») is never said,
+    // nor what the sentence splitter left of it (a bare «0. 0. 1:443») before his next real words
+    const kept = dropRawErrors(piece);
+    if (looksLikeRawError(piece)) this.rawCut = true;
+    if (!kept || (this.rawCut && !/[\u0600-\u06FF]/.test(kept))) return;
+    this.rawCut = false;
+    const { feeling, text: words } = splitFeeling(this.local(kept));
     if (feeling) this.feel(feeling);
     const t = this.bodyCue(words);
     if (!t) return;
@@ -204,6 +213,7 @@ export class MindClient {
     this.busy = true;
     this.spoken = '';
     this.stream.reset();
+    this.rawCut = false;
     this.blockShown = '';
     // stream sentence by sentence only when they are spoken (a silent bubble shows whole blocks)
     this.streaming = Boolean(this.d.voiceOut?.enabled) && !opts.silent;
@@ -255,7 +265,7 @@ export class MindClient {
     if (res?.ok) {
       const finalText = String(res.say || '').trim();
       // The last piece is usually what was already spoken while Claude worked.
-      if (finalText && !squash(this.spoken).includes(squash(finalText).slice(0, 40))) this.say(finalText);
+      if (finalText && !bare(this.spoken).includes(bare(finalText).slice(0, 40))) this.say(finalText);
       if (!finalText && !this.spoken) this.d.character.setEmotion({ emotion: 'calm', intensity: 1 });
       // 3.33: what he named («السؤال ٣») is remembered for «اللي قلته قبل شوي»
       try { this.d.heard?.(`${this.spoken}\n${finalText}`); } catch { /* only a hint */ }

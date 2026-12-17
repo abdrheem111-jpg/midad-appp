@@ -108,6 +108,8 @@ const RAW_ERROR = [
   /\b(?:undefined|null) is not\b/i, /\bCannot (?:read|find|access)\b/, /\bfetch failed\b/i, /\bNot logged in\b/i,
   /\b(?:rate|usage)[ _-]?limit\b/i, /\bInvalid (?:arguments|input|request)\b/i, /\btraceback\b/i,
   /\b(?:bad|no|not|failed)_[a-z_]+\b/, /\b(?:sk-(?:ant-)?|gsk_)[\w-]{8,}/,
+  // 5.3: a stack line's place in the code, even when a sentence splitter put spaces in the line («at X. y (node:net:1555:16)»)
+  /\((?:node:|file:|\/|[A-Za-z]:\\)\S*:\d+:\d+\)/,
 ];
 
 /** True when a piece of text reads like a program's error (not words for the class). */
