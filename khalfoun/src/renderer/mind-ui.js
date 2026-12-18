@@ -92,6 +92,18 @@ export class MindClient {
     if (this.d.voiceOut.enabled && !this.silent) { this.speech.push(t); this.lastSayAt = Date.now(); }
   }
 
+  /**
+   * 5.5: the teacher talked over him or said «خلاص»: the rest of what he was going to say is
+   * dropped (it used to come back 200 ms later, over the teacher). The work itself goes on.
+   * @returns {number} how many waiting pieces were dropped
+   */
+  hush(why = 'stop') {
+    const n = this.speech.length;
+    this.speech = [];
+    if (n) this.d.note?.(`voice: ${n} waiting piece(s) dropped (${why})`);
+    return n;
+  }
+
   /** @param {boolean} [now] the first sentence of a reply: no waiting for more */
   speakNext(now = false) {
     if (!this.speech.length || this.d.recorderActive?.()) return;

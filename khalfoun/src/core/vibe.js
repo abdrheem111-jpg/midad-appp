@@ -124,6 +124,9 @@ export class Vibe {
     const t = this.tempo(at);
     const label = { hurry: 'مستعجل', relaxed: 'رايق', tense: 'متوتر', scolding: 'يعاتب الصف' }[t];
     if (label) parts.push(label);
+    // 5.5: the teacher's humour choice rides here (not in the standing instructions)
+    if (this.humor === 0) parts.push('الضحك: هادئ');
+    else if (this.humor === 2) parts.push('المعلم يحب الضحك');
     parts.push(`ميزانية الضحك ${this.humorLeft()}`);
     const o = this.recentOpeners();
     if (o.length) parts.push(`بدايات استعملتها توها: ${o.join('، ')}`);

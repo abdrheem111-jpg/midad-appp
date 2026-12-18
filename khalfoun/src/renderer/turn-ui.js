@@ -14,12 +14,16 @@ import { SileroVad } from './silero-vad.js';
 
 const BARGED_MS = 15000; // a sentence this soon after he was interrupted belongs to the interruption
 const HELD_WAIT_MS = 6000; // the teacher started the rest: wait for it (at most this)
+// 5.5: a held part that still sounds unfinished when its wait ends gets one more wait (the
+// teacher often stops to think mid-command); the page shows that he is still listening
+const HELD_MORE_MS = 2500;
 const STATS_EVERY = 9375; // frames (~5 minutes of listening)
 
 export class TurnTaking {
   /**
    * @param {{wake: object, voiceOut: object, note?: (line: string) => void, enabled?: () => boolean,
-   *   outputLevel?: () => (number|null), onBarge?: (why: string) => void, now?: () => number}} o
+   *   outputLevel?: () => (number|null), onBarge?: (why: string) => void, now?: () => number,
+   *   onWaiting?: (text: string) => void, moreMs?: number}} o
    */
   constructor(o) {
     this.wake = o.wake;
@@ -28,6 +32,8 @@ export class TurnTaking {
     this.enabled = o.enabled || (() => true);
     this.outputLevel = o.outputLevel || (() => null);
     this.onBarge = o.onBarge || null;
+    this.onWaiting = o.onWaiting || null;
+    this.moreMs = o.moreMs ?? HELD_MORE_MS;
     this.now = o.now || (() => Date.now());
     this.barge = new BargeIn();
     this.bargedAt = 0;
@@ -104,13 +110,13 @@ export class TurnTaking {
    * sentence is complete (run it now).
    * @param {string} text
    * @param {(text: string) => void} run what to do with it if nothing follows
-   * @param {{dictation?: boolean, ms?: number}} [opts]
+   * @param {{dictation?: boolean, cut?: boolean, ms?: number}} [opts]
    */
   hold(text, run, opts = {}) {
     const ms = opts.ms ?? turnHoldMs(text, opts);
     if (!ms) return false;
     this.clearHeld();
-    const h = { text: String(text).trim(), run, timer: null };
+    const h = { text: String(text).trim(), run, timer: null, more: Boolean(opts.cut) || turnHoldMs(text, opts) > 0 };
     h.timer = setTimeout(() => this.flush(h), ms);
     this.held = h;
     this.note(`turn: «${h.text.slice(-40)}» sounds unfinished, waiting ${ms} ms for the rest`);
@@ -119,6 +125,14 @@ export class TurnTaking {
 
   flush(h) {
     if (this.held !== h) return;
+    // 5.5: «افتح…» then silence: wait once more before acting on half a command
+    if (h.more && this.moreMs > 0) {
+      h.more = false;
+      this.note(`turn: «${h.text.slice(-40)}» still unfinished, waiting ${this.moreMs} ms more`);
+      this.onWaiting?.(h.text);
+      h.timer = setTimeout(() => this.flush(h), this.moreMs);
+      return;
+    }
     this.held = null;
     h.run(h.text);
   }

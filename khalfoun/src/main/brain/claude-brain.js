@@ -12,6 +12,22 @@ export const STREAMED_TOOLS = new Set(['stage']);
 
 export const MODELS = { fast: 'haiku', smart: 'sonnet', best: 'opus' };
 
+/**
+ * 5.5: a message that is Claude really answering: words being written, a tool being called, the
+ * finished message, or the turn's result. The stream's start and thinking are not.
+ */
+export function isFirstWord(msg) {
+  if (!msg || msg.type === 'system') return false;
+  if (msg.type === 'stream_event') {
+    const ev = msg.event || {};
+    if (ev.type === 'content_block_delta') return ev.delta?.type === 'text_delta' || ev.delta?.type === 'input_json_delta';
+    if (ev.type === 'content_block_start') return ev.content_block?.type === 'tool_use' || ev.content_block?.type === 'server_tool_use';
+    return false;
+  }
+  if (msg.type === 'assistant') return (msg.message?.content || []).some((b) => (b.type === 'text' && b.text) || b.type === 'tool_use' || b.type === 'server_tool_use');
+  return msg.type === 'result';
+}
+
 /** Errors as the person should hear about them. */
 export function brainError(text = '') {
   const t = String(text);
@@ -95,7 +111,16 @@ export class ClaudeBrain {
 
   setModel(model) {
     const m = MODELS[model] || model;
-    if (m && m !== this.model) { this.model = m; this.restart(); }
+    if (!m || m === this.model) return;
+    this.model = m;
+    // 5.5: a running session changes model in place (same conversation, no new program, no wait).
+    // Only a session that can't (an old Claude program) is started again.
+    const q = this.session?.q;
+    if (q && typeof q.setModel === 'function') {
+      Promise.resolve().then(() => q.setModel(m)).catch((err) => { this.log('claude model switch failed, restarting', String(err?.message || err).slice(0, 120)); if (this.session?.q === q) this.restart(); });
+      return;
+    }
+    this.restart();
   }
 
   options() {
@@ -120,8 +145,10 @@ export class ClaudeBrain {
         ? { behavior: 'allow', updatedInput: input }
         : { behavior: 'deny', message: 'هذي الأداة مو متاحة لخلفون.' }),
       includePartialMessages: true,
-      // Quick answers for a voice assistant; Haiku has no effort setting.
-      ...(this.o.effort && this.model !== 'haiku' ? { effort: this.o.effort } : {}),
+      // Quick answers for a voice assistant. 5.5: every model gets it (Haiku 5.5 takes effort too,
+      // and Claude's program drops it by itself for a model that has none). Thinking is left to the
+      // model: the current Sonnet and Opus refuse «disabled», so low effort is what keeps it short.
+      ...(this.o.effort ? { effort: this.o.effort } : {}),
       ...(this.sessionId ? { resume: this.sessionId } : {}),
       env,
       stderr: (d) => this.log('claude stderr', String(d).slice(0, 300)),
@@ -160,12 +187,14 @@ export class ClaudeBrain {
           }
           continue;
         }
-        // Claude answered something: the network and the subscription work (init alone is local)
-        if (msg.type !== 'system') this.heard();
+        // 5.5: only a real word or a real action ends the first-word wait. The stream's start and
+        // a long silent think are not an answer: before, they cleared the wait and the class sat
+        // through 25 s of thinking with no fallback.
+        if (isFirstWord(msg)) this.heard();
         if (msg.type === 'system' && msg.subtype === 'init') {
           this.sessionId = msg.session_id || this.sessionId;
           this.status = 'ready';
-          this.log('claude session', this.sessionId, msg.model || this.model);
+          this.log('claude session', this.sessionId, msg.model || this.model, Array.isArray(msg.tools) ? `${msg.tools.length} tools${msg.tools.some((t) => /ToolSearch/i.test(String(t))) ? ' (tool search on)' : ''}` : '');
         } else if (msg.type === 'stream_event') {
           const ev = msg.event;
           if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
@@ -194,6 +223,10 @@ export class ClaudeBrain {
           if (msg.error) this.log('claude assistant error', msg.error);
         } else if (msg.type === 'result') {
           const ok = !msg.is_error && msg.subtype === 'success';
+          // 5.5: why a turn was slow, in the log (cache hits, how long until the first word)
+          const u = msg.usage || {};
+          const first = this.current?.firstAt ? this.current.firstAt - this.current.sentAt : null;
+          this.log('claude usage', `first word ${first ?? '-'} ms`, `in ${u.input_tokens ?? '-'}`, `cache read ${u.cache_read_input_tokens ?? '-'}`, `cache write ${u.cache_creation_input_tokens ?? '-'}`, `out ${u.output_tokens ?? '-'}`, `${msg.duration_ms ?? '-'} ms`);
           const err = ok ? null : brainError(`${msg.subtype} ${msg.result || ''} ${(msg.errors || []).join(' ')}`);
           this.finish(ok ? { ok: true, text: String(msg.result || text || '').trim(), cost: msg.total_cost_usd, ms: msg.duration_ms }
             : { ok: false, error: err, text: String(msg.result || '') });
@@ -241,7 +274,9 @@ export class ClaudeBrain {
     this.current.timer = setTimeout(() => this.stop('timeout'), ms);
     // No internet: Claude's program keeps retrying for minutes while the class waits. No first word
     // within this time and the classic engine takes the sentence instead.
-    this.current.quiet = setTimeout(() => this.stop('timeout'), this.o.firstWordMs ?? 30000);
+    // 5.5: 15 s (was 30) — now that only a real word counts, a longer wait is a stuck turn.
+    this.current.sentAt = this.now();
+    this.current.quiet = setTimeout(() => this.stop('timeout'), this.o.firstWordMs ?? 15000);
     session.inbox.push({
       type: 'user',
       message: { role: 'user', content: this.current.content },
@@ -270,6 +305,7 @@ export class ClaudeBrain {
 
   /** The first sign that Claude is answering this sentence. */
   heard() {
+    if (this.current && !this.current.firstAt) this.current.firstAt = this.now();
     if (this.current?.quiet) { clearTimeout(this.current.quiet); this.current.quiet = null; }
   }
 

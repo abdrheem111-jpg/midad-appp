@@ -1455,6 +1455,7 @@ function hearNow(text, opts = {}) {
   // 5.3 the turn gate: «وقف / خلاص / بس» stop every job at once; the same words twice are done once
   const g = gate.heard(t, { internal: Boolean(opts.local || opts.dictDone || opts.routineStep), repeat: Boolean(opts.typed) });
   if (g.act === 'drop') { bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
+  if (g.act === 'stop') mind?.hush?.('stop words'); // 5.5: nothing he was about to say comes after «خلاص»
   if (g.act === 'stop' && g.cancelled.length) {
     bridge.note?.(`heard «${t}» → stop (jobs ${g.cancelled.join(', ')})`);
     character.setEmotion({ emotion: 'calm', intensity: 1 });
@@ -2396,6 +2397,8 @@ const wake = new WakeListener({
 const outBuf = new Float32Array(512);
 turn = new TurnTaking({
   wake, voiceOut,
+  // 5.5: a held half-command waits once more: the chip shows he is still listening
+  onWaiting: (t) => showHeard(`${t}… كمل`),
   note: (t) => bridge.note?.(t),
   enabled: () => brain?.memory?.data?.bargeIn !== false,
   // his voice's loudness as it leaves the speakers (the cloud voice's analyser); the Windows voice
@@ -2407,7 +2410,8 @@ turn = new TurnTaking({
     let sum = 0; for (const v of outBuf) sum += v * v;
     return Math.sqrt(sum / outBuf.length);
   },
-  onBarge: () => {
+  onBarge: (why) => {
+    mind?.hush?.(`barge-in: ${why}`); // 5.5: the rest of his words is not said over the teacher
     character.setTalk?.(0);
     setStatus('listening');
     try { animator.play('present'); } catch { /* no move */ } // «تفضل»: go ahead, I'm listening
@@ -2549,7 +2553,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
   // Did the ear hear his name during this sentence (or just before it)?
   // 3.31: the clock starts when he stopped talking, not when the silence after it was long enough
   const cutAt = Date.now();
-  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info) };
+  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut) };
   times = new SentenceTimes(meta.t0);
   times.mark('cut', cutAt);
   if (voiceOut.speaking) {
@@ -2673,7 +2677,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     // He may be talking to the class, not to Khalfoun: Claude is told so, and stays quiet then.
     const opts = { quietIfUnknown: true, session: !hit.found, t0: meta.t0 };
     // «افتح الوورد و…», «اكتب»: the rest is probably coming — held a moment and joined to it
-    if (!turn.hold(said, (t) => hear(t, opts))) hear(said, opts);
+    if (!turn.hold(said, (t) => hear(t, opts), { cut: meta.cut })) hear(said, opts);
     return;
   }
   // outside a session: «خلاص / اسكت / بس» after interrupting him only means «be quiet»

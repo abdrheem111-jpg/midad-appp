@@ -1588,6 +1588,10 @@ export function khalfounServer(sdk, tools) {
   return sdk.createSdkMcpServer({
     name: 'khalfoun',
     version: '2.0.0',
+    // 5.5: Khalfoun's tools are always in front of Claude, never hidden behind a tool search
+    // (that search is not on the allow-list, so a hidden tool could not be found at all, and
+    // finding one costs a whole extra round trip while the class waits).
+    alwaysLoad: true,
     tools: tools.map((t) => sdk.tool(t.name, t.description, t.schema, async (args) => {
       // 5.3: the program's own English message stays in the log, never in the mind's words
       try { return await t.handler(args); } catch { return fail('ما انسوى: صار خلل في الأداة. جرّب طريقة ثانية أو قل للمعلم إنها ما زبطت.'); }

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { TurnTaking } from '../src/renderer/turn-ui.js';
 import { HOLD } from '../src/core/turn-taking.js';
 
-function rig({ enabled = true, level = () => 0.15 } = {}) {
+function rig({ enabled = true, level = () => 0.15, moreMs = 30 } = {}) {
   const notes = []; const barges = [];
   const voiceOut = { speaking: true, stops: 0, stop() { this.speaking = false; this.stops += 1; } };
   const wake = { restarts: 0, held: [], restartSegment() { this.restarts += 1; }, holdLonger(ms) { this.held.push(ms); }, setVoiceModel(m) { this.model = m; } };
-  const tt = new TurnTaking({ wake, voiceOut, note: (t) => notes.push(t), enabled: () => enabled, outputLevel: level, onBarge: (why) => barges.push(why) });
-  return { tt, voiceOut, wake, notes, barges };
+  const waiting = [];
+  const tt = new TurnTaking({ wake, voiceOut, note: (t) => notes.push(t), enabled: () => enabled, outputLevel: level, onBarge: (why) => barges.push(why), onWaiting: (t) => waiting.push(t), moreMs });
+  return { tt, voiceOut, wake, notes, barges, waiting };
 }
 
 test('turn-taking glue: his own echo during a reply never stops him (simulated through the mic frames)', () => {
@@ -67,7 +68,7 @@ test('turn-taking glue: an unfinished sentence is held and joined with the next 
   assert.equal(tt.hold('افتح الحاسبة', (t) => heard.push(t)), false);
   // nothing follows: the held part runs alone after the wait
   assert.equal(tt.hold('ارسم', (t) => heard.push(t), { ms: 30 }), true);
-  await new Promise((r) => setTimeout(r, 70));
+  await new Promise((r) => setTimeout(r, 140));
   assert.deepEqual(heard, ['ارسم']);
   assert.equal(tt.merge('كم الساعة'), 'كم الساعة');
 });
@@ -97,4 +98,38 @@ test('turn-taking glue: the voice model loads through the given runtime and is h
   assert.equal(await bad.tt.loadVad({ ort, bytes: new Uint8Array([1, 2, 3]) }), false);
   assert.ok(bad.notes.some((n) => /^vad failed to load/.test(n)));
   assert.equal(bad.wake.model, undefined);
+});
+
+test('5.5 cut-off guard: a half command waits once more (the page shows he is listening) before it is acted on', async () => {
+  const { tt, waiting, notes } = rig({ moreMs: 60 });
+  const heard = [];
+  assert.equal(tt.hold('افتح', (t) => heard.push(t), { ms: 20 }), true);
+  await new Promise((r) => setTimeout(r, 45));
+  assert.deepEqual(heard, [], 'not sent after the first wait');
+  assert.deepEqual(waiting, ['افتح']);
+  assert.ok(notes.some((n) => /still unfinished/.test(n)));
+  // the rest arrives during the second wait: joined, nothing ran alone
+  assert.equal(tt.merge('الوورد'), 'افتح الوورد');
+  await new Promise((r) => setTimeout(r, 90));
+  assert.deepEqual(heard, []);
+  // nothing ever comes: it runs once, after both waits
+  tt.hold('اكتب الجواب على', (t) => heard.push(t), { ms: 20 });
+  await new Promise((r) => setTimeout(r, 140));
+  assert.deepEqual(heard, ['اكتب الجواب على']);
+});
+
+test('5.5 cut-off guard: a complete sentence held by a fixed wait (ms) is not held twice', async () => {
+  const { tt, waiting } = rig({ moreMs: 500 });
+  const heard = [];
+  assert.equal(tt.hold('افتح الحاسبة', (t) => heard.push(t), { ms: 20 }), true);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(heard, ['افتح الحاسبة']);
+  assert.deepEqual(waiting, []);
+});
+
+test('5.5 cut-off guard: a sentence cut at the listener limit is held', () => {
+  const { tt } = rig();
+  assert.equal(tt.hold('السؤال الثالث في الصفحه عشرين', () => {}), false);
+  assert.equal(tt.hold('السؤال الثالث في الصفحه عشرين', () => {}, { cut: true }), true);
+  tt.clearHeld();
 });

@@ -433,12 +433,17 @@ export function createClaudeMind(deps) {
     vibe.noteAsk();
     const mood = moodOf(text);
     if (mood) vibe.noteMood(mood);
-    if (ctx.period && ctx.period !== periodNow) { periodNow = ctx.period; vibe.lesson(); }
+    if (ctx.period && ctx.period !== periodNow) {
+      const first = !periodNow;
+      periodNow = ctx.period; vibe.lesson();
+      // 5.5: a new class, a fresh conversation: the last class's screens, names and pictures
+      // no longer weigh on every answer (only when nothing is running)
+      if (!first && brain && !brain.busy) { log('new period: fresh conversation'); brain.reset(); }
+    }
     if ([0, 1, 2].includes(ctx.humor) && ctx.humor !== humorNow) {
-      // the humour line is in the standing instructions: a fresh session picks it up
+      // 5.5: the humour choice goes in [الجو] with every sentence: no restart in the middle of a lesson
       humorNow = ctx.humor;
       vibe.setHumor(humorNow);
-      brain?.reset();
     }
     // 4.1 «خلك على ChatGPT», «أي عقل تستخدم؟»: answered here, no mind needed
     const sw = parseBrainSwitch(text);

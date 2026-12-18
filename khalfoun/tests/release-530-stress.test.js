@@ -614,7 +614,8 @@ async function runLesson(t, { seed, events: nEvents, gapMax, step = 10, collect 
   }
   const origAsk_ = client.ask_.bind(client);
   client.ask_ = (...a) => { client.asking = true; try { return origAsk_(...a); } finally { client.asking = false; } };
-  const turn = new TurnTaking({ wake: {}, voiceOut: voice });
+  // 5.5 (overlay.js onBarge): an interruption drops the rest of his words
+  const turn = new TurnTaking({ wake: {}, voiceOut: voice, onBarge: (why) => client.hush(`barge-in: ${why}`) });
 
   gate = new TurnGate({
     onStart: (job) => {
@@ -679,6 +680,7 @@ async function runLesson(t, { seed, events: nEvents, gapMax, step = 10, collect 
     const g = gate.heard(text, { internal: local });
     if (g.act === 'drop') { if (!ev.dup && ev.sig && !local) ev.outcome = 'dropped'; return; }
     if (g.act === 'stop') {
+      client.hush('stop words'); // 5.5 (overlay.js hear): nothing he was about to say comes after «خلاص»
       // the promise: in the same tick nothing runs or waits, the mind is free and he is silent
       stopTicks.checked += 1;
       if (!g.cancelled.length) voice.stop(); // nothing to stop: the classic «وقف» quiets him

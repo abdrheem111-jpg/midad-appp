@@ -10,6 +10,7 @@
 
 import { TEMPLATES } from './templates/ar-om.js';
 import { pickWaiting } from './waiting-phrases.js';
+import { nextLine } from './rotate.js';
 
 /** A tool name, mapped to what is said while it runs. Tools not listed are done silently. */
 const DOING = {
@@ -29,10 +30,7 @@ function linesOf(situation) {
   return TEMPLATES.filter((t) => t.s === situation).map((t) => t.t);
 }
 
-function pick(list, last, random) {
-  const pool = list.length > 1 ? list.filter((l) => l !== last) : list;
-  return pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : null;
-}
+const pick = (list, last, random) => nextLine(list, last, random); // 5.5: in order, not at random
 
 /**
  * The spoken reaction for what the teacher asked.
@@ -40,7 +38,7 @@ function pick(list, last, random) {
  * @param {string|null} [last] the line said last time (never twice in a row)
  * @returns {string|null}
  */
-export function spokenReaction(kind, last = null, random = Math.random) {
+export function spokenReaction(kind, last = null, random) {
   const own = linesOf(`voice_react_${kind}`);
   if (own.length) return pick(own, last, random);
   return pickWaiting(last, random);
@@ -52,7 +50,7 @@ export function doingGroup(toolName) {
 }
 
 /** A short line for what the tool does («أكتبها على الشاشة…»), or null. */
-export function narrationFor(toolName, last = null, random = Math.random) {
+export function narrationFor(toolName, last = null, random) {
   const g = doingGroup(toolName);
   return g ? pick(linesOf(`voice_do_${g}`), last, random) : null;
 }

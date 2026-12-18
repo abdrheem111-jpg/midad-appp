@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Endpointer, BargeIn, turnHoldMs, isUnfinished, isStopWords, TURN } from '../src/core/turn-taking.js';
+import { Endpointer, BargeIn, turnHoldMs, isUnfinished, isStopWords, TURN, HOLD } from '../src/core/turn-taking.js';
 
 const F = TURN.frameMs; // 32 ms
 
@@ -204,4 +204,12 @@ test('barge-in: the teacher speaking right at the start of a reply is heard afte
   b.begin();
   const fired = simulate(b, { coupling: 0.3, teacherFrom: 2, teacher: 0.15 });
   assert.ok(fired >= 2 && (fired - 2 + 1) * F <= 420, `fired at ${fired}`);
+});
+
+test('5.5: a command verb joined by «و» at the end waits for its object; a word that only starts with و does not', () => {
+  assert.equal(turnHoldMs('افتح الوورد واكتب'), HOLD.verb);
+  assert.equal(turnHoldMs('شغل الفيديو وارسم'), HOLD.verb);
+  assert.equal(turnHoldMs('افتح الوورد'), 0);
+  assert.equal(turnHoldMs('اكتب ورقه'), 0);
+  assert.equal(turnHoldMs('حل السؤال الاول', { cut: true }), HOLD.hanging);
 });

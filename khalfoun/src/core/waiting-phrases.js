@@ -4,6 +4,7 @@
 // cloud voice's cache and in the teacher's own voice library. Never the same one twice in a row.
 
 import { TEMPLATES } from './templates/ar-om.js';
+import { nextLine } from './rotate.js';
 
 /** How long after the teacher stopped talking a waiting phrase is said, if nothing is ready. */
 export const WAIT_AFTER_MS = 700;
@@ -16,10 +17,8 @@ export function waitingPhrases() {
 }
 
 /** One phrase, never the one said last time. */
-export function pickWaiting(last = null, random = Math.random) {
-  const all = waitingPhrases();
-  const list = all.length > 1 ? all.filter((p) => p !== last) : all;
-  return list[Math.min(list.length - 1, Math.floor(random() * list.length))] || null;
+export function pickWaiting(last = null, random) {
+  return nextLine(waitingPhrases(), last, random); // 5.5: in order, not at random
 }
 
 /**

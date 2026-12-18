@@ -124,7 +124,7 @@ export const HOLD = Object.freeze({ hanging: 1200, verb: 1500, number: 1000, ell
 /**
  * How much longer to wait for the rest of a sentence, from what was heard so far (0 = it is done).
  * @param {string} text
- * @param {{dictation?: boolean}} [opts]
+ * @param {{dictation?: boolean, cut?: boolean}} [opts]
  */
 export function turnHoldMs(text, opts = {}) {
   const raw = String(text || '').trim();
@@ -134,10 +134,14 @@ export function turnHoldMs(text, opts = {}) {
   if (!words.length) return 0;
   const last = words[words.length - 1];
   if (words.length === 1 && LONE_VERBS.has(last)) return HOLD.verb;
+  // 5.5: «افتح الوورد واكتب» — a command verb joined by «و» at the end: its object is coming
+  if (words.length > 1 && last.length > 2 && last.startsWith('و') && LONE_VERBS.has(last.slice(1))) return HOLD.verb;
   if (words.length === 1 && isStopWords(raw)) return 0;
   if (HANGING.has(last)) return HOLD.hanging;
   if (opts.dictation && (OPERATORS.has(last))) return HOLD.hanging;
   if (opts.dictation && (/^\d+$/.test(last) || NUMBER_WORDS.has(last))) return HOLD.number;
+  // 5.5: the listener cut the sentence at its time limit: the teacher was still talking
+  if (opts.cut) return HOLD.hanging;
   return 0;
 }
 

@@ -1,8 +1,9 @@
 // Khalfoun 3.32 «يرد في لمحة»: within a moment of the teacher's sentence, a short reaction that
 // fits what he asked («خلنا نحسبها سوا…» for a sum, «أبشر، أفتحه» for a command), shown in the
-// bubble while Claude thinks. Pure and quick: no network, never the same line twice in a row.
+// bubble while Claude thinks. Pure and quick: no network, never the same line twice in a row (5.5: in a fixed order).
 
 import { normalize } from './arabic.js';
+import { nextLine } from './rotate.js';
 
 const KINDS = [
   { kind: 'solve', re: /(?:^|\s)(?:حل|احسب|كم يساوي|كم ناتج|اوجد|بسط)(?:\s|$)/, lines: ['خلنا نحسبها سوا…', 'نشوفها خطوة خطوة…', 'تمام، نحلها الحين…'] },
@@ -12,7 +13,7 @@ const KINDS = [
   { kind: 'command', re: /^(?:يا خلفون\s+)?(?:افتح|سكر|اقفل|شغل|وقف|كمل|ارجع|كبر|صغر|اعرض|روح|اضغط|احفظ|امسح)(?:\s|$)/, lines: ['أبشر 👍', 'على طول', 'تم، ثواني'] },
   { kind: 'find', re: /(?:^|\s)(?:دور|ابحث|وين|طلع لي)(?:\s|$)/, lines: ['أدورها لك…', 'لحظة أشوف…', 'خلني أدور…'] },
 ];
-const ANY = ['لحظة…', 'همم… خلني أشوف', 'أبشر 👍', 'من عيوني'];
+const ANY = ['لحظة…', 'خلني أشوف…', 'أبشر 👍', 'من عيوني'];
 
 /** What kind of sentence it is, for the reaction. */
 export function reactionKind(text) {
@@ -25,9 +26,8 @@ export function reactionKind(text) {
  * @param {{last?: string|null, random?: () => number}} [o]
  * @returns {{kind: string, line: string}}
  */
-export function quickReaction(text, { last = null, random = Math.random } = {}) {
+export function quickReaction(text, { last = null, random } = {}) {
   const kind = reactionKind(text);
   const all = KINDS.find((k) => k.kind === kind)?.lines || ANY;
-  const list = all.length > 1 ? all.filter((l) => l !== last) : all;
-  return { kind, line: list[Math.min(list.length - 1, Math.floor(random() * list.length))] };
+  return { kind, line: nextLine(all, last, random) }; // 5.5: in order, not at random
 }
