@@ -21,11 +21,11 @@
 | NeuCodec (مفكك صوت Audar) | تنزيل | Apache-2.0 (يحتاج موافقة المعلم على شروط الصفحة في Hugging Face) |  |
 | w2v-bert-2.0 (مع NeuCodec) | تنزيل | MIT |  |
 
-## حزم البرنامج (223)
+## حزم البرنامج (236)
 
-- MIT: 159
+- MIT: 171
 - ISC: 17
-- Apache-2.0: 13
+- Apache-2.0: 14
 - BSD-3-Clause: 12
 - SEE LICENSE IN LICENSE.md: 8
 - BlueOak-1.0.0: 2
@@ -59,6 +59,18 @@
 | @babel/runtime | 7.29.15 | MIT |  |
 | @hono/node-server | 2.1.11 | MIT |  |
 | @modelcontextprotocol/sdk | 1.32.2 | MIT |  |
+| @napi-rs/canvas | 0.1.100 | MIT |  |
+| @napi-rs/canvas-android-arm64 | 0.1.100 | MIT |  |
+| @napi-rs/canvas-darwin-arm64 | 0.1.100 | MIT |  |
+| @napi-rs/canvas-darwin-x64 | 0.1.100 | MIT |  |
+| @napi-rs/canvas-linux-arm-gnueabihf | 0.1.100 | MIT |  |
+| @napi-rs/canvas-linux-arm64-gnu | 0.1.100 | MIT |  |
+| @napi-rs/canvas-linux-arm64-musl | 0.1.100 | MIT |  |
+| @napi-rs/canvas-linux-riscv64-gnu | 0.1.100 | MIT |  |
+| @napi-rs/canvas-linux-x64-gnu | 0.1.100 | MIT |  |
+| @napi-rs/canvas-linux-x64-musl | 0.1.100 | MIT |  |
+| @napi-rs/canvas-win32-arm64-msvc | 0.1.100 | MIT |  |
+| @napi-rs/canvas-win32-x64-msvc | 0.1.100 | MIT |  |
 | @opentelemetry/api | 1.10.0 | Apache-2.0 |  |
 | @pdf-lib/standard-fonts | 1.0.0 | MIT |  |
 | @pdf-lib/upng | 1.0.1 | MIT |  |
@@ -197,6 +209,7 @@
 | path-key | 3.1.1 | MIT |  |
 | path-to-regexp | 8.4.2 | MIT |  |
 | pdf-lib | 1.17.1 | MIT |  |
+| pdfjs-dist | 5.4.296 | Apache-2.0 |  |
 | pkce-challenge | 5.0.2 | MIT |  |
 | platform | 1.3.6 | MIT |  |
 | pngjs | 5.0.0 | MIT |  |

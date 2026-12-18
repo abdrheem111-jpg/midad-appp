@@ -17,7 +17,7 @@ export class MemoryPanel {
     this.close();
     this.root = el('section', 'memory-panel fx-ui');
     const head = el('div', 'mp-head');
-    const tabs = [['memory', '🧠 الذاكرة'], ...(this.d.bridge.memory ? [['long', '🗂 اللي يتذكره']] : []), ['log', '📜 السجل']];
+    const tabs = [['memory', '🧠 الذاكرة'], ...(this.d.bridge.memory ? [['long', '🗂 اللي يتذكره']] : []), ...(this.d.bridge.books ? [['books', '📚 الكتب']] : []), ['log', '📜 السجل']];
     for (const [id, label] of tabs) {
       const b = el('button', id === tab ? 'on' : '', label); b.type = 'button';
       b.addEventListener('click', () => this.show(id));
@@ -29,7 +29,7 @@ export class MemoryPanel {
     this.root.append(head, this.body);
     this.parent.append(this.root);
     this.d.onOpen?.();
-    if (tab === 'log') await this.renderLog(); else if (tab === 'long') await this.renderLong(); else await this.renderMemory();
+    if (tab === 'log') await this.renderLog(); else if (tab === 'long') await this.renderLong(); else if (tab === 'books') await this.renderBooks(); else await this.renderMemory();
   }
 
   section(title, rows, empty) {
@@ -77,6 +77,50 @@ export class MemoryPanel {
 
   // ----- 3.14: the long memory: what he remembers (facts with their history, lessons), searchable;
   // each row can be edited, pinned (always told to Claude) or deleted for real.
+  // 5.4 «مكتبة الكتب»: the teacher adds his textbooks and PDFs; they are read on his PC once, and
+  // Khalfoon explains from them (Claude's book_lookup tool gets the lesson's card and passages).
+  async renderBooks(note = '') {
+    const b = this.d.bridge.books;
+    const l = await b.list().catch(() => null);
+    if (!this.root) return;
+    this.body.textContent = '';
+    if (!l) { this.body.append(el('p', 'mp-empty', 'مكتبة الكتب مو متاحة الحين.')); return; }
+    const n = (x) => Number(x || 0).toLocaleString('ar-EG');
+    const info = el('div', 'mp-info');
+    info.append(el('span', '', 'ضيف كتاب الطالب أو أي ملف PDF، وخلفون يقرأه على جهازك مرة وحدة ويرتّبه دروس. بعدها لما تقول «اشرح الدرس ٢-١» أو «وش يقول الكتاب عن …» يشرح من الكتاب نفسه.'));
+    const p = l.progress || {};
+    const STEP = { pages: 'يقرأ الصفحات', cards: 'الذكاء المحلي يلخّص الدروس', 'cards-quick': 'يرتّب الدروس', meaning: 'يجهّز البحث بالمعنى' };
+    if (p.busy) {
+      info.append(el('p', 'mp-empty', `⏳ ${p.title || ''}: ${STEP[p.step] || 'يشتغل'} ${p.total ? `${n(p.done)} من ${n(p.total)}` : ''}`));
+      setTimeout(() => { if (this.root && this.body.dataset.tab === 'books') this.renderBooks(); }, 1200);
+    } else {
+      const add = el('button', 'mp-dl', '➕ ضيف كتاب PDF'); add.type = 'button';
+      add.addEventListener('click', async () => {
+        add.disabled = true; add.textContent = 'اختار الملف…';
+        const poll = setInterval(() => { if (this.root && this.body.dataset.tab === 'books') this.renderBooks(); }, 1500);
+        const r = await b.add({}).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+        clearInterval(poll);
+        const ERR = { cancelled: '', busy: 'فيه كتاب ثاني ينقرا الحين.', too_big: 'الملف كبير وايد (أكثر من ٢٠٠ ميجا).', scanned_no_ocr: 'الكتاب صور بدون نص، وقارئ الصور العربي في ويندوز مو مركّب. ركّب اللغة العربية في ويندوز (الإعدادات ← الوقت واللغة) وجرّب مرة ثانية.', no_text: 'ما لقيت نص في الملف.' };
+        const msg = r?.ok ? `✓ ${r.title}: ${n(r.pages)} صفحة، ${n(r.lessons)} درس${r.ocrPages ? `، ${n(r.ocrPages)} صفحة انقرت من الصور` : ''}${r.emptyPages ? `، ${n(r.emptyPages)} صفحة ما انقرت` : ''}${r.cards ? `، ${n(r.cards)} ملخص بالذكاء المحلي` : ''}.` : (ERR[r?.error] ?? `ما زبط: ${r?.error || ''}`);
+        if (this.root) { this.body.dataset.tab = 'books'; this.renderBooks(msg); }
+      });
+      info.append(add);
+    }
+    if (note) info.append(el('p', 'mp-empty', note));
+    this.body.dataset.tab = 'books';
+    this.body.append(info);
+    const rows = (l.books || []).map((k) => {
+      const r = this.row(`📘 ${k.title}${k.grade ? ` · ${k.grade}` : ''} — ${n(k.pages)} صفحة، ${n(k.lessons)} درس${k.cards ? ` · ملخصات بالذكاء المحلي ${n(k.cards)}` : ''}`, () => b.remove(k.id));
+      if (!k.cards && !p.busy) {
+        const up = el('button', '', '✨'); up.type = 'button'; up.title = 'لخّص الدروس بالذكاء المحلي (Gemma على جهازك، لازم يكون منزّل من إعدادات العقل)';
+        up.addEventListener('click', async () => { up.disabled = true; const r2 = await b.improve(k.id).catch(() => null); this.renderBooks(r2?.ok ? `✓ ${n(r2.cards)} ملخص جديد.` : 'الذكاء المحلي مو منزّل أو ما رد. نزّله من إعدادات العقل وجرّب.'); });
+        r.insertBefore(up, r.lastChild);
+      }
+      return r;
+    });
+    this.section('الكتب', rows, 'ما فيه كتب بعد.');
+  }
+
   async renderLong(query = '') {
     const m = this.d.bridge.memory;
     const l = await m.list().catch(() => null);

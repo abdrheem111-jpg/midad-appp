@@ -106,6 +106,7 @@
       "assets/math/**/*",
       "src/main/math/**/*",
       "node_modules/sherpa-onnx-*/**/*",
+      "node_modules/@napi-rs/canvas*/**/*",
       "src/main/voice/local-voice-worker.cjs",
       "src/main/voice/room-ear-worker.cjs",
       "src/main/voice/voice-print-worker.cjs"
@@ -121,6 +122,7 @@
     "microsoft-cognitiveservices-speech-sdk": "1.53.0",
     "onnxruntime-web": "1.20.1",
     "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.296",
     "pptxgenjs": "^4.0.1",
     "pyodide": "0.27.7",
     "qrcode": "^1.5.4",

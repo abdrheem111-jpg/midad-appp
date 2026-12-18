@@ -88,6 +88,8 @@ import {
 import { EMBED_MODEL, setupEmbedModel, embedModelReady } from './setup.js';
 import { openMemoryDb } from './memory-db.js';
 import { registerMemoryIpc } from './memory-ipc.js';
+import { createBookStore } from './books/book-store.js';
+import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
 
@@ -160,6 +162,9 @@ let officeHost = null; // the PowerShell that writes and draws inside Office (Wi
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
+let bookStore = null; // 5.4 «يعرف الكتاب»: the teacher's books (main/books/book-store.js)
+let memEmbedder = null; // 5.4: the meaning model, shared by the memory and the books
+let localMind = null; // 5.4: the open model on this PC (brain/local-brain.js), which writes the lesson cards
 let motionLib = null; // 5.0 the motion library (main/motions.js)
 let mind = null; // the Claude mind (the teacher's own Claude subscription) // the smoke test's own Downloads/Documents folder
 let voiceDirs = [];
@@ -1200,6 +1205,14 @@ function setupIpc(stores, executor) {
   // ----- 3.14: the long memory (panel, recall, the teacher's sentences, the meaning model)
   const memModelDir = join(app.getPath('userData'), 'memory-model');
   let memModelJob = null;
+  // ----- 5.4: the teacher's books (main/books/)
+  registerBooksIpc({ ipcMain, fromApp, store: () => bookStore,
+    pickPdf: async () => {
+      if (SMOKE || !win) return null;
+      const pick = await dialog.showOpenDialog(win, { title: 'اختار كتاب أو ملف PDF', properties: ['openFile'], filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+      return pick.canceled ? null : pick.filePaths[0] || null;
+    },
+    onProgress: (p) => send('books-progress', p) });
   registerMemoryIpc({ ipcMain, fromApp, db: () => memoryDb, model: {
     status: async () => ({ ready: await embedModelReady(memModelDir), loaded: Boolean(memoryDb?.list().status.model), busy: Boolean(memModelJob), mb: EMBED_MODEL.approxMB, license: EMBED_MODEL.license }),
     download: async () => {
@@ -2243,7 +2256,7 @@ async function runSmokeTest(stores) {
 async function loadMemoryModel(dir) {
   if (!memoryDb || !(await embedModelReady(dir))) return false;
   const e = await Embedder.fromDir(dir, () => import(pathToFileURL(join(ROOT, 'node_modules', 'onnxruntime-web', 'dist', 'ort.wasm.min.mjs')).href).then((ort) => { ort.env.wasm.numThreads = 1; return ort; }), EMBED_MODEL.name);
-  if (e) memoryDb.setEmbedder(e);
+  if (e) { memoryDb.setEmbedder(e); memEmbedder = e; }
   return Boolean(e);
 }
 
@@ -2293,6 +2306,16 @@ async function start() {
   // 5.0 «آلاف الحركات»: motion files the teacher imports once, kept here as clips (main/motions.js)
   motionLib = createMotionLibrary({ dir: join(userData, 'motions'), store: new JsonStore(userData, 'motions.json', { clips: [] }), log: (...a) => diag.write(...a) });
   await openLongMemory(userData, stores);
+  // 5.4 «يعرف الكتاب»: the books are read on this PC: pdf.js, Windows' Arabic OCR for scanned pages,
+  // the open model (Gemma) for the lesson cards when installed, the meaning model when downloaded
+  bookStore = createBookStore({
+    dir: userData, log: (...a) => diag.write(...a),
+    ocr: process.platform === 'win32' ? async (png) => { const r = await ocrImage(png); return r.ok ? r.data.text : ''; } : undefined,
+    localReady: async () => Boolean(localMind && (await localMind.ready())),
+    complete: (req) => localMind?.complete?.(req) ?? null,
+    embed: (t, k) => (memEmbedder ? memEmbedder.embed(t, k) : null),
+    embedName: () => (memEmbedder ? EMBED_MODEL.name : ''),
+  });
   settings = { ...DEFAULT_SETTINGS, ...(await stores.settings.read()) };
   // Khalfoun 3.1, once: the teacher asked for his commands to be done directly → full level, no countdown
   if ((settings.direct || 0) < DIRECT_VERSION && !SMOKE) {
@@ -2444,12 +2467,13 @@ async function start() {
     // 4.1: «خلك على ChatGPT» is kept for the next start
     onBrainPin: (p) => { settings = { ...settings, brainPin: p || null }; stores.settings.write(settings).catch(() => {}); },
     // 4.2: ChatGPT on the teacher's own ChatGPT plan (OpenAI's Codex program, set up from the settings)
-    brains: [(a) => createChatGptBrain({ ...a, log: (...x) => diag.write(...x) }), (a) => createLocalBrain({ ...a, log: (...x) => diag.write(...x) }),
+    brains: [(a) => createChatGptBrain({ ...a, log: (...x) => diag.write(...x) }), (a) => (localMind = createLocalBrain({ ...a, log: (...x) => diag.write(...x) })),
       // 4.4 minds with his own key: Groq's free plan (a backup), DeepSeek and Kimi (picked by name only)
       ...Object.keys(KEY_MINDS).map((id) => (a) => createKeyBrain(id, { ...a, getKey: (k) => secrets.mindKey(k), log: (...x) => diag.write(...x) }))],
     voiceOk: () => voicePrint?.allowSensitive() || { ok: true },
     getApiKey: () => secrets.claudeKey || null,
     memory: () => memoryDb,
+    books: bookStore ? { lookup: (q, o) => bookStore.lookup(q, o), list: () => bookStore.list(), lessons: (id) => bookStore.lessons(id) } : undefined,
     math: mathEngine,
     // 3.40 «زميل المعلم»: a Word document or a file in Documents\خلفون (opened for him), and his school form picked by him
     saveDoc: async (title, plan) => {

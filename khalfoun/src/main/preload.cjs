@@ -163,6 +163,16 @@ contextBridge.exposeInMainWorld('khalfoun', {
     warm: () => ipcRenderer.invoke('local:warm'),
     remove: () => ipcRenderer.invoke('local:remove'),
   },
+  // 5.4 «مكتبة الكتب» (main/books/books-ipc.js): the PDF is picked in Windows' own file box
+  books: {
+    list: () => ipcRenderer.invoke('books:list'),
+    lessons: (id) => ipcRenderer.invoke('books:lessons', id == null ? null : String(id)),
+    add: (meta) => ipcRenderer.invoke('books:add', meta && typeof meta === 'object' ? { subject: String(meta.subject || '').slice(0, 40), grade: String(meta.grade || '').slice(0, 20), title: String(meta.title || '').slice(0, 120) } : {}),
+    improve: (id) => ipcRenderer.invoke('books:improve', String(id)),
+    remove: (id) => ipcRenderer.invoke('books:remove', String(id)),
+    rename: (id, meta) => ipcRenderer.invoke('books:rename', String(id), meta && typeof meta === 'object' ? { title: String(meta.title || '').slice(0, 120) } : {}),
+    ask: (q) => ipcRenderer.invoke('books:ask', String(q || '').slice(0, 300)),
+  },
   // 3.14: the long memory (main/memory-ipc.js)
   memory: {
     list: () => ipcRenderer.invoke('memory:list'),

@@ -61,7 +61,7 @@ export const BRAIN_NAMES = Object.freeze({
 export const MOVE_ON = Object.freeze(new Set(['auth', 'limit', 'offline', 'no_program', 'busy', 'no_answer', 'not_ready', 'failed_start']));
 
 /** 5.3: tools that only look or show a feeling: a turn that used only these has done nothing to redo. */
-export const LOOK_ONLY = Object.freeze(new Set(['feel', 'body_motion', 'look_screen', 'find_text', 'read_screen', 'windows', 'ui_elements', 'screen_state', 'what_i_did', 'list_results', 'quiz_results', 'recall']));
+export const LOOK_ONLY = Object.freeze(new Set(['feel', 'body_motion', 'look_screen', 'find_text', 'read_screen', 'windows', 'ui_elements', 'screen_state', 'what_i_did', 'list_results', 'quiz_results', 'recall', 'book_lookup']));
 
 /**
  * 5.3: the one rule for «the mind already acted» (the router's «never twice» check reads a mind's

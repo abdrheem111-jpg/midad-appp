@@ -60,6 +60,30 @@ export function createLocalBrain(deps) {
       if (!res.ok && res.error === 'not_ready') { server.stop(); conn = null; }
       return res;
     },
+    /**
+     * 5.4 «يعرف الكتاب»: one plain answer from the model on this PC (no tools, no persona), used to
+     * write the cards of a book's lessons. Null when the model is not installed or did not answer.
+     * @param {{system: string, user: string, maxTokens?: number, timeoutMs?: number}} req
+     */
+    complete: async (req) => {
+      if (!(await have()).ready) return null;
+      try { conn = await server.start(); } catch (err) { log('local mind did not start', String(err?.message || err).slice(0, 300)); return null; }
+      server.touch();
+      const f = deps.fetchFn || fetch;
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), req.timeoutMs || 180000);
+      try {
+        const res = await f(`${conn.url}/v1/chat/completions`, {
+          method: 'POST', signal: ac.signal,
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${conn.key}` },
+          body: JSON.stringify({ model: modelId(), temperature: 0.2, max_tokens: req.maxTokens || 700, messages: [{ role: 'system', content: String(req.system || '') }, { role: 'user', content: String(req.user || '') }] }),
+        });
+        if (!res.ok) { log('local mind: completion failed', res.status); return null; }
+        const j = await res.json();
+        server.touch();
+        return typeof j?.choices?.[0]?.message?.content === 'string' ? j.choices[0].message.content : null;
+      } catch (err) { log('local mind: completion failed', String(err?.message || err).slice(0, 200)); return null; } finally { clearTimeout(timer); }
+    },
     /** Loads the model ahead (when he picks this mind), so the first sentence is not the slow one. */
     warm: async () => { if ((await have()).ready) { try { conn = await server.start(); return { ok: true }; } catch (err) { return { ok: false, error: String(err?.message || err).slice(0, 200) }; } } return { ok: false, error: 'not_installed' }; },
     stop: () => brain.stop(),

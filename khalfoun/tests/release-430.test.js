@@ -288,6 +288,35 @@ test('4.3: the local brain is ready once downloaded, starts its server and answe
   }
 });
 
+test('5.4: the local brain writes one plain answer (a lesson card) with no tools and no persona', async () => {
+  const ud = await mkdtemp(join(tmpdir(), 'kh54c-'));
+  const model = Buffer.alloc(10, 1);
+  const zip = await zipOf({ 'llama-server.exe': Buffer.alloc(5, 1), 'ggml.dll': Buffer.alloc(5, 2) });
+  const runtime = { ...LOCAL_RUNTIME.win32, url: 'https://github.com/x.zip', sha256: sha(zip), size: zip.length };
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).endsWith('/health')) return new Response('{}', { status: 200 });
+    if (String(url).includes('/chat/completions')) { sent.push({ url: String(url), init }); return new Response(JSON.stringify({ choices: [{ message: { content: '{"summary":"ok"}' } }] }), { status: 200 }); }
+    return new Response(String(url).endsWith('.zip') ? zip : model, { status: 200 });
+  };
+  const brain = createLocalBrain({ userData: ud, hands: { start: async () => ({ url: 'http://127.0.0.1:9', key: 'k' }) }, platform: 'win32', runtime, getSettings: () => ({}), fetchFn, spawnFn: () => fakeProc() });
+  assert.equal(await brain.complete({ system: 's', user: 'u' }), null, 'not installed: no answer');
+  const orig = LOCAL_MODELS['gemma-4-e4b'];
+  LOCAL_MODELS['gemma-4-e4b'] = { ...orig, url: 'https://huggingface.co/m', sha256: sha(model), size: model.length, draft: null };
+  try {
+    const inst = await brain.install(() => {});
+    assert.equal(inst.ok, true, inst.error);
+    const out = await brain.complete({ system: 'اكتب JSON', user: 'نص الدرس', maxTokens: 300 });
+    assert.equal(out, '{"summary":"ok"}');
+    const body = JSON.parse(sent[0].init.body);
+    assert.equal(body.messages[0].content, 'اكتب JSON');
+    assert.equal(body.max_tokens, 300);
+    assert.equal(body.tools, undefined);
+    assert.match(sent[0].init.headers.authorization, /^Bearer /);
+    brain.close();
+  } finally { LOCAL_MODELS['gemma-4-e4b'] = orig; }
+});
+
 test('4.3: a small mind that answers «افتح الحاسبة» with words only is asked again to use a hand', async () => {
   const { COMMAND_RE } = await import('../src/main/brain/openai-brain.js');
   assert.ok(COMMAND_RE.test('افتح الحاسبة'));

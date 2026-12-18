@@ -160,6 +160,7 @@ export function createClaudeMind(deps) {
     // 3.14: the long memory (main/memory-db.js), when main opened it
     motions: deps.motions, // 5.0 the motion library (main/motions.js)
     memory: deps.memory ? { remember: (f) => deps.memory().remember(f), recall: (q) => deps.memory().recall(q), now: () => Date.now() } : undefined,
+    books: deps.books, // 5.4 «يعرف الكتاب»: the teacher's books (main/books/book-store.js)
   }).map((t) => ({ ...t, handler: async (a0) => {
     // 5.3: a step of a stopped turn is never done (Claude's program may still be finishing it)
     if (stoppedNow()) { log('tool refused: the turn was stopped', t.name); return { isError: true, content: [{ type: 'text', text: 'وقف: المعلم أوقف هذا الطلب. لا تكمل.' }] }; }
