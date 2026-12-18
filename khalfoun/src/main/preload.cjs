@@ -71,6 +71,8 @@ contextBridge.exposeInMainWorld('khalfoun', {
     present: (p) => ipcRenderer.invoke('screen:present', p && typeof p === 'object' ? { op: String(p.op || ''), style: String(p.style || ''), target: String(p.target || '').slice(0, 60) } : {}),
   },
   actions: { recent: () => ipcRenderer.invoke('actions:recent') },
+  // 5.4 «اضغط على زر حفظ»: found and pressed on the PC (main/ui-voice.js)
+  hands: { pressNamed: (sentence) => ipcRenderer.invoke('hands:press-named', String(sentence || '').slice(0, 200)) },
   inbox: { add: (it) => ipcRenderer.invoke('inbox:add', it && typeof it === 'object' ? it : {}) },
   report: { weekly: (data) => ipcRenderer.invoke('report:weekly', data && typeof data === 'object' ? data : {}) },
   math: {

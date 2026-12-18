@@ -11,7 +11,7 @@ import { shortDescription } from '../../core/tool-guide.js';
 /** The hands a small mind gets: the everyday ones (open, click, type, read the screen, write on it). */
 export const SMALL_HANDS = Object.freeze([
   'open_app', 'open_file', 'open_website', 'windows', 'click', 'type_text', 'press_keys', 'scroll',
-  'find_text', 'read_screen', 'ui_press', 'ui_fill', 'screen_write', 'feel', 'what_i_did',
+  'find_text', 'read_screen', 'ui_press', 'ui_fill', 'press_named', 'screen_write', 'feel', 'what_i_did',
 ]);
 
 /** A sentence that asks for something done on the PC («افتح الحاسبة», «اكتب...»): a small mind must use a hand. */

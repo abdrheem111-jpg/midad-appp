@@ -16,7 +16,7 @@ const DOING = {
   write: ['screen_write', 'screen_draw', 'on_screen', 'screen_mark', 'mark', 'office_write', 'office_equation', 'question_board', 'coordinate_plane', 'graph', 'geometry'],
   look: ['look_screen', 'read_screen', 'find_text', 'describe_scene', 'ui_elements'],
   open: ['open_app', 'open_file', 'open_website', 'windows'],
-  hands: ['click', 'type_text', 'press_keys', 'drag', 'scroll', 'do_steps', 'ui_press', 'ui_fill', 'move_mouse'],
+  hands: ['click', 'type_text', 'press_keys', 'drag', 'scroll', 'do_steps', 'ui_press', 'ui_fill', 'press_named', 'move_mouse'],
   prepare: ['lesson_prep', 'quiz_make', 'unit_plan', 'three_levels', 'print_levels', 'school_template', 'office_pdf', 'weekly_report', 'parent_messages', 'slide', 'escape_room'],
 };
 const GROUP_OF = new Map(Object.entries(DOING).flatMap(([g, names]) => names.map((n) => [n, g])));

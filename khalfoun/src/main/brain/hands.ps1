@@ -75,6 +75,10 @@ public static class KWin {
 # ---- Windows UI Automation: the buttons, boxes, menus and links of a window, read the way a
 # screen reader reads them (faster and more exact than a screenshot), and pressing / filling one
 # of them by its number in the last list. Names come from the programs: they are data only.
+# 5.4: password boxes are never touched («secure»), a button in a dialog carries the dialog's text
+# (so «موافق» under «حذف الملف؟» is known), and an element that changed since the list is refused
+# («stale»). These three ideas come from Freefall (github.com/walidboulanouar/freefall, MIT License,
+# Copyright (c) 2026 Freefall contributors), written again here.
 Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @"
 using System;
 using System.Collections.Generic;
@@ -85,6 +89,9 @@ public static class KUia {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   static List<AutomationElement> cache = new List<AutomationElement>();
+  static List<string> cacheSig = new List<string>();
+  static List<System.Windows.Rect> cacheRect = new List<System.Windows.Rect>();
+  static List<string> cacheInfo = new List<string>();
   static IntPtr cacheWin = IntPtr.Zero;
   static readonly HashSet<ControlType> Wanted = new HashSet<ControlType> {
     ControlType.Button, ControlType.Edit, ControlType.CheckBox, ControlType.RadioButton, ControlType.ComboBox,
@@ -96,10 +103,66 @@ public static class KUia {
     s = s.Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim();
     return s.Length > max ? s.Substring(0, max) : s;
   }
-  // index, type, name, x,y,w,h (physical pixels), flags (d = disabled, v = can be filled, on/off = a check box)
+  static string Sig(AutomationElement.AutomationElementInformation c) {
+    return c.ControlType.ProgrammaticName + "|" + Clean(c.Name, 80);
+  }
+  // the text of the dialog an element sits in («هل تريد حذف الملف؟»), or "" when it is not in one
+  static string DialogOf(AutomationElement el, Dictionary<string, string> memo) {
+    try {
+      var walker = TreeWalker.ControlViewWalker;
+      var p = walker.GetParent(el);
+      int up = 0;
+      while (p != null && up < 12) {
+        var c = p.Current;
+        if (c.ControlType == ControlType.Window) {
+          string key = string.Join(".", Array.ConvertAll(p.GetRuntimeId(), v => v.ToString()));
+          string got;
+          if (memo != null && memo.TryGetValue(key, out got)) return got;
+          object wp;
+          bool modal = c.ClassName == "#32770" || (p.TryGetCurrentPattern(WindowPattern.Pattern, out wp) && ((WindowPattern)wp).Current.IsModal);
+          string t = modal ? DialogText(p, c.Name) : "";
+          if (memo != null) memo[key] = t;
+          return t;
+        }
+        p = walker.GetParent(p);
+        up++;
+      }
+    } catch { }
+    return "";
+  }
+  static string DialogText(AutomationElement win, string title) {
+    var parts = new List<string>();
+    string head = Clean(title, 80);
+    if (head.Length > 0) parts.Add(head);
+    try {
+      var texts = win.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+      int n = 0;
+      foreach (AutomationElement t in texts) {
+        if (n >= 6) break;
+        string s = Clean(t.Current.Name, 160);
+        if (s.Length > 0) { parts.Add(s); n++; }
+      }
+    } catch { }
+    return Clean(string.Join(" | ", parts), 240);
+  }
+  static string FlagsOf(AutomationElement el, AutomationElement.AutomationElementInformation c) {
+    string flags = c.IsEnabled ? "" : "d";
+    if (c.IsPassword) return (flags + " p").Trim(); // never read, never filled
+    object pat;
+    if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) { if (!((ValuePattern)pat).Current.IsReadOnly) flags += "v"; }
+    else if (TextArea(c)) flags += "v"; // a rich text area (Windows 11 Notepad, WordPad): filled by focus + paste
+    if (el.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) flags += ((TogglePattern)pat).Current.ToggleState == ToggleState.On ? " on" : " off";
+    return flags.Trim();
+  }
+  static bool Pressable(ControlType t) {
+    return t == ControlType.Button || t == ControlType.SplitButton || t == ControlType.MenuItem || t == ControlType.ListItem || t == ControlType.Hyperlink;
+  }
+  // index, type, name, x,y,w,h (physical pixels), flags (d = disabled, v = can be filled, on/off = a check box,
+  // p = a password box), and for a button in a dialog the dialog's text
   public static List<string> List(IntPtr win, int max, int budgetMs) {
     var o = new List<string>();
-    cache.Clear();
+    cache.Clear(); cacheSig.Clear(); cacheRect.Clear(); cacheInfo.Clear();
+    var memo = new Dictionary<string, string>();
     if (win == IntPtr.Zero) win = GetForegroundWindow();
     if (win == IntPtr.Zero || !IsWindow(win)) throw new Exception("no_window");
     cacheWin = win;
@@ -123,14 +186,13 @@ public static class KUia {
             if (!r.IsEmpty && r.Width >= 2 && r.Height >= 2) {
               string name = Clean(c.Name, 80);
               if (name.Length == 0) name = Clean(c.HelpText, 80);
-              string flags = c.IsEnabled ? "" : "d";
-              object pat;
-              if (child.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) { if (!((ValuePattern)pat).Current.IsReadOnly) flags += "v"; }
-              else if (TextArea(c)) flags += "v"; // a rich text area (Windows 11 Notepad, WordPad): filled by focus + paste
-              if (child.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) flags += ((TogglePattern)pat).Current.ToggleState == ToggleState.On ? " on" : " off";
-              if (name.Length > 0 || flags.Contains("v")) {
-                o.Add(cache.Count + "\t" + c.ControlType.ProgrammaticName.Replace("ControlType.", "") + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags.Trim());
-                cache.Add(child);
+              string flags = FlagsOf(child, c);
+              if (name.Length > 0 || flags.Contains("v") || flags.Contains("p")) {
+                string dialog = Pressable(c.ControlType) ? DialogOf(child, memo) : "";
+                string type = c.ControlType.ProgrammaticName.Replace("ControlType.", "");
+                string info = type + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags + "\t" + dialog;
+                o.Add(cache.Count + "\t" + info);
+                cache.Add(child); cacheSig.Add(Sig(c)); cacheRect.Add(r); cacheInfo.Add(info);
               }
             }
           }
@@ -150,7 +212,12 @@ public static class KUia {
     if (i < 0 || i >= cache.Count || cacheWin == IntPtr.Zero || !IsWindow(cacheWin)) throw new Exception("stale");
     var el = cache[i];
     System.Windows.Rect r;
-    try { r = el.Current.BoundingRectangle; } catch { throw new Exception("stale"); }
+    AutomationElement.AutomationElementInformation cur;
+    try { cur = el.Current; r = cur.BoundingRectangle; } catch { throw new Exception("stale"); }
+    // the same element as in the list (type, name, place within 2 pixels), or nothing is done
+    var was = cacheRect[i];
+    if (Sig(cur) != cacheSig[i] || Math.Abs(r.X - was.X) > 2 || Math.Abs(r.Y - was.Y) > 2 || Math.Abs(r.Width - was.Width) > 2 || Math.Abs(r.Height - was.Height) > 2) throw new Exception("stale");
+    if (cur.IsPassword) throw new Exception("secure");
     string center = "click:" + (int)(r.X + r.Width / 2) + "," + (int)(r.Y + r.Height / 2);
     object pat;
     if (op == "focus") { el.SetFocus(); return "ok"; }
@@ -170,6 +237,27 @@ public static class KUia {
     }
     return center;
   }
+  // what the list said about element i (type, name, place, flags, dialog), for the executor's own check
+  public static string Info(int i) {
+    if (i < 0 || i >= cacheInfo.Count) throw new Exception("stale");
+    return cacheInfo[i];
+  }
+  // the element under a screen point (physical pixels), climbing from a label to its button
+  public static string At(int x, int y) {
+    var el = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+    if (el == null) return "";
+    var walker = TreeWalker.ControlViewWalker;
+    var hit = el;
+    for (int up = 0; up < 3 && hit != null && !Wanted.Contains(hit.Current.ControlType); up++) hit = walker.GetParent(hit);
+    if (hit == null || !Wanted.Contains(hit.Current.ControlType)) hit = el;
+    var c = hit.Current;
+    var r = c.BoundingRectangle;
+    string name = Clean(c.Name, 80);
+    if (name.Length == 0) name = Clean(c.HelpText, 80);
+    string flags = (c.IsPassword || el.Current.IsPassword) ? "p" : (c.IsEnabled ? "" : "d");
+    string dialog = Pressable(c.ControlType) ? DialogOf(hit, null) : "";
+    return c.ControlType.ProgrammaticName.Replace("ControlType.", "") + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags + "\t" + dialog;
+  }
 }
 "@
 function Ui-List($a) {
@@ -179,6 +267,14 @@ function Ui-List($a) {
 }
 # a .NET method's own message («stale», «no_window») rather than PowerShell's wrapper around it
 function Inner-Message($e) { $x = $e.Exception; while ($x.InnerException) { $x = $x.InnerException }; return [string]$x.Message }
+function Ui-Info($a) {
+  $i = [int]$a.index
+  try { return [KUia]::Info($i) } catch { throw (Inner-Message $_) }
+}
+function Ui-At($a) {
+  $p = Check-Point $a.x $a.y
+  try { return [KUia]::At($p[0], $p[1]) } catch { return '' }
+}
 function Ui-Do($a) {
   $i = [int]$a.index
   $op = [string]$a.op
@@ -481,13 +577,15 @@ while ($true) {
       'ui_list' { $data = Ui-List $a }
       'ui_do' { $data = Ui-Do $a }
       'ui_text' { $data = Ui-Text $a }
+      'ui_info' { $data = Ui-Info $a }
+      'ui_at' { $data = Ui-At $a }
       'cursor' { $pt = New-Object K.H+POINT; [void][K.H]::GetCursorPos([ref]$pt); $data = @{ x = $pt.X; y = $pt.Y } }
       default { throw 'bad_op' }
     }
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window|stale|unsupported|timeout)$') { $msg = 'input: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

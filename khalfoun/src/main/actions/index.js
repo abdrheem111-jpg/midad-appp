@@ -12,6 +12,8 @@ import { KEY_IDS } from '../../core/keys.js';
 import { findFiles, insideRoots, OPENABLE } from './files.js';
 import { BLOCKED_PROGRAM, blockedKeys, isShellWindow } from '../../core/shell-guard.js';
 import { extname, isAbsolute } from 'node:path';
+import { targetRisk, targetQuestion } from '../../core/target-risk.js';
+import { parseUiLines } from '../../core/ui-resolve.js';
 
 const APP_IDS = new Set(APPS.filter((a) => a.kind === 'app').map((a) => a.id));
 const URLS = new Set(APPS.filter((a) => a.kind === 'url').map((a) => a.url));
@@ -143,6 +145,16 @@ export function createExecutor(deps) {
     if (!verdict.allowed) return { ok: false, error: verdict.reason };
     // destructive actions need the teacher's own yes, whoever asked for them (the second check of «confirm»)
     if (verdict.confirm && verdict.reason === 'destructive' && action.confirmed !== true) return { ok: false, error: 'needs_yes' };
+    // 5.4: what a press or a click lands on is checked here too, not only by the tool that asked:
+    // a password box is never touched, and a button that sends / deletes / submits (or «موافق» in a
+    // «حذف؟» dialog) needs the teacher's yes in safe class mode, whoever asked for it
+    if (deps.checkTargets && (action.type === 'mouse_click' || action.type === 'ui_do')) {
+      const target = await targetOf(action);
+      if (target?.risk?.kind === 'secure') return { ok: false, error: 'secure' };
+      if (target?.risk && action.confirmed !== true && deps.getSettings().safeClass !== false) {
+        return { ok: false, error: 'needs_yes', data: { label: target.risk.label, say: target.risk.say, question: targetQuestion(target.risk) } };
+      }
+    }
     // keys and typing never go into a command line, the Run box or the Start search
     if ((['type_text', 'key_combo', 'press_key'].includes(action.type) || (action.type === 'ui_do' && action.params?.op === 'set')) && deps.activeWindow) {
       const w = await deps.activeWindow().catch(() => null);
@@ -164,6 +176,20 @@ export function createExecutor(deps) {
     if (res?.ok) { const u = undoFor(action); if (u) lastUndo = { action: u, from: action.type, at: Date.now() }; }
     try { deps.onDone?.(action, res); } catch { /* the log never gets in the way */ }
     return res;
+  }
+
+  /** 5.4: the element a click or a press lands on, and what pressing it would do (null when it can't be read). */
+  async function targetOf(action) {
+    const p = action.params || {};
+    let res;
+    if (action.type === 'ui_do') res = await hands('ui_info', { index: p.index }).catch(() => null);
+    else if ((p.button || 'left') === 'left') res = await hands('ui_at', { x: p.x, y: p.y }).catch(() => null);
+    if (!res?.ok || typeof res.data !== 'string' || !res.data) return null;
+    const el = parseUiLines(`0\t${res.data}`)[0];
+    if (!el) return null;
+    // typing into a box only focuses it: only its being a password box matters then
+    if (action.type === 'ui_do' && action.params.op !== 'invoke') return /(^|\s)p(\s|$)/.test(el.flags) ? { el, risk: targetRisk(el) } : { el, risk: null };
+    return { el, risk: targetRisk(el) };
   }
 
   /** «تراجع»: takes back the last action that can be (within five minutes). */

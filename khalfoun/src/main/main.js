@@ -89,6 +89,7 @@ import { EMBED_MODEL, setupEmbedModel, embedModelReady } from './setup.js';
 import { openMemoryDb } from './memory-db.js';
 import { registerMemoryIpc } from './memory-ipc.js';
 import { createBookStore } from './books/book-store.js';
+import { createVoicePress } from './ui-voice.js';
 import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
@@ -162,6 +163,7 @@ let officeHost = null; // the PowerShell that writes and draws inside Office (Wi
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
+let voicePress = null; // 5.4 «اضغط على زر حفظ» (main/ui-voice.js)
 let bookStore = null; // 5.4 «يعرف الكتاب»: the teacher's books (main/books/book-store.js)
 let memEmbedder = null; // 5.4: the meaning model, shared by the memory and the books
 let localMind = null; // 5.4: the open model on this PC (brain/local-brain.js), which writes the lesson cards
@@ -1695,6 +1697,15 @@ function setupIpc(stores, executor) {
     diag.write('action', action?.type, action?.params || {}, '→', result?.ok ? `ok${seen}` : `failed: ${result?.error}`);
     return result;
   });
+  // 5.4 «اضغط على زر حفظ»: the spoken button found and pressed here, through the executor (no mind)
+  ipcMain.handle('hands:press-named', async (event, sentence) => {
+    if (!fromApp(event) || typeof sentence !== 'string' || sentence.length > 200) return { ok: false, why: 'forbidden' };
+    if (process.platform !== 'win32') return { ok: false, handOff: true, why: 'unsupported' };
+    voicePress ||= createVoicePress({ run: (a) => executor.run(a), log: (...a) => diag.write(...a) });
+    const r = await voicePress.press(sentence).catch((e) => ({ ok: false, handOff: true, why: String(e?.message || e).slice(0, 60) }));
+    diag.write('voice press', `«${sentence.slice(0, 60)}»`, '→', r.ok ? `ok «${r.name}»` : `${r.why}${r.handOff ? ' (to the mind)' : ''}`);
+    return r;
+  });
 
   let sttBusy = false;
   let sttQueue = Promise.resolve();
@@ -2384,6 +2395,8 @@ async function start() {
   handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, log: (...a) => diag.write(...a) });
   const executor = createExecutor({
     isHalted: () => halted, softConfirm, beforeClick: showClickMarker,
+    // 5.4: what a click or a press lands on is read first (password boxes, «موافق» in a «حذف؟» dialog)
+    checkTargets: process.platform === 'win32' && !SMOKE,
     handsGuard,
     pointer: () => { const sf = screen.getPrimaryDisplay().scaleFactor || 1; const c = screen.getCursorScreenPoint(); return { x: c.x * sf, y: c.y * sf }; },
     onHandsStop: (why) => { diag.write('hands stopped', why); send('hands-stop', { why }); },

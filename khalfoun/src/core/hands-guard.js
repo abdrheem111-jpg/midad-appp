@@ -95,6 +95,7 @@ const STEP_WORDS = {
   click: () => 'أضغط على الشاشة',
   ui_press: () => 'أضغط الزر',
   ui_fill: () => 'أعبي الخانة',
+  press_named: (a) => `أضغط «${String(a.target || 'الزر').slice(0, 24)}»`,
   drag: () => 'أسحب',
   scroll: (a) => (a.direction === 'up' ? 'أطلع فوق' : 'أنزل تحت'),
   wait: () => 'أستنى شوي',

@@ -13,6 +13,8 @@ import { Recorder } from './recorder.js';
 import { WakeListener, setMicChoice } from './wake-listener.js';
 import { findWakeWord } from '../core/wake.js';
 import { recognize } from '../core/intents.js';
+import { parsePressCommand } from '../core/ui-resolve.js';
+import { decide } from '../core/permissions.js';
 import { toArabicDigits } from '../core/arabic.js';
 import { DesktopWatcher } from '../core/desktop.js';
 import { VoiceOut } from './voice-out.js';
@@ -281,6 +283,28 @@ async function localPresent(pc, t) {
     const snap = await bridge.screen.region?.(r.rect).catch(() => null);
     if (snap?.ok) screenFx.play({ op: 'region', effect: 'zoom', rect: snap.rect || r.rect, image: snap.image, hold: 7 }).catch(() => {});
   } else signs.mark(pc.style, r.rect, { seconds: pc.style === 'spotlight' ? 8 : 4 });
+}
+
+/** 5.4: a button pressed by its name, on the PC; anything unclear goes on to Claude (or is said plainly). */
+async function localPress(press, t, opts = {}) {
+  // checked here first, then again in the main process (the executor)
+  if (!decide({ type: 'ui_do', params: { index: 0, op: 'invoke' } }, brain.memory.data).allowed) {
+    showBubble('أحتاج صلاحية أعلى عشان أضغط الأزرار (من الإعدادات).', 'sorry', true);
+    return;
+  }
+  bridge.note?.(`heard «${t}» → press «${press.name || press.roleWord}»${press.ordinal != null ? ` #${press.ordinal}` : ''}`);
+  setInteractive(false);
+  const r = await bridge.hands.pressNamed(t).catch(() => null);
+  if (r?.ok) { animator.play('point'); showBubble(r.op === 'focus' ? `حطيت المؤشر في «${r.name}» ✍️` : `ضغطت «${r.name}» 👍`, 'happy'); return; }
+  if (r?.why === 'secure') { showBubble('هذي خانة كلمة سر، ما ألمسها أبداً. اكتبها بنفسك 🔒', 'calm', true); return; }
+  // Claude reads the screen and asks the teacher before a risky one
+  if (r?.handOff !== false && mind?.on) { hear(t, { ...opts, noPress: true }); return; }
+  if (r?.why === 'risky') { showBubble(`«${r.name}» يرسل أو يحذف شي وما ينرد، فما أضغطه بالأمر السريع. اضغطه بنفسك لو متأكد.`, 'calm', true); return; }
+  if (r?.why === 'ambiguous') { showBubble(`فيه أكثر من واحد: ${(r.choices || []).map((c) => `«${c}»`).join(' و')}. قول اسمه كامل.`, 'thinking', true); return; }
+  if (r?.why === 'not_found') { showBubble('ما لقيت هالزر في النافذة اللي قدام 🤔', 'sorry', true); return; }
+  if (r?.why === 'level_too_low') { showBubble('أحتاج صلاحية أعلى عشان أضغط الأزرار (من الإعدادات).', 'sorry', true); return; }
+  if (r?.why === 'unsupported') { hear(t, { ...opts, noPress: true }); return; }
+  showBubble('ما قدرت أضغطه الحين.', 'sorry', true);
 }
 
 function hideBubble() {
@@ -1648,6 +1672,10 @@ function hearNow(text, opts = {}) {
   // «اشرح الشريحه» goes to Claude when it is on (it reads the slide itself)
   const pres = presentCommand(t);
   if (pres && bridge.screen?.present && !(pres.op === 'explain' && mind?.on)) { localPresent(pres, t); return; }
+  // 5.4 «اضغط على زر حفظ» / «افتح الملف الثاني»: found in the window's own buttons and pressed here
+  // (no mind); a key («اضغط انتر») or a known command keeps its own way
+  const press = !opts.noPress && bridge.hands?.pressNamed ? parsePressCommand(t) : null;
+  if (press && !((recognize(t)?.confidence || 0) >= 0.9)) { localPress(press, t, opts); return; }
   // «تراجع»: the last thing Khalfoun did is taken back (else the drawing, else Ctrl+Z as before)
   if (/^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/.test(nt)) { smartUndo(); return; }
   // «كمل» / «ارجع» while the steps of a solution are showing: at once, no thinking needed.
