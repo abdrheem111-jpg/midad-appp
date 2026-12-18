@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cleanArabic, looksReversed, reverseLine, assembleLines, fixPageLines, pageNeedsOcr } from '../src/core/book-text.js';
 import { headingOf, ordinalNumber, isContentsPage, structureBook, chunkSection } from '../src/core/book-structure.js';
 import { parseCard, extractiveCard, cardPrompt, cardText } from '../src/core/lesson-card.js';
@@ -218,7 +219,7 @@ test('pdf-read: a scanned page is drawn to a PNG and read by the eyes', async ()
 test('book-store: a scanned book with no eyes says so', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kh-books-'));
   try {
-    const r = await createBookStore({ dir }).addPdf(new URL(SCAN).pathname);
+    const r = await createBookStore({ dir }).addPdf(fileURLToPath(SCAN));
     assert.deepEqual([r.ok, r.error], [false, 'scanned_no_ocr']);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
@@ -232,7 +233,7 @@ test('book-store: add a PDF, cards by the local model (or from the text), look u
       localReady: async () => true,
       complete: async (req) => { asked.push(req.user); return '{"summary":"ملخص من النموذج المحلي","ideas":["فكرة"],"terms":[],"examples":[],"exercises":[]}'; },
     });
-    const r = await store.addPdf(new URL(FIXTURE).pathname, { subject: 'رياضيات', grade: '٥' });
+    const r = await store.addPdf(fileURLToPath(FIXTURE), { subject: 'رياضيات', grade: '٥' });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(r.lessons, 4);
     assert.ok(r.cards >= 4);
@@ -245,7 +246,7 @@ test('book-store: add a PDF, cards by the local model (or from the text), look u
     assert.ok(ctx.ok);
     assert.match(ctx.text, /مساحة المثلث/);
     assert.match(ctx.text, /الملخص: ملخص من النموذج المحلي/);
-    assert.equal((await again.addPdf(new URL(FIXTURE).pathname)).ok, true, 'the same file again replaces it');
+    assert.equal((await again.addPdf(fileURLToPath(FIXTURE))).ok, true, 'the same file again replaces it');
     assert.equal((await again.list()).length, 1);
     assert.ok(await again.remove(shelf[0].id));
     assert.equal((await again.list()).length, 0);
@@ -258,7 +259,7 @@ test('book-store: without the local model the cards come from the lesson itself'
   try {
     let called = false;
     const store = createBookStore({ dir, localReady: async () => false, complete: async () => { called = true; return ''; } });
-    const r = await store.addPdf(new URL(FIXTURE).pathname);
+    const r = await store.addPdf(fileURLToPath(FIXTURE));
     assert.equal(r.ok, true);
     assert.equal(r.cards, 0);
     assert.equal(called, false);
