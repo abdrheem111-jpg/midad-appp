@@ -9,7 +9,8 @@
 // shadows or post-processing, and it only draws when overlay.js calls render().
 
 import { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm.bundle.js';
-import { poseToRig, expressionWeights, EXPRESSION_NAMES } from '../core/pose3d.js';
+import { poseToRig, expressionWeights, emotionTone, EXPRESSION_NAMES } from '../core/pose3d.js';
+import { createFeel } from '../core/feel-envelope.js';
 import { addHand, createGestureBody } from './gesture-body.js';
 import { sampleWorld, localsOf } from '../core/mocap.js';
 import { teachClip } from '../core/teach-motions.js';
@@ -341,6 +342,11 @@ export function createCharacter3d(container, options = {}) {
   let visemeUntil = 0;
   const spring = { tassel: 0, tasselV: 0, kumma: 0, kummaV: 0, prevHead: 0 };
   const smoothed = Object.fromEntries(EXPRESSION_NAMES.map((n) => [n, 0]));
+  // 5.7 «حي أكثر»: feelings ease in, peak and settle, and a reaction goes back to calm (core/feel-envelope.js)
+  const feel = createFeel();
+  const toneSmoothed = { happy: 0, angry: 0, sad: 0, relaxed: 0.3, surprised: 0 };
+  const FEEL_CHANNELS = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
+  const headLook = { x: 0, y: 0 }; // 5.7: the eyes go first, the head follows a moment later
   let lost = false;
   let sinceDraw = 0;
   let drawn = false;
@@ -393,7 +399,7 @@ export function createCharacter3d(container, options = {}) {
     b.head.position.y = 7 + rig.headY;
   }
 
-  function applyFace(w, pose, dt) {
+  function applyFace(w, pose, dt, tone = w) {
     if (vrm) {
       const em = vrm.expressionManager;
       if (em) for (const n of EXPRESSION_NAMES) em.setValue(n, w[n]);
@@ -409,16 +415,17 @@ export function createCharacter3d(container, options = {}) {
     const curve = w.happy * 1 + w.relaxed * 0.4 - w.sad * 1.2 - w.angry * 0.5;
     f.smile.scale.set(0.55 + w.happy * 0.5, clamp(curve, -1, 1) * 0.75 + (curve >= 0 ? 0.15 : -0.15), 1);
     f.smile.rotation.z = curve >= 0 ? Math.PI : 0;
-    const lid = clamp(Math.max(w.blink, w.relaxed * 0.35, w.happy * 0.55), 0, 1);
-    const eyeY = (1 - lid * 0.9) * (1 + w.surprised * 0.2);
-    for (const e of f.eyes) e.scale.set(1 + w.surprised * 0.12, eyeY, 1);
+    // 5.7: brows, eyes and cheeks keep his feeling while the voice owns the mouth (tone = no talking taken off)
+    const lid = clamp(Math.max(w.blink, tone.relaxed * 0.35, tone.happy * 0.55), 0, 1);
+    const eyeY = (1 - lid * 0.9) * (1 + tone.surprised * 0.2);
+    for (const e of f.eyes) e.scale.set(1 + tone.surprised * 0.12, eyeY, 1);
     for (const ir of f.irises) ir.visible = lid < 0.75;
     for (const b of f.brows) {
-      const tilt = (w.angry * 0.45 - w.sad * 0.4) * -b.side;
+      const tilt = (tone.angry * 0.45 - tone.sad * 0.4) * -b.side;
       b.mesh.rotation.z = Math.PI / 2 + tilt;
-      b.mesh.position.y = b.baseY + w.surprised * 5 - w.angry * 2 + w.sad * 1;
+      b.mesh.position.y = b.baseY + tone.surprised * 5 - tone.angry * 2 + tone.sad * 1;
     }
-    for (const c of f.cheeks) c.material.opacity = clamp(0.22 + w.happy * 0.45 + (emotion.emotion === 'shy' ? 0.4 : 0), 0, 0.85);
+    for (const c of f.cheeks) c.material.opacity = clamp(0.22 + tone.happy * 0.45 + (emotion.emotion === 'shy' ? 0.4 : 0), 0, 0.85);
     body.props.glasses.visible = Boolean(pose.glasses);
     body.props.pen.visible = Boolean(pose.pen);
     body.props.cup.visible = Boolean(pose.cup);
@@ -442,14 +449,19 @@ export function createCharacter3d(container, options = {}) {
       const lid = blinkLid(blinkT, blinkDouble);
       if (lid < 0) { blinkT = -1; const nb = nextBlink(prof); blinkAt = clock + nb.in; blinkDouble = nb.double; } else blink = lid;
     }
-    if (pendingEmotion && canChangeFace(blink)) { emotion = pendingEmotion; pendingEmotion = null; }
+    if (pendingEmotion && canChangeFace(blink)) { emotion = pendingEmotion; feel.set(emotion); pendingEmotion = null; }
+    const back = pendingEmotion ? null : feel.tick(dt, { talking: talk > 0.05, listening });
+    if (back) emotion = back;
     if (clock >= dart.next) { const d = nextDart(prof, Math.random, { listening }); dart = { x: d.x, y: d.y * 0.55, next: clock + d.in }; }
     const following = clock < look.until;
     const lookX = following ? look.x : dart.x * 0.4;
     const lookY = following ? look.y : dart.y * 0.4;
 
     const moving = clamp(Math.abs(velocity) / 220, 0, 1);
-    const rig = poseToRig(p, { facing, moving, lookX, lookY: -lookY });
+    const hk = Math.min(1, dt * 7);
+    headLook.x += (lookX - headLook.x) * hk;
+    headLook.y += (lookY - headLook.y) * hk;
+    const rig = poseToRig(p, { facing, moving, lookX: headLook.x, lookY: -headLook.y });
 
     // springs: the furakha swings with movement, the kumma lags behind the head
     const tasselTarget = rig.props.tassel - clamp(velocity * facing * 0.0014, -0.45, 0.45) + rig.root.rotZ * 0.6;
@@ -488,11 +500,22 @@ export function createCharacter3d(container, options = {}) {
     // face: emotion + the voice's loudness (or visemes, when the voice reports them)
     talkSmooth = lerp(talkSmooth, talk, Math.min(1, dt * 22));
     const useViseme = viseme && clock < visemeUntil ? viseme : null;
-    const target = expressionWeights({ emotion, talk: talkSmooth, blink, pose: p, t: clock, viseme: useViseme });
+    const m = feel.mix();
+    const weightsOf = (em) => expressionWeights({ emotion: em, talk: talkSmooth, blink, pose: p, t: clock, viseme: useViseme });
+    const target = weightsOf(m.cur);
+    const tone = emotionTone(m.cur);
+    if (m.prev) {
+      const old = weightsOf(m.prev);
+      for (const n of EXPRESSION_NAMES) target[n] = old[n] + (target[n] - old[n]) * m.f;
+      const oldTone = emotionTone(m.prev);
+      for (const n of FEEL_CHANNELS) tone[n] = oldTone[n] + (tone[n] - oldTone[n]) * m.f;
+    }
+    for (const n of FEEL_CHANNELS) { target[n] = clamp(target[n] * m.gain, 0, 1); tone[n] = clamp(tone[n] * m.gain, 0, 1); }
     if (gx.face) for (const [n, w] of Object.entries(gx.face)) if (n in target) target[n] = clamp(Math.max(target[n], w), 0, 1); // the gesture's face
     const a = Math.min(1, dt * 14);
     for (const n of EXPRESSION_NAMES) smoothed[n] = n === 'blink' ? target[n] : lerp(smoothed[n], target[n], a);
-    applyFace(smoothed, p, dt);
+    for (const n of FEEL_CHANNELS) toneSmoothed[n] = lerp(toneSmoothed[n], tone[n], a);
+    applyFace(smoothed, p, dt, toneSmoothed);
 
     // a floating symbol for the emotion's effect (zzz, ?, !, sparkles...)
     const fxName = p.fx || (p.eyeMode === 'spiral' ? 'dizzy' : null) || EMOTION_FX[emotion.emotion];
@@ -523,7 +546,7 @@ export function createCharacter3d(container, options = {}) {
   function setEmotion(snap) {
     if (!snap || typeof snap.emotion !== 'string') return;
     const next = { emotion: snap.emotion, intensity: Number(snap.intensity) || 1 };
-    if (blinkT >= 0) pendingEmotion = next; else { emotion = next; pendingEmotion = null; }
+    if (blinkT >= 0) pendingEmotion = next; else { emotion = next; feel.set(next); pendingEmotion = null; }
   }
   function lookAt(x, y, holdSec = 1.2) { look = { x: clamp(Number(x) || 0, -1, 1), y: clamp(Number(y) || 0, -1, 1), until: clock + holdSec }; }
   function setFacing(dir) { facing = dir < 0 ? -1 : 1; }

@@ -150,6 +150,8 @@ const bodyLanguage = createBodyLanguage({
   feel: (f) => { const look = FEELING_LOOK[f]; if (look) character.setEmotion({ emotion: look[0], intensity: 2 }); },
   play: (move) => animator.play(move),
   level: () => character.motionLevel,
+  cue: (t) => talkGestures.cue(t), // 5.7: the sentence's cue when it really sounds
+  accent: (name) => talkGestures.accent(name), // 5.7: a nod/shake/tilt just before a word that matters
 });
 /** Where a [look:…] target is on the screen (CSS px). */
 function lookPoint(id) {
@@ -468,7 +470,9 @@ voiceOut.lipSync = (audio) => {
 };
 // the cloud voice plays through one analyser (voice-out.js): the mouth follows it
 voiceOut.onLevel = (v) => character.setTalk?.(v);
-voiceOut.onText = (t) => { talkGestures.cue(t); bodyLanguage.speaking(t); };
+// 5.7: the body language of a piece starts when the piece really sounds (onWindow, below). It used
+// to start on onText, which only speak() calls and before the audio has come: the mind's streamed
+// replies (queue()) never got their [gesture:…]/[look:…] or their cue, and the rest came early.
 voiceOut.feelingNow = () => character.emotion?.emotion || ''; // 3.19: the feeling on his face colours the voice
 voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
 // 3.13: the mouth shapes come from the words he says (core/visemes-ar.js) × loudness, for every voice
@@ -962,7 +966,12 @@ const bodyMath = new BodyMathCard({
   note: (t) => bridge.note?.(t),
 });
 // 3.23: the big captions light up with each piece of his voice
-voiceOut.onWindow = (w) => { try { liveExplain.voiceWindow(w); } catch { /* the card is closed */ } };
+voiceOut.onWindow = (w) => {
+  try { liveExplain.voiceWindow(w); } catch { /* the card is closed */ }
+  // 5.7: his body with each piece of his voice, stretched to how long the voice really takes
+  const say = () => { try { bodyLanguage.speaking(w.text, { durMs: w.dur }); } catch { /* never in the way */ } };
+  if (w?.text) { if (w.inMs > 30) setTimeout(say, w.inMs); else say(); }
+};
 const showcase = new ShowcasePlayer({
   liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   say: (text, mood) => { showBubble(text, mood || 'happy', true); return Boolean(voiceOut.enabled && voiceOut.speak(text)); },
@@ -3582,7 +3591,7 @@ function frame(now) {
   animator.setBase(motion.baseAnimation);
   if (motion.mode === 'walk' || motion.mode === 'run') character.setFacing(motion.facing);
   const freeBody = !animator.playing && motion.mode === 'idle';
-  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody }), { free: freeBody });
+  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody, feeling: character.emotion?.emotion }), { free: freeBody });
   layout();
   frameCount += 1;
   requestAnimationFrame(frame);

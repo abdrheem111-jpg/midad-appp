@@ -8,6 +8,7 @@ import { createGestureChooser, isStrongGesture } from '../core/gesture-cues.js';
 import { extractActs } from '../core/acts.js';
 import { estimateSeconds } from '../core/visemes-ar.js';
 import { normalize } from '../core/arabic.js';
+import { accentsOf } from '../core/accents.js';
 
 const splitSentences = (t) => String(t || '').split(/(?<=[.!?؟…\n])\s*/).map((s) => s.trim()).filter(Boolean);
 
@@ -15,7 +16,9 @@ const splitSentences = (t) => String(t || '').split(/(?<=[.!?؟…\n])\s*/).map(
  * d: { character (the avatar), lookPoint(id) → {x, y}|null, note(text), now() → seconds,
  *      timer(fn, ms) (setTimeout), random,
  *      feel(feeling) (3.26: a feeling written anywhere in the sentence, or an emoji's),
- *      play(move) (3.26: «*يحك راسه*» → the animator's move) }.
+ *      play(move) (3.26: «*يحك راسه*» → the animator's move),
+ *      cue(text) (5.7: the talking body's cue for the sentence, timed with its sound),
+ *      accent(name) (5.7: a nod/shake/tilt/lean/lift just before a word that matters, core/accents.js) }.
  */
 export function createBodyLanguage(d) {
   const now = d.now || (() => performance.now() / 1000);
@@ -57,15 +60,34 @@ export function createBodyLanguage(d) {
       } else act(text, { gestures, looks, feelings, moves });
       return text;
     },
-    /** The voice starts saying a piece (one or more sentences): each one's gesture on its own word. */
-    speaking(chunk) {
+    /**
+     * The voice starts saying a piece (one or more sentences): each one's gesture on its own word.
+     * 5.7: called when the piece really sounds (voice-out's onWindow), with its length (durMs), so
+     * the times are stretched to the real voice; and each sentence gets its talking cue and its
+     * accents just before the words that matter.
+     */
+    speaking(chunk, { durMs = 0 } = {}) {
+      const sentences = splitSentences(chunk);
+      const est = estimateSeconds(sentences.join(' ')) * 1000;
+      const k = durMs > 0 && est > 0 ? Math.min(2.2, Math.max(0.45, durMs / est)) : 1;
+      const lively = d.level?.() !== 'light';
       let before = '';
-      for (const s of splitSentences(chunk)) {
+      for (const s of sentences) {
         const key = normalize(s);
-        const i = key ? pending.findIndex((p) => p.key && (p.key.includes(key) || key.includes(p.key))) : -1;
+        let i = key ? pending.findIndex((p) => p.key && (p.key.includes(key) || key.includes(p.key))) : -1;
+        // the voice may say a sentence in other words than were written (numbers read out, a
+        // fixed pronunciation): sentences are said in order, so the oldest one waiting is it
+        if (i < 0 && pending.length && now() - pending[0].at < 20) i = 0;
         const tags = i >= 0 ? pending.splice(i, 1)[0] : {};
-        const delay = Math.min(15000, estimateSeconds(before) * 1000);
-        if (delay < 60) act(s, tags); else timer(() => act(s, tags), delay);
+        const delay = Math.min(15000, estimateSeconds(before) * 1000 * k);
+        const start = () => { d.cue?.(s); act(s, tags); };
+        if (delay < 60) start(); else timer(start, delay);
+        if (lively && d.accent) {
+          for (const a of accentsOf(s)) {
+            const at = delay + a.at * 1000 * k;
+            if (at < 15000) timer(() => d.accent(a.name), Math.max(0, at));
+          }
+        }
         before += ` ${s}`;
       }
     },
