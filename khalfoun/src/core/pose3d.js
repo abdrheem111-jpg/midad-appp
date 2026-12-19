@@ -140,6 +140,18 @@ export const EXPRESSION_NAMES = ['happy', 'angry', 'sad', 'relaxed', 'surprised'
 const MOUTH_MOVERS = ['happy', 'surprised', 'angry', 'sad'];
 
 /**
+ * 5.7: the feeling's own weights (happy, angry, sad, relaxed, surprised) with no talking taken off:
+ * the built-in face keeps its brows, eyes and cheeks while the voice owns the mouth.
+ */
+export function emotionTone(emotion) {
+  const out = { happy: 0, angry: 0, sad: 0, relaxed: 0, surprised: 0 };
+  const name = emotion?.emotion in EMOTION_EXPRESSIONS ? emotion.emotion : 'calm';
+  const k = clamp(0.6 + 0.2 * num(emotion?.intensity || 1), 0.4, 1.2);
+  for (const [n, w] of Object.entries(EMOTION_EXPRESSIONS[name])) if (n in out) out[n] = clamp(w * k, 0, 1);
+  return out;
+}
+
+/**
  * Lip sync from the loudness of his real voice (0..1). The level drives the jaw (aa); two slow
  * waves share the rest between round (oh/ou) and wide (ih/ee) shapes so the mouth never just
  * flaps. t: seconds. Arabic has few vowels (a, i, u), which these five shapes cover.
