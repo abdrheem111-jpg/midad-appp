@@ -13,15 +13,27 @@ export const COMMON_PHRASES = ['لحظة', 'ثواني بس', 'خلني أشوف
 
 export class VoiceCache {
   /** @param {string} dir @param {{maxFiles?: number, maxBytes?: number}} [opts] */
-  constructor(dir, { maxFiles = 300, maxBytes = 40 * 1024 * 1024 } = {}) {
+  // 5.7: room for the sentences he says often in a local voice (Audar's are WAV, ~50 KB a second)
+  constructor(dir, { maxFiles = 1200, maxBytes = 250 * 1024 * 1024 } = {}) {
     this.dir = dir;
     this.maxFiles = maxFiles;
     this.maxBytes = maxBytes;
+    this.kept = new Set(); // 5.7 «ذاكرة الكلام»: his frequent sentences, never pruned while they stay frequent
     this.ready = mkdir(dir, { recursive: true }).catch(() => {});
     this.writes = 0;
   }
 
   file(key) { return join(this.dir, `${key}.wav`); }
+
+  /** 5.7: the keys of his frequent sentences (kept through pruning; replaces the earlier list). */
+  keep(keys) { this.kept = new Set([...(keys || [])].filter((k) => KEY_RE.test(String(k))).slice(0, 600)); }
+
+  /** True when this audio is on disk (no reading). */
+  async has(key) {
+    if (!KEY_RE.test(String(key))) return false;
+    await this.ready;
+    try { await stat(this.file(key)); return true; } catch { return false; }
+  }
 
   /** @returns {Promise<Uint8Array|null>} */
   async get(key) {
@@ -52,7 +64,8 @@ export class VoiceCache {
     for (const n of names) {
       try { const s = await stat(join(this.dir, n)); files.push({ n, t: s.mtimeMs, size: s.size }); } catch { /* gone */ }
     }
-    files.sort((a, b) => b.t - a.t);
+    // the kept ones count first, then the most recently used
+    files.sort((a, b) => (this.kept.has(b.n.slice(0, -4)) - this.kept.has(a.n.slice(0, -4))) || (b.t - a.t));
     let total = 0; let removed = 0;
     for (const [i, f] of files.entries()) {
       total += f.size;

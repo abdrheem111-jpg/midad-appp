@@ -31,6 +31,7 @@ export const DATA_FILES = Object.freeze([
   { file: 'tts.json', holds: 'ملف من نموذج الصوت المحلي المنزّل', students: false },
   { file: 'khalfoun.json', holds: 'نسخة برنامج ChatGPT المنزّل وبصمته', students: false },
   { file: 'motions.json', holds: 'فهرس مكتبة الحركات المستوردة (أسماء الحركات وكلمات البحث)', students: false },
+  { file: 'voice-phrases.json', holds: 'الجمل اللي يقولها خلفون كثير وكم مرة قالها (٥.٧ «ذاكرة الكلام»، يمكن فيها اسم طالب في مدح)', students: true },
   { file: 'codex-package.json', holds: 'ملف من برنامج ChatGPT المنزّل (Codex)', students: false },
 ]);
 

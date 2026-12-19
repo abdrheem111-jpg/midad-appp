@@ -1,5 +1,5 @@
-// 5.2 «صوت Audar الخليجي (تجربة)»: a Gulf-Arabic voice made on this PC, as a trial beside his
-// usual offline voice. The model is Audar-TTS-V1-Flash (AudarAI Open License v1.0: free, also
+// 5.2 «صوت Audar الخليجي»: a Gulf-Arabic voice made on this PC beside his usual offline voice
+// (5.7: a normal choice, no longer a trial). The model is Audar-TTS-V1-Flash (AudarAI Open License v1.0: free, also
 // for commercial use) run with llama.cpp on the CPU; its sound decoder is NeuCodec (Apache-2.0),
 // which Hugging Face lets anyone download once they accept its terms with a free account and a
 // read token. Accepting the terms and making the token are the teacher's own steps.
@@ -60,7 +60,7 @@ export function speedNote(audioS, tookS) {
   const r = Math.round(rtf * 10) / 10;
   if (rtf <= 0.8) return `سريع على جهازك: ثانية الكلام تاخذ ${r} ثانية.`;
   if (rtf <= 1.5) return `مقبول على جهازك: ثانية الكلام تاخذ ${r} ثانية، يمكن يتأخر شوي في الجمل الطويلة.`;
-  return `بطيء على جهازك: ثانية الكلام تاخذ ${r} ثانية، فالأفضل تخليه للتجربة بس.`;
+  return `بطيء على جهازك: ثانية الكلام تاخذ ${r} ثانية. الجمل اللي يقولها كثير يجهزها من قبل، واللي يتأخر يقوله خلفون بصوته العادي.`;
 }
 
 /** One status line for settings. */

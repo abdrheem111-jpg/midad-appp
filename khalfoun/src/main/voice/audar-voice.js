@@ -1,4 +1,4 @@
-// 5.2 «صوت Audar الخليجي (تجربة)»: Khalfoun speaking with the Audar model on this PC (see
+// 5.2 «صوت Audar الخليجي» (5.7: a normal voice, no longer a trial): Khalfoun speaking with the Audar model on this PC (see
 // core/audar-voice.js). One Python engine is kept running while the voice is in use (loading
 // takes a while); sentences go to it on stdin as JSON, never on a command line. Audar copies a
 // short sample said by Khalfoun's own offline voice, so he still sounds like himself.
@@ -11,7 +11,9 @@ import { join } from 'node:path';
 import { LOCAL_VOICE_IDS } from './local-voice.js';
 import { AUDAR_MODEL, AUDAR_REF_TEXT, AUDAR_MAX_CHARS, audarTimeoutMs, speedNote } from '../../core/audar-voice.js';
 
-const IDLE_STOP_MS = 10 * 60 * 1000;
+// 5.7: a lesson has long quiet stretches; reloading the engine takes a while and meanwhile his
+// usual voice speaks, so the engine stays loaded for 45 minutes without use (was 10)
+const IDLE_STOP_MS = 45 * 60 * 1000;
 const MAX_WAITING = 3;
 
 /**
@@ -32,6 +34,7 @@ export function createAudarVoice(d) {
   let lastError = '';
   let speed = '';
   let lastLoad = 0;
+  let rtf = 0; // 5.7: how fast this PC makes Audar's speech (0: not known yet)
 
   const installed = () => exists(python) && exists(join(d.engineDir, 'ready.txt')) && exists(model);
 
@@ -58,6 +61,7 @@ export function createAudarVoice(d) {
       rm(file, { force: true }).catch(() => {});
       lastError = '';
       speed = speedNote(m.audio_s, m.took_s);
+      if (Number(m.audio_s) > 0.5 && Number(m.took_s) >= 0) rtf = rtf ? rtf * 0.7 + 0.3 * (m.took_s / m.audio_s) : m.took_s / m.audio_s; // 5.7: seconds of work per second of speech, smoothed
       log('audar voice: made', `${m.audio_s}s in ${m.took_s}s`);
       job.resolve({ ok: true, audio, audio_s: m.audio_s, took_s: m.took_s });
     } catch (err) { job.resolve({ ok: false, error: String(err?.message || err) }); }
@@ -141,7 +145,7 @@ export function createAudarVoice(d) {
     });
   }
 
-  /** Called now and then: the engine is closed when nobody has used it for ten minutes. */
+  /** Called now and then: the engine is closed when nobody has used it for 45 minutes. */
   function tick() {
     if (worker && !worker.jobs.size && now() - lastUse > IDLE_STOP_MS) stop('not used');
   }
@@ -149,7 +153,7 @@ export function createAudarVoice(d) {
   function status() {
     return {
       installed: installed(), working: Boolean(worker), warming: Boolean(worker && !worker.ready), engineReady: Boolean(worker?.ready),
-      waiting: worker?.jobs.size || 0, error: lastError, speed, loadS: lastLoad,
+      waiting: worker?.jobs.size || 0, error: lastError, speed, loadS: lastLoad, rtf: Math.round(rtf * 100) / 100,
     };
   }
 

@@ -2850,6 +2850,7 @@ function applyCloud() {
     if (!v) return;
     voiceOut.remote = (v.provider !== 'windows' || v.mine) && typeof bridge.speak === 'function' ? (line, turn, o) => bridge.speak(line, turn, o) : null;
     voiceOut.maxChunk = v.max || 1500;
+    voiceOut.firstMax = v.first || 0; // 5.7: a short first piece on a slow local voice
   }).catch(() => {});
   if ((cloudInfo.azure || cloudInfo.gemini) && cloudInfo.use?.hear !== false) voiceAvailable = true;
 }
@@ -3280,7 +3281,7 @@ bridge.localVoice?.onReady?.(() => {
   // said once, in the new voice, so the teacher knows it changed
   setTimeout(() => { if (!voiceOut.speaking) voiceOut.speak('هلا! صار عندي صوت جديد، أوضح من قبل. شو رايكم؟'); }, 1500);
 });
-// 5.2 «صوت Audar الخليجي (تجربة)» (main/voice/audar-voice.js): his free token, install, hear it
+// 5.2 «صوت Audar الخليجي» (main/voice/audar-voice.js): his free token, install, hear it
 let audarTimer = null;
 async function renderAudar() {
   const av = bridge.audarVoice;

@@ -81,6 +81,8 @@ export class VoiceOut {
     this.remote = null;
     /** how many characters one cloud request may carry (set from the chosen service) */
     this.maxChunk = 1500;
+    /** 5.7: the longest first piece of a reply for this service (0: the usual), see FIRST_MAX */
+    this.firstMax = 0;
     /** @type {() => Record<string, string>} the teacher's pronunciation corrections */
     this.lexicon = deps.lexicon || (() => ({}));
     this.AudioCtor = deps.Audio ?? (typeof Audio !== 'undefined' ? Audio : null);
@@ -162,6 +164,12 @@ export class VoiceOut {
     return this.queue(text);
   }
 
+  /** 5.7: a slow local voice starts with a shorter first piece (cut at a comma or a joining word). */
+  firstCut() {
+    const f = Number(this.firstMax);
+    return f >= 30 && f < 120 ? { firstMax: f, firstClause: Math.round(f * 0.6) } : {};
+  }
+
   /** Adds to what he is saying (the same reply keeps the same voice). */
   queue(text) {
     if (!this.enabled || !this.available) return false;
@@ -178,7 +186,7 @@ export class VoiceOut {
     if (this.reply.failed) return true; // this reply stays in the bubble now (never a second voice)
     const token = this.seq;
     const max = Math.max(200, Number(this.maxChunk) || 1500);
-    const chunks = voiceChunks(line, { max, firstAlone: !this.speaking && !this.lines.length });
+    const chunks = voiceChunks(line, { max, firstAlone: !this.speaking && !this.lines.length, ...this.firstCut() });
     chunks.forEach((c, i) => {
       const last = this.lines[this.lines.length - 1];
       // a piece queued earlier and not asked for yet takes the new words with it: one request, one tune
@@ -223,7 +231,7 @@ export class VoiceOut {
     for (const text of [].concat(lines || [])) {
       const line = speakableText(text, this.lexicon());
       if (!line) continue;
-      for (const c of voiceChunks(line, { max, firstAlone: true })) {
+      for (const c of voiceChunks(line, { max, firstAlone: true, ...this.firstCut() })) {
         if (this.ahead.has(c)) continue;
         const p = Promise.resolve().then(() => this.remote(c, undefined, {})).then((r) => (r?.ok && r.audio ? r : null)).catch(() => null);
         // a failed fetch ahead is forgotten: the piece is asked for again when it is said

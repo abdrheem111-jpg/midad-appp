@@ -5,7 +5,8 @@
 //   gemini     — Google's speech model with the Gemini key he already saved (model found at run time)
 //   elevenlabs — optional: his ElevenLabs key and the voice id he chose
 //   offline    — 3.25: «صوت خلفون» made on this PC (local-voice.js), no internet and no key
-//   audar      — 5.2 trial: the Audar Gulf voice made on this PC (audar-voice.js), copying his offline voice
+//   audar      — 5.2: the Audar Gulf voice made on this PC (audar-voice.js), copying his offline voice
+//                (5.7: a normal choice, no longer a trial)
 //   windows    — the page uses the Windows voice (only when nothing better is there)
 // 'auto': Azure when it has a key, otherwise his own offline voice once downloaded, otherwise Windows.
 // A cloud voice that fails mid-lesson hands over to the offline voice for a minute (no robot voice).
@@ -14,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { fetchWhole } from '../net-timeout.js';
 import { speakAzure, AZURE_VOICES } from '../cloud.js';
 import { VOICE_IDS } from '../../core/speech-text.js';
-import { CHUNK_MAX } from '../../core/voice-text.js';
+import { CHUNK_MAX, FIRST_MAX } from '../../core/voice-text.js';
 import { fromElevenAlignment } from '../../core/speech-timing.js';
 import { buildAzureSsml, geminiStyle, elevenSettings, moodOf, feelingOf } from '../../core/prosody.js';
 import { LOCAL_VOICE_IDS } from './local-voice.js';
@@ -34,6 +35,8 @@ export const GEMINI_VOICE_IDS = GEMINI_VOICES.map((v) => v.id);
 export const DEFAULT_STYLE = 'اقرأ النص التالي بصوت معلّم عُماني دافئ ومبتسم، بلهجة خليجية خفيفة، بسرعة ثابتة متوسطة، واضح لطلاب الصف، بدون مبالغة';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+/** 5.7: Audar's speed (seconds of work per second of speech) from which a short first piece pays off */
+export const AUDAR_QUICK_RTF = 0.35;
 
 async function withTimeout(fetchFn, url, init, ms) {
   const ctrl = new AbortController();
@@ -158,7 +161,8 @@ export const audioKey = (...parts) => createHash('sha256').update(parts.map(Stri
  *   mine?: {lookup: (text: string) => Promise<Uint8Array|null>, want: (text: string, p?: number) => Promise<number>, status: () => object}}} d
  *   d.mine: the teacher's own voice (my-voice.js), used before the service whenever it has the words
  *   d.local: 3.25, the offline voice (local-voice.js): {ready, speak(text, {voice, feeling, rate})}
- *   d.audar: 5.2, the Audar trial voice (audar-voice.js): {ready, speak(text, {voice})}
+ *   d.audar: 5.2, the Audar voice (audar-voice.js): {ready, speak(text, {voice}), warm(), status()}
+ *   d.phrases: 5.7 «ذاكرة الكلام» (core/phrase-memory.js): {record(text), top(n)}
  *   d.now: the clock (tests)
  */
 export function createVoiceRouter(d) {
@@ -226,6 +230,7 @@ export function createVoiceRouter(d) {
    * @param {string|number} [turn] the reply it belongs to (the page's)
    */
   async function speakTurn(text, turn, opts = {}) {
+    d.phrases?.record(text); // 5.7: what he says often is made ahead next time
     if (mineOn()) {
       const was = turn === undefined || turn === null ? undefined : turns.get(String(turn));
       const audio = was === 'other' ? null : await d.mine.lookup(text).catch(() => null);
@@ -235,6 +240,18 @@ export function createVoiceRouter(d) {
       if (provider() === 'windows') return { ok: false, error: 'use_windows', provider: 'mine' };
     }
     return speak(text, {}, opts);
+  }
+
+  /**
+   * The cache key of a line in a service and voice. Audar does not change with the mood or the
+   * feeling (5.7: its key leaves them out, so a sentence made once is found every time).
+   */
+  function keyFor(p, voice, line, { feeling = 'neutral' } = {}) {
+    const s = d.settings();
+    const mood = moodOf(s.voiceMood);
+    const tone = p === 'audar' ? '' : p === 'gemini' ? geminiStyle({ custom: s.voiceStyle, mood, feeling }) : `${mood}/${feeling}`;
+    const rate = s.voiceRate ?? -5;
+    return audioKey(p, voice, tone, p === 'azure' || p === 'offline' ? rate : '', line);
   }
 
   /**
@@ -255,9 +272,10 @@ export function createVoiceRouter(d) {
     const rate = s.voiceRate ?? -5;
     const line = String(text || '').trim();
     if (!line) return { ok: false, error: 'empty' };
-    const tone = p === 'gemini' ? style : `${mood}/${feeling}`;
-    const key = audioKey(p, voice, tone, p === 'azure' || p === 'offline' ? rate : '', line);
-    const hit = await d.cache?.get(key).catch?.(() => null);
+    const key = keyFor(p, voice, line, { feeling });
+    // 5.7: a sentence he says often was made ahead in a calm tone: played at once in that tone
+    const hit = await d.cache?.get(key).catch?.(() => null)
+      || (feeling !== 'neutral' && p !== 'audar' ? await d.cache?.get(keyFor(p, voice, line)).catch?.(() => null) : null);
     if (hit) return { ok: true, audio: hit, format: 'wav', provider: p, voice, cached: true };
     let res;
     if (p === 'offline') {
@@ -276,7 +294,7 @@ export function createVoiceRouter(d) {
       if (res.error !== 'warming') log('voice failed', p, res.error);
       if (!want.provider && offlineOn()) {
         const alt = await speak(line, { provider: 'offline' }, opts);
-        if (alt.ok) return { ...alt, fellBack: p };
+        if (alt.ok) return { ...alt, fellBack: p, why: res.error };
       }
       return { ...res, provider: p };
     }
@@ -296,11 +314,11 @@ export function createVoiceRouter(d) {
       if (!want.provider && offlineOn() && res.error !== 'empty') {
         cloudDownUntil = now() + CLOUD_REST_MS;
         const alt = await speak(line, { provider: 'offline' }, opts);
-        if (alt.ok) return { ...alt, fellBack: p };
+        if (alt.ok) return { ...alt, fellBack: p, why: res.error };
       }
       return { ...res, provider: p };
     }
-    await d.cache?.put(audioKey(p, res.voice, tone, p === 'azure' ? rate : '', line), res.audio).catch?.(() => {});
+    await d.cache?.put(keyFor(p, res.voice, line, { feeling }), res.audio).catch?.(() => {});
     return { ok: true, audio: res.audio, format: 'wav', provider: p, voice: res.voice, ...(res.timing ? { timing: res.timing } : {}) };
   }
 
@@ -350,6 +368,11 @@ export function createVoiceRouter(d) {
    */
   let warmedAt = -Infinity;
   function warm() {
+    // 5.7: Audar's engine (if it was closed while idle) starts loading while he is still talking
+    if (d.settings().voiceProvider === 'audar' && d.audar?.ready && !d.audar.status?.().working) {
+      d.audar.warm?.().catch?.(() => {});
+      return 'audar';
+    }
     if (now() - warmedAt < 20000) return null;
     const p = provider();
     const url = p === 'azure' && d.secrets.azure?.region ? `https://${d.secrets.azure.region}.tts.speech.microsoft.com/cognitiveservices/v1`
@@ -361,5 +384,47 @@ export function createVoiceRouter(d) {
     return new URL(url).host;
   }
 
-  return { provider, voiceFor, speak, speakTurn, mineOn, compare, candidates, prerender, warm, info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0, mine: mineOn() }) };
+  /**
+   * 5.7 «ذاكرة الكلام»: the sentences he says often, made ahead in the voice in use while nothing is
+   * being said, and kept in the cache. At most `limit` new ones a run; stops at the first failure
+   * (no internet, no credit, Audar still loading) and tries again next time.
+   * @param {{limit?: number, busy?: () => boolean, sleep?: Function, gapMs?: number}} [o]
+   * @returns {Promise<{made: number, ready: number, wanted: number}>}
+   */
+  async function learnAhead({ limit = 6, busy = () => false, sleep = pause, gapMs = 300 } = {}) {
+    const out = { made: 0, ready: 0, wanted: 0 };
+    const p = provider();
+    if (!d.phrases || p === 'windows' || !d.cache) return out;
+    const voice = voiceFor(p);
+    const list = d.phrases.top(80, { minTimes: p === 'audar' || p === 'offline' ? 2 : 3 }); // a cloud voice spends his free characters: only the really frequent
+    out.wanted = list.length;
+    const keys = list.map((line) => keyFor(p, voice, line));
+    d.cache.keep?.(keys);
+    for (const [i, line] of list.entries()) {
+      if (await d.cache.has?.(keys[i])) { out.ready += 1; continue; }
+      if (out.made >= limit || busy()) break;
+      const r = await speak(line, { provider: p, voice });
+      if (!r.ok) break;
+      out.made += 1; out.ready += 1;
+      await sleep(gapMs);
+    }
+    return out;
+  }
+
+  /**
+   * 5.7: the longest first piece for this service. On Audar only when this PC makes speech at least
+   * three times faster than it is said: the rest is then ready before the short first piece ends
+   * (on a slower PC a short first piece would leave a pause after it, so the usual cut stays).
+   */
+  function firstMax(p) {
+    if (p !== 'audar') return FIRST_MAX[p] || 0;
+    const rtf = Number(d.audar?.status?.().rtf) || 0;
+    return rtf > 0 && rtf <= AUDAR_QUICK_RTF ? FIRST_MAX.audar : 0;
+  }
+
+  return {
+    provider, voiceFor, speak, speakTurn, mineOn, compare, candidates, prerender, warm, learnAhead, keyFor,
+    // 5.7: first: how long the first piece of a reply may be (a short first piece is heard sooner on a slow local voice)
+    info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0, first: firstMax(provider()), mine: mineOn() }),
+  };
 }

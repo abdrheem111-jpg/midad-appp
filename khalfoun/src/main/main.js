@@ -61,6 +61,7 @@ import { KEY_PAGES, CATCH_MS, CATCH_EVERY_MS, catchKey, maskKey } from '../core/
 import { CLIP_ELEVEN_VOICE } from '../core/voice-preset.js';
 import { createMotionLibrary } from './motions.js';
 import { VoiceCache, COMMON_PHRASES } from './voice/cache.js';
+import { openPhraseMemory } from './voice/phrase-memory.js';
 import { createMyVoice, placeWorker } from './voice/my-voice.js';
 import { createVoicePrint } from './voice/voice-print-model.js';
 import { createEarBench } from './voice/ear-bench-run.js';
@@ -955,7 +956,7 @@ function setupIpc(stores, executor) {
     fetchFn: (url, init) => net.fetch(url, init), log: (...a) => diag.write(...a),
   });
   localVoice.check().catch(() => {});
-  // 5.2 «صوت Audar الخليجي (تجربة)»: a Gulf voice made on this PC, copying his offline voice
+  // 5.2 «صوت Audar الخليجي»: a Gulf voice made on this PC, copying his offline voice
   const audarEngine = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Khalfoun3', 'audar-voice');
   audarVoice = createAudarVoice({
     engineDir: audarEngine, dataDir: join(app.getPath('userData'), 'audar-voice'),
@@ -967,9 +968,11 @@ function setupIpc(stores, executor) {
       return r.ok ? r.audio : null;
     },
   });
-  app.on('before-quit', () => { localVoice.close(); audarVoice?.stop(); whisperServer?.stop(); });
+  // 5.7 «ذاكرة الكلام»: the sentences he says often, made ahead in the voice in use (core/phrase-memory.js)
+  const phrases = openPhraseMemory(join(app.getPath('userData'), 'voice-phrases.json'), { log: (...a) => diag.write(...a) });
+  app.on('before-quit', () => { localVoice.close(); audarVoice?.stop(); whisperServer?.stop(); phrases.save().catch(() => {}); });
   voice = createVoiceRouter({
-    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice,
+    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice, phrases,
     log: (...a) => diag.write(...a),
     saveVoice: (provider, name) => {
       if (provider !== 'azure' || !VOICE_IDS.includes(name)) return;
@@ -982,8 +985,32 @@ function setupIpc(stores, executor) {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     if (voice.provider() === 'windows' && !voice.mineOn()) return { ok: false, error: 'not_configured' };
     const feeling = /^[a-z]{2,16}$/.test(String(opts?.feeling || '')) ? opts.feeling : ''; // 3.19: his emotion colours the voice
-    return voice.speakTurn(String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling });
+    lastSpokeAt = Date.now();
+    const r = await voice.speakTurn(String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling });
+    if (r?.fellBack) voiceFellBack(r.fellBack, r.why);
+    return r;
   });
+  // 5.7: when his chosen voice cannot speak (no internet, the month's free characters used up, Audar
+  // still loading), his usual offline voice carries on and the teacher is told once, in a line
+  let lastSpokeAt = 0;
+  const fellBackTold = new Map();
+  function voiceFellBack(from, why) {
+    if (why === 'warming' || why === 'slow' || why === 'busy') return; // Audar loading or a slow sentence: normal, no note
+    if (Date.now() - (fellBackTold.get(from) || 0) < 15 * 60 * 1000) return;
+    fellBackTold.set(from, Date.now());
+    const name = { azure: 'صوت Azure', gemini: 'صوت Gemini', elevenlabs: 'صوت ElevenLabs', audar: 'صوت Audar' }[from] || 'الصوت اللي اخترته';
+    const reason = why === 'quota' ? 'خلص رصيده' : why === 'offline' || why === 'timeout' ? 'ما فيه إنترنت' : why === 'bad_key' ? 'المفتاح ما اشتغل' : 'ما رد';
+    diag.write('voice: fell back to the offline voice', from, why || '');
+    send('notice', { text: `${name} ${reason}، فبكمل بصوتي العادي شوي وبعدين أرجع له.` });
+  }
+  // 5.7 «ذاكرة الكلام»: every few minutes, when nothing is being said, the sentences he says often are
+  // made ahead in the voice in use (a few at a time), so next time they play at once
+  setInterval(() => {
+    if (SMOKE || Date.now() - lastSpokeAt < 90 * 1000) return;
+    voice.learnAhead({ limit: voice.provider() === 'audar' ? 3 : 6, busy: () => Date.now() - lastSpokeAt < 5000 })
+      .then((r) => { if (r.made) diag.write('voice: frequent sentences made ahead', `+${r.made}, ready ${r.ready}/${r.wanted}`); })
+      .catch(() => {});
+  }, 3 * 60 * 1000).unref?.();
   // ----- «صوتي» in settings
   const myVoiceFound = join(app.getPath('downloads'), 'Khalfoun-voice', 'my-voice.wav'); // the first test recording
   let myVoiceInstall = null; // {step, error} while the engine is being installed
@@ -1691,6 +1718,8 @@ function setupIpc(stores, executor) {
   ipcMain.on('mind:prefetch', (event) => {
     if (!fromApp(event)) return;
     // 5.6: the voice service's line is opened while his words are recognised (the answer's first sentence goes faster)
+    // (5.7: and Audar's engine starts loading if it was closed; the frequent sentences wait while he talks)
+    lastSpokeAt = Date.now();
     voice?.warm?.();
     if (settings.mind === 'claude') mind?.prefetch();
   });

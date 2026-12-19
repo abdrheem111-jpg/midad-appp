@@ -179,27 +179,38 @@ function splitLong(s, max) {
  * first clause alone (at «،» or before «لأن/ثم…», at most `firstClause` characters): the PC makes
  * a short piece in about a second, so he no longer waits several seconds before the first word.
  */
-export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = 120, firstClause = 90 } = {}) {
+const FIRST_ALONE = 120;
+export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = FIRST_ALONE, firstClause = 90 } = {}) {
   let rest = String(text || '').trim();
   if (!rest) return [];
   const out = [];
   if (firstAlone) {
     const m = /^[^\n]*?[.!?؟…](?=\s)/.exec(rest);
-    if (m && m[0].length <= firstMax && rest.length > m[0].length + 1) {
-      out.push(m[0].trim());
-      rest = rest.slice(m[0].length).trim();
-    } else if (max <= 400 && firstClause > 0) {
+    const alone = () => { out.push(m[0].trim()); rest = rest.slice(m[0].length).trim(); };
+    let done = false;
+    if (m && m[0].length <= firstMax && rest.length > m[0].length + 1) { alone(); done = true; }
+    if (!done && max <= 400 && firstClause > 0) {
       const line = rest.split('\n')[0];
       const sentence = (/^[^\n]*?[.!?؟…](?=\s|$)/.exec(line) || [line])[0];
       if (sentence.length > firstClause + 20) {
-        const at = clauseCut(sentence, firstClause, 20);
+        const at = clauseCut(sentence, firstClause, Math.min(20, Math.floor(firstClause * 0.4)));
         const next = sentence.slice(at).trim().split(/\s/)[0] || '';
         if (at < sentence.length && (/[،,؛;:]$/.test(sentence.slice(0, at)) || JOINERS.test(next))) {
           out.push(sentence.slice(0, at).trim());
           rest = rest.slice(at).trim();
+          done = true;
+          // 5.7: with a shorter first piece, the rest of that sentence goes alone too, so it is made
+          // while the first piece plays (not with the whole paragraph after it)
+          const tail = sentence.slice(at).trim();
+          if (firstMax < FIRST_ALONE && tail && tail.length <= max && rest.length > tail.length + 1 && rest.startsWith(tail)) {
+            out.push(tail);
+            rest = rest.slice(tail.length).trim();
+          }
         }
       }
     }
+    // 5.7: a shorter first piece that found no good place to cut keeps the usual one (the first sentence alone)
+    if (!done && firstMax < FIRST_ALONE && m && m[0].length <= FIRST_ALONE && rest.length > m[0].length + 1) alone();
   }
   let cur = '';
   for (const para of rest.split(/\n+/).map((p) => p.trim()).filter(Boolean)) {
@@ -215,3 +226,9 @@ export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = 12
 
 /** How much one request may carry, by voice service. */
 export const CHUNK_MAX = { azure: 1500, gemini: 4000, elevenlabs: 2500, offline: 240, audar: 200 }; // offline: a sentence or two at a time, so the first is heard at once
+/**
+ * 5.7: the longest first piece of a reply, by voice service (0: the usual 120). A voice made on this
+ * PC takes time in proportion to the words, so a short first piece is heard sooner while the rest
+ * is made during it. The cloud voices answer in about the same time whatever the length.
+ */
+export const FIRST_MAX = { audar: 60, offline: 90 };
