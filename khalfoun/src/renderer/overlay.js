@@ -40,6 +40,8 @@ import { parsePlane } from '../core/plane-intents.js';
 import { coord as planeCoord, num as planeNum } from '../core/transform2d.js';
 import { parseSolid } from '../core/solid-intents.js';
 import { LiveExplain } from './live-explain.js';
+import { BodyMathCard } from './body-math-card.js';
+import { parseMovesRequest } from '../core/body-math.js';
 import { parseLiveRequest, liveControl } from '../core/live-intents.js';
 // 3.23 «اللقطة»: «عرض خلفون», his short show for the class
 import { isShowcaseAsk } from '../core/showcase.js';
@@ -403,7 +405,7 @@ function handle(reply) {
   }
   if (reply.penStyle?.color) character.setPenColor(`#${COLORS[reply.penStyle.color]?.hex || '1D70B8'}`);
   if (reply.ink) {
-    if (reply.ink.clear) { ink.clear(); screenFx.clear(); screenUi.clear(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
+    if (reply.ink.clear) { ink.clear(); screenFx.clear(); screenUi.clear(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); bodyMath.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
     else if (reply.ink.marks) ink.mark(reply.ink.marks, reply.ink);
     else if (reply.ink.text) ink.write(reply.ink.text);
     else if (reply.ink.shape) ink.draw(reply.ink);
@@ -950,6 +952,13 @@ const liveExplain = new LiveExplain({
   pointAt: (x, y, o = {}) => stagePoint(x, y, o),
   sound: (n) => sounds.now?.(n),
   talking: () => Boolean(voiceOut.enabled && voiceOut.speaking),
+  note: (t) => bridge.note?.(t),
+});
+// 5.6 «خلفون يشتغل بيده»: a small Khalfoun's body does the maths on a card (renderer/body-math-card.js)
+const bodyMath = new BodyMathCard({
+  parent: document.body, calm: () => brain?.memory?.data?.fxEnabled === false,
+  say: (text, o = {}) => { showBubble(text, 'happy', !o.quick); if (!o.quick && voiceOut.enabled) voiceOut.speak(text); },
+  play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
   note: (t) => bridge.note?.(t),
 });
 // 3.23: the big captions light up with each piece of his voice
@@ -1563,6 +1572,14 @@ function hearNow(text, opts = {}) {
     if (!qs.length) { showBubble('ما عندي أسئلة غلطوا فيها من قبل لهالصف. بعد أول مسابقة أحفظ الأسئلة الصعبة ونراجعها الحصة الجاية 👍', 'calm', true); return; }
     brain.memory.set({ warmup: markShown(brain.memory.data.warmup || {}, cls, qs, Date.now()) });
     gameShow.show({ title: 'مراجعة أول الحصة 🔁', questions: qs, teams: 0, seconds: 30 });
+    return;
+  }
+  // 5.6 «وريني حركات خلفون» plays his eight moves; «سكر الحركات» closes them (no mind needed)
+  const bm = parseMovesRequest(t);
+  if (bm) {
+    bridge.note?.(`heard «${t}» → body-math ${bm.op}`);
+    bodyMath.command(bm);
+    if (bm.op === 'gallery') showBubble('هذي حركاتي وأنا أشتغل بيدي 💪', 'happy');
     return;
   }
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
@@ -3603,7 +3620,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, handsSteps: (p) => safety.steps(p), screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, handsSteps: (p) => safety.steps(p), screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -3761,7 +3778,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, gameShow, get lastQuizResults() { return lastQuizResults; }, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, screenUi, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, gameShow, get lastQuizResults() { return lastQuizResults; }, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, screenUi, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 

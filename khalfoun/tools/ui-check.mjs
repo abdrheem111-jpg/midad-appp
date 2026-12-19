@@ -2657,6 +2657,58 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
   await spage.close();
 }
 
+// ------------------------------------------------------------------ 5.6 «خلفون يشتغل بيده»
+{
+  const mpage = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  mpage.on('pageerror', (e) => problems.push(`5.6 page error: ${e.message}`));
+  mpage.on('console', (m) => { if (m.type() === 'error') problems.push(`5.6 console: ${m.text()}`); });
+  await mpage.goto(`${base}?fakevoice=1`);
+  await mpage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم' }));
+  });
+  await mpage.reload();
+  await mpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  const { SAMPLES } = await import('../src/core/body-math.js');
+  const ends = {
+    carry: () => document.querySelector('.bm-slot.in')?.textContent === '٥',
+    sort: () => document.querySelector('.bm-slot.in')?.textContent === '٥٤' && !document.querySelector('.bm-tile'),
+    pull: () => { const q = document.querySelector('.bm-q').getBoundingClientRect(); const s = document.querySelector('.bm-stage').getBoundingClientRect(); return q.left >= s.left - 2 && q.right <= s.right; },
+    write: () => { const w = document.querySelector('.bm-wr'); return w.style.visibility === 'visible' && w.style.clipPath === 'none' && w.textContent.includes('٣٦'); },
+    hop: () => document.querySelector('.bm-slot.in')?.textContent === '٣' && document.querySelectorAll('.bm-arc').length === 5,
+    point: () => [...document.querySelectorAll('.bm-line')].every((l) => getComputedStyle(l).opacity === '1'),
+    morph: () => document.querySelector('.bm-morph').textContent.replace(/\s/g, '') === 'x=٥',
+    split: () => document.querySelectorAll('.bm-grp').length === 3 && document.querySelectorAll('.bm-grp .bm-blk').length === 12,
+  };
+  for (const sample of SAMPLES) {
+    await check(`5.6: his body does «${sample.move}»`, async () => {
+      const r = await mpage.evaluate((s) => window.__khalfoun.bodyMath.command({ op: 'show', ...s }), sample);
+      assert(r.ok, JSON.stringify(r));
+      await mpage.waitForTimeout(2200);
+      await mpage.screenshot({ path: `${outDir}/bm-${sample.move}-1.png` });
+      await mpage.waitForTimeout(2600);
+      await mpage.screenshot({ path: `${outDir}/bm-${sample.move}-2.png` });
+      await mpage.evaluate(() => window.__khalfoun.bodyMath.current);
+      await mpage.screenshot({ path: `${outDir}/bm-${sample.move}-3.png` });
+      assert(await mpage.evaluate(ends[sample.move]), `«${sample.move}» did not end as it should`);
+      // he stays inside the card
+      const out = await mpage.evaluate(() => { const a = document.querySelector('.bm-act').getBoundingClientRect(); const s = document.querySelector('.bm-stage').getBoundingClientRect(); return a.left < s.left - 4 || a.right > s.right + 4; });
+      assert(!out, 'Khalfoun walked off the card');
+    });
+  }
+  await check('5.6: «وريني حركات خلفون» plays the gallery, «سكر الحركات» closes it, and the card lets clicks through', async () => {
+    await mpage.evaluate(() => window.__khalfoun.hear('وريني حركات خلفون'));
+    await mpage.waitForTimeout(1500);
+    const st = await mpage.evaluate(() => ({ n: document.querySelectorAll('.bm-card').length, t: document.querySelector('.bm-title')?.textContent, c: document.querySelector('.bm-count')?.textContent, pe: getComputedStyle(document.querySelector('.bm-card')).pointerEvents }));
+    assert(st.n === 1 && st.t === 'يشيل الرقم ويحطه' && /من/.test(st.c) && st.pe === 'none', JSON.stringify(st));
+    await mpage.screenshot({ path: `${outDir}/bm-gallery.png` });
+    await mpage.evaluate(() => window.__khalfoun.hear('سكر الحركات'));
+    await mpage.waitForTimeout(700);
+    assert(await mpage.locator('.bm-card').count() === 0, 'the card stayed');
+  });
+  await mpage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

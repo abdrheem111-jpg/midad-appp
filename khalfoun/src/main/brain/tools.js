@@ -8,6 +8,7 @@
 
 import { SOLID_KINDS, buildSolid, formula } from '../../core/solid3d.js';
 import { SCENE_KINDS, SCENE_NAMES, buildScene } from '../../core/live-scenes.js';
+import { MOVES as BODY_MOVES, MOVE_NAMES as BODY_MOVE_NAMES, cleanMove as cleanBodyMove, describeMove } from '../../core/body-math.js';
 import { buildStageScene, SUBJECTS, GESTURES, SLOTS, COLORS as STAGE_COLORS, MARKS as STAGE_MARKS, ROLES } from '../../core/stage-script.js';
 import { OMAN_PLACES } from '../../core/stage-maps.js';
 import { CATALOG, catalogScript, entryById, searchCatalog, galleryScript } from '../../core/anim-catalog.js';
@@ -862,6 +863,52 @@ op: show (default; opens if needed) | open (a fresh plane) | undo (takes back th
         if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أعرض الشرح.');
         lastScene = check;
         return text(`بديت «${check.title}»: ${check.beats.length} خطوات. الكلام: ${check.beats.map((b, i) => `${i + 1}) ${b.say}`).join(' ')}`.slice(0, 1500));
+      },
+    },
+    {
+      // 5.6 «خلفون يشتغل بيده»: his own body does the maths (core/body-math.js + renderer/body-math-card.js)
+      name: 'body_math',
+      description: `Khalfoun's own body does one maths step on a card beside the lesson, so the class watches the maths happen: he walks, bends, carries, throws, pulls a rope, writes, hops. Use it OFTEN while you explain maths (it is on by default): one move for the step that matters, in any lesson and any grade. move: ${BODY_MOVES.map((m) => `${m} (${BODY_MOVE_NAMES[m]})`).join(', ')}.
+carry {problem: one line with ONE blank «_» like «8 + _ = 13», answer, choices: 2–4 short answers with the right one} — he picks the right number up and throws it into the blank.
+sort {problem with a blank, answer, wrong: 1–3 wrong answers} — he throws the wrong ones out and lifts the right one into the blank.
+pull {question: one short line, label?} — the question is tied to a rope off the card and he pulls it in (to start a problem).
+write {text: one short line like «12 × 3 = 36», answer?: the part to light up} — he writes it with a big crayon as he walks.
+hop {start: whole number, step: how many hops, negative goes back (max 10)} — he hops along the number line, one hop for each one, and lands on the answer (adding, taking away, negative numbers).
+point {lines: 1–5 short lines, one per step, focus?: [the part of each line he points at]} — each line comes in and he points at what it brings.
+morph {lines: 2–5 forms of one equation, ops?: [what is done to BOTH sides between two lines, like «− 5», «÷ 3»]} — the terms that stay walk to their new place, the done-to-both-sides terms meet and vanish (never «move it across and flip the sign»). Put spaces between terms.
+split {total 2–24, groups 2–6 (total divides evenly), fraction?: false} — the squares split into equal coloured groups, then «÷» and one group as a fraction.
+Digits and direction follow the teacher's settings: write plain maths. Each line max 40 characters. op: show (default) | replay | close. He says a few words himself while he moves: after it say one short sentence or nothing.`,
+      schema: {
+        op: z.enum(['show', 'replay', 'close']).optional(),
+        move: z.enum(BODY_MOVES).optional(),
+        problem: z.string().max(40).optional(),
+        question: z.string().max(40).optional(),
+        answer: z.string().max(40).optional(),
+        choices: z.array(z.string().max(8)).max(4).optional(),
+        wrong: z.array(z.string().max(8)).max(3).optional(),
+        label: z.string().max(16).optional(),
+        text: z.string().max(40).optional(),
+        start: z.number().int().min(-30).max(30).optional(),
+        step: z.number().int().min(-10).max(10).optional(),
+        lines: z.array(z.string().max(40)).max(5).optional(),
+        focus: z.array(z.string().max(40)).max(5).optional(),
+        ops: z.array(z.string().max(8)).max(4).optional(),
+        total: z.number().int().min(2).max(24).optional(),
+        groups: z.number().int().min(2).max(6).optional(),
+        fraction: z.boolean().optional(),
+      },
+      handler: async (p) => {
+        const op = p.op || 'show';
+        if (op !== 'show') {
+          const r = await ctx.ui('body_math', { op });
+          return r?.ok ? text(op === 'close' ? 'سكرت.' : 'عدتها.') : fail('ما فيه حركة مفتوحة.');
+        }
+        // checked here first, so a wrong shape comes back to the mind as words, not as a broken card
+        const c = cleanBodyMove(p);
+        if (!c.ok) return fail(c.error);
+        const r = await ctx.ui('body_math', { op: 'show', ...c.spec });
+        if (!r?.ok) return fail(r?.error ? `ما قدرت: ${r.error}` : 'ما قدرت أعرض الحركة.');
+        return text(`بديت «${BODY_MOVE_NAMES[c.spec.move]}»: ${describeMove(c.spec)}. لا تعيد الكلام.`);
       },
     },
     {
