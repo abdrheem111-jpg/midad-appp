@@ -1492,8 +1492,9 @@ await check('F: playful effects on a piece of the screen, «شو تعلّم خل
   await opage.locator('#learned-list li button').first().click();
   await opage.waitForTimeout(300);
   assert(await opage.locator('#learned-list li').count() === n0 - 1, 'not deleted');
-  assert(await opage.locator('#voice-choice option').count() === 8, 'no voice choice');
-  assert(/حامد/.test(await opage.locator('#voice-choice option').first().textContent()), 'Hamed not first');
+  // 5.8: Azure's two Omani voices only, Abdullah first
+  assert(await opage.locator('#voice-choice option').count() === 2, 'not the two Omani voices');
+  assert(/عبدالله/.test(await opage.locator('#voice-choice option').first().textContent()), 'Abdullah not first');
   await opage.screenshot({ path: `${outDir}/f1-learned.png` });
   await opage.evaluate(() => document.getElementById('st-close').click());
 });
