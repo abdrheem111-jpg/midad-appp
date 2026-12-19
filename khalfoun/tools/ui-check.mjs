@@ -1232,26 +1232,90 @@ await check('W: words outside a session are only checked for his name', async ()
   assert(!types.includes('open_app'), types.join(','));
 });
 
-await check('صوتي: the settings panel guides him from installing to recording to his library', async () => {
-  await opage.evaluate(() => { window.__fakeMyVoice = null; window.__khalfoun.bridge._emit({ type: 'open-settings' }); });
-  await opage.waitForTimeout(400);
-  assert(await opage.locator('#myvoice-row').isVisible(), 'no «صوتي» panel');
-  assert(/مب مركّب/.test(await opage.locator('#myvoice-status').textContent()), await opage.locator('#myvoice-status').textContent());
-  assert(await opage.locator('#myvoice-install').isVisible(), 'no install button');
-  assert(await opage.locator('#myvoice-on').isDisabled(), 'can be turned on with nothing recorded');
-  await opage.evaluate(() => { window.__fakeMyVoice = { installed: true, recorded: false, found: true, library: 0, queued: 0, on: false, auto: true, allowed: { run: false, why: 'off' } }; });
+await check('5.8: the settings offer two voices, Azure (Omani) and Audar; «صوتي» and the other services are gone', async () => {
   await opage.evaluate(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
   await opage.waitForTimeout(400);
-  assert(await opage.locator('#myvoice-text').isVisible(), 'the paragraph to read is not shown');
-  assert(await opage.locator('#myvoice-import').isVisible() && await opage.locator('#myvoice-rec').isVisible(), 'no record / import buttons');
-  await opage.evaluate(() => { window.__fakeMyVoice = { installed: true, recorded: true, library: 120, queued: 480, working: true, making: 'صباح النور والسرور شاهر!', on: true, auto: true, allowed: { run: true } }; });
-  await opage.evaluate(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
-  await opage.waitForTimeout(400);
-  const t = await opage.locator('#myvoice-status').textContent();
-  assert(/١٢٠ جملة جاهزة/.test(t) && /٤٨٠ تنتظر/.test(t) && /يجهّز الحين/.test(t), t);
-  assert(await opage.locator('#myvoice-on').isChecked(), 'not shown as on');
-  await opage.locator('#myvoice-row').screenshot({ path: `${outDir}/myvoice-panel.png` });
-  await opage.evaluate(() => { window.__fakeMyVoice = null; document.getElementById('st-close').click(); });
+  const options = await opage.$$eval('#voice-provider option', (os) => os.map((o) => o.value));
+  assert(JSON.stringify(options) === '["azure","audar"]', options.join(','));
+  for (const id of ['myvoice-row', 'voice-lab-go', 'voice-clip', 'gemini-voice', 'cl-eleven', 'cl-groq', 'cg-install', 'k3-voiceowner']) {
+    assert(await opage.locator(`#${id}`).count() === 0, `${id} still in the settings`);
+  }
+  await opage.selectOption('#voice-provider', 'azure');
+  await opage.waitForTimeout(300);
+  assert(await opage.locator('#voice-row').isVisible(), 'no Omani voice choice with Azure');
+  const voices = await opage.$$eval('#voice-choice option', (os) => os.map((o) => o.value));
+  assert(JSON.stringify(voices) === '["ar-OM-AbdullahNeural","ar-OM-AyshaNeural"]', voices.join(','));
+  assert(await opage.locator('#voice-azure-note').isVisible(), 'no word that Azure needs his key');
+  assert(await opage.locator('#audar-row').isHidden(), 'Audar box shown with Azure');
+  await opage.locator('#voice-svc-row').scrollIntoViewIfNeeded();
+  await opage.screenshot({ path: `${outDir}/58-voices-azure.png` });
+  await opage.selectOption('#voice-provider', 'audar');
+  await opage.waitForTimeout(300);
+  assert(await opage.locator('#audar-row').isVisible(), 'no Audar box');
+  assert(await opage.locator('#voice-row').isHidden(), 'Azure voices shown with Audar');
+  await opage.screenshot({ path: `${outDir}/58-voices-audar.png` });
+  await opage.selectOption('#voice-provider', 'azure');
+  await opage.evaluate(() => document.getElementById('st-close').click());
+});
+
+await check('5.8: the speech bubble switch: button, badge, settings box and voice, one state that stays', async () => {
+  const K = (f) => opage.evaluate(f);
+  const shown = () => K(() => !document.getElementById('bubble').hidden);
+  const bubble = () => opage.locator('#bubble-text').textContent();
+  const hear = async (t) => { await opage.evaluate((x) => window.__khalfoun.hear(x), t); await opage.waitForTimeout(900); };
+  await K(() => { window.__khalfoun.voiceOut.setEnabled(true); window.__khalfoun.bridge._emit({ type: 'open-command' }); });
+  await opage.waitForTimeout(300);
+  assert(await opage.locator('#bubble-toggle').isVisible(), 'no bubble button beside the microphone');
+  assert(await opage.getAttribute('#bubble-toggle', 'aria-pressed') === 'false', 'pressed before use');
+  await opage.click('#bubble-toggle');
+  await opage.waitForTimeout(250);
+  assert(await opage.getAttribute('#bubble-toggle', 'aria-pressed') === 'true', 'button not pressed');
+  assert(/خبّيت الفقاعة/.test(await bubble()), `no line that it went: ${await bubble()}`);
+  assert(await opage.locator('.bubble-badge').isVisible(), 'no badge on Khalfoun');
+  assert(await K(() => window.__khalfoun.brain.memory.data.bubbleOff === true), 'not kept in his memory');
+  await opage.screenshot({ path: `${outDir}/58-bubble-off-button.png` });
+  await K(() => document.getElementById('bubble').click()); // the line closes; the next ones never show
+  await K(() => window.__khalfoun.showBubble('لازم ما تبين', 'calm'));
+  await opage.waitForTimeout(200);
+  assert(!(await shown()), 'a new line showed with the bubble off');
+  await opage.keyboard.press('Escape');
+  await opage.locator('#stage').screenshot({ path: `${outDir}/58-bubble-badge.png` });
+  // the badge brings it back
+  await opage.click('.bubble-badge');
+  await opage.waitForTimeout(250);
+  assert(await shown() && /رجعت الفقاعة/.test(await bubble()), `badge did not bring it back: ${await bubble()}`);
+  assert(await opage.locator('.bubble-badge').isHidden(), 'badge stays with the bubble on');
+  // by voice
+  await hear('خبي الفقاعة');
+  assert(await K(() => window.__khalfoun.bubbleHidden), '«خبي الفقاعة» did not hide it');
+  await K(() => window.__khalfoun.showBubble('لازم ما تبين', 'calm'));
+  await K(() => document.getElementById('bubble').click());
+  await K(() => window.__khalfoun.showBubble('ولا هذي', 'calm'));
+  assert(!(await shown()), 'shows after «خبي الفقاعة»');
+  await hear('رجع الفقاعة');
+  assert(await shown() && !(await K(() => window.__khalfoun.bubbleHidden)), '«رجع الفقاعة» did not bring it back');
+  // the settings box shows the same state, and changes it
+  await K(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
+  await opage.waitForTimeout(300);
+  assert(await opage.locator('#st-bubble').isChecked(), 'settings box not on');
+  await opage.click('#st-bubble');
+  assert(await K(() => window.__khalfoun.bubbleHidden && window.__khalfoun.brain.memory.data.bubbleOff === true), 'settings box did not hide it');
+  await opage.click('#st-bubble');
+  assert(!(await K(() => window.__khalfoun.bubbleHidden)), 'settings box did not bring it back');
+  await K(() => document.getElementById('st-close').click());
+  // a question that waits for his answer shows with its buttons even with the bubble off
+  await K(() => window.__khalfoun.onPhoneCommand('bubble'));
+  await K(() => { window.__khalfoun.showBubble('أحذف الملف؟', 'curious', true); window.__khalfoun.showChoices(['نعم', 'لا'], () => {}); });
+  await opage.waitForTimeout(300);
+  assert(await shown() && /أحذف الملف/.test(await bubble()) && await opage.locator('#bubble-choices button').count() === 2, 'the question is hidden with the bubble off');
+  await opage.locator('#bubble').screenshot({ path: `${outDir}/58-question-with-bubble-off.png` });
+  await opage.click('#bubble-choices button >> nth=1');
+  await K(() => window.__khalfoun.onPhoneCommand('bubble'));
+  // the phone's button is the same switch
+  await K(() => window.__khalfoun.onPhoneCommand('bubble'));
+  assert(await K(() => window.__khalfoun.bubbleHidden && window.__khalfoun.brain.memory.data.bubbleOff === true), 'phone did not hide it');
+  await K(() => window.__khalfoun.onPhoneCommand('bubble')); // back on for the scenarios after this one
+  assert(!(await K(() => window.__khalfoun.bubbleHidden)), 'phone did not bring it back');
 });
 
 await check('R: the presenter remote: one press teaches Khalfoun its button; typing keys are refused', async () => {

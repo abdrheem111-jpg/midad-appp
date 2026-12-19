@@ -178,6 +178,12 @@ const CORPUS = [
   ['نزل عقلك', 'setup', { part: 'brain' }],
   ['اعداداتك', 'open_settings', {}],
 
+  // ---- 5.8 the speech bubble («اريدك تسوي زر لإزالة فقاعة الكلام»)
+  ['يا خلفون خبّي الفقاعة', 'bubble', { on: false }],
+  ['شيل فقاعة الكلام', 'bubble', { on: false }],
+  ['ما ابا الفقاعة', 'bubble', { on: false }],
+  ['رجّع الفقاعة', 'bubble', { on: true }],
+  ['طلّع فقاعة الكلام', 'bubble', { on: true }],
   // ---- yes / no
   ['ايوه', 'yes', {}],
   ['اكيد سوها', 'yes', {}],

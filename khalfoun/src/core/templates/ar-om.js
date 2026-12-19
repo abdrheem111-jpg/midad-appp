@@ -609,6 +609,11 @@ export const TEMPLATES = [
   { id: 'sn2', s: 'sounds_on', t: 'تمام، بتسمع همهماتي من جديد.', a: 'happy' },
   { id: 'sn3', s: 'sounds_off', t: 'سكتت الأصوات. بتكلم بصمت.', a: 'shush' },
   { id: 'sn4', s: 'sounds_off', t: 'ولا صوت، مثل النينجا.', h: 1, a: 'shush' },
+  // ---------- 5.8 the speech bubble
+  { id: 'bb1', s: 'bubble_off', t: 'خبّيت الفقاعة 👌 أكمل معك بالصوت. لما تبغاها قول «رجّع الفقاعة».', a: 'nod' },
+  { id: 'bb2', s: 'bubble_off', t: 'تمام، بدون فقاعة. ترجّعها من زر 💬 جنب المايك أو قول «رجّع الفقاعة».', a: 'nod' },
+  { id: 'bb3', s: 'bubble_on', t: 'رجعت الفقاعة 💬', a: 'happy' },
+  { id: 'bb4', s: 'bubble_on', t: 'هذي الفقاعة رجعت، تشوف كلامي من جديد.', a: 'wave' },
 
   // ---------- outfits ----------
   { id: 'cs_b1', s: 'costume_bisht', t: 'لبست البشت! شرايك، أشبه الشيوخ؟', a: 'proud' },

@@ -68,6 +68,7 @@ import { createEarBench } from './voice/ear-bench-run.js';
 import { createRoomEar } from './voice/room-ear-model.js';
 import { createLocalVoice, LOCAL_VOICE_IDS } from './voice/local-voice.js';
 import { createAudarVoice } from './voice/audar-voice.js';
+import { SETTINGS_VOICE_PROVIDERS, trimSettings } from '../core/settings-trim.js';
 import { HF_PAGES, catchHfToken } from '../core/audar-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
 import { buildCorpus } from '../core/voice-corpus.js';
@@ -812,7 +813,8 @@ function sanitizeSettingsPatch(patch) {
   if ('chatgptPriority' in patch) out.chatgptPriority = patch.chatgptPriority === true; // 4.2 ChatGPT's own «Fast» tier (uses more of his plan)
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
   if ('voiceName' in patch && VOICE_IDS.includes(patch.voiceName)) out.voiceName = patch.voiceName;
-  if ('voiceProvider' in patch && VOICE_PROVIDERS.includes(patch.voiceProvider)) out.voiceProvider = patch.voiceProvider;
+  // 5.8: the settings offer two voice services (Azure's Omani voices and Audar); the router keeps the rest as fallbacks
+  if ('voiceProvider' in patch && SETTINGS_VOICE_PROVIDERS.includes(patch.voiceProvider) && VOICE_PROVIDERS.includes(patch.voiceProvider)) out.voiceProvider = patch.voiceProvider;
   if ('myVoice' in patch) out.myVoice = patch.myVoice === true;
   if ('myVoiceAuto' in patch) out.myVoiceAuto = patch.myVoiceAuto !== false;
   if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
@@ -2368,6 +2370,13 @@ async function start() {
   // Khalfoun 3.1, once: the teacher asked for his commands to be done directly → full level, no countdown
   if ((settings.direct || 0) < DIRECT_VERSION && !SMOKE) {
     settings = { ...settings, direct: DIRECT_VERSION, yellowCountdown: false, askFirst: false, level: settings.onboarded && !settings.kidsMode ? Math.max(3, Number(settings.level) || 0) : settings.level };
+    await stores.settings.write(settings);
+  }
+  // 5.8 «إعدادات أبسط», once: a voice taken out of the settings moves to Azure's Omani voice (core/settings-trim.js)
+  const trimmed = trimSettings(settings);
+  if (trimmed && !SMOKE) {
+    diag.write('settings: voices trimmed to Azure/Audar', settings.voiceProvider || 'auto', '→', trimmed.voiceProvider);
+    settings = { ...settings, ...trimmed };
     await stores.settings.write(settings);
   }
   voiceDirs = [...sharedDirs(userData, 'voice'), join(ROOT, 'voice')]; // Khalfoun 2's whisper is used, not copied

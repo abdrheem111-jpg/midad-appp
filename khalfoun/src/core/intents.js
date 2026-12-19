@@ -2,6 +2,7 @@
 // Input is whatever the speech recognizer (or keyboard) produced; output is an
 // intent name plus slots. The rules run offline and in well under a millisecond.
 
+import { parseBubbleCommand } from './bubble-pref.js';
 import { normalize, hasPhrase, parseMinutes, parseClock, parseNumberToken } from './arabic.js';
 import { swapDistance as levenshtein } from './wake.js';
 import { calculate } from './calc.js';
@@ -322,7 +323,7 @@ const THEN = new Set(N(['وبعدين', 'بعدين', 'وبعدها', 'بعده�
 const SPLIT_INTENTS = new Set(['open', 'close', 'search', 'type_text', 'pdf_write', 'volume', 'reminder', 'screenshot', 'time', 'date',
   'joke', 'dance', 'jump', 'come', 'away', 'sleep', 'organize_downloads', 'cancel_reminders', 'quiz', 'sounds',
   'timer', 'open_tool', 'close_tool', 'pick_student', 'wheel', 'celebrate', 'effect', 'effect_stop', 'noise', 'class_mode', 'race_start', 'riddle',
-  'class_star', 'attendance_today', 'guide', 'attendance', 'race_advance', 'race_stop', 'export_sheet', 'camera', 'voice_test', 'noise', 'compose', 'draw_shape', 'office_write', 'office_format', 'office_slide', 'office_pdf', 'office_equation', 'office_circle', 'screen_write', 'screen_draw', 'screen_pen', 'screen_clear', 'set_digits', 'key', 'speak', 'points_board', 'schedule_today', 'schedule_next']);
+  'class_star', 'bubble', 'attendance_today', 'guide', 'attendance', 'race_advance', 'race_stop', 'export_sheet', 'camera', 'voice_test', 'noise', 'compose', 'draw_shape', 'office_write', 'office_format', 'office_slide', 'office_pdf', 'office_equation', 'office_circle', 'screen_write', 'screen_draw', 'screen_pen', 'screen_clear', 'set_digits', 'key', 'speak', 'points_board', 'schedule_today', 'schedule_next']);
 const LEAD_VERBS = new Set(N(['افتح', 'فج', 'شغل', 'سكر', 'اقفل', 'طفي', 'دور', 'ابحث', 'اكتب', 'ذكرني', 'ارفع', 'وطي', 'نزل', 'اكتم', 'رتب', 'صور', 'قول', 'ارقص', 'تعال', 'روح', 'اختار', 'اختر', 'لف', 'احتفل', 'سو', 'سوي', 'ابدا', 'حط', 'ارسم', 'خلي', 'جهز', 'حضر', 'ضيف', 'حول']));
 
 /**
@@ -604,6 +605,11 @@ function recognizeText(raw, fuzzy) {
   if (calculate(raw)) return out('calc', { expr: String(raw).trim() }, 0.95);
   if (L.repeat.includes(text)) return out('repeat', {}, 0.85);
   if (L.hearCheck.includes(text)) return out('hear_check', {}, 0.95);
+  // 5.8 «خبّي الفقاعة» / «رجّع الفقاعة»: the box of words over his head (core/bubble-pref.js)
+  {
+    const bub = parseBubbleCommand(text);
+    if (bub) return out('bubble', bub, 0.95);
+  }
   if (L.closeIt.includes(text)) return out('close', { app: null, it: true }, 0.85);
   if (L.openIt.includes(text)) return out('open_again', {}, 0.85);
   // ---- classroom joy: attendance, riddles, wheel, race, stars, effects, noise meter, camera

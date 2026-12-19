@@ -15,6 +15,7 @@ export const FAST_INTENTS = Object.freeze([
   'time', 'date', 'schedule_today', 'schedule_next', 'schedule_show',
   // Khalfoun himself
   'volume', 'stop', 'open_settings', 'come', 'away', 'sleep', 'dance', 'jump', 'sounds', 'hear_check',
+  'bubble', // 5.8 «خبّي الفقاعة»
   // pages and known files
   'key', 'open_again',
   // 5.3: reminders are the PC's own (no mind has a reminder tool; they reached Claude, which could only pass them back)

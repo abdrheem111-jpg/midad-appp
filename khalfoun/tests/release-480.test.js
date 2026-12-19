@@ -102,5 +102,6 @@ test('4.8: «صوت مثل المقطع» picks the closest Gulf voice he has a 
   assert.ok(/^[A-Za-z0-9]{10,40}$/.test(CLIP_ELEVEN_VOICE));
   assert.ok(!/[\u0000-\u001f<>{}]/.test(CLIP_STYLE) && CLIP_STYLE.length <= 300);
   for (const has of [{ eleven: true }, { azure: true }, { gemini: true }, {}]) assert.ok(clipVoicePreset(has).say.length > 10);
-  assert.match(src('src/renderer/index.html'), /id="voice-clip"/);
+  // 5.8: the button left the settings (two voices only); the preset stays for the code that uses it
+  assert.doesNotMatch(src('src/renderer/index.html'), /id="voice-clip"/);
 });

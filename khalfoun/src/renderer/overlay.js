@@ -98,11 +98,10 @@ import { createRoomEarLoop } from './room-ear-loop.js';
 import { waitTimeMs } from '../core/spontaneous.js';
 import { createBackchannel } from '../core/listen-backchannel.js';
 import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
-import { VOICE_CHOICES, VOICE_IDS, stripTashkeel } from '../core/speech-text.js';
-import { VoiceLab } from './voice-lab.js';
+import { stripTashkeel } from '../core/speech-text.js';
+import { OMANI_VOICES, omaniVoice, settingsVoice } from '../core/settings-trim.js';
+import { bubbleLabel } from '../core/bubble-pref.js';
 import { KEY_PAGES, catchHint } from '../core/key-links.js';
-import { clipVoicePreset } from '../core/voice-preset.js';
-import { MyVoicePanel } from './my-voice-ui.js';
 import { memoryVoice } from './memory-voice.js';
 import { createScreenUi } from './screen-ui.js';
 
@@ -227,9 +226,14 @@ let bubbleShownAt = -1e9; // his little chatter sounds follow a new bubble for a
 let framesThisSecond = 0; // drawing health, reported in the diagnostics log
 
 /** @param {number} [keep] 3.13: characters already shown (a streamed reply grows: they stay, the rest types on) */
-function showBubble(text, mood, long = false, keep = 0) {
-  // «خبّي الفقاعة» from his phone: Khalfoun still acts and talks, without the box of words.
-  if (bubbleHidden) { els.bubble.hidden = true; return; }
+let lastAsked = null; // 5.8: the newest line, so a question asked while the bubble is off still shows with its buttons
+function showBubble(text, mood, long = false, keep = 0, force = false) {
+  lastAsked = { text, mood };
+  // 5.8 «خبّي الفقاعة» (button, badge, settings, voice or phone): he still acts and talks, without the box of words
+  if (bubbleHidden && !force) {
+    if (!els.bubble.hidden && performance.now() > bubbleUntil && $('bubble-choices').hidden) els.bubble.hidden = true;
+    return;
+  }
   clearTimeout(bubbleTimer);
   clearInterval(typeTimer);
   els.bubble.hidden = false;
@@ -348,6 +352,9 @@ function handle(reply) {
   if (recentSituations.length > 20) recentSituations.shift();
   if (reply.emotion) character.setEmotion(reply.emotion);
   if (reply.costume !== undefined) character.setCostume(reply.costume);
+  // 5.8 «رجّع الفقاعة»: on before the line is shown; «خبّي الفقاعة»: the line shows, then it goes
+  if (reply.behavior === 'bubble:on') setBubbleHidden(false, { via: 'voice' });
+  if (reply.behavior === 'bubble:off' && !voiceOut.enabled) reply = { ...reply, say: BUBBLE_SILENT_LINE, long: true };
   if (reply.say) {
     showBubble(reply.say, reply.emotion?.emotion, reply.long);
     if (voiceOut.enabled && !recorder.active) voiceOut.speak(reply.say, { priority: reply.polite ? 'polite' : 'normal' });
@@ -385,6 +392,7 @@ function handle(reply) {
       else voiceOut.speak(reply.say);
       break;
     case 'speak:off': voiceOut.setEnabled(false); break;
+    case 'bubble:off': setBubbleHidden(true, { keepCurrent: true, via: 'voice' }); break;
     case 'drumroll': sounds.effect('giggle'); setTimeout(() => sounds.effect('yay'), 500); break;
     case 'star': sounds.effect('sparkle'); break;
     case 'timer:stop': stopTimer(); break;
@@ -920,7 +928,7 @@ async function restoreLesson() {
   if (st.qboard && (st.qboard.text || st.qboard.image) && questionBoard.show({ text: st.qboard.text || undefined, image: st.qboard.image, title: st.qboard.title || '' })) any = true;
   lessonBoard?.apply();
   if (st.muted) setMuted(true);
-  if (st.bubbleHidden) setBubbleHidden(true);
+  // 5.8: the bubble's state is his setting now (kept in his memory), not the lesson's
   if (any) { bridge.note?.('lesson state restored'); showBubble('رجعت لوين كنا في الحصة 👍', 'calm'); }
   return any;
 }
@@ -1036,10 +1044,54 @@ function setMuted(on) {
   els.stage?.classList.toggle('muted', on);
   pushPhoneState();
 }
-function setBubbleHidden(on) {
+/**
+ * 5.8: the speech bubble off or on, from anywhere (button, badge, settings, voice, phone), kept across restarts.
+ * @param {{persist?: boolean, keepCurrent?: boolean, via?: string}} [opts] keepCurrent: the line that says so stays a moment
+ */
+function setBubbleHidden(on, opts = {}) {
+  on = Boolean(on);
+  const changed = on !== bubbleHidden;
   bubbleHidden = on;
-  if (on) els.bubble.hidden = true;
+  if (opts.persist !== false && brain?.memory && (brain.memory.data.bubbleOff === true) !== on) brain.memory.set({ bubbleOff: on });
+  // a question waiting for his answer (its buttons) never disappears under him
+  if (on && !opts.keepCurrent && $('bubble-choices').hidden) { clearTimeout(bubbleTimer); hideBubble(); }
+  renderBubbleSwitch();
   pushPhoneState();
+  if (changed) bridge.note?.(`speech bubble ${on ? 'off' : 'on'} (${opts.via || 'page'})`);
+}
+/** Turned off by a button: a short line says where it went (with no voice either, a warning instead). */
+function toggleBubble(via) {
+  const off = !bubbleHidden;
+  if (!off) { setBubbleHidden(false, { via }); showBubble('رجعت الفقاعة 💬', 'happy'); return; }
+  showBubble(voiceOut.enabled ? 'خبّيت الفقاعة 👌 ترجّعها من نفس الزر.' : BUBBLE_SILENT_LINE, 'calm', !voiceOut.enabled, 0, true);
+  setBubbleHidden(true, { keepCurrent: true, via });
+}
+const BUBBLE_SILENT_LINE = 'خبّيت الفقاعة، بس صوتي مطفّي بعد، فما بتشوف ولا بتسمع ردودي. ترجّعها من زر 💬 جنب المايك، أو شغّل صوتي من الإعدادات.';
+/** The button beside the microphone, the little badge on Khalfoun and the settings box, all showing one state. */
+function renderBubbleSwitch() {
+  const b = $('bubble-toggle');
+  if (b) {
+    b.setAttribute('aria-pressed', String(bubbleHidden));
+    b.title = bubbleHidden ? 'فقاعة الكلام مخفية: اضغط ترجّعها' : 'خبّي فقاعة الكلام (يكمل بالصوت)';
+  }
+  if (els.stage) {
+    els.stage.classList.toggle('bubble-off', bubbleHidden);
+    let badge = els.stage.querySelector('.bubble-badge');
+    if (!badge) {
+      badge = document.createElement('button');
+      badge.type = 'button';
+      badge.className = 'bubble-badge';
+      badge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="bt-bubble" d="M5 4h14a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-8l-5 4v-4H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><path class="bt-slash" d="M3.5 3.5l17 17"/></svg>';
+      // the badge is on Khalfoun: a press here never starts dragging him
+      badge.addEventListener('pointerdown', (e) => e.stopPropagation());
+      badge.addEventListener('click', (e) => { e.stopPropagation(); toggleBubble('badge'); });
+      els.stage.append(badge);
+    }
+    badge.hidden = !bubbleHidden;
+    badge.title = 'فقاعة الكلام مخفية: اضغط ترجّعها';
+    badge.setAttribute('aria-label', bubbleLabel(true));
+  }
+  if ($('st-bubble')) $('st-bubble').checked = !bubbleHidden;
 }
 function onPhoneCommand(name) {
   bridge.note?.(`phone button: ${name}`);
@@ -1056,7 +1108,7 @@ function onPhoneCommand(name) {
     case 'board_move': lessonBoard?.setMoving(!lessonBoard.moving); break;
     case 'board_layout': { const order = ['free', 'split', 'three', 'focus', 'full']; const i = order.indexOf(lessonBoard?.state.layout); lessonBoard?.voice({ op: 'layout', layout: order[(i + 1) % order.length] }); break; }
     case 'mute': setMuted(!phoneMuted); break;
-    case 'bubble': setBubbleHidden(!bubbleHidden); break;
+    case 'bubble': setBubbleHidden(!bubbleHidden, { via: 'phone' }); break;
     case 'random_student': handle(brain.hear('اختار طالب عشوائي')); break;
     case 'timer_1': handle(brain.hear('مؤقت دقيقة')); break;
     case 'timer_3': handle(brain.hear('مؤقت ٣ دقايق')); break;
@@ -1904,6 +1956,8 @@ els.bubble.addEventListener('contextmenu', (e) => {
 /** Buttons under his question (the Claude mind asks before anything risky). */
 function showChoices(labels, onPick) {
   const box = $('bubble-choices');
+  // 5.8: a question that waits for his answer shows even with the bubble off (the line just asked, then its buttons)
+  if (bubbleHidden && lastAsked) showBubble(lastAsked.text, lastAsked.mood, true, 0, true);
   box.replaceChildren(...labels.map((label) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -1990,10 +2044,6 @@ function renderK3() {
   $('k3-every').value = String(d.suggestEvery || 10);
   if ($('k3-proactive')) $('k3-proactive').value = ['silent', 'suggest', 'act'].includes(d.proactivity) ? d.proactivity : 'suggest';
   renderMathSettings();
-  bridge.metrics?.report?.().then((r) => {
-    const ul = $('k3-metrics'); ul.textContent = '';
-    for (const line of r?.lines || []) { const li = document.createElement('li'); li.textContent = line; ul.append(li); }
-  }).catch(() => {});
 }
 async function setK3(patch) {
   const res = await bridge.updateSettings(patch);
@@ -2907,7 +2957,6 @@ async function saveCloud(patch) {
 
 function openSettings(focus = null) {
   const d = brain.memory.data;
-  myVoicePanel.show();
   renderCloud();
   renderMind();
   mind?.refresh().then(() => renderMind());
@@ -2924,6 +2973,7 @@ function openSettings(focus = null) {
   $('st-windows').checked = d.walkOnWindows !== false;
   $('st-sounds').checked = d.sounds !== false;
   $('st-speak').checked = !!d.speak;
+  renderBubbleSwitch();
   renderVoiceChoice();
   $('st-listen').disabled = !voiceAvailable;
   renderRemote();
@@ -3000,7 +3050,7 @@ function stepAsideFrom(panel) {
   else if (rightSpot + CHAR_W <= window.innerWidth) motion.walkTo(rightSpot, true);
 }
 
-function closeSettings() { els.settings.hidden = true; myVoicePanel.hide(); }
+function closeSettings() { els.settings.hidden = true; }
 
 // ------------------------------------------------- one-click setup (settings)
 
@@ -3158,6 +3208,8 @@ function keyCaught(ev) {
   if (!ev.ok) { $('cl-result').textContent = `لقطت مفتاح ${name} بس ما انحفظ: ${CLOUD_ERRORS[ev.error] || ev.error}`; return; }
   if (ev.status) cloudInfo = ev.status;
   applyCloud(); renderCloud();
+  // 5.8: a Gemini key caught from the clipboard is a mind too (as when it is typed in): the smart mind switches on
+  if (ev.id === 'gemini' && cloudInfo?.gemini && brain?.memory.data.mind !== 'claude') setMindSetting({ mind: 'claude' }).catch(() => {});
   const t = ev.test;
   const tail = !t ? '' : t.ok ? ' وجربته: يشتغل ✓' : ` بس ${KEY_ERRORS[t.error] || t.error}${ev.id === 'azure' ? ' (لو اخترت منطقة غير uaenorth اكتبها في «منطقة Azure»)' : ''}`;
   $('cl-result').textContent = `لقطت مفتاح ${name} (${ev.masked}) وحفظته مشفّر${tail}.`;
@@ -3196,29 +3248,23 @@ $('learned-box').addEventListener('toggle', () => { if ($('learned-box').open) r
 // ---------------------------------------------------------------- choosing his voice
 function renderVoiceChoice() {
   const sel = $('voice-choice');
-  if (!sel.options.length) sel.replaceChildren(...VOICE_CHOICES.map((v) => new Option(v.label, v.id)));
-  sel.value = VOICE_IDS.includes(sysVoice) ? sysVoice : VOICE_IDS[0];
-  $('voice-row').hidden = !(cloudInfo?.azure && cloudInfo.use?.voice !== false);
+  if (!sel.options.length) sel.replaceChildren(...OMANI_VOICES.map((v) => new Option(v.label, v.id)));
+  sel.value = omaniVoice(sysVoice);
   $('voice-rate').value = String(brain.memory.data.voiceRate ?? -5);
   $('pron-row').hidden = !brain.memory.data.speak;
   renderVoiceService();
 }
-// ---- which service speaks (main/voice/providers.js) and the blind voice test (voice-lab.js)
-const GEMINI_VOICE_CHOICES = [['Achird', 'ودود ★'], ['Charon', 'واضح'], ['Iapetus', 'صافي'], ['Umbriel', 'هادي'], ['Puck', 'مرح'], ['Orus', 'ثابت']];
+// ---- 5.8: two voices only, Azure's Omani voices and Audar (core/settings-trim.js); main keeps the rest as quiet fallbacks
 let voiceSettings = {};
 function renderVoiceService() {
-  const gv = $('gemini-voice');
-  if (!gv) return;
-  if (!gv.options.length) gv.replaceChildren(...GEMINI_VOICE_CHOICES.map(([id, label]) => new Option(label, id)));
-  $('voice-provider').value = voiceSettings.voiceProvider || 'auto';
+  const p = settingsVoice(voiceSettings.voiceProvider);
+  $('voice-provider').value = p;
   if ($('voice-mood')) $('voice-mood').value = voiceSettings.voiceMood || 'calm';
-  gv.value = voiceSettings.geminiVoice || 'Achird';
-  $('gemini-voice-wrap').hidden = $('voice-provider').value !== 'gemini';
-  $('voice-style-wrap').hidden = $('voice-provider').value !== 'gemini';
-  $('voice-style').value = voiceSettings.voiceStyle || '';
-  $('voice-style').placeholder = 'معلّم عُماني دافئ ومبتسم، لهجة خليجية خفيفة، سرعة ثابتة…';
-  renderOffline();
-  renderAudar();
+  $('voice-mood-wrap').hidden = p !== 'azure'; // Audar copies a voice: the style does not change it
+  $('voice-row').hidden = p !== 'azure';
+  $('voice-azure-note').hidden = p !== 'azure' || Boolean(cloudInfo?.azure);
+  $('audar-row').hidden = p !== 'audar';
+  if (p === 'audar') { renderOffline(); renderAudar(); }
 }
 async function saveVoiceSettings(patch) {
   const r = await bridge.updateSettings?.(patch).catch(() => null);
@@ -3228,37 +3274,22 @@ async function saveVoiceSettings(patch) {
   applyCloud();
   renderVoiceService();
 }
-$('voice-provider')?.addEventListener('change', () => saveVoiceSettings({ voiceProvider: $('voice-provider').value }));
-$('gemini-voice')?.addEventListener('change', () => saveVoiceSettings({ geminiVoice: $('gemini-voice').value }));
+$('voice-provider')?.addEventListener('change', async () => {
+  const p = $('voice-provider').value;
+  await saveVoiceSettings({ voiceProvider: p });
+  if (p === 'azure' && !cloudInfo?.azure) return; // the note under it says what is missing
+  if (p === 'azure') tryVoice();
+});
 // 3.19: هادئ / حماسي / قصصي (core/prosody.js), said once so the teacher hears it
 $('voice-mood')?.addEventListener('change', async () => { await saveVoiceSettings({ voiceMood: $('voice-mood').value }); voiceOut.speak('هلا يا شباب، هذا أسلوبي الجديد. شو رايكم؟'); });
-$('voice-style')?.addEventListener('change', () => saveVoiceSettings({ voiceStyle: $('voice-style').value }));
-const voiceLab = new VoiceLab({ bridge, el: $('voice-lab'), before: () => voiceOut.stop(), onChoose: (patch) => patch && saveVoiceSettings(patch) });
-$('voice-lab-go')?.addEventListener('click', () => voiceLab.open());
-// 4.8 «صوت مثل المقطع»: the young Gulf voice he liked, with the best service he has keys for
-$('voice-clip')?.addEventListener('click', async () => {
-  const p = clipVoicePreset({ azure: !!cloudInfo.azure, eleven: !!(cloudInfo.eleven || cloudInfo.elevenKey), gemini: !!cloudInfo.gemini, offline: true });
-  if (p.cloud) await saveCloud(p.cloud);
-  await saveVoiceSettings(p.settings);
-  if ($('voice-mood')) $('voice-mood').value = 'lively';
-  if ($('voice-provider')) $('voice-provider').value = p.provider;
-  voiceOut.speak(p.say);
-  if ($('voice-clip-note')) $('voice-clip-note').textContent = p.missing ? 'أقرب صوت للمقطع هو «فهد» الكويتي من Azure (مجاني). اضغط «🔑 جيب مفتاح Azure Speech» تحت في «السحابة».' : '';
-});
-// 3.25 «صوت خلفون»: the offline voice (main/voice/local-voice.js): download, progress, choose, hear
+// 3.25 «صوت خلفون»: the offline voice (main/voice/local-voice.js). 5.8: no longer a choice of its own: it is the
+// voice Audar copies (picked in Audar's box) and the quiet fallback when Azure or the internet is missing
 let offlineTimer = null;
 function playWav(bytes) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
   const a = new Audio(url);
   a.onended = () => URL.revokeObjectURL(url);
   a.play().catch(() => URL.revokeObjectURL(url));
-}
-async function hearOffline() {
-  voiceOut.stop();
-  $('offline-status').textContent = 'لحظة، يجهّز الصوت…';
-  const r = await bridge.localVoice?.preview($('offline-voice').value).catch(() => null);
-  if (r?.ok && r.audio) playWav(r.audio); else showBubble('ما قدرت أشغّل صوتي الحين.', 'sorry');
-  renderOffline();
 }
 async function renderOffline() {
   const lv = bridge.localVoice;
@@ -3268,28 +3299,19 @@ async function renderOffline() {
   const bar = $('offline-progress');
   $('offline-install').hidden = st.installed || st.installing;
   $('offline-voice-wrap').hidden = !st.installed;
-  $('offline-try').hidden = !st.installed;
-  $('offline-auto').checked = st.auto !== false;
   bar.hidden = !st.installing;
   bar.value = st.progress || 0;
   $('offline-voice').value = st.voice || 'boy';
-  $('offline-status').textContent = st.installed
-    ? 'جاهز ✓ يتكلم فيه لما ما يكون فيه صوت سحابي، ولما ينقطع النت.'
-    : st.installing ? `ينزل الحين… ${Math.round((st.progress || 0) * 100)}٪`
-      : `صوت عربي طبيعي يشتغل على جهازك (حوالي ${st.sizeMB} ميجا، مرة وحدة).${st.error ? ' ما كمل التنزيل آخر مرة، جرّب مرة ثانية.' : ''}`;
+  $('offline-status').textContent = st.installed ? ''
+    : st.installing ? `ينزل الصوت اللي يقلّده Audar… ${Math.round((st.progress || 0) * 100)}٪`
+      : `Audar يحتاج صوت أساسي يقلّده (حوالي ${st.sizeMB} ميجا، مرة وحدة).${st.error ? ' ما كمل التنزيل آخر مرة، جرّب مرة ثانية.' : ''}`;
   clearTimeout(offlineTimer);
   if (st.installing) offlineTimer = setTimeout(renderOffline, 1000);
 }
 $('offline-install')?.addEventListener('click', async () => { await bridge.localVoice?.install().catch(() => null); renderOffline(); });
-$('offline-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ offlineVoice: $('offline-voice').value }); hearOffline(); });
-$('offline-try')?.addEventListener('click', hearOffline);
-$('offline-auto')?.addEventListener('change', () => saveVoiceSettings({ offlineVoiceAuto: $('offline-auto').checked }));
-bridge.localVoice?.onReady?.(() => {
-  applyCloud();
-  renderOffline();
-  // said once, in the new voice, so the teacher knows it changed
-  setTimeout(() => { if (!voiceOut.speaking) voiceOut.speak('هلا! صار عندي صوت جديد، أوضح من قبل. شو رايكم؟'); }, 1500);
-});
+// the voice Audar copies: heard in Audar's voice when Audar is installed
+$('offline-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ offlineVoice: $('offline-voice').value }); if (!$('audar-try').hidden) $('audar-try').click(); });
+bridge.localVoice?.onReady?.(() => { applyCloud(); renderOffline(); });
 // 5.2 «صوت Audar الخليجي» (main/voice/audar-voice.js): his free token, install, hear it
 let audarTimer = null;
 async function renderAudar() {
@@ -3336,8 +3358,6 @@ $('audar-try')?.addEventListener('click', async () => {
   renderAudar();
 });
 renderAudar();
-// «صوتي»: his own voice (main/voice/my-voice.js); turning it on changes who speaks
-const myVoicePanel = new MyVoicePanel({ bridge, el: $, say: (t) => showBubble(t, 'calm', true), onChange: () => { voiceOut.stop(); applyCloud(); } });
 $('voice-rate')?.addEventListener('change', async () => {
   const v = Number($('voice-rate').value);
   await bridge.updateSettings?.({ voiceRate: v });
@@ -3370,6 +3390,9 @@ $('st-speak').addEventListener('change', () => {
   handle(brain.hear($('st-speak').checked ? 'تكلم' : 'لا تتكلم'));
   $('st-speak').checked = !!brain.memory.data.speak;
 });
+// 5.8 the speech bubble: the settings box and the button beside the microphone
+$('st-bubble')?.addEventListener('change', () => setBubbleHidden(!$('st-bubble').checked, { via: 'settings' }));
+$('bubble-toggle')?.addEventListener('click', () => { toggleBubble('button'); els.input.focus(); armCommandTimeout(); });
 $('st-windows').addEventListener('change', () => {
   brain.memory.set({ walkOnWindows: $('st-windows').checked });
   updateWindowWatch();
@@ -3624,6 +3647,7 @@ async function start() {
   });
 
   voiceOut.setEnabled(!!brain.memory.data.speak);
+  setBubbleHidden(brain.memory.data.bubbleOff === true, { persist: false, via: 'start' }); // 5.8: kept across restarts
   character.use(avatarWanted(brain.memory.data));
   applyMotionLevel(brain.memory.data.motion);
   useSafeColors(brain.memory.data.safeColors !== false);
@@ -3788,7 +3812,7 @@ async function start() {
   }, 7000);
 
   // Hooks for automated UI tests and debugging.
-  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, gameShow, get lastQuizResults() { return lastQuizResults; }, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, screenUi, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
+  window.__khalfoun = { brain, motion, animator, character, hear, handle, bridge, showBubble, sounds, wake, updateWake, updateWindowWatch, effects, ink, startSession, endSession, onWakeSentence, get inSession() { return inSession(); }, wheel, raceBoard, noise, cameraPanel, gameShow, get lastQuizResults() { return lastQuizResults; }, voiceTest, get classMode() { return classMode; }, get preview() { return preview; }, get lastReply() { return lastReply; }, recentSituations, get game() { return game; }, noticeWindows, desktop, voiceOut, get mind() { return mind; }, renderMind, screenFx, cameraPick, pickWithCamera, stepsDeck, docView, graphPanel, showBubble, voiceOut, onPhoneCommand, onPhonePhoto, get phoneMuted() { return phoneMuted; }, get bubbleHidden() { return bubbleHidden; }, showChoices, get ear() { return ear; }, get earError() { return earError; }, onPhoneStatus, onPhoneAudio, onPhoneSay, get phoneLive() { return phoneLive(); }, loadEar, onEarAudio, earTrainer, endFollow: () => { followUntil = 0; }, safety, questionBoard, pickQuestion, signs, moveFromWords, effects, livePick, startLive, pronFix, setHalted, get haltedUi() { return haltedUi; }, turn, loadVad, setFx, smartUndo, lessonSnapshot, restoreLesson, setStatus, board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, screenUi, lessons: mathsLessons, bodyLanguage, get statusNow() { return statusNow; } };
   document.documentElement.dataset.ready = '1';
 }
 

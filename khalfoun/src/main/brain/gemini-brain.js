@@ -17,7 +17,7 @@ export const GEMINI = Object.freeze({
     // Gemini 3 models cannot switch thinking off: «low» keeps a command quick and a lesson clear.
     // Google keeps renaming its models: the «latest» names follow the newest Flash (the voice uses them too).
     { id: 'gemini-flash-latest', label: 'Gemini Flash ★ (أحدث نسخة، ذكي وسريع)', extraBody: { reasoning_effort: 'low' } },
-    { id: 'gemini-flash-lite-latest', label: 'Gemini Flash-Lite (الأسرع)', extraBody: { reasoning_effort: 'minimal' } },
+    { id: 'gemini-flash-lite-latest', label: 'Gemini Flash-Lite (الأسرع)', extraBody: { reasoning_effort: 'minimal' }, minimal: true },
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (ثابت)', extraBody: { reasoning_effort: 'low' } },
   ]),
 });
@@ -25,6 +25,19 @@ export const GEMINI = Object.freeze({
 /** The fixed name tried when a «latest» name is refused. */
 export const GEMINI_FIXED = 'gemini-3.8-flash';
 const unknown = new Set(); // names Google answered «not found» for, this run
+// 5.8: models that refused the thinking level sent (Google's page for Gemini 3.8 Flash: «minimal» is
+// not supported and returns an error): asked from then on with the model's own default
+const plainThinking = new Set();
+
+/**
+ * 5.8: what is sent about thinking: the model's own level; a plain command (the router's tool hint)
+ * thinks the least the model allows («minimal» only where the model takes it); nothing at all once
+ * Google refused a level for this model.
+ */
+export function thinkingFor(model, { toolHint = false } = {}) {
+  if (!model || plainThinking.has(model.id)) return {};
+  return { ...(model.extraBody || {}), ...(toolHint && model.minimal ? { reasoning_effort: 'minimal' } : {}) };
+}
 
 /** The model he picked (settings.keyModels.gemini), or the first one (a name Google refused: the fixed one). */
 export function geminiModel(settings = {}) {
@@ -40,6 +53,8 @@ export function geminiError(status, body = '') {
   if (status === 403 && /PERMISSION_DENIED|API key/i.test(t)) return 'auth';
   if (status === 429) return /per.?day|PerDay|daily/i.test(t) ? 'limit' : 'busy'; // a per-minute allowance: a short rest
   if (status === 404) return 'no_model'; // a model name Google no longer knows: the fixed one is tried
+  // 5.8: a thinking level this model does not take (nothing was done yet): asked again without it
+  if (status === 400 && /thinking|reasoning/i.test(t) && /level|effort|budget|not supported|unsupported|invalid/i.test(t)) return 'effort';
   return null;
 }
 
@@ -84,8 +99,15 @@ export function createGeminiBrain(deps) {
       if (!allowedNow()) return { ok: false, error: settings().kidsMode ? 'not_ready' : 'auth' };
       model = geminiModel(settings());
       // a plain command («افتح…», «اقرا الشاشة»: the router's tool hint) needs the least thinking: quicker
-      brain.o.extraBody = { ...(model.extraBody || {}), ...(opts?.toolHint ? { reasoning_effort: 'minimal' } : {}) };
-      const res = await brain.ask(turn, opts);
+      brain.o.extraBody = thinkingFor(model, { toolHint: opts?.toolHint });
+      let res = await brain.ask(turn, opts);
+      // 5.8: Google refused the thinking level (Gemini 3.8 Flash takes no «minimal»): once more with the model's own
+      if (!res.ok && res.error === 'effort' && !res.acted && !plainThinking.has(model.id)) {
+        deps.log?.('gemini refused the thinking level, using the default', model.id);
+        plainThinking.add(model.id);
+        brain.o.extraBody = {};
+        res = await brain.ask(turn, opts);
+      }
       // a «latest» name Google does not know (yet): once more with the fixed name (nothing was done yet)
       if (!res.ok && res.error === 'no_model' && !res.acted && model.id !== GEMINI_FIXED) {
         deps.log?.('gemini model not found, using', GEMINI_FIXED, model.id);
@@ -93,7 +115,7 @@ export function createGeminiBrain(deps) {
         model = geminiModel(settings());
         return brain.ask(turn, opts);
       }
-      return res.error === 'no_model' ? { ...res, error: 'failed' } : res;
+      return res.error === 'no_model' || res.error === 'effort' ? { ...res, error: 'failed' } : res;
     },
     /**
      * Gets the first sentence's road ready (5.6 speed): the hands list read once and the secure line
@@ -119,12 +141,17 @@ export function createGeminiBrain(deps) {
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
         const m = geminiModel(settings());
-        const res = await (deps.fetchFn || fetch)(`${base()}/chat/completions`, {
+        const post = () => (deps.fetchFn || fetch)(`${base()}/chat/completions`, {
           method: 'POST', signal: ctrl.signal,
           headers: { 'content-type': 'application/json', authorization: `Bearer ${deps.getKey()}` },
-          body: JSON.stringify({ model: m.id, max_tokens: maxTokens, temperature: 0.3, ...(m.extraBody || {}),
+          body: JSON.stringify({ model: m.id, max_tokens: maxTokens, temperature: 0.3, ...thinkingFor(m),
             messages: [{ role: 'system', content: String(system || '') }, { role: 'user', content: String(prompt || '') }] }),
         });
+        let res = await post();
+        if (res.status === 400 && !plainThinking.has(m.id) && geminiError(400, await res.clone().text().catch(() => '')) === 'effort') {
+          plainThinking.add(m.id); // 5.8: the same refusal as above: once more with the model's own level
+          res = await post();
+        }
         if (!res.ok) { deps.log?.('gemini one-shot http', res.status); return null; }
         const data = await res.json();
         return String(data?.choices?.[0]?.message?.content || '').trim() || null;

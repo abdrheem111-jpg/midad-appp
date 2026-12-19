@@ -777,6 +777,10 @@ export class Brain {
         this.memory.set({ sounds: s.on });
         this.emotions.feel(s.on ? 'joke' : 'focus_mode', now);
         return this.reply(s.on ? 'sounds_on' : 'sounds_off');
+      case 'bubble': // 5.8: the box of words over his head, kept across restarts (the page applies it)
+        this.memory.set({ bubbleOff: !s.on });
+        this.emotions.feel(s.on ? 'happy' : 'focus_mode', now);
+        return this.reply(s.on ? 'bubble_on' : 'bubble_off', { behavior: s.on ? 'bubble:on' : 'bubble:off' });
       case 'feeling': return this.feeling(s.kind, now);
       case 'costume':
         this.emotions.feel(s.name ? 'joke' : 'focus_mode', now);

@@ -30,6 +30,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
       <span id="mic-level" class="mic-level"></span>
     </button>
+    <button type="button" id="bubble-toggle" class="icon-btn bubble-toggle" aria-pressed="false" aria-label="إخفاء فقاعة الكلام" title="خبّي فقاعة الكلام">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bt-bubble" d="M5 4h14a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-8l-5 4v-4H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><path class="bt-slash" d="M3.5 3.5l17 17"/></svg>
+    </button>
     <input id="command-input" type="text" maxlength="300" placeholder="اكتب أمرك… مثلاً: افتح الحاسبة" aria-label="أمر لخلفون">
     <button type="submit" class="icon-btn send" aria-label="أرسل">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l18-9-6 18-3-7-9-2z"/></svg>
@@ -79,7 +82,7 @@
       <div id="md-progress" class="progress" hidden><span></span></div>
       <label id="md-code-row" class="field" hidden><span>إذا طلب منك الموقع تنسخ رمز، الصقه هنا</span><input id="md-code" type="text" autocomplete="off" spellcheck="false" dir="ltr" maxlength="500"></label>
       <p id="md-result" class="fine" role="status" aria-live="polite"></p>
-      <label class="check"><input id="md-on" type="checkbox"> خلفون يفكر بعقل ذكي (Claude، أو Gemini لما Claude يخلص)</label>
+      <label class="check"><input id="md-on" type="checkbox"> خلفون يفكر بعقل ذكي (Claude، أو Gemini بمفتاحك)</label>
       <div class="row">
         <span class="row-label">النموذج</span>
         <div class="seg" role="radiogroup" aria-label="نموذج Claude">
@@ -94,33 +97,11 @@
         <div class="seg" role="radiogroup" aria-label="العقل اللي يفكر فيه خلفون">
           <label><input type="radio" name="md-brain" value="auto"><span>تلقائي ★ (الأسرع اللي يشتغل)</span></label>
           <label><input type="radio" name="md-brain" value="claude"><span>Claude</span></label>
-          <label><input type="radio" name="md-brain" value="chatgpt"><span>ChatGPT</span></label>
           <label><input type="radio" name="md-brain" value="gemini"><span>Gemini (مجاني)</span></label>
           <label><input type="radio" name="md-brain" value="local"><span>على الجهاز</span></label>
-          <label><input type="radio" name="md-brain" value="groq"><span>Groq (مجاني)</span></label>
         </div>
       </div>
       <p id="md-brains" class="fine" role="status" aria-live="polite"></p>
-      <section class="setup chatgpt" aria-labelledby="cg-title">
-        <h3 id="cg-title">ChatGPT (من اشتراكك) <small id="cg-state" class="pill"></small></h3>
-        <p class="fine">عقل ثاني لخلفون من اشتراكك في ChatGPT (Plus أو أكبر): إذا خلص رصيد Claude أو تعطّل، يكمل ChatGPT بنفس الأدوات. يشتغل ببرنامج Codex الرسمي المفتوح المصدر من OpenAI، وما يقدر يسوي شي على الجهاز إلا بأدوات خلفون وموافقتها.</p>
-        <div id="cg-steps" class="setup-controls">
-          <button id="cg-install" type="button" class="small-btn">١. نزّل ChatGPT</button>
-          <button id="cg-signin" type="button" class="small-btn">٢. اربط ChatGPT</button>
-          <button id="cg-signout" type="button" class="ghost danger" hidden>افصل ChatGPT</button>
-        </div>
-        <div id="cg-progress" class="progress" hidden><span></span></div>
-        <p id="cg-result" class="fine" role="status" aria-live="polite"></p>
-        <div class="row">
-          <span class="row-label">سرعة ChatGPT</span>
-          <div class="seg" role="radiogroup" aria-label="سرعة ChatGPT">
-            <label><input type="radio" name="cg-speed" value="fast"><span>الأسرع ★</span></label>
-            <label><input type="radio" name="cg-speed" value="smart"><span>متوازن</span></label>
-            <label><input type="radio" name="cg-speed" value="best"><span>يفكر أعمق (أبطأ)</span></label>
-          </div>
-        </div>
-        <label class="check"><input id="cg-priority" type="checkbox"> سرعة مضاعفة من ChatGPT (يصرف من الاشتراك أسرع)</label>
-      </section>
       <section class="setup local-mind" aria-labelledby="lm-title">
         <h3 id="lm-title">العقل اللي على الجهاز (بدون نت) <small id="lm-state" class="pill"></small></h3>
         <p class="fine">عقل صغير يشتغل على جهازك نفسه، بدون إنترنت وبدون اشتراك: Gemma 4 من Google (رخصة Apache مجانية) عبر برنامج llama.cpp المفتوح المصدر. يرد لما ينقطع النت أو لما العقول الثانية ما تقدر. أبطأ وأبسط من Claude وChatGPT، ويستخدم أدوات خلفون الأساسية بس. التنزيل حوالي ٤٫٧ جيجا مرة وحدة.</p>
@@ -186,30 +167,17 @@
     </div>
     <label class="check"><input id="st-kids" type="checkbox"> وضع الأطفال</label>
     <label class="check"><input id="st-speak" type="checkbox"> خلفون يتكلم بصوت</label>
+    <label class="check"><input id="st-bubble" type="checkbox"> فقاعة الكلام فوق خلفون <small class="fine">(تخبّيها بزر 💬 جنب المايك، أو تقول «خبّي الفقاعة»)</small></label>
+    <div id="voice-svc-row" class="setup-controls">
+      <label class="fine">صوته: <select id="voice-provider"><option value="azure">Azure عُماني (عبدالله أو عائشة) ★</option><option value="audar">Audar خليجي (على جهازك، بدون نت)</option></select></label>
+      <label class="fine" id="voice-mood-wrap">أسلوبه: <select id="voice-mood"><option value="calm">هادئ ★</option><option value="lively">حماسي</option><option value="story">قصصي</option></select></label>
+    </div>
     <div id="voice-row" class="setup-controls" hidden>
-      <label class="fine">صوته: <select id="voice-choice"></select></label>
+      <label class="fine">الصوت: <select id="voice-choice"></select></label>
       <button id="voice-try" type="button" class="ghost">🔊 جرّب</button>
       <label class="fine">سرعته: <select id="voice-rate"><option value="-14">أبطأ (أوضح)</option><option value="-5">هادئ ★</option><option value="0">عادي</option><option value="6">أسرع</option></select></label>
     </div>
-    <div id="voice-svc-row" class="setup-controls">
-      <label class="fine">خدمة صوته: <select id="voice-provider"><option value="auto">تلقائي ★ (Azure إذا فيه مفتاح، وإلا صوت خلفون)</option><option value="azure">Azure (عبدالله وعائشة العُمانيين)</option><option value="gemini">Gemini (بمفتاح Gemini)</option><option value="elevenlabs">ElevenLabs</option><option value="offline">صوت خلفون (بدون إنترنت)</option><option value="audar">Audar خليجي (على جهازك)</option><option value="windows">صوت ويندوز</option></select></label>
-      <label class="fine" id="gemini-voice-wrap">صوت Gemini: <select id="gemini-voice"></select></label>
-      <label class="fine">أسلوب صوته: <select id="voice-mood"><option value="calm">هادئ ★</option><option value="lively">حماسي</option><option value="story">قصصي</option></select></label>
-      <button id="voice-lab-go" type="button" class="ghost">🎧 اختبار الأصوات</button>
-      <button id="voice-clip" type="button" class="small-btn">🎙️ صوت مثل المقطع (خليجي حماسي)</button>
-    </div>
-    <p id="voice-clip-note" class="fine" aria-live="polite"></p>
-    <div id="offline-row" class="myvoice">
-      <b>🔊 صوت خلفون (يشتغل بدون إنترنت وبدون مفتاح)</b>
-      <p id="offline-status" class="fine"></p>
-      <progress id="offline-progress" max="1" value="0" hidden></progress>
-      <div class="setup-controls">
-        <button id="offline-install" type="button" class="ghost" hidden>⬇️ نزّل صوت خلفون</button>
-        <label class="fine" id="offline-voice-wrap" hidden>الصوت: <select id="offline-voice"><option value="boy">خلفون (ولد) ★</option><option value="boy2">ولد ثاني</option><option value="kid">ولد صغير (أحيا) ✨</option><option value="man">رجّال هادي</option><option value="woman">معلمة</option><option value="girl">بنت</option></select></label>
-        <button id="offline-try" type="button" class="ghost" hidden>▶ اسمعه</button>
-      </div>
-      <label class="fine"><input type="checkbox" id="offline-auto" checked> نزّله لحاله أول مرة (شيل الصح إذا النت بطيء)</label>
-    </div>
+    <p id="voice-azure-note" class="fine" hidden>صوت Azure العُماني يحتاج مفتاح Azure Speech (مجاني، نص مليون حرف بالشهر). حطه تحت في «السحابة». لين ما تحطه، أتكلم بصوتي العادي.</p>
     <div id="audar-row" class="myvoice">
       <b>🔊 صوت Audar الخليجي (على جهازك)</b>
       <p id="audar-status" class="fine"></p>
@@ -220,23 +188,13 @@
         <button id="audar-try" type="button" class="ghost" hidden>▶ اسمعه</button>
       </div>
       <p id="audar-speed" class="fine" hidden></p>
-      <p class="fine">يقلّد صوت خلفون اللي اخترته فوق. إذا تأخر في جملة، يقولها خلفون بصوته العادي.</p>
-    </div>
-    <div id="voice-lab" class="voice-lab" hidden></div>
-    <label class="field" id="voice-style-wrap"><span>أسلوب كلامه (لـ Gemini)</span><textarea id="voice-style" rows="2" maxlength="300" dir="rtl"></textarea></label>
-    <div id="myvoice-row" class="myvoice" hidden>
-      <b>🗣️ صوتي: خلفون يتكلم بصوتك</b>
-      <p id="myvoice-status" class="fine"></p>
-      <p id="myvoice-text" class="myvoice-text" dir="rtl" hidden></p>
-      <div class="setup-controls">
-        <button id="myvoice-install" type="button" class="ghost" hidden>⬇️ ركّب محرك صوتي</button>
-        <button id="myvoice-import" type="button" class="ghost" hidden>📂 استخدم تسجيلي الأول</button>
-        <button id="myvoice-rec" type="button" class="ghost" hidden>🎙️ سجّل صوتي</button>
-        <button id="myvoice-play" type="button" class="ghost" hidden>▶ اسمع تسجيلي</button>
-        <button id="myvoice-build" type="button" class="ghost" hidden>⚙️ جهّز المكتبة الحين</button>
+      <div id="offline-row" class="setup-controls">
+        <label class="fine" id="offline-voice-wrap" hidden>يقلّد صوت: <select id="offline-voice"><option value="boy">خلفون (ولد) ★</option><option value="boy2">ولد ثاني</option><option value="kid">ولد صغير (أحيا) ✨</option><option value="man">رجّال هادي</option><option value="woman">معلمة</option><option value="girl">بنت</option></select></label>
+        <button id="offline-install" type="button" class="ghost" hidden>⬇️ نزّل الصوت اللي يقلّده Audar</button>
       </div>
-      <label class="fine"><input type="checkbox" id="myvoice-on"> خلفون يتكلم بصوتي (اللي جاهز في المكتبة)</label>
-      <label class="fine"><input type="checkbox" id="myvoice-auto" checked> جهّز المكتبة لحالها لما يكون الجهاز فاضي وعلى الشاحن</label>
+      <progress id="offline-progress" max="1" value="0" hidden></progress>
+      <p id="offline-status" class="fine"></p>
+      <p class="fine">إذا تأخر Audar في جملة، يقولها خلفون بصوته العادي.</p>
     </div>
     <div id="pron-row" class="setup-controls" hidden>
       <input id="pron-text" type="text" placeholder="اكتب كلمة أو جملة وخلّه ينطقها" aria-label="كلمة أو جملة ينطقها خلفون" dir="rtl">
@@ -279,13 +237,12 @@
           <option value="apikey">مفتاح Claude API — للتوزيع على معلمين ثانيين</option>
         </select>
       </label>
-      <p class="fine">العقل الأول Claude، ولما يخلص رصيده ينتقل خلفون لحاله للي بعده (ChatGPT، ثم Gemini، ثم Groq، ثم اللي على الجهاز). الأوامر المعروفة (المؤقت، الطالب العشوائي، النجوم، القلم، الصفحة الجاية…) تتنفذ فوراً على جهازك بدون أي عقل.</p>
+      <p class="fine">العقل الأول Claude، ولما يخلص رصيده ينتقل خلفون لحاله لـ Gemini، ثم للي على الجهاز. الأوامر المعروفة (المؤقت، الطالب العشوائي، النجوم، القلم، الصفحة الجاية…) تتنفذ فوراً على جهازك بدون أي عقل.</p>
       <label class="check"><input id="k3-privacy" type="checkbox"> غطِّ نوافذ الكاميرا والمكالمات قبل ما يشوف Claude الشاشة (وجوه الطلاب ما تطلع)</label>
       <label class="check"><input id="k3-photos" type="checkbox"> غطِّ تطبيق الصور بعد</label>
       <label class="check"><input id="k3-ask" type="checkbox"> اسألني قبل ما تنفذ (الافتراضي: ينفذ مباشرة)</label>
       <label class="check"><input id="k3-safe" type="checkbox" checked> وضع الحصة الآمن: يسألني قبل «إرسال» أو «حذف» أو «حفظ الدرجات» أو «تسليم» بس</label>
       <label class="check"><input id="k3-roomear" type="checkbox"> أذن الصف: يسمع ضحك الصف وتصفيقهم ويتفاعل (على جهازك، ما يسجل شي، ويحتاج «يا خلفون» شغال)</label>
-      <label class="check"><input id="k3-voiceowner" type="checkbox"> الأوامر الحساسة («إرسال»، «حذف»، «حفظ الدرجات»، «تسليم») بصوتي بس: يعرف صوتك من تسجيلك في «صوتي»</label>
       <label class="check"><input id="k3-voicelock" type="checkbox"> قفل على صوت المنادي: بعد «يا خلفون» يسمع للي ناداه بس، وأصوات الطلاب ما تنحسب أوامر</label>
       <label class="check"><input id="k3-yellow" type="checkbox"> قبل إغلاق نافذة أو حفظ نسخة: اعرض ٣ ثواني وأقدر ألغي</label>
       <label class="check"><input id="k3-barge" type="checkbox"> المقاطعة: إذا تكلمت وهو يتكلم (أو قلت «خلاص» أو «اسكت») يسكت على طول ويسمعك</label>
@@ -298,13 +255,12 @@
       <p id="k3-avatar-note" class="fine" aria-live="polite"></p>
       <div class="setup-controls"><button id="k3-motions-import" type="button" class="ghost">🕺 مكتبة الحركات: استورد مجلد حركات (BVH أو VRMA)</button><button id="k3-motions-clear" type="button" class="ghost danger">امسح المكتبة</button></div>
       <div class="setup-controls"><select id="k3-teach-cat" aria-label="نوع حركة الشرح"></select><select id="k3-teach-clip" aria-label="حركة الشرح"></select><button id="k3-teach-play" type="button" class="ghost">▶️ شوفها</button></div>
-      <div class="setup-controls"><input id="k3-motions-try" type="text" maxlength="80" placeholder="جرّب حركة: يكتب على السبورة، يرسم دائرة، يمشي يمين، يسحب الصندوق…"><button id="k3-motions-play" type="button" class="ghost">▶️ سوّها</button><button id="k3-teach-export" type="button" class="ghost">📤 صدّر حركات الشرح لبلندر</button></div>
+      <div class="setup-controls"><input id="k3-motions-try" type="text" maxlength="80" placeholder="جرّب حركة: يكتب على السبورة، يرسم دائرة، يمشي يمين، يسحب الصندوق…"><button id="k3-motions-play" type="button" class="ghost">▶️ سوّها</button></div>
       <p id="k3-motions-note" class="fine" aria-live="polite">في خلفون حركات شرح جاهزة (كتابة ورسم وإشارة وسحب ومشي). وتقدر تزيد عليها آلاف الحركات المجانية: نزّل مكتبة CMU (ملفات BVH) أو حركات من Mixamo أو صدّر من Blender، وبعدين اختار مجلدها هنا مرة وحدة.</p>
       <label class="check"><input id="k3-suggest" type="checkbox"> اقتراحات خلفون أثناء الحصة (بدون صوت، على الجوال أو أيقونة صغيرة)</label>
       <label class="field"><span>اقتراح واحد كل (دقيقة)</span><input id="k3-every" type="number" min="5" max="60" step="5" dir="ltr"></label>
       <label class="field"><span>لما يطلع تمرين أو شريحة جديدة</span><select id="k3-proactive"><option value="silent">ساكت (ما يقترح شي)</option><option value="suggest">يقترح (فقاعة صغيرة فيها ٣ خيارات)</option><option value="act">ينفذ (يشرح لحاله على الصفحة)</option></select></label>
       <p class="fine">⛔ زر الطوارئ: <b dir="ltr">Ctrl+Alt+End</b> يوقف السماع والتحكم فوراً، ونفس الزر يرجّعه (وفيه زر في الجوال).</p>
-      <details><summary>القياسات (سرعة خلفون على جهازك)</summary><ul id="k3-metrics" class="fine"></ul></details>
       <div class="setup-controls"><button id="k3-memory" type="button" class="ghost">🧠 ذاكرة خلفون وروتيناته</button><button id="k3-log" type="button" class="ghost">📜 سجل اللي سواه خلفون</button></div>
     </section>
     <section class="setup math-writing" aria-labelledby="mt-title">
@@ -323,19 +279,16 @@
     </section>
     <section class="setup cloud" aria-labelledby="cl-title">
       <h3 id="cl-title">السرعة والذكاء (السحابة)</h3>
-      <p class="fine">بمفاتيحك أنت: Azure يسمع لهجتك ويتكلم بصوت عربي. المفاتيح تنحفظ مشفّرة على جهازك، وما تطلع للصفحة.</p>
+      <p class="fine">بمفاتيحك أنت: Gemini يفكر، وAzure يسمع لهجتك ويتكلم بالصوت العُماني. المفاتيح تنحفظ مشفّرة على جهازك، وما تطلع للصفحة.</p>
       <label class="field"><span>مفتاح Claude API (فقط إذا اخترت «مفتاح API» فوق) <small id="cl-claude-state" class="pill"></small></span><input id="cl-claude" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." dir="ltr"></label>
-      <label class="field"><span>مفتاح Gemini (مجاني: عقل خلفون بكل أدواته لما Claude يخلص، وللصوت والسمع) <small id="cl-gemini-state" class="pill"></small></span><input id="cl-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.Ab... أو AIza..." dir="ltr"></label>
+      <label class="field"><span>مفتاح Gemini (مجاني: الصقه هني واضغط «احفظ وجرّب». يصير عقل خلفون بكل أدواته، ويسمع فيه بعد) <small id="cl-gemini-state" class="pill"></small></span><input id="cl-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.Ab... أو AIza..." dir="ltr"></label>
       <label class="field"><span>مفتاح Azure Speech <small id="cl-azure-state" class="pill"></small></span><input id="cl-azure" type="password" autocomplete="off" spellcheck="false" placeholder="مفتاح الخدمة (Key 1)" dir="ltr"></label>
       <label class="field"><span>منطقة Azure</span><input id="cl-region" type="text" autocomplete="off" spellcheck="false" placeholder="uaenorth" dir="ltr" maxlength="26"></label>
-      <label class="field"><span>مفتاح ElevenLabs (اختياري، للصوت) <small id="cl-eleven-state" class="pill"></small></span><input id="cl-eleven" type="password" autocomplete="off" spellcheck="false" placeholder="sk_..." dir="ltr"></label>
-      <label class="field"><span>رقم صوت ElevenLabs (Voice ID)</span><input id="cl-eleven-voice" type="password" autocomplete="off" spellcheck="false" placeholder="مثل: 21m00Tcm4TlvDq8ikWAM" dir="ltr" maxlength="40"></label>
       <div class="setup-controls">
         <label class="fine">نموذج Gemini: <select id="gm-model"><option value="gemini-flash-latest">Gemini Flash ★ (أحدث نسخة، ذكي وسريع)</option><option value="gemini-flash-lite-latest">Gemini Flash-Lite (الأسرع)</option><option value="gemini-3.8-flash">Gemini 3.8 Flash (ثابت)</option></select></label>
       </div>
       <label class="check"><input id="cl-use-brain" type="checkbox"> Gemini يفكر لخلفون لما Claude يخلص أو ينفصل (بكل الأدوات: الوورد والـ PDF والكاميرا والشاشة)</label>
-      <p class="fine">Gemini المجاني: Google ممكن تستخدم اللي ينرسل له لتحسين خدماتها، وشروطه ما تسمح فيه للطلاب، فما أستخدمه و«وضع الأطفال» شغال. وGroq مجاني بعد ويشتغل احتياط أخير (أدواته قليلة، وله حد بالدقيقة واليوم).</p>
-      <label class="field"><span>مفتاح Groq (مجاني) <small id="cl-groq-state" class="pill"></small></span><input id="cl-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..." dir="ltr"></label>
+      <p class="fine">Gemini المجاني: Google ممكن تستخدم اللي ينرسل له لتحسين خدماتها، وشروطه ما تسمح فيه للطلاب، فما أستخدمه و«وضع الأطفال» شغال.</p>
       <div class="setup-controls">
         <button id="cl-save" type="button" class="small-btn">احفظ وجرّب</button>
         <button id="cl-test" type="button" class="ghost">جرّب</button>
