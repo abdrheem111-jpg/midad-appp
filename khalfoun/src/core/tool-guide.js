@@ -54,6 +54,7 @@ export const TOOL_GUIDE = Object.freeze({
   // explaining
   stage: ['explain', 'Not for maths with numbers (live_explain / math) or a ready maths lesson (maths_lesson).'],
   live_explain: ['explain', 'Not for subjects other than maths (stage) or a ready lesson (maths_lesson).'],
+  body_math: ['explain', 'Not for a whole explanation in beats (live_explain / stage); one maths step that Khalfoun does with his own hands.'],
   maths_lesson: ['explain', 'Not for the page on the screen (on_screen) or a new idea in your own words (live_explain / stage).'],
   steps: ['explain', 'Not for working the maths out (math does it; steps only shows the steps).'],
   math: ['explain', 'Not for drawing (graph / screen_draw); it only computes, exactly.'],
