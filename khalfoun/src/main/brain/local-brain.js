@@ -42,6 +42,7 @@ export function createLocalBrain(deps) {
     // the processor reads the persona and the hands once, then they stay in its memory
     firstWordMs: deps.firstWordMs ?? 90000, turnTimeoutMs: deps.turnTimeoutMs ?? 240000,
     temperature: 0.3, maxTokens: 400, forceToolOnCommand: true,
+    stream: true, // 5.6: on a laptop's processor the words come slowly: the first sentence is said at once
   });
   const have = () => localInstalled(deps.userData, { platform, model: modelId(), runtime });
 

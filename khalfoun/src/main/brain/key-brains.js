@@ -80,6 +80,7 @@ export function createKeyBrain(id, deps) {
     turnTimeoutMs: deps.turnTimeoutMs ?? 180000,
     temperature: 0.3,
     maxTokens: 500,
+    stream: true, // 5.6: the first sentence is said while the rest is still being written
   });
   const allowedNow = () => Boolean(deps.getKey(id)) && !(mind.teacherOnly && settings().kidsMode);
   return {

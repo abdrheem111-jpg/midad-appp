@@ -120,7 +120,7 @@ test('4.1: the status and «أي عقل تستخدم؟» line name the minds in 
   r.pin('chatgpt');
   assert.match(brainLine(r.status(), r.last), /مثل ما طلبت/);
   assert.match(brainLine([], null), /ما عندي عقل/);
-  assert.deepEqual([...BRAIN_IDS], ['claude', 'chatgpt', 'groq', 'local']);
+  assert.deepEqual([...BRAIN_IDS], ['claude', 'chatgpt', 'gemini', 'groq', 'local']); // 5.6: Gemini after the two plans
 });
 
 test('4.1: switching minds by voice', () => {

@@ -308,7 +308,7 @@ export function createClaudeMind(deps) {
     return {
       supported: Boolean(CLAUDE_PROGRAM[platform]) || deps.exePath !== undefined,
       installed, loggedIn: installed && auth.loggedIn, email: auth.email, plan: auth.plan, method: auth.method,
-      on: s.mind === 'claude', model: s.mindModel || 'smart', busy: Boolean(brain?.busy), signingIn: Boolean(login),
+      on: s.mind === 'claude', model: s.mindModel || 'smart', geminiModel: s.keyModels?.gemini || 'gemini-flash-latest', busy: Boolean(brain?.busy), signingIn: Boolean(login),
       // 4.2: a mind is ready to think (Claude, or ChatGPT / another mind when Claude is not linked)
       ready: (installed && auth.loggedIn) || await othersReady(),
     };
@@ -382,6 +382,8 @@ export function createClaudeMind(deps) {
     early = { at: Date.now(), promise: eyes.look().catch(() => null) };
     // 4.5: the screen state too, so a «حل» lands beside the question without a second wait
     screenWatch.get({ maxAge: 1500 }).catch(() => null);
+    // 5.6: a mind with a key opens its line now (Gemini), while his words are still being recognised
+    brains.each((b) => { Promise.resolve(b.warmLink?.()).catch(() => {}); });
   }
 
   // Commands done at once from his habits, told to Claude in his next message (so it knows).
@@ -453,7 +455,7 @@ export function createClaudeMind(deps) {
       const ready = known && sw.brain ? await Promise.resolve(router.brains.get(sw.brain).ready()).catch(() => false) : known;
       if (ready || !sw.brain) brains.pin(sw.brain);
       log('brain pinned', sw.brain || 'auto', ready ? '' : '(not connected)');
-      const pupils = (sw.brain === 'deepseek' || sw.brain === 'kimi') && deps.getSettings().kidsMode;
+      const pupils = ['deepseek', 'kimi', 'gemini'].includes(sw.brain) && deps.getSettings().kidsMode;
       return { ok: true, say: speakable(switchLine(sw.brain, pupils ? 'not_for_pupils' : Boolean(ready))), ms: 0, brains: true };
     }
     // 4.0: a few requests are refused here on the PC, before anything goes to Claude
@@ -544,7 +546,20 @@ export function createClaudeMind(deps) {
    * 4.1: one short request with no tools and the fast model (the notebook's smart tools, a lesson's
    * summary). null when Claude is not linked or fails.
    */
-  async function oneShot(system, prompt, { label = 'one-shot', model = MODELS.fast, timeoutMs = 90000 } = {}) {
+  async function oneShot(system, prompt, o = {}) {
+    // 5.6: Claude first (unless its plan is resting), then a mind with a key that can write without tools (Gemini)
+    if (deps.getSettings().mind !== 'claude') return null;
+    const viaClaude = router.cooling('claude') ? null : await claudeOneShot(system, prompt, o);
+    if (viaClaude) return viaClaude;
+    for (const b of router.brains.values()) {
+      if (b.id === 'claude' || b.manual || typeof b.oneShot !== 'function') continue;
+      const r = await Promise.resolve(b.oneShot(system, prompt, { timeoutMs: Math.min(o.timeoutMs || 60000, 60000) })).catch(() => null);
+      if (r) { log(`${o.label || 'one-shot'} by`, b.id); return r; }
+    }
+    return null;
+  }
+
+  async function claudeOneShot(system, prompt, { label = 'one-shot', model = MODELS.fast, timeoutMs = 90000 } = {}) {
     if (deps.getSettings().mind !== 'claude' || !auth.loggedIn || !(deps.exePath !== undefined || (await claudeInstalled(deps.userData, platform)))) return null;
     const s = deps.getSettings();
     const env = childEnv(process.env, providerKind(s), { apiKey: deps.getApiKey?.() || null });
@@ -564,6 +579,8 @@ export function createClaudeMind(deps) {
 
   /** Starts Claude's program ahead of the first sentence, so the first answer is quick. */
   async function warm() {
+    // 5.6: the other minds get their road ready too (Gemini's hands and its line to Google)
+    brains.each((b) => { Promise.resolve(b.warmLink?.()).catch(() => {}); });
     if (brain || !(await claudeInstalled(deps.userData, platform)) && deps.exePath === undefined) return;
     await mkdir(join(deps.userData, 'claude-work'), { recursive: true }).catch(() => {});
     brain = makeBrain();

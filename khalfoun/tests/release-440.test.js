@@ -45,7 +45,7 @@ function keyBrain(id, srv, hands, settings = {}, keys = { [id]: 'k-123' }) {
 }
 
 test('4.4: Groq is the free backup in the automatic order; DeepSeek and Kimi only by name', () => {
-  assert.deepEqual([...BRAIN_IDS], ['claude', 'chatgpt', 'groq', 'local']);
+  assert.deepEqual([...BRAIN_IDS], ['claude', 'chatgpt', 'gemini', 'groq', 'local']); // 5.6: Gemini after the two plans
   assert.deepEqual([...EXTRA_BRAIN_IDS], ['deepseek', 'kimi']);
   const b = (id, manual = false) => ({ id, manual, ask: async () => ({ ok: true, text: id }) });
   const r = new BrainRouter({ brains: [b('claude'), b('groq'), b('deepseek', true), b('kimi', true), { ...b('local'), kind: 'local' }] });

@@ -37,6 +37,7 @@ import { createClaudeMind } from './brain/index.js';
 import { createChatGptBrain } from './brain/chatgpt-brain.js';
 import { createLocalBrain } from './brain/local-brain.js';
 import { createKeyBrain, KEY_MINDS, checkKey } from './brain/key-brains.js';
+import { createGeminiBrain, GEMINI } from './brain/gemini-brain.js';
 import { LatencyMeter } from '../core/latency.js';
 import { createMathEngine } from './math/engine.js';
 import { createStreamSession } from './stream-stt.js';
@@ -803,8 +804,9 @@ function sanitizeSettingsPatch(patch) {
   if ('mindModel' in patch && ['fast', 'smart', 'best', 'auto'].includes(patch.mindModel)) out.mindModel = patch.mindModel;
   if ('chatgptSpeed' in patch && ['fast', 'smart', 'best'].includes(patch.chatgptSpeed)) out.chatgptSpeed = patch.chatgptSpeed; // 4.2
   if (patch.keyModels && typeof patch.keyModels === 'object') { // 4.4 the model for each key mind
-    out.keyModels = {};
+    out.keyModels = { ...(settings?.keyModels || {}) }; // 5.6: one mind's choice keeps the others'
     for (const [id, m] of Object.entries(KEY_MINDS)) if (m.models.some((x) => x.id === patch.keyModels[id])) out.keyModels[id] = patch.keyModels[id];
+    if (GEMINI.models.some((x) => x.id === patch.keyModels.gemini)) out.keyModels.gemini = patch.keyModels.gemini; // 5.6
   }
   if ('chatgptPriority' in patch) out.chatgptPriority = patch.chatgptPriority === true; // 4.2 ChatGPT's own «Fast» tier (uses more of his plan)
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
@@ -860,6 +862,7 @@ function setupIpc(stores, executor) {
     agent = null; // rebuilt with the new key on next use
     geminiEars = null;
     for (const id of Object.keys(KEY_MINDS)) if (patch && patch[`${id}Key`] !== undefined) mind?.brains?.clear(id); // 4.4 a new key: try it at once
+    if (patch && patch.geminiKey !== undefined) mind?.brains?.clear('gemini'); // 5.6 the Gemini mind too
     diag.write('cloud settings', { ...secrets.status(), error: err || undefined });
     if (!err) setTimeout(() => voice?.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).catch(() => {}), 3000).unref?.();
     return err ? { ok: false, error: err, status: secrets.status() } : { ok: true, status: secrets.status() };
@@ -895,7 +898,7 @@ function setupIpc(stores, executor) {
       let err;
       try { err = await secrets.update(patch); } catch (e) { err = String(e?.message || e); }
       agent = null; geminiEars = null;
-      if (KEY_MINDS[id]) mind?.brains?.clear(id);
+      if (KEY_MINDS[id] || id === 'gemini') mind?.brains?.clear(id);
       diag.write('key caught', id, err || 'saved');
       if (err) { send('cloud-key', { id, ok: false, error: err }); return; }
       const test = await cloudTest().catch(() => ({}));
@@ -1648,7 +1651,7 @@ function setupIpc(stores, executor) {
   ipcMain.handle('mind:brains', async (event) => (fromApp(event) && mind?.brains ? mind.brains.status() : []));
   ipcMain.handle('mind:brain-pin', async (event, id) => {
     if (!fromApp(event) || !mind?.brains) return null;
-    return mind.brains.pin(['claude', 'chatgpt', 'groq', 'local', 'deepseek', 'kimi'].includes(id) ? id : null);
+    return mind.brains.pin(['claude', 'chatgpt', 'gemini', 'groq', 'local', 'deepseek', 'kimi'].includes(id) ? id : null);
   });
   // 4.2 ChatGPT (his own ChatGPT plan through OpenAI's Codex program): set up like Claude
   const chatgpt = () => mind?.brains?.get('chatgpt') || null;
@@ -1685,7 +1688,12 @@ function setupIpc(stores, executor) {
   ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
   ipcMain.handle('mind:forget', async (event, id) => (fromApp(event) && mind && (typeof id === 'string' || typeof id === 'number') ? mind.forget(String(id).slice(0, 200)) : false));
   // A voice sentence just ended: take the screenshot while its words are recognised.
-  ipcMain.on('mind:prefetch', (event) => { if (fromApp(event) && settings.mind === 'claude') mind?.prefetch(); });
+  ipcMain.on('mind:prefetch', (event) => {
+    if (!fromApp(event)) return;
+    // 5.6: the voice service's line is opened while his words are recognised (the answer's first sentence goes faster)
+    voice?.warm?.();
+    if (settings.mind === 'claude') mind?.prefetch();
+  });
   ipcMain.on('mind:reset', (event) => { if (fromApp(event)) mind?.reset(); });
   ipcMain.on('mind:model', (event, m) => { if (fromApp(event) && ['fast', 'smart', 'best', 'auto'].includes(m)) mind?.setModel(m === 'auto' ? 'smart' : m); });
   ipcMain.on('mind:ui-reply', (event, msg) => { if (fromApp(event) && msg && Number.isInteger(msg.id)) mind?.uiReply(msg.id, msg.result ?? null); });
@@ -2481,6 +2489,9 @@ async function start() {
     onBrainPin: (p) => { settings = { ...settings, brainPin: p || null }; stores.settings.write(settings).catch(() => {}); },
     // 4.2: ChatGPT on the teacher's own ChatGPT plan (OpenAI's Codex program, set up from the settings)
     brains: [(a) => createChatGptBrain({ ...a, log: (...x) => diag.write(...x) }), (a) => (localMind = createLocalBrain({ ...a, log: (...x) => diag.write(...x) })),
+      // 5.6 Gemini with his free key (the voice's key): every hand, after Claude and ChatGPT
+      // Chromium's own network (net.fetch) keeps the line to Google open between sentences
+      (a) => createGeminiBrain({ ...a, getKey: () => (secrets.data.use?.brain === false ? '' : secrets.geminiKey), fetchFn: (u, i) => net.fetch(u, i), log: (...x) => diag.write(...x) }),
       // 4.4 minds with his own key: Groq's free plan (a backup), DeepSeek and Kimi (picked by name only)
       ...Object.keys(KEY_MINDS).map((id) => (a) => createKeyBrain(id, { ...a, getKey: (k) => secrets.mindKey(k), log: (...x) => diag.write(...x) }))],
     voiceOk: () => voicePrint?.allowSensitive() || { ok: true },

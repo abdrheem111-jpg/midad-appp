@@ -49,6 +49,7 @@ export const CORE_RULES = Object.freeze([
 export const MIND_ADAPTERS = Object.freeze({
   claude: '',
   chatgpt: 'ما عندك بحث إنترنت: لو انطلبت معلومة جديدة من النت قل «ما أقدر أدور في النت الحين» ولا تخمّن.',
+  gemini: 'ما عندك بحث إنترنت: لو انطلبت معلومة جديدة من النت قل «ما أقدر أدور في النت الحين» ولا تخمّن. عندك كل أدوات خلفون: استعملها بدل ما تقول إنك سويت شي.',
   groq: 'عندك أدوات قليلة بس (فتح، كتابة، نقر، قراءة الشاشة، الكتابة على الشاشة). لو الطلب يحتاج شي ثاني قل «هذي يسويها كلود أو شات جي بي تي».',
   deepseek: 'عندك أدوات قليلة بس (فتح، كتابة، نقر، قراءة الشاشة، الكتابة على الشاشة). لو الطلب يحتاج شي ثاني قل «هذي يسويها كلود أو شات جي بي تي».',
   kimi: 'عندك أدوات قليلة بس (فتح، كتابة، نقر، قراءة الشاشة، الكتابة على الشاشة). لو الطلب يحتاج شي ثاني قل «هذي يسويها كلود أو شات جي بي تي».',
@@ -70,7 +71,7 @@ export function coreRules({ tier = 'full', mind = 'claude' } = {}) {
 
 /** The minds in Arabic letters (the voice reads Latin letters badly; the teacher hears these). */
 export const MIND_NAMES_AR = Object.freeze({
-  claude: 'كلود', chatgpt: 'شات جي بي تي', groq: 'جروك', deepseek: 'ديب سيك', kimi: 'كيمي', local: 'العقل اللي على الجهاز',
+  claude: 'كلود', chatgpt: 'شات جي بي تي', gemini: 'جيميناي', groq: 'جروك', deepseek: 'ديب سيك', kimi: 'كيمي', local: 'العقل اللي على الجهاز',
 });
 
 const FAIL_LINES = Object.freeze({

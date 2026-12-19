@@ -342,5 +342,24 @@ export function createVoiceRouter(d) {
     return made;
   }
 
-  return { provider, voiceFor, speak, speakTurn, mineOn, compare, candidates, prerender, info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0, mine: mineOn() }) };
+  /**
+   * 5.6 speed: when the teacher stops talking, the line to the voice service is opened before the
+   * answer exists (a bare HEAD: no key, nothing billed), so the first sentence does not wait for a
+   * new secure connection. At most once every 20 s.
+   * @returns {string|null} the host warmed, or null
+   */
+  let warmedAt = -Infinity;
+  function warm() {
+    if (now() - warmedAt < 20000) return null;
+    const p = provider();
+    const url = p === 'azure' && d.secrets.azure?.region ? `https://${d.secrets.azure.region}.tts.speech.microsoft.com/cognitiveservices/v1`
+      : p === 'elevenlabs' ? 'https://api.elevenlabs.io/v1/models'
+        : p === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta/models' : null;
+    if (!url) return null;
+    warmedAt = now();
+    Promise.resolve().then(() => fetchFn(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) })).then((r) => r?.body?.cancel?.()).catch(() => {});
+    return new URL(url).host;
+  }
+
+  return { provider, voiceFor, speak, speakTurn, mineOn, compare, candidates, prerender, warm, info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0, mine: mineOn() }) };
 }

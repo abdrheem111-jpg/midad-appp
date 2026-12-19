@@ -1924,6 +1924,7 @@ function renderMind(e) {
   $('md-on').checked = brain?.memory.data.mind === 'claude';
   $('md-on').disabled = !(info.ready ?? info.loggedIn);
   radio('md-model', info.model || brain?.memory.data.mindModel || 'smart');
+  if ($('gm-model') && info.geminiModel) $('gm-model').value = info.geminiModel; // 5.6
   renderBrains();
   renderChatgpt();
   renderLocalMind();
@@ -2016,44 +2017,7 @@ for (const [id, key, said] of [['k3-voiceowner', 'ownerOn', 'تمام، الأو
     if (el.checked) showBubble(said, 'happy');
   });
 }
-// 3.39 «اختبار السمع العُماني»: he reads the sentences he hasn't recorded yet (two silent tries in a row pause it),
-// then every engine he has hears all of them and the board says which hears him best
-let benchBusy = false;
-$('k3-earbench')?.addEventListener('click', async () => {
-  if (benchBusy || !bridge.bench) return;
-  benchBusy = true;
-  const note = (t) => { if ($('k3-earbench-note')) $('k3-earbench-note').textContent = t; };
-  try {
-    const info = await bridge.bench.sentences();
-    const done = new Set(info?.recorded || []);
-    const all = info?.sentences || [];
-    let silent = 0;
-    for (let i = 0; i < all.length; i += 1) {
-      const n = i + 1;
-      if (done.has(n)) continue;
-      note(`(${n} من ${all.length}) اقرأ بصوتك العادي: «${all[i]}»`);
-      showBubble(`اقرأ: «${all[i]}»`, 'focused', true);
-      const { wav, spoke } = await recorder.record(() => {}, { maxMs: 12000 });
-      if (!spoke) { silent += 1; if (silent >= 2) { note(`وقفت عند الجملة ${n}. اضغط الزر مرة ثانية وتكمل من نفس المكان.`); return; } i -= 1; continue; }
-      silent = 0;
-      await bridge.bench.save(n, wav);
-      done.add(n);
-    }
-    note('سجلت كل الجمل. أخلي كل محرك يسمعها الحين…');
-    showBubble('أقارن المحركات على صوتك…', 'focused', true);
-    const r = await bridge.bench.run();
-    if (!r?.ok) { note(r?.error === 'no_engine' ? 'ما فيه محرك سماع شغال الحين (لا Whisper ولا Azure ولا Gemini).' : 'ما قدرت أسوي الاختبار الحين.'); return; }
-    note(r.text);
-    showBubble(`نتيجة اختبار السمع (${r.sentences} جملة):\n${r.text}`, 'happy', true);
-  } catch (err) {
-    note('الميكروفون ما اشتغل. تأكد إنه موصول وجرب مرة ثانية.');
-    bridge.note?.(`ear bench: ${err?.message || err}`);
-  } finally { benchBusy = false; }
-});
-$('k3-earbench-forget')?.addEventListener('click', async () => {
-  await bridge.bench?.forget?.();
-  if ($('k3-earbench-note')) $('k3-earbench-note').textContent = 'مسحت تسجيلات الاختبار من جهازك.';
-});
+// 5.6: the Omani hearing test (3.39) left the settings: a tool for choosing engines, not for the class
 // 3.32 hiding the students' names from Claude: off unless he turns it on
 $('k3-hidenames')?.addEventListener('change', () => brain.memory.set({ hideNames: $('k3-hidenames').checked }));
 // 3.31 colours a colour-blind student can tell apart (on unless he turns it off)
@@ -2884,6 +2848,7 @@ function renderCloud() {
   for (const id of ['groq', 'deepseek', 'kimi']) if ($(`cl-${id}-state`)) { $(`cl-${id}-state`).textContent = s[id] ? 'مضبوط ✓' : 'ما فيه مفتاح'; $(`cl-${id}`).value = ''; } // 4.4
   $('cl-use-hear').checked = s.use?.hear !== false;
   $('cl-use-voice').checked = s.use?.voice !== false;
+  if ($('cl-use-brain')) $('cl-use-brain').checked = s.use?.brain !== false; // 5.6 Gemini as a mind
   $('cl-claude').value = '';
   $('cl-azure').value = '';
 }
@@ -2907,6 +2872,9 @@ async function saveCloud(patch) {
     updateWake();
     $('st-listen').checked = true;
   }
+  // 5.6: a Gemini key is a mind too: the smart mind switches on by itself (he can switch it off)
+  if (r?.ok && patch?.geminiKey && cloudInfo?.gemini && brain?.memory.data.mind !== 'claude') await setMindSetting({ mind: 'claude' }).catch(() => {});
+  else if (r?.ok) { await mind?.refresh?.().catch(() => {}); renderMind(); }
   return r?.ok;
 }
 
@@ -3168,9 +3136,11 @@ function keyCaught(ev) {
   $('cl-result').textContent = `لقطت مفتاح ${name} (${ev.masked}) وحفظته مشفّر${tail}.`;
   showBubble(t?.ok === false ? `لقطت مفتاح ${name}، بس فيه مشكلة. شوف الإعدادات.` : `تمام! مفتاح ${name} صار عندي 🔑`, t?.ok === false ? 'calm' : 'happy');
 }
-for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-voice', 'voice']]) {
-  $(id).addEventListener('change', () => saveCloud({ use: { [key]: $(id).checked } }));
+for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-voice', 'voice'], ['cl-use-brain', 'brain']]) {
+  $(id)?.addEventListener('change', () => saveCloud({ use: { [key]: $(id).checked } }));
 }
+// 5.6: which Gemini model thinks for Khalfoun
+$('gm-model')?.addEventListener('change', () => setMindSetting({ keyModels: { gemini: $('gm-model').value } }));
 
 // ---------------------------------------------------------------- what Khalfoun has learned about him
 const LEARNED_KIND = { word: 'كلمة', like: 'يحب', fix: 'تصحيح', fact: 'معلومة' };

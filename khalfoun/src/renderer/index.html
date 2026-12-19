@@ -79,7 +79,7 @@
       <div id="md-progress" class="progress" hidden><span></span></div>
       <label id="md-code-row" class="field" hidden><span>إذا طلب منك الموقع تنسخ رمز، الصقه هنا</span><input id="md-code" type="text" autocomplete="off" spellcheck="false" dir="ltr" maxlength="500"></label>
       <p id="md-result" class="fine" role="status" aria-live="polite"></p>
-      <label class="check"><input id="md-on" type="checkbox"> خلفون يفكر بمخ Claude</label>
+      <label class="check"><input id="md-on" type="checkbox"> خلفون يفكر بعقل ذكي (Claude، أو Gemini لما Claude يخلص)</label>
       <div class="row">
         <span class="row-label">النموذج</span>
         <div class="seg" role="radiogroup" aria-label="نموذج Claude">
@@ -95,10 +95,9 @@
           <label><input type="radio" name="md-brain" value="auto"><span>تلقائي ★ (الأسرع اللي يشتغل)</span></label>
           <label><input type="radio" name="md-brain" value="claude"><span>Claude</span></label>
           <label><input type="radio" name="md-brain" value="chatgpt"><span>ChatGPT</span></label>
+          <label><input type="radio" name="md-brain" value="gemini"><span>Gemini (مجاني)</span></label>
           <label><input type="radio" name="md-brain" value="local"><span>على الجهاز</span></label>
           <label><input type="radio" name="md-brain" value="groq"><span>Groq (مجاني)</span></label>
-          <label><input type="radio" name="md-brain" value="deepseek"><span>DeepSeek (لشغلك)</span></label>
-          <label><input type="radio" name="md-brain" value="kimi"><span>Kimi (لشغلك)</span></label>
         </div>
       </div>
       <p id="md-brains" class="fine" role="status" aria-live="polite"></p>
@@ -280,7 +279,7 @@
           <option value="apikey">مفتاح Claude API — للتوزيع على معلمين ثانيين</option>
         </select>
       </label>
-      <p class="fine">خلفون له عقل واحد بس: Claude. الأوامر المعروفة (المؤقت، الطالب العشوائي، النجوم، القلم، الصفحة الجاية…) تتنفذ فوراً على جهازك بدون Claude.</p>
+      <p class="fine">العقل الأول Claude، ولما يخلص رصيده ينتقل خلفون لحاله للي بعده (ChatGPT، ثم Gemini، ثم Groq، ثم اللي على الجهاز). الأوامر المعروفة (المؤقت، الطالب العشوائي، النجوم، القلم، الصفحة الجاية…) تتنفذ فوراً على جهازك بدون أي عقل.</p>
       <label class="check"><input id="k3-privacy" type="checkbox"> غطِّ نوافذ الكاميرا والمكالمات قبل ما يشوف Claude الشاشة (وجوه الطلاب ما تطلع)</label>
       <label class="check"><input id="k3-photos" type="checkbox"> غطِّ تطبيق الصور بعد</label>
       <label class="check"><input id="k3-ask" type="checkbox"> اسألني قبل ما تنفذ (الافتراضي: ينفذ مباشرة)</label>
@@ -292,10 +291,8 @@
       <label class="check"><input id="k3-barge" type="checkbox"> المقاطعة: إذا تكلمت وهو يتكلم (أو قلت «خلاص» أو «اسكت») يسكت على طول ويسمعك</label>
       <label class="check"><input id="k3-fx" type="checkbox"> المؤثرات (تكريفس، حرق، طيارة…)</label>
       <label class="check"><input id="k3-safecolors" type="checkbox"> ألوان تنفع لعمى الألوان (ومع كل لون رقم)</label>
-      <div class="setup-controls"><button id="k3-earbench" type="button" class="ghost">🎙️ اختبار السمع العُماني (اقرأ ٦٠ جملة، وأقارن مين يسمعك أحسن)</button><button id="k3-earbench-forget" type="button" class="ghost danger">امسح تسجيلات الاختبار</button></div>
-      <p id="k3-earbench-note" class="fine" aria-live="polite"></p>
       <label class="check"><input id="k3-dyscalc" type="checkbox"> وضع صعوبات الحساب: خطوة وحدة كل مرة، خط الأعداد والأشياء قبل الرموز، وبدون مسابقات سرعة</label>
-      <label class="check"><input id="k3-hidenames" type="checkbox"> إخفاء أسماء الطلاب عن Claude (يسمّيهم «طالب 1»…)</label>
+      <label class="check"><input id="k3-hidenames" type="checkbox"> إخفاء أسماء الطلاب عن العقل (Claude أو Gemini) (يسمّيهم «طالب 1»…)</label>
       <label class="field"><span>شكل خلفون</span><select id="k3-avatar"><option value="3d">ثلاثي الأبعاد (3D)</option><option value="vrm">3D من ملفي (VRM)</option><option value="2d">الرسم العادي (2D)</option></select></label>
       <div class="setup-controls"><button id="k3-avatar-pick" type="button" class="ghost">🧍 اختار ملف VRM (شخصية من VRoid أو Blender)</button></div>
       <p id="k3-avatar-note" class="fine" aria-live="polite"></p>
@@ -328,15 +325,17 @@
       <h3 id="cl-title">السرعة والذكاء (السحابة)</h3>
       <p class="fine">بمفاتيحك أنت: Azure يسمع لهجتك ويتكلم بصوت عربي. المفاتيح تنحفظ مشفّرة على جهازك، وما تطلع للصفحة.</p>
       <label class="field"><span>مفتاح Claude API (فقط إذا اخترت «مفتاح API» فوق) <small id="cl-claude-state" class="pill"></small></span><input id="cl-claude" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." dir="ltr"></label>
-      <label class="field"><span>مفتاح Gemini (مجاني: للصوت والسمع) <small id="cl-gemini-state" class="pill"></small></span><input id="cl-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.Ab... أو AIza..." dir="ltr"></label>
+      <label class="field"><span>مفتاح Gemini (مجاني: عقل خلفون بكل أدواته لما Claude يخلص، وللصوت والسمع) <small id="cl-gemini-state" class="pill"></small></span><input id="cl-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.Ab... أو AIza..." dir="ltr"></label>
       <label class="field"><span>مفتاح Azure Speech <small id="cl-azure-state" class="pill"></small></span><input id="cl-azure" type="password" autocomplete="off" spellcheck="false" placeholder="مفتاح الخدمة (Key 1)" dir="ltr"></label>
       <label class="field"><span>منطقة Azure</span><input id="cl-region" type="text" autocomplete="off" spellcheck="false" placeholder="uaenorth" dir="ltr" maxlength="26"></label>
       <label class="field"><span>مفتاح ElevenLabs (اختياري، للصوت) <small id="cl-eleven-state" class="pill"></small></span><input id="cl-eleven" type="password" autocomplete="off" spellcheck="false" placeholder="sk_..." dir="ltr"></label>
       <label class="field"><span>رقم صوت ElevenLabs (Voice ID)</span><input id="cl-eleven-voice" type="password" autocomplete="off" spellcheck="false" placeholder="مثل: 21m00Tcm4TlvDq8ikWAM" dir="ltr" maxlength="40"></label>
-      <p class="fine">عقول بمفتاحك (٤.٤): Groq مجاني ويشتغل احتياط لما Claude وChatGPT ما يقدرون (حد مجاني بالدقيقة واليوم، فيكون أبطأ لو ضغطت عليه). DeepSeek وKimi مدفوعة من رصيدك عندهم، وخوادمها في الصين: خلفون ما يستخدمها إلا لما تختارها أنت بالاسم، وأبدًا وضع الطلاب شغال.</p>
+      <div class="setup-controls">
+        <label class="fine">نموذج Gemini: <select id="gm-model"><option value="gemini-flash-latest">Gemini Flash ★ (أحدث نسخة، ذكي وسريع)</option><option value="gemini-flash-lite-latest">Gemini Flash-Lite (الأسرع)</option><option value="gemini-3.8-flash">Gemini 3.8 Flash (ثابت)</option></select></label>
+      </div>
+      <label class="check"><input id="cl-use-brain" type="checkbox"> Gemini يفكر لخلفون لما Claude يخلص أو ينفصل (بكل الأدوات: الوورد والـ PDF والكاميرا والشاشة)</label>
+      <p class="fine">Gemini المجاني: Google ممكن تستخدم اللي ينرسل له لتحسين خدماتها، وشروطه ما تسمح فيه للطلاب، فما أستخدمه و«وضع الأطفال» شغال. وGroq مجاني بعد ويشتغل احتياط أخير (أدواته قليلة، وله حد بالدقيقة واليوم).</p>
       <label class="field"><span>مفتاح Groq (مجاني) <small id="cl-groq-state" class="pill"></small></span><input id="cl-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..." dir="ltr"></label>
-      <label class="field"><span>مفتاح DeepSeek (لشغلك أنت) <small id="cl-deepseek-state" class="pill"></small></span><input id="cl-deepseek" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." dir="ltr"></label>
-      <label class="field"><span>مفتاح Kimi (لشغلك أنت) <small id="cl-kimi-state" class="pill"></small></span><input id="cl-kimi" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." dir="ltr"></label>
       <div class="setup-controls">
         <button id="cl-save" type="button" class="small-btn">احفظ وجرّب</button>
         <button id="cl-test" type="button" class="ghost">جرّب</button>

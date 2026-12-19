@@ -19,7 +19,7 @@
 //   8  main                      a habit he gave twice the same way (teacher-notes)     the same tools, at once
 //   9  main → THIS ROUTER         everything else, with its context (persona: core/mind-rules.js
 //                                 shared by every mind; screen text wrapped as data)
-//        order: the pinned mind, then his order (default claude → chatgpt → groq → local);
+//        order: the pinned mind, then his order (default claude → chatgpt → gemini → groq → local);
 //        deepseek / kimi only when he pins them, never in kids mode; no internet: local first;
 //        a mind that failed lately goes last (COOL_MS).
 //  10  router: move on           auth, limit, offline, no_program, busy, no_answer,     the next mind, same turn
@@ -38,7 +38,8 @@
 // Pure logic: the brains are passed in as {id, kind, ready(), ask(turn, opts), stop?()} objects.
 
 /** The brains Khalfoun knows, in the default order (fastest strong one first, the PC last). */
-export const BRAIN_IDS = Object.freeze(['claude', 'chatgpt', 'groq', 'local']);
+// 5.6: Gemini (his free key, every hand) right after the two plans, before Groq's small backup
+export const BRAIN_IDS = Object.freeze(['claude', 'chatgpt', 'gemini', 'groq', 'local']);
 
 /** 4.4: minds he picks by name only (his own DeepSeek or Kimi key): never in the automatic order. */
 export const EXTRA_BRAIN_IDS = Object.freeze(['deepseek', 'kimi']);
@@ -47,6 +48,7 @@ const PINNABLE = new Set([...BRAIN_IDS, ...EXTRA_BRAIN_IDS]);
 export const BRAIN_NAMES = Object.freeze({
   claude: 'Claude',
   chatgpt: 'ChatGPT',
+  gemini: 'Gemini (مجاني)',
   groq: 'Groq (مجاني)',
   local: 'العقل اللي على الجهاز',
   deepseek: 'DeepSeek',
