@@ -2917,8 +2917,23 @@ function applyCloud() {
 function renderCloud() {
   const s = cloudInfo;
   $('cl-claude-state').textContent = s.claude ? 'مضبوط ✓' : 'ما فيه مفتاح';
-  $('cl-gemini-state').textContent = s.gemini ? 'مضبوط ✓' : 'ما فيه مفتاح';
+  // 5.9: each Gemini key's own state (key 1 in the first box, keys 2-4 folded under it)
+  const gks = Array.isArray(s.geminiKeys) ? s.geminiKeys : [];
+  const gmState = (k) => (!k?.set ? 'ما فيه مفتاح' : GEMINI_KEY_STATE[k.state] || 'مضبوط ✓') + (k?.set && k.paid ? ' · مدفوع' : '');
+  $('cl-gemini-state').textContent = gks[0] ? gmState(gks[0]) : s.gemini ? 'مضبوط ✓' : 'ما فيه مفتاح';
   $('cl-gemini').value = '';
+  for (let n = 2; n <= 4; n += 1) {
+    if (!$(`cl-gemini${n}`)) continue;
+    $(`cl-gemini${n}-state`).textContent = gmState(gks[n - 1]);
+    $(`cl-gemini${n}`).value = '';
+    $(`cl-gemini-paid${n}`).checked = Boolean(gks[n - 1]?.paid);
+    $(`cl-gemini-paid${n}`).disabled = !gks[n - 1]?.set;
+    $(`cl-gemini${n}-del`).hidden = !gks[n - 1]?.set;
+  }
+  if ($('cl-gemini-paid1')) { $('cl-gemini-paid1').checked = Boolean(gks[0]?.paid); $('cl-gemini-paid1').disabled = !gks[0]?.set; }
+  const gmCount = gks.filter((k) => k.set).length;
+  if ($('cl-gemini-count')) $('cl-gemini-count').textContent = gmCount > 1 ? `${gmCount} مفاتيح` : '';
+  if ($('gm-more') && gmCount > 1) $('gm-more').open = true;
   $('cl-azure-state').textContent = s.azure ? `مضبوط ✓ (${s.azureRegion})` : 'ما فيه مفتاح';
   $('cl-region').value = s.azureRegion || '';
   if ($('cl-eleven-state')) { $('cl-eleven-state').textContent = s.eleven ? 'مضبوط ✓' : 'ما فيه مفتاح'; $('cl-eleven').value = ''; $('cl-eleven-voice').value = ''; }
@@ -2930,7 +2945,11 @@ function renderCloud() {
   $('cl-azure').value = '';
 }
 
+/** 5.9: what each Gemini key is doing now. */
+const GEMINI_KEY_STATE = { in_use: 'شغال الحين ✓', ready: 'جاهز ✓', used_up: 'خلص حده لليوم', refused: 'جوجل رفضته' };
+
 const CLOUD_ERRORS = {
+  gemini_full: 'عندك ٤ مفاتيح Gemini. امسح واحد من «مفاتيح Gemini ثانية» أول.', gemini_same: 'هذا المفتاح محفوظ من قبل.',
   bad_claude_key: 'مفتاح Claude شكله غلط. لازم يبدأ بـ sk-ant-', bad_gemini_key: 'مفتاح Gemini شكله غلط. لازم يبدأ بـ AQ. أو AIza', bad_azure_key: 'مفتاح Azure شكله غلط (حروف وأرقام بس).',
   bad_region: 'اسم المنطقة غلط. مثال: uaenorth', bad_eleven_key: 'مفتاح ElevenLabs شكله غلط.', bad_eleven_voice: 'رقم صوت ElevenLabs غلط (حروف وأرقام بس).', bad_groq_key: 'مفتاح Groq شكله غلط. لازم يبدأ بـ gsk_', bad_deepseek_key: 'مفتاح DeepSeek شكله غلط. لازم يبدأ بـ sk-', bad_kimi_key: 'مفتاح Kimi شكله غلط. لازم يبدأ بـ sk-', encryption_unavailable: 'ويندوز ما سمح بتشفير المفاتيح على هالجهاز.',
 };
@@ -2950,7 +2969,7 @@ async function saveCloud(patch) {
     $('st-listen').checked = true;
   }
   // 5.6: a Gemini key is a mind too: the smart mind switches on by itself (he can switch it off)
-  if (r?.ok && patch?.geminiKey && cloudInfo?.gemini && brain?.memory.data.mind !== 'claude') await setMindSetting({ mind: 'claude' }).catch(() => {});
+  if (r?.ok && ['geminiKey', 'geminiKey2', 'geminiKey3', 'geminiKey4'].some((f) => patch?.[f]) && cloudInfo?.gemini && brain?.memory.data.mind !== 'claude') await setMindSetting({ mind: 'claude' }).catch(() => {});
   else if (r?.ok) { await mind?.refresh?.().catch(() => {}); renderMind(); }
   return r?.ok;
 }
@@ -3170,6 +3189,7 @@ $('cl-save').addEventListener('click', async () => {
   const patch = {};
   if ($('cl-claude').value.trim()) patch.claudeKey = $('cl-claude').value.trim();
   if ($('cl-gemini').value.trim()) patch.geminiKey = $('cl-gemini').value.trim();
+  for (let n = 2; n <= 4; n += 1) if ($(`cl-gemini${n}`)?.value.trim()) patch[`geminiKey${n}`] = $(`cl-gemini${n}`).value.trim(); // 5.9
   if ($('cl-azure').value.trim()) patch.azureKey = $('cl-azure').value.trim();
   if ($('cl-region').value.trim() !== (cloudInfo.azureRegion || '')) patch.azureRegion = $('cl-region').value.trim();
   if ($('cl-eleven')?.value.trim()) patch.elevenKey = $('cl-eleven').value.trim();
@@ -3183,9 +3203,11 @@ $('cl-test').addEventListener('click', async () => {
   $('cl-result').textContent = 'أجرب المفاتيح...';
   const r = await bridge.cloud.test();
   const say = (x, name) => (!x ? '' : x.ok ? `${name}: يشتغل ✓${x.ms ? ` (${(x.ms / 1000).toFixed(1)} ث)` : ''}` : `${name}: ${{ bad_key: 'المفتاح غلط', no_credit: 'ما فيه رصيد', offline: 'ما فيه نت', timeout: 'تأخر', quota: 'خلص الحد المجاني لليوم', key_type: 'جوجل رفضت نوع المفتاح (مشكلة من جوجل)', api_disabled: 'خدمة Gemini مب مفعّلة في المشروع', region_blocked: 'جوجل ما تسمح بالخدمة من منطقتك' }[x.error] || x.error}`);
-  $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure'), say(r?.groq, 'Groq'), say(r?.deepseek, 'DeepSeek'), say(r?.kimi, 'Kimi')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
+  // 5.9: with more than one Gemini key, each one on its own
+  const gm = Array.isArray(r?.geminiKeys) ? r.geminiKeys.map((k) => say(k, `Gemini ${k.slot}`)) : [say(r?.gemini, 'Gemini')];
+  $('cl-result').textContent = [say(r?.claude, 'Claude'), ...gm, say(r?.azure, 'Azure'), say(r?.groq, 'Groq'), say(r?.deepseek, 'DeepSeek'), say(r?.kimi, 'Kimi')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
 });
-$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '' }));
+$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', geminiKey2: '', geminiKey3: '', geminiKey4: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '' }));
 // 4.8 «جيب المفتاح»: one button beside each key opens its page; Khalfoun catches the key when he copies it
 const KEY_BOXES = { groq: 'cl-groq', gemini: 'cl-gemini', azure: 'cl-azure', eleven: 'cl-eleven', deepseek: 'cl-deepseek', kimi: 'cl-kimi', claude: 'cl-claude' };
 for (const [id, box] of Object.entries(KEY_BOXES)) {
@@ -3217,6 +3239,15 @@ function keyCaught(ev) {
 }
 for (const [id, key] of [['cl-use-hear', 'hear'], ['cl-use-voice', 'voice'], ['cl-use-brain', 'brain']]) {
   $(id)?.addEventListener('change', () => saveCloud({ use: { [key]: $(id).checked } }));
+}
+// 5.9: a Gemini key marked «مدفوع» (billing on), and one key removed
+for (let n = 1; n <= 4; n += 1) {
+  $(`cl-gemini-paid${n}`)?.addEventListener('change', () => {
+    const paid = [null, null, null, null];
+    paid[n - 1] = $(`cl-gemini-paid${n}`).checked;
+    saveCloud({ geminiPaid: paid });
+  });
+  if (n > 1) $(`cl-gemini${n}-del`)?.addEventListener('click', () => saveCloud({ [`geminiKey${n}`]: '' }));
 }
 // 5.6: which Gemini model thinks for Khalfoun
 $('gm-model')?.addEventListener('change', () => setMindSetting({ keyModels: { gemini: $('gm-model').value } }));

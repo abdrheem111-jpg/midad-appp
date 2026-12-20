@@ -9,6 +9,7 @@
 // sent to improve its products: the settings say so beside the key.
 
 import { OpenAiBrain } from './openai-brain.js';
+import { GeminiKeyRing } from '../../core/gemini-keys.js';
 
 export const GEMINI = Object.freeze({
   label: 'Gemini (مجاني)',
@@ -46,6 +47,15 @@ export function geminiModel(settings = {}) {
   return unknown.has(m.id) ? GEMINI.models.find((x) => x.id === GEMINI_FIXED) : m;
 }
 
+/**
+ * 5.9: the models to try for one sentence: his pick first, then the others (each model has its own
+ * allowance at Google), leaving out names Google said it does not know.
+ */
+export function geminiModelOrder(settings = {}) {
+  const first = geminiModel(settings).id;
+  return [first, ...GEMINI.models.map((m) => m.id).filter((id) => id !== first && !unknown.has(id))];
+}
+
 /** What Gemini's server says, as the router's words (its quota message names «quota» or RESOURCE_EXHAUSTED). */
 export function geminiError(status, body = '') {
   const t = String(body || '');
@@ -66,11 +76,14 @@ export function geminiError(status, body = '') {
 export function createGeminiBrain(deps) {
   const settings = () => deps.getSettings() || {};
   const base = () => (deps.baseUrl || GEMINI.baseUrl).replace(/\/$/, '');
-  let model = geminiModel(settings());
+  // 5.9: which key and model answer (main passes the ring the voice and the hearing share; alone: his one key)
+  const ring = deps.ring || new GeminiKeyRing({ keys: () => [{ key: deps.getKey() }], models: () => geminiModelOrder(settings()) });
+  const modelOf = (id) => GEMINI.models.find((m) => m.id === id) || { id };
+  let cur = null; // {key, slot, paid, model} of the request being sent
   const brain = new OpenAiBrain({
     baseUrl: base,
-    apiKey: () => deps.getKey() || '',
-    model: () => model.id,
+    apiKey: () => cur?.key || deps.getKey() || '',
+    model: () => cur?.model || geminiModel(settings()).id,
     hands: deps.hands,
     toolNames: null, // every hand, like Claude
     schemas: 'gemini',
@@ -89,6 +102,8 @@ export function createGeminiBrain(deps) {
     httpError: geminiError,
   });
   const allowedNow = () => Boolean(deps.getKey()) && !settings().kidsMode;
+  // nothing to ask: every key refused ('auth', the router waits for a new key) or every allowance used up
+  const nothingLeft = () => { const l = ring.list(); return l.length && l.every((k) => ring.isBad(k.slot)) ? 'auth' : 'limit'; };
   let warmedAt = -Infinity;
   const now = deps.now || Date.now;
   return {
@@ -97,23 +112,29 @@ export function createGeminiBrain(deps) {
     ready: () => allowedNow(),
     ask: async (turn, opts) => {
       if (!allowedNow()) return { ok: false, error: settings().kidsMode ? 'not_ready' : 'auth' };
-      model = geminiModel(settings());
-      // a plain command («افتح…», «اقرا الشاشة»: the router's tool hint) needs the least thinking: quicker
-      brain.o.extraBody = thinkingFor(model, { toolHint: opts?.toolHint });
-      let res = await brain.ask(turn, opts);
-      // 5.8: Google refused the thinking level (Gemini 3.8 Flash takes no «minimal»): once more with the model's own
-      if (!res.ok && res.error === 'effort' && !res.acted && !plainThinking.has(model.id)) {
-        deps.log?.('gemini refused the thinking level, using the default', model.id);
-        plainThinking.add(model.id);
-        brain.o.extraBody = {};
+      cur = ring.pick();
+      if (!cur) return { ok: false, error: nothingLeft() };
+      let res;
+      // 5.9: a used-up allowance or a refused key: the next model, then the next key (as the ring allows)
+      for (let tries = 0; tries < 12; tries += 1) {
+        const model = modelOf(cur.model);
+        // a plain command («افتح…», «اقرا الشاشة»: the router's tool hint) needs the least thinking: quicker
+        brain.o.extraBody = thinkingFor(model, { toolHint: opts?.toolHint });
         res = await brain.ask(turn, opts);
-      }
-      // a «latest» name Google does not know (yet): once more with the fixed name (nothing was done yet)
-      if (!res.ok && res.error === 'no_model' && !res.acted && model.id !== GEMINI_FIXED) {
-        deps.log?.('gemini model not found, using', GEMINI_FIXED, model.id);
-        unknown.add(model.id);
-        model = geminiModel(settings());
-        return brain.ask(turn, opts);
+        // 5.8: Google refused the thinking level (Gemini 3.8 Flash takes no «minimal»): once more with the model's own
+        if (!res.ok && res.error === 'effort' && !res.acted && !plainThinking.has(model.id)) {
+          deps.log?.('gemini refused the thinking level, using the default', model.id);
+          plainThinking.add(model.id);
+          brain.o.extraBody = {};
+          res = await brain.ask(turn, opts);
+        }
+        if (res.ok || res.acted || !['limit', 'busy', 'auth', 'no_model'].includes(res.error)) break;
+        if (res.error === 'no_model') { unknown.add(model.id); deps.log?.('gemini model not found', model.id); } // a «latest» name Google does not know (yet)
+        else ring.report(cur.slot, model.id, res.error);
+        const next = ring.pick();
+        if (!next) { if (res.error === 'no_model') res = { ...res, error: 'failed' }; break; }
+        deps.log?.('gemini moving on', { why: res.error, from: `key ${cur.slot} ${model.id}`, to: `key ${next.slot} ${next.model}` }); // slot numbers only, never a key
+        cur = next;
       }
       return res.error === 'no_model' || res.error === 'effort' ? { ...res, error: 'failed' } : res;
     },
@@ -127,7 +148,8 @@ export function createGeminiBrain(deps) {
       warmedAt = now();
       try {
         await brain.connect();
-        await (deps.fetchFn || fetch)(`${base()}/models`, { headers: { authorization: `Bearer ${deps.getKey()}` }, signal: AbortSignal.timeout(8000) }).then((r) => r.body?.cancel?.()).catch(() => {});
+        const p = ring.pick();
+        await (deps.fetchFn || fetch)(`${base()}/models`, { headers: { authorization: `Bearer ${p?.key || deps.getKey()}` }, signal: AbortSignal.timeout(8000) }).then((r) => r.body?.cancel?.()).catch(() => {});
         return true;
       } catch { return false; }
     },
@@ -140,27 +162,39 @@ export function createGeminiBrain(deps) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
-        const m = geminiModel(settings());
-        const post = () => (deps.fetchFn || fetch)(`${base()}/chat/completions`, {
-          method: 'POST', signal: ctrl.signal,
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${deps.getKey()}` },
-          body: JSON.stringify({ model: m.id, max_tokens: maxTokens, temperature: 0.3, ...thinkingFor(m),
-            messages: [{ role: 'system', content: String(system || '') }, { role: 'user', content: String(prompt || '') }] }),
-        });
-        let res = await post();
-        if (res.status === 400 && !plainThinking.has(m.id) && geminiError(400, await res.clone().text().catch(() => '')) === 'effort') {
-          plainThinking.add(m.id); // 5.8: the same refusal as above: once more with the model's own level
-          res = await post();
+        // 5.9: the same road as a sentence: another model, then another key, when Google says no
+        for (let tries = 0, p = ring.pick(); p && tries < 12; tries += 1, p = ring.pick()) {
+          const m = modelOf(p.model);
+          const post = () => (deps.fetchFn || fetch)(`${base()}/chat/completions`, {
+            method: 'POST', signal: ctrl.signal,
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${p.key}` },
+            body: JSON.stringify({ model: m.id, max_tokens: maxTokens, temperature: 0.3, ...thinkingFor(m),
+              messages: [{ role: 'system', content: String(system || '') }, { role: 'user', content: String(prompt || '') }] }),
+          });
+          let res = await post();
+          let why = res.ok ? null : geminiError(res.status, await res.clone().text().catch(() => ''));
+          if (why === 'effort' && !plainThinking.has(m.id)) {
+            plainThinking.add(m.id); // 5.8: the same refusal as above: once more with the model's own level
+            res = await post();
+            why = res.ok ? null : geminiError(res.status, await res.clone().text().catch(() => ''));
+          }
+          if (res.ok) {
+            const data = await res.json();
+            return String(data?.choices?.[0]?.message?.content || '').trim() || null;
+          }
+          deps.log?.('gemini one-shot http', res.status, `key ${p.slot}`, m.id);
+          if (why === 'no_model') unknown.add(m.id);
+          else if (['limit', 'busy', 'auth'].includes(why)) ring.report(p.slot, m.id, why);
+          else return null;
         }
-        if (!res.ok) { deps.log?.('gemini one-shot http', res.status); return null; }
-        const data = await res.json();
-        return String(data?.choices?.[0]?.message?.content || '').trim() || null;
+        return null;
       } catch (err) { deps.log?.('gemini one-shot failed', String(err?.message || err).slice(0, 120)); return null; } finally { clearTimeout(timer); }
     },
     stop: () => brain.stop(),
     reset: () => brain.reset(),
     close: () => brain.close(),
-    status: () => ({ id: 'gemini', label: GEMINI.label, key: Boolean(deps.getKey()), model: geminiModel(settings()).id, free: true }),
+    status: () => ({ id: 'gemini', label: GEMINI.label, key: Boolean(deps.getKey()), model: ring.pick()?.model || geminiModel(settings()).id, free: true, keys: ring.status() }),
+    ring,
   };
 }
 

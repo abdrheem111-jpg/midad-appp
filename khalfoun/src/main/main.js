@@ -37,7 +37,7 @@ import { createClaudeMind } from './brain/index.js';
 import { createChatGptBrain } from './brain/chatgpt-brain.js';
 import { createLocalBrain } from './brain/local-brain.js';
 import { createKeyBrain, KEY_MINDS, checkKey } from './brain/key-brains.js';
-import { createGeminiBrain, GEMINI } from './brain/gemini-brain.js';
+import { createGeminiBrain, GEMINI, geminiModelOrder, checkGeminiKey } from './brain/gemini-brain.js';
 import { LatencyMeter } from '../core/latency.js';
 import { createMathEngine } from './math/engine.js';
 import { createStreamSession } from './stream-stt.js';
@@ -226,7 +226,7 @@ const TOOL_PAGES = {
 };
 const toolWindows = {};
 
-let secrets = { status: () => ({}), data: { use: {} }, azure: null, allowWake: () => false };
+let secrets = { status: () => ({}), data: { use: {} }, azure: null, allowWake: () => false, hasGemini: false };
 let agent = null;
 let saveUsageTimer = null;
 // Hearing in the cloud: Azure when its key is set, else Gemini (its key is for the voice only).
@@ -251,7 +251,7 @@ function getAgent() {
   if (agent) return agent;
   const fetchFn = (url, init) => net.fetch(url, init);
   const claude = secrets.data.claude ? new ClaudeAgent({ key: secrets.claudeKey, fetchFn }) : null;
-  const gemini = secrets.data.gemini ? new GeminiAgent({ key: secrets.geminiKey, fetchFn }) : null;
+  const gemini = secrets.hasGemini ? new GeminiAgent({ key: secrets.geminiKey, fetchFn }) : null;
   agent = {
     write: async (p) => (claude ? claude.write(p) : NO_KEY),
     vision: async (image, opts) => (claude ? claude.vision(image, opts) : NO_KEY),
@@ -865,14 +865,20 @@ function setupIpc(stores, executor) {
     agent = null; // rebuilt with the new key on next use
     geminiEars = null;
     for (const id of Object.keys(KEY_MINDS)) if (patch && patch[`${id}Key`] !== undefined) mind?.brains?.clear(id); // 4.4 a new key: try it at once
-    if (patch && patch.geminiKey !== undefined) mind?.brains?.clear('gemini'); // 5.6 the Gemini mind too
+    if (patch && ['geminiKey', 'geminiKey2', 'geminiKey3', 'geminiKey4', 'geminiPaid'].some((f) => patch[f] !== undefined)) mind?.brains?.clear('gemini'); // 5.6 the Gemini mind too (5.9: any of its keys)
     diag.write('cloud settings', { ...secrets.status(), error: err || undefined });
     if (!err) setTimeout(() => voice?.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).catch(() => {}), 3000).unref?.();
     return err ? { ok: false, error: err, status: secrets.status() } : { ok: true, status: secrets.status() };
   });
   async function cloudTest() {
     const out = {};
-    if (secrets.data.claude || secrets.data.gemini) Object.assign(out, await getAgent().verifyAll());
+    if (secrets.data.claude || secrets.hasGemini) Object.assign(out, await getAgent().verifyAll());
+    // 5.9: with more than one Gemini key, each key is asked for its list of models (no words sent, costs nothing)
+    const gks = secrets.geminiKeys || [];
+    if (gks.filter((k) => k.key).length > 1) {
+      out.geminiKeys = [];
+      for (const [i, k] of gks.entries()) if (k.key) out.geminiKeys.push({ slot: i + 1, paid: k.paid, ...(await checkGeminiKey(k.key, { fetchFn: (u, o) => net.fetch(u, o) })) });
+    }
     if (secrets.azure) out.azure = await verifyAzure(secrets.azure);
     for (const id of Object.keys(KEY_MINDS)) if (secrets.mindKey(id)) out[id] = await checkKey(id, secrets.mindKey(id), { fetchFn: (u, i) => net.fetch(u, i) }); // 4.4
     diag.write('cloud test', out);
@@ -896,6 +902,15 @@ function setupIpc(stores, executor) {
       if (!got) return;
       stopCatch();
       const patch = { [got.field]: got.key };
+      // 5.9: a Gemini key goes in the first empty slot (key 1 stays); the same key twice is not saved again
+      if (id === 'gemini') {
+        const ks = secrets.geminiKeys || [];
+        const free = ks.findIndex((k) => !k.key);
+        delete patch[got.field];
+        if (ks.some((k) => k.key === got.key)) { stopCatch(); send('cloud-key', { id, ok: false, error: 'gemini_same' }); return; }
+        if (free === -1) { stopCatch(); send('cloud-key', { id, ok: false, error: 'gemini_full' }); return; }
+        patch[free === 0 ? 'geminiKey' : `geminiKey${free + 1}`] = got.key;
+      }
       if (id === 'eleven' && !secrets.eleven?.voice) patch.elevenVoice = CLIP_ELEVEN_VOICE; // a voice to start with: the Gulf one
       if (id === 'azure' && !secrets.data.azureRegion) patch.azureRegion = 'uaenorth'; // the region the steps tell him to pick
       let err;
@@ -1909,7 +1924,7 @@ function setupIpc(stores, executor) {
       res = await transcribeAzure(secrets.azure, bytes, { timeoutMs: 30000 });
       if (res.ok) res.service = 'azure';
     }
-    if ((!res || !res.ok) && secrets.data.gemini) {
+    if ((!res || !res.ok) && secrets.hasGemini) {
       if (!geminiEars) geminiEars = new GeminiAgent({ key: secrets.geminiKey, fetchFn: (url, init) => net.fetch(url, init) });
       res = await geminiEars.transcribe(bytes, { timeoutMs: 45000, reading: true });
       if (res.ok) res.service = 'gemini';
@@ -1924,7 +1939,7 @@ function setupIpc(stores, executor) {
   });
   ipcMain.handle('rd:info', (event) => {
     if (!fromReading(event)) return null;
-    return { cloud: Boolean(secrets.azure || secrets.data.gemini), azure: Boolean(secrets.azure), whisper: whisper.available, kidsMode: !!settings.kidsMode };
+    return { cloud: Boolean(secrets.azure || secrets.hasGemini), azure: Boolean(secrets.azure), whisper: whisper.available, kidsMode: !!settings.kidsMode };
   });
   ipcMain.on('rd:tell', (event, what, data) => {
     if (!fromReading(event)) return;
@@ -2353,6 +2368,7 @@ async function start() {
     cloud: new JsonStore(userData, 'cloud.json', DEFAULT_CLOUD),
   };
   secrets = await new CloudSecrets(stores.cloud, safeStorage).load();
+  secrets.geminiModelOrder = () => geminiModelOrder(settings); // 5.9: his Gemini model first, then the others
   // 5.0 «آلاف الحركات»: motion files the teacher imports once, kept here as clips (main/motions.js)
   motionLib = createMotionLibrary({ dir: join(userData, 'motions'), store: new JsonStore(userData, 'motions.json', { clips: [] }), log: (...a) => diag.write(...a) });
   await openLongMemory(userData, stores);
@@ -2529,7 +2545,7 @@ async function start() {
     brains: [(a) => createChatGptBrain({ ...a, log: (...x) => diag.write(...x) }), (a) => (localMind = createLocalBrain({ ...a, log: (...x) => diag.write(...x) })),
       // 5.6 Gemini with his free key (the voice's key): every hand, after Claude and ChatGPT
       // Chromium's own network (net.fetch) keeps the line to Google open between sentences
-      (a) => createGeminiBrain({ ...a, getKey: () => (secrets.data.use?.brain === false ? '' : secrets.geminiKey), fetchFn: (u, i) => net.fetch(u, i), log: (...x) => diag.write(...x) }),
+      (a) => createGeminiBrain({ ...a, ring: secrets.geminiRing, getKey: () => (secrets.data.use?.brain === false ? '' : secrets.geminiKey), fetchFn: (u, i) => net.fetch(u, i), log: (...x) => diag.write(...x) }),
       // 4.4 minds with his own key: Groq's free plan (a backup), DeepSeek and Kimi (picked by name only)
       ...Object.keys(KEY_MINDS).map((id) => (a) => createKeyBrain(id, { ...a, getKey: (k) => secrets.mindKey(k), log: (...x) => diag.write(...x) }))],
     voiceOk: () => voicePrint?.allowSensitive() || { ok: true },

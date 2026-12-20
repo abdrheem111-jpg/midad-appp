@@ -1111,3 +1111,9 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .bubble-badge:hover, .bubble-badge:focus-visible { opacity: 1; transform: scale(1.08); }
 .bubble-badge:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .bubble-badge, .bubble-toggle .bt-slash, .bubble-toggle .bt-bubble { transition: none; animation: none; } }
+
+/* 5.9: more Gemini keys, folded under the first one */
+.gm-more { margin: 6px 0 10px; padding: 6px 10px; border: 1px solid rgba(127, 127, 127, 0.25); border-radius: 10px; }
+.gm-more > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.gm-more .gm-key { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 12px; margin-top: 8px; }
+.gm-more .gm-key .field { flex: 1 1 260px; margin: 0; }
