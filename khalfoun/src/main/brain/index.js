@@ -161,6 +161,7 @@ export function createClaudeMind(deps) {
     motions: deps.motions, // 5.0 the motion library (main/motions.js)
     memory: deps.memory ? { remember: (f) => deps.memory().remember(f), recall: (q) => deps.memory().recall(q), now: () => Date.now() } : undefined,
     books: deps.books, // 5.4 «يعرف الكتاب»: the teacher's books (main/books/book-store.js)
+    study: { prepare: (title, grade) => deps.study?.()?.prepare?.(title, grade) ?? 'المذاكرة مو متاحة هني.' }, // 5.9
   }).map((t) => ({ ...t, handler: async (a0) => {
     // 5.3: a step of a stopped turn is never done (Claude's program may still be finishing it)
     if (stoppedNow()) { log('tool refused: the turn was stopped', t.name); return { isError: true, content: [{ type: 'text', text: 'وقف: المعلم أوقف هذا الطلب. لا تكمل.' }] }; }
@@ -467,6 +468,14 @@ export function createClaudeMind(deps) {
     const quick = await fromHabit(text, image, stopped);
     if (stopped()) return { ok: false, error: 'stopped', acted: Boolean(quick) };
     if (quick) return quick;
+    // 5.9 «خلفون يذاكر الدرس قبل الحصة»: «ذاكر درس …» and the lines he prepared are answered here
+    // at once (their voice is already on the PC); a picture means he wants the screen looked at
+    const studied = image ? null : await Promise.resolve(deps.study?.()?.handle(text, ctx)).catch(() => null);
+    if (stopped()) return { ok: false, error: 'stopped' };
+    if (studied?.say) {
+      vibe.noteReply(studied.say);
+      return { ok: true, say: speakable(studied.say), ms: 0, study: studied.line || 'command' };
+    }
     const t0 = Date.now();
     if (Array.isArray(ctx.students)) lastStudents = ctx.students.map(String).slice(0, 60);
     hideNames = ctx.hideNames === true;
@@ -482,6 +491,9 @@ export function createClaudeMind(deps) {
     if (stopped()) return { ok: false, error: 'stopped' };
     const classLine = periodNow ? classes.book.line(classOf(periodNow)) : '';
     if (classLine) turn = `${classLine}\n${turn}`;
+    // 5.9: the lesson he studied before class goes with the turn, so a new question fits the lesson
+    const studyLine = deps.study?.()?.summary?.() || '';
+    if (studyLine) turn = `[${gateText(studyLine, gated())}]\n${turn}`;
     // 3.40 accessibility: dyscalculia mode (a setting) changes how every explanation is given
     if (deps.getSettings?.().dyscalculia === true) turn = `${DYSCALCULIA_LINE}\n${turn}`;
     // 3.38: the praise and encouragement lines the teacher approved (only these are his to use)
@@ -530,7 +542,10 @@ export function createClaudeMind(deps) {
       const acted = Boolean(res.acted) || actedBy(steps);
       return { ok: false, error: res.error, acted, brain: res.brain || null, say: failLine(res.error, { brain: res.brain, acted }) };
     }
-    return { ok: true, say: spokenGuard(speakable(res.text)), ms: Date.now() - t0, brain: res.brain };
+    const said = spokenGuard(speakable(res.text));
+    // 5.9: an answer to something the studied lesson did not have joins it (spoken answers only)
+    if (!steps?.length && !pic && ctx.session !== true) Promise.resolve(deps.study?.()?.learn?.(text, said)).catch(() => {});
+    return { ok: true, say: said, ms: Date.now() - t0, brain: res.brain };
   }
 
   /**

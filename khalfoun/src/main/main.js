@@ -96,6 +96,11 @@ import { createVoicePress } from './ui-voice.js';
 import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
+import { createStudy } from './study/study.js';
+import { parseStudyCommand } from '../core/study-pack.js';
+import { prepareForTTS, voiceChunks } from '../core/voice-text.js';
+import { teacherMath } from '../core/teacher-math.js';
+import { speechHygiene } from '../core/style-guard.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ORIGIN = 'app://khalfoun';
@@ -167,6 +172,9 @@ const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over K
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
 let voicePress = null; // 5.4 «اضغط على زر حفظ» (main/ui-voice.js)
+let study = null; // 5.9 «خلفون يذاكر الدرس قبل الحصة» (main/study/study.js)
+let studyCache = null; // the voice cache, for the studied lessons' audio (set where the cache is made)
+let voiceBusyAt = 0; // 5.9: when he last talked or Khalfoon last spoke (a lesson's voice is made only in the quiet)
 let bookStore = null; // 5.4 «يعرف الكتاب»: the teacher's books (main/books/book-store.js)
 let memEmbedder = null; // 5.4: the meaning model, shared by the memory and the books
 let localMind = null; // 5.4: the open model on this PC (brain/local-brain.js), which writes the lesson cards
@@ -934,6 +942,7 @@ function setupIpc(stores, executor) {
   });
   // ----- his speaking voice (main/voice/providers.js): the service and voice the teacher chose
   const voiceCache = new VoiceCache(join(app.getPath('userData'), 'voice-cache'));
+  studyCache = voiceCache;
   // «صوتي»: the engine lives in %LOCALAPPDATA% (a few GB, not roamed), his recording and library in the app data
   const myVoiceEngine = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Khalfoun3', 'voice-clone');
   myVoice = createMyVoice({
@@ -987,7 +996,7 @@ function setupIpc(stores, executor) {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     if (voice.provider() === 'windows' && !voice.mineOn()) return { ok: false, error: 'not_configured' };
     const feeling = /^[a-z]{2,16}$/.test(String(opts?.feeling || '')) ? opts.feeling : ''; // 3.19: his emotion colours the voice
-    lastSpokeAt = Date.now();
+    lastSpokeAt = Date.now(); voiceBusyAt = lastSpokeAt;
     const r = await voice.speakTurn(String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling });
     if (r?.fellBack) voiceFellBack(r.fellBack, r.why);
     return r;
@@ -1721,7 +1730,7 @@ function setupIpc(stores, executor) {
     if (!fromApp(event)) return;
     // 5.6: the voice service's line is opened while his words are recognised (the answer's first sentence goes faster)
     // (5.7: and Audar's engine starts loading if it was closed; the frequent sentences wait while he talks)
-    lastSpokeAt = Date.now();
+    lastSpokeAt = Date.now(); voiceBusyAt = lastSpokeAt;
     voice?.warm?.();
     if (settings.mind === 'claude') mind?.prefetch();
   });
@@ -2577,12 +2586,15 @@ async function start() {
       } catch (err) { return { ok: false, error: String(err?.message || err).slice(0, 120) }; }
     },
     fetchFn: (url, init) => net.fetch(url, init),
+    // 5.9: the lesson studied before class (its prepared lines, and a short line for every turn)
+    study: () => studyFacade,
     ...(SMOKE && process.env.KHALFOUN_CLAUDE_EXE ? { exePath: process.env.KHALFOUN_CLAUDE_EXE } : (() => {
       // Claude's program already downloaded by Khalfoun 2 is used as it is (no second download)
       const own = claudeExePath(app.getPath('userData')); const old = claudeExePath(v2Dir(app.getPath('userData')));
       return !SMOKE && own && old && !existsSync(own) && existsSync(old) ? { exePath: old } : {};
     })()),
   });
+  setupStudy();
   setupIpc(stores, executor);
   createWindow();
   // The Claude mind starts in the background (its program, the screen reader) so the first
@@ -2627,4 +2639,89 @@ if (!app.requestSingleInstanceLock()) {
     if (reminderScheduler) reminderScheduler.stop();
   });
   app.on('window-all-closed', () => app.quit());
+}
+
+
+// ---------------------------------------------------------------- 5.9 «خلفون يذاكر الدرس قبل الحصة»
+
+/** The pieces the page will ask for when it says this line (the same cut as voice-out.js). */
+function studyPieces(text) {
+  const info = voice?.info?.() || {};
+  const line = prepareForTTS(teacherMath(speechHygiene(String(text ?? ''))), {});
+  if (!line) return [];
+  const f = Number(info.first) || 0;
+  const cut = f >= 30 && f < 120 ? { firstMax: f, firstClause: Math.round(f * 0.6) } : {};
+  return voiceChunks(line, { max: Math.max(200, Number(info.max) || 1500), firstAlone: true, ...cut });
+}
+
+let studyFacade = null;
+function setupStudy() {
+  study = createStudy({
+    dir: join(app.getPath('userData'), 'study'),
+    oneShot: (system, prompt, o) => mind?.oneShot(system, prompt, o) ?? Promise.resolve(null),
+    books: bookStore ? { lookup: (q) => bookStore.lookup(q) } : undefined,
+    math: mathEngine,
+    voice: {
+      // each piece is made in the voice in use and lands in the voice cache: in class it plays from disk
+      render: async (text) => {
+        if (!voice || voice.provider() === 'windows') return { ok: false };
+        const p = voice.provider(); const v = voice.voiceFor(p);
+        const keys = []; let made = 0;
+        for (const piece of studyPieces(text)) {
+          const r = await voice.speak(piece);
+          if (!r?.ok) return { ok: false, keys, made };
+          keys.push(voice.keyFor(p, r.voice || v, piece));
+          if (!r.cached) made += 1;
+        }
+        return { ok: true, keys, made };
+      },
+      keep: (keys) => studyCache?.keep?.(keys, 'study'),
+    },
+    // never while he is talking or Khalfoun is speaking: the lesson comes first
+    busy: () => Date.now() - voiceBusyAt < 15000,
+    log: (...a) => diag.write(...a),
+  });
+  study.load().catch(() => {});
+  const told = (text) => send('study', { text });
+  studyFacade = {
+    summary: () => study?.summary() || '',
+    learn: (text, reply) => study?.learn(text, reply),
+    prepare: (title, grade) => studyCommand({ op: 'prepare', title: String(title || '').slice(0, 120), grade: String(grade || '').slice(0, 20) }, told),
+    /** A study command, or a sentence answered from the lesson studied; null for anything else. */
+    async handle(text, ctx = {}) {
+      const cmd = parseStudyCommand(text);
+      if (cmd) return { say: await studyCommand(cmd, told) };
+      const hit = study.match(text, { session: ctx.session === true });
+      return hit ? { say: hit.line.say, line: hit.line.id } : null;
+    },
+  };
+}
+
+async function studyCommand(cmd, told) {
+  if (cmd.op === 'list') {
+    const list = await study.list();
+    if (!list.length) return 'للحين ما ذاكرت ولا درس. قول مثلاً: «ذاكر درس الكسور للصف السابع».';
+    const names = list.slice(0, 6).map((p) => `«${p.title}»`).join('، ');
+    const on = list.find((p) => p.active);
+    return `ذاكرت ${list.length === 1 ? 'درس واحد' : `${list.length} دروس`}: ${names}.${on && !study.off ? ` الشغال الحين «${on.title}».` : ''}`;
+  }
+  if (cmd.op === 'off') { await study.setOff(true); return 'بطّلت المذاكرة. بجاوب كل شي من المخ مباشرة، وترجعها بـ«استخدم مذاكرة درس …».'; }
+  if (cmd.op === 'use') {
+    const p = await study.choose(cmd.title);
+    return p ? `تمام، شغّلت مذاكرة درس «${p.title}».` : `ما لقيت درس ذاكرته بهالاسم. قول «وش ذاكرت؟» وأقولك الدروس.`;
+  }
+  if (cmd.op === 'next') return 'قول لي اسم الدرس، مثلاً: «ذاكر درس المتباينات للصف الثامن».';
+  if (study.working) return `للحين أذاكر درس «${study.working}». أخلص منه وبعدين أذاكر الثاني.`;
+  // the study runs on its own; he is told when it is ready, then the voice is made quietly
+  study.prepare({ title: cmd.title, grade: cmd.grade }).then(async (r) => {
+    if (!r.ok) {
+      told(r.error === 'no_mind' ? 'ما قدرت أذاكر الدرس: المخ مو متصل الحين. جرب بعدين.' : 'ما قدرت أذاكر الدرس هالمرة. جرب مرة ثانية بعد شوي.');
+      return;
+    }
+    const checked = r.solutions ? ` وحليت ${r.solutions} مسائل${r.verified ? `، ${r.verified} منها تأكدت منها بالحساب` : ''}` : '';
+    told(`خلصت مذاكرة درس «${r.title}»: جهزت ${r.lines} جملة${checked}. الحين أسجل صوتها على هدوء.`);
+    const v = await study.render(r.id).catch(() => null);
+    if (v?.total && v.ready === v.total) told(`صوت درس «${r.title}» جاهز كله، فبرد في الحصة على طول.`);
+  }).catch(() => {});
+  return `أبشر، بذاكر درس «${cmd.title}» الحين${cmd.grade ? ` للصف ال${cmd.grade}` : ''}، وأقولك لما أخلص.`;
 }

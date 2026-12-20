@@ -150,3 +150,83 @@ export function placeWords(p) {
   const over = p.covered > 0.05 ? '، وغطى شوي من الصفحة لأن ما فيه مكان فاضي كافي' : '';
   return `${what ? `جنب ${what} ` : ''}${side}${small}${over}`.trim();
 }
+
+// ---------------------------------------------------------------- 5.9 drawings find their own place
+
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+
+/**
+ * The box a drawing takes (picture pixels), from the screen_draw items, or null when it has no
+ * readable coordinates. Text and maths are counted about as wide as screen_write counts them.
+ * @param {object[]} items
+ */
+export function sketchBox(items) {
+  const xs = []; const ys = [];
+  const add = (x, y) => { if (num(x) !== null && num(y) !== null) { xs.push(Number(x)); ys.push(Number(y)); } };
+  for (const it of items || []) {
+    if (!it || typeof it !== 'object') continue;
+    switch (it.type) {
+      case 'line': add(it.x1, it.y1); add(it.x2, it.y2); break;
+      case 'circle': { const r = num(it.r) || 0; add(it.x - r, it.y - r); add(it.x + r, it.y + r); break; }
+      case 'rect': add(it.x, it.y); add(num(it.x) + (num(it.w) || 0), num(it.y) + (num(it.h) || 0)); break;
+      case 'polygon': case 'curve': for (const p of Array.isArray(it.points) ? it.points : []) if (Array.isArray(p)) add(p[0], p[1]); break;
+      case 'angle': { const r = num(it.r) || 40; add(it.x - r, it.y - r); add(it.x + r, it.y + r); break; }
+      case 'axes': add(it.x - (num(it.left) || 0), it.y - (num(it.up) || 0)); add(num(it.x) + (num(it.right) || 0), num(it.y) + (num(it.down) || 0)); break;
+      case 'numberline': add(it.x1, num(it.y) - 20); add(it.x2, num(it.y) + 30); break;
+      case 'text': case 'math': case 'fraction': {
+        const size = num(it.size) || 40;
+        const { w, h } = textBlockSize(String(it.text ?? it.expr ?? `${it.top ?? ''}/${it.bottom ?? ''}`), size);
+        const hh = it.type === 'fraction' ? h * 2 : h;
+        add(it.x - w / 2, it.y - hh / 2); add(num(it.x) + w / 2, num(it.y) + hh / 2);
+        break;
+      }
+      default: { const s = num(it.size) || 24; add(it.x - s / 2, it.y - s / 2); add(num(it.x) + s / 2, num(it.y) + s / 2); }
+    }
+  }
+  if (!xs.length) return null;
+  const x = Math.min(...xs); const y = Math.min(...ys);
+  return { x: Math.round(x), y: Math.round(y), w: Math.max(1, Math.round(Math.max(...xs) - x)), h: Math.max(1, Math.round(Math.max(...ys) - y)) };
+}
+
+/**
+ * Where a drawing goes when the brain's own coordinates would cover the page's text, a question or
+ * what Khalfoun already drew: the whole drawing is moved (never resized, never pulled apart) to the
+ * closest empty place, beside what it belongs to (`near`) when it names one, else beside where the
+ * brain put it. It stays where it was when that place is already clear or nothing better exists.
+ * @returns {{dx: number, dy: number, moved: boolean, box: object|null, covered: number, side: string}}
+ */
+export function placeSketch({ view, items, state, own = [], near = '', rtl }) {
+  const box = sketchBox(items);
+  if (!box || !view?.w || !view?.h) return { dx: 0, dy: 0, moved: false, box, covered: 0, side: 'as-is' };
+  const target = near ? answerTarget(state, near) : null;
+  const page = (state?.items || []).filter((i) => i.box && i !== target).map((i) => i.box);
+  const obstacles = [...page, ...own, ...(target ? [target.box] : [])];
+  const coveredNow = obstacles.reduce((s, b) => s + cover(box, grow(b, 4)), 0);
+  const inside = box.x >= 0 && box.y >= 0 && box.x + box.w <= view.w && box.y + box.h <= view.h;
+  if (coveredNow < 0.02 && inside && !target) return { dx: 0, dy: 0, moved: false, box, covered: Math.round(coveredNow * 100) / 100, side: 'as-is' };
+  if (box.w > view.w - 12 || box.h > view.h - 12) return { dx: 0, dy: 0, moved: false, box, covered: Math.round(coveredNow * 100) / 100, side: 'as-is' };
+  const r = findSpace(view, box, obstacles.filter((b) => b !== target?.box), { near: target?.box || box, rtl: rtl ?? state?.rtl ?? true, scales: [1] });
+  // only a real gain moves it (a clear place, or clearly less of the page covered)
+  if (!target && r.covered >= coveredNow - 0.05 && inside) return { dx: 0, dy: 0, moved: false, box, covered: Math.round(coveredNow * 100) / 100, side: 'as-is' };
+  const dx = Math.round(r.x - box.x); const dy = Math.round(r.y - box.y);
+  return { dx, dy, moved: dx !== 0 || dy !== 0, box: { x: r.x, y: r.y, w: box.w, h: box.h }, covered: r.covered, side: target ? r.side : 'free' };
+}
+
+/** Every coordinate of the drawing moved by dx, dy (sizes and angles unchanged). */
+export function shiftSketch(items, dx, dy) {
+  if (!dx && !dy) return items;
+  const mx = (v) => (num(v) === null ? v : Number(v) + dx);
+  const my = (v) => (num(v) === null ? v : Number(v) + dy);
+  return (items || []).map((it) => {
+    if (!it || typeof it !== 'object') return it;
+    const o = { ...it };
+    if ('x' in o) o.x = mx(o.x);
+    if ('y' in o) o.y = my(o.y);
+    if ('x1' in o) o.x1 = mx(o.x1);
+    if ('x2' in o) o.x2 = mx(o.x2);
+    if ('y1' in o) o.y1 = my(o.y1);
+    if ('y2' in o) o.y2 = my(o.y2);
+    if (Array.isArray(o.points)) o.points = o.points.map((p) => (Array.isArray(p) ? [mx(p[0]), my(p[1]), ...p.slice(2)] : p));
+    return o;
+  });
+}

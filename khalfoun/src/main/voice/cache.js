@@ -25,8 +25,16 @@ export class VoiceCache {
 
   file(key) { return join(this.dir, `${key}.wav`); }
 
-  /** 5.7: the keys of his frequent sentences (kept through pruning; replaces the earlier list). */
-  keep(keys) { this.kept = new Set([...(keys || [])].filter((k) => KEY_RE.test(String(k))).slice(0, 600)); }
+  /**
+   * 5.7: the keys of his frequent sentences (kept through pruning; replaces the earlier list).
+   * 5.9: lists by name, so a studied lesson's lines («study») and the frequent ones («phrases») are
+   * kept side by side; each name replaces only its own list.
+   */
+  keep(keys, group = 'phrases') {
+    this.groups ||= new Map();
+    this.groups.set(String(group), [...(keys || [])].filter((k) => KEY_RE.test(String(k))).slice(0, group === 'phrases' ? 600 : 1500));
+    this.kept = new Set([...this.groups.values()].flat());
+  }
 
   /** True when this audio is on disk (no reading). */
   async has(key) {

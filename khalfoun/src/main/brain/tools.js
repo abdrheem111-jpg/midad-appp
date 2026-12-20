@@ -55,7 +55,7 @@ import { rangeOf } from '../../core/recall.js';
 import { stateHint, redactNames } from '../../core/screen-state.js';
 import { gateText, namesFor } from '../../core/outbound.js';
 import { ON_SCREEN_OPS, ON_SCREEN_COLORS, findTarget } from '../../core/on-screen-plan.js';
-import { placeAnswer, textBlockSize, splitAnswer, placeWords } from '../../core/free-space.js';
+import { placeAnswer, textBlockSize, splitAnswer, placeWords, placeSketch, shiftSketch } from '../../core/free-space.js';
 import { guidedDescription } from '../../core/tool-guide.js';
 
 const RANGE_WORDS = { today: 'اليوم', yesterday: 'امس', this_week: 'هالاسبوع', last_week: 'الاسبوع الماضي', this_month: 'هالشهر', last_month: 'الشهر الماضي' };
@@ -691,17 +691,37 @@ export function khalfounTools(ctx) {
       name: 'screen_draw',
       description: `Draw maths and diagrams ON the screen (over a PDF, a slide, anything) in ONE call, like a teacher at the board. items: a list, each {type, ...} in picture pixels:
 point {x,y,label?} · line {x1,y1,x2,y2,arrow?:'end'|'both'|'start',dashed?,label?} · circle {x,y,r,label?} · rect {x,y,w,h} · polygon {points:[[x,y],...],labels?:['أ','ب','ج']} (triangles, shapes) · angle {x,y (vertex),from,to (degrees, 0 = right, counter-clockwise),r?,right?:true for a right-angle square,label?} · text {x,y (centre),text,size?} · math {x,y (centre),expr,size?} (a typeset maths line: write it plainly, e.g. "(x+1)/3 = 2", "x^2 - 9", "sqrt(13)": fractions come out stacked, powers raised) · fraction {x,y (centre),top,bottom,size?} (stacked) · axes {x,y (origin),left,right,up,down,step} (coordinate plane with numbered ticks) · numberline {x1,x2,y,from,to,step?,marks?:[values]} · curve {points:[[x,y],...]} (a smooth graph) · check {x,y,size?} ✓ · cross {x,y,size?} ✗.
-Any item may have color (${COLOR_IDS.join(', ')}) and width. Write maths the Omani way: Arabic digits ٠١٢٣٤٥٦٧٨٩ and the unknowns س ص ع. Powers as ^ (س^٢ shows a small raised ٢), sqrt → √, * → ×, >= → ≥. Western digits and x y z are converted automatically.`,
+Any item may have color (${COLOR_IDS.join(', ')}) and width. Write maths the Omani way: Arabic digits ٠١٢٣٤٥٦٧٨٩ and the unknowns س ص ع. Powers as ^ (س^٢ shows a small raised ٢), sqrt → √, * → ×, >= → ≥. Western digits and x y z are converted automatically.
+PLACE (5.9): draw it where it makes sense in your coordinates; if that would cover the page's text, a question or your earlier drawings, Khalfoun moves the WHOLE drawing (same size and shape) to the nearest empty space. near = what it belongs to (a screen_state id like "q3", or «السؤال الثالث»): it goes beside that. fixed: true only when the teacher points at an exact place («ارسم هنا»).`,
       schema: {
         items: z.array(z.object({ type: z.enum(SKETCH_TYPES) }).passthrough()).min(1).max(60),
         color: z.enum(COLOR_IDS).optional(),
+        near: z.string().max(60).optional(),
+        fixed: z.boolean().optional(),
       },
-      handler: async ({ items, color }) => {
+      handler: async ({ items, color, near, fixed }) => {
         const scale = ctx.screen.pictureScale();
+        // 5.9: the drawing finds its own empty place (beside what it belongs to), never over the page
+        let place = null;
+        const view = fixed ? null : ctx.screen.size?.();
+        if (view && ctx.screenState) {
+          const drawn = await ctx.ui('board', { op: 'drawn' }).catch(() => null);
+          const toPic = (b) => (ctx.screen.boxFromOverlay ? ctx.screen.boxFromOverlay(b) : b);
+          const r = await ctx.screenState({ maxAge: 2500 }).catch(() => null);
+          if (r?.ok && r.state) {
+            const own = [...(drawn?.items || []).map((d) => d.box), ...(drawn?.keep || [])].filter(Boolean).map(toPic);
+            for (const w of written) own.push(w);
+            place = placeSketch({ view: { w: view.width, h: view.height }, items, state: r.state, own, near: near || '' });
+            if (place.moved) items = shiftSketch(items, place.dx, place.dy);
+            if (place.box) { written.push(place.box); if (written.length > 12) written.shift(); }
+            log('screen_draw placed', place.moved ? `moved ${place.dx},${place.dy}` : 'as drawn', place.side, `covered ${place.covered}`);
+          }
+        }
         const shapes = cleanSketch(items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() });
         if (!shapes.length) return fail('ما فهمت الرسم: تأكد من الأنواع والإحداثيات.');
         await ctx.ui('ink', { op: 'sketch', shapes, color: color || 'blue' });
-        return text(`رسمت ${shapes.length} ${shapes.length === 1 ? 'شي' : 'أشياء'} على الشاشة${shapes.length < items.length ? ` (تركت ${items.length - shapes.length} ناقصة)` : ''}.`);
+        const where = place?.moved ? ` (حركته لمكان فاضي${place.side !== 'free' ? ` ${placeWords({ ...place, scale: 1, target: null })}` : ''} عشان ما يغطي الصفحة)` : '';
+        return text(`رسمت ${shapes.length} ${shapes.length === 1 ? 'شي' : 'أشياء'} على الشاشة${where}${shapes.length < items.length ? ` (تركت ${items.length - shapes.length} ناقصة)` : ''}.`);
       },
     },
     {
@@ -1601,6 +1621,15 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         }
         const r = await ctx.books.lookup(String(query), { bookId: book });
         return text(r.text);
+      },
+    },
+    {
+      name: 'study_lesson',
+      description: 'Study a lesson BEFORE class (5.9 «خلفون يذاكر الدرس»), when the teacher asks you to get ready for a coming lesson («ذاكر درس …», «استعد لدرس الكسور بكرة», «جهز نفسك لحصة الصف التاسع عن فيثاغورس»). It runs on its own for a minute or two: the lesson is studied from his book, every problem solved more than one way and checked by the maths engine, and the lines are voiced ahead so they play at once in class. title: the lesson as he named it (a book code like «٢-١» is fine). grade: the class if he said it. NOT for a written lesson plan («تحضير درس» in Word: that is office_write / lesson_prep).',
+      schema: { title: z.string().min(2).max(120), grade: z.string().max(20).optional() },
+      handler: async ({ title, grade }) => {
+        if (!ctx.study?.prepare) return fail('المذاكرة مو متاحة هني.');
+        return text(await ctx.study.prepare(title, grade || ''));
       },
     },
     {

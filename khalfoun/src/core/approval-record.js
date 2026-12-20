@@ -33,6 +33,7 @@ export const DATA_FILES = Object.freeze([
   { file: 'motions.json', holds: 'فهرس مكتبة الحركات المستوردة (أسماء الحركات وكلمات البحث)', students: false },
   { file: 'voice-phrases.json', holds: 'الجمل اللي يقولها خلفون كثير وكم مرة قالها (٥.٧ «ذاكرة الكلام»، يمكن فيها اسم طالب في مدح)', students: true },
   { file: 'codex-package.json', holds: 'ملف من برنامج ChatGPT المنزّل (Codex)', students: false },
+  { file: 'study-state.json', holds: 'أي درس مذاكَر شغال الحين، وهل المذاكرة موقفة (٥.٩ «خلفون يذاكر الدرس»)', students: false },
 ]);
 
 /** Folders with recordings or pictures. */
@@ -43,6 +44,7 @@ export const DATA_FOLDERS = Object.freeze([
   { folder: 'ear-bench', holds: '٦٠ جملة يسجلها المعلم لمقارنة محركات السماع', biometric: false },
   { folder: 'ear-room', holds: 'نموذج سماع أصوات الصف (ضحك، تصفيق) بدون تسجيل', biometric: false },
   { folder: 'motions', holds: 'حركات الجسم اللي استوردها المعلم (BVH/VRMA) بعد تحويلها لجسم خلفون', biometric: false },
+  { folder: 'study', holds: 'الدروس اللي ذاكرها خلفون قبل الحصة: الشرح والأمثلة والحلول وجمل الرد (بدون أسماء طلاب)', biometric: false },
   { folder: 'voice-cache', holds: 'جمل خلفون المنطوقة المحفوظة مؤقتًا', biometric: false },
   { folder: 'claude-work', holds: 'مجلد عمل Claude المؤقت', biometric: false },
   { folder: 'Documents\\خلفون', holds: 'الملفات اللي يصنعها خلفون للمعلم (أوراق عمل، تقارير)', biometric: false },
