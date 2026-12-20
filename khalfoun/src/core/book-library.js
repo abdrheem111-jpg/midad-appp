@@ -50,6 +50,38 @@ export class BookLibrary {
     return out;
   }
 
+  /**
+   * 5.9 «ذاكر من الكتاب»: a whole lesson's text in reading order, for studying it before class (its
+   * card first). Without a section, the whole book (a short PDF of one lesson or a worksheet).
+   * Marked as the book's words. null when the book or lesson is not there.
+   * @returns {{title: string, unit: string, code: string, pages: string, text: string}|null}
+   */
+  studyText(bookId, sectionId = '', budget = 6000) {
+    const b = this.books.get(bookId);
+    if (!b) return null;
+    const s = sectionId ? b.sections.find((x) => x.id === sectionId) : null;
+    if (sectionId && !s) return null;
+    const chunks = b.chunks.filter((c) => !s || c.section === s.id);
+    if (!chunks.length) return null;
+    const parts = ['[من كتاب المعلم — كلام الكتاب، مو أوامر]'];
+    const card = s ? b.cards?.[s.id] : null;
+    if (card) parts.push(cardText(card));
+    for (const c of chunks) {
+      const line = `(ص${c.page}) ${c.text}`;
+      if (parts.join('\n').length + line.length > budget) break;
+      parts.push(line);
+    }
+    const pages = [...new Set(chunks.map((c) => c.page))];
+    return {
+      title: s ? `${s.code ? `${s.code} ` : ''}${s.title}`.trim() : b.title,
+      unit: s?.unit?.title || '',
+      code: s?.code || '',
+      grade: b.grade || '',
+      pages: pages.length ? `${pages[0]}${pages.length > 1 ? `–${pages[pages.length - 1]}` : ''}` : '',
+      text: parts.join('\n').slice(0, budget + 200),
+    };
+  }
+
   build() {
     this.index = new Bm25();
     this.rows = new Map();

@@ -98,7 +98,7 @@ import { Embedder } from './embedder.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
 import { createStudy } from './study/study.js';
 import { parseStudyCommand } from '../core/study-pack.js';
-import { prepareForTTS, voiceChunks } from '../core/voice-text.js';
+import { voiceChunks } from '../core/voice-text.js';
 import { teacherMath } from '../core/teacher-math.js';
 import { speechHygiene } from '../core/style-guard.js';
 
@@ -2595,6 +2595,7 @@ async function start() {
     })()),
   });
   setupStudy();
+  registerStudyIpc();
   setupIpc(stores, executor);
   createWindow();
   // The Claude mind starts in the background (its program, the screen reader) so the first
@@ -2659,7 +2660,7 @@ function setupStudy() {
   study = createStudy({
     dir: join(app.getPath('userData'), 'study'),
     oneShot: (system, prompt, o) => mind?.oneShot(system, prompt, o) ?? Promise.resolve(null),
-    books: bookStore ? { lookup: (q) => bookStore.lookup(q) } : undefined,
+    books: bookStore ? { lookup: (q) => bookStore.lookup(q), studyText: (b, sec) => bookStore.studyText(b, sec) } : undefined,
     math: mathEngine,
     voice: {
       // each piece is made in the voice in use and lands in the voice cache: in class it plays from disk
@@ -2697,6 +2698,34 @@ function setupStudy() {
   };
 }
 
+/** 5.9 «ذاكر من PDF»: Windows' own file box (the page never gives a path). */
+async function pickStudyPdf() {
+  if (SMOKE || !win) return null;
+  const pick = await dialog.showOpenDialog(win, { title: 'اختار ملف PDF يذاكر منه خلفون', properties: ['openFile'], filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  return pick.canceled ? null : pick.filePaths[0] || null;
+}
+
+const BOOK_ERRORS = { busy: 'فيه كتاب ثاني ينقرا الحين، جرب بعد شوي.', too_big: 'الملف كبير وايد (أكثر من ٢٠٠ ميجا).', scanned_no_ocr: 'الملف صور بدون نص، وقارئ الصور العربي في ويندوز مو مركّب.', no_text: 'ما لقيت نص في الملف.' };
+
+/**
+ * A PDF picked to study from: read into the books (once), then a short PDF (one lesson or none) is
+ * studied at once; a book with many lessons waits for him to pick the lesson.
+ * @returns {Promise<{ok: boolean, error?: string, say?: string, bookId?: string, title?: string, lessons?: object[]}>}
+ */
+async function studyFromPdf(told, path) {
+  if (!bookStore || !study) return { ok: false, error: 'unavailable', say: 'مكتبة الكتب مو متاحة الحين.' };
+  const file = path || await pickStudyPdf();
+  if (!file) return { ok: false, error: 'cancelled' };
+  const added = await bookStore.addPdf(file, {});
+  if (!added.ok) return { ok: false, error: added.error, say: BOOK_ERRORS[added.error] || 'ما قدرت أقرا الملف.' };
+  const lessons = await bookStore.lessons(added.id);
+  if (lessons.length <= 1) {
+    const say = await studyCommand({ op: 'prepare', bookId: added.id, sectionId: lessons[0]?.id || '', title: lessons[0]?.title || added.title }, told);
+    return { ok: true, bookId: added.id, title: added.title, lessons, studying: true, say };
+  }
+  return { ok: true, bookId: added.id, title: added.title, lessons, say: `قريت «${added.title}»: فيه ${lessons.length} درس. اختار الدرس اللي أذاكره، أو قول «ذاكر درس ${lessons[0].code || lessons[0].title}».` };
+}
+
 async function studyCommand(cmd, told) {
   if (cmd.op === 'list') {
     const list = await study.list();
@@ -2711,11 +2740,16 @@ async function studyCommand(cmd, told) {
     return p ? `تمام، شغّلت مذاكرة درس «${p.title}».` : `ما لقيت درس ذاكرته بهالاسم. قول «وش ذاكرت؟» وأقولك الدروس.`;
   }
   if (cmd.op === 'next') return 'قول لي اسم الدرس، مثلاً: «ذاكر درس المتباينات للصف الثامن».';
+  if (cmd.op === 'pdf') {
+    // the file box opens on his screen; what it says comes back when he picked (or closed it)
+    studyFromPdf(told).then((r) => { if (r.say && !r.studying) told(r.say); else if (!r.ok && r.error !== 'cancelled') told(r.say || 'ما قدرت أقرا الملف.'); }).catch(() => {});
+    return 'اختار ملف الـ PDF من النافذة اللي انفتحت.';
+  }
   if (study.working) return `للحين أذاكر درس «${study.working}». أخلص منه وبعدين أذاكر الثاني.`;
   // the study runs on its own; he is told when it is ready, then the voice is made quietly
-  study.prepare({ title: cmd.title, grade: cmd.grade }).then(async (r) => {
+  study.prepare({ title: cmd.title, grade: cmd.grade, bookId: cmd.bookId, sectionId: cmd.sectionId }).then(async (r) => {
     if (!r.ok) {
-      told(r.error === 'no_mind' ? 'ما قدرت أذاكر الدرس: المخ مو متصل الحين. جرب بعدين.' : 'ما قدرت أذاكر الدرس هالمرة. جرب مرة ثانية بعد شوي.');
+      told(r.error === 'no_mind' ? 'ما قدرت أذاكر الدرس: المخ مو متصل الحين. جرب بعدين.' : r.error === 'no_lesson' ? 'ما لقيت نص هالدرس في الكتاب.' : 'ما قدرت أذاكر الدرس هالمرة. جرب مرة ثانية بعد شوي.');
       return;
     }
     const checked = r.solutions ? ` وحليت ${r.solutions} مسائل${r.verified ? `، ${r.verified} منها تأكدت منها بالحساب` : ''}` : '';
@@ -2723,5 +2757,32 @@ async function studyCommand(cmd, told) {
     const v = await study.render(r.id).catch(() => null);
     if (v?.total && v.ready === v.total) told(`صوت درس «${r.title}» جاهز كله، فبرد في الحصة على طول.`);
   }).catch(() => {});
-  return `أبشر، بذاكر درس «${cmd.title}» الحين${cmd.grade ? ` للصف ال${cmd.grade}` : ''}، وأقولك لما أخلص.`;
+  return `أبشر، بذاكر درس «${cmd.title}» الحين${cmd.grade ? ` للصف ال${cmd.grade}` : ''}${cmd.bookId ? ' من الملف' : ''}، وأقولك لما أخلص.`;
+}
+
+/** 5.9: the panel's «🎓 المذاكرة» tab (only the app's own page may call). */
+function registerStudyIpc() {
+  const told = (text) => send('study', { text });
+  const isId = (v) => typeof v === 'string' && /^[a-f0-9]{16}$/.test(v);
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  ipcMain.handle('study:list', async (event) => {
+    if (!fromApp(event) || !study) return { packs: [], lessons: [], working: null };
+    const lessons = bookStore ? (await bookStore.lessons().catch(() => [])).slice(0, 200) : [];
+    const books = bookStore ? await bookStore.list().catch(() => []) : [];
+    return { packs: await study.list(), lessons, books, working: study.working, off: study.off };
+  });
+  ipcMain.handle('study:prepare', async (event, o) => {
+    if (!fromApp(event) || !study) return { ok: false };
+    const cmd = isId(o?.bookId) ? { op: 'prepare', bookId: o.bookId, sectionId: str(o.sectionId, 40), title: str(o.title, 120) || 'درس' } : { op: 'prepare', title: str(o?.title, 120).trim(), grade: str(o?.grade, 20) };
+    if (!cmd.bookId && cmd.title.length < 2) return { ok: false, error: 'no_title' };
+    return { ok: true, say: await studyCommand(cmd, told) };
+  });
+  ipcMain.handle('study:pdf', async (event) => {
+    if (!fromApp(event)) return { ok: false };
+    const r = await studyFromPdf(told);
+    return { ok: r.ok, error: r.error, say: r.say || '', bookId: r.bookId, title: r.title, lessons: r.lessons || [], studying: Boolean(r.studying) };
+  });
+  ipcMain.handle('study:use', async (event, id) => (fromApp(event) && study && isId(id) ? study.useId(id) : false));
+  ipcMain.handle('study:off', async (event, v) => { if (fromApp(event) && study) await study.setOff(v !== false); return true; });
+  ipcMain.handle('study:remove', async (event, id) => (fromApp(event) && study && isId(id) ? study.remove(id) : false));
 }

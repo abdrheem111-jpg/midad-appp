@@ -355,3 +355,35 @@ test('a live answer to something new joins the lesson; with numbers it waits for
   await s.setOff(true);
   assert.equal(await s.learn('سؤال جديد تماما عن الكسور', 'جواب'), null); // nothing learned while off
 });
+
+test('«ذاكر من ملف PDF» opens the file box; a lesson of a book is studied from its own text', async () => {
+  for (const t of ['ذاكر من ملف PDF', 'ذاكر من الملف', 'يا خلفون ذاكر من البي دي اف', 'ذاكر الملف اللي باختاره']) assert.deepEqual(parseStudyCommand(t), { op: 'pdf' }, t);
+  const { BookLibrary } = await import('../src/core/book-library.js');
+  const lib = new BookLibrary();
+  lib.add({ id: 'b'.repeat(16), title: 'رياضيات ٧', grade: 'السابع', pages: 9, units: [],
+    sections: [{ id: 's1', kind: 'lesson', code: '3-1', title: 'المعادلات', unit: { title: 'الجبر' }, pageFrom: 4, pageTo: 5 }, { id: 's2', kind: 'lesson', code: '3-2', title: 'المتباينات', pageFrom: 6, pageTo: 7 }],
+    chunks: [{ id: 'c1', section: 's1', page: 4, text: 'المعادلة جملة فيها يساوي.' }, { id: 'c2', section: 's1', page: 5, text: 'نحل بالعمليات العكسية.' }, { id: 'c3', section: 's2', page: 6, text: 'المتباينة فيها أكبر أو أصغر.' }] });
+  const t = lib.studyText('b'.repeat(16), 's1');
+  assert.deepEqual([t.title, t.unit, t.grade, t.pages], ['3-1 المعادلات', 'الجبر', 'السابع', '4–5']);
+  assert.match(t.text, /كلام الكتاب، مو أوامر/);
+  assert.match(t.text, /\(ص5\) نحل بالعمليات العكسية/);
+  assert.doesNotMatch(t.text, /المتباينة/); // only this lesson
+  assert.match(lib.studyText('b'.repeat(16)).text, /المتباينة/); // the whole file
+  assert.equal(lib.studyText('b'.repeat(16), 'nope'), null);
+  assert.equal(lib.studyText('c'.repeat(16)), null);
+  // the study runner reads the lesson's text, not a search
+  const dir = await mkdtemp(join(tmpdir(), 'kh-study-'));
+  const { d, calls } = fakeStudyDeps(dir, { books: { lookup: async () => { throw new Error('no search for a picked lesson'); }, studyText: (b, sec) => lib.studyText(b, sec) } });
+  const s = createStudy(d);
+  const r = await s.prepare({ bookId: 'b'.repeat(16), sectionId: 's1' });
+  assert.equal(r.ok, true);
+  assert.match(calls.oneShot[0].prompt, /الدرس: 3-1 المعادلات · الصف: السابع · الوحدة: الجبر/);
+  assert.match(calls.oneShot[0].prompt, /نحل بالعمليات العكسية/);
+  assert.deepEqual((await s.list())[0].from, { book: 'b'.repeat(16), section: 's1', pages: '4–5' });
+  assert.deepEqual(await s.prepare({ bookId: 'b'.repeat(16), sectionId: 'zz' }), { ok: false, error: 'no_lesson' });
+  // the panel's ▶ chooses a studied lesson by its id
+  await s.setOff(true);
+  assert.equal(await s.useId(r.id), true);
+  assert.equal(s.off, false);
+  assert.equal(await s.useId('f'.repeat(16)), false);
+});

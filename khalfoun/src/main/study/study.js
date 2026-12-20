@@ -115,18 +115,25 @@ export function createStudy(d) {
    */
   async function prepare(l) {
     await load();
-    const title = String(l?.title || '').trim().slice(0, 120);
+    // 5.9 «ذاكر من PDF»: a lesson picked in one of his books (or a short PDF as a whole) is studied from its own text
+    let picked = null;
+    if (l?.bookId) {
+      picked = await Promise.resolve(d.books?.studyText?.(l.bookId, l.sectionId || '')).catch(() => null);
+      if (!picked?.text) return { ok: false, error: 'no_lesson' };
+    }
+    const title = String(picked?.title || l?.title || '').trim().slice(0, 120);
     if (!title) return { ok: false, error: 'no_title' };
     if (working) return { ok: false, error: 'busy', working };
     working = title;
     const t0 = now();
+    const grade = String(l?.grade || picked?.grade || '').slice(0, 20);
     try {
-      const src = await sources(title, l.grade);
-      const { system, prompt } = studyPrompt({ title, grade: l.grade, book: src.book, library: src.library, notes: l.notes });
+      const src = picked ? { book: picked.text, library: '' } : await sources(title, grade);
+      const { system, prompt } = studyPrompt({ title, grade, unit: picked?.unit, book: src.book, library: src.library, notes: l.notes });
       log('study: asking the mind', `«${title}»`, src.book ? `book ${src.book.length} chars` : 'no book', src.library ? 'library' : '');
       const raw = await d.oneShot(system, prompt, { label: 'study', model: 'sonnet', timeoutMs: STUDY_MS });
       if (!raw) return { ok: false, error: 'no_mind' };
-      const parsed = parseStudyPack(raw, { title, grade: l.grade, source: src.book ? 'book' : 'mind', now: now() });
+      const parsed = parseStudyPack(raw, { title, grade, source: src.book ? 'book' : 'mind', now: now() });
       if (!parsed.ok) { log('study: unreadable answer', parsed.error, String(raw).slice(0, 120)); return { ok: false, error: parsed.error }; }
       // every answer checked by the maths engine before it is kept
       const checks = mathChecks(parsed.pack);
@@ -136,8 +143,8 @@ export function createStudy(d) {
         results.push({ check: c, result: r });
       }
       const checked = applyChecks(parsed.pack, results);
-      const id = studyId(title, l.grade || '');
-      const pack = { ...checked.pack, id, asked: title, audio: [] };
+      const id = studyId(picked ? `${l.bookId}:${l.sectionId || ''}` : title, grade);
+      const pack = { ...checked.pack, id, asked: title, audio: [], ...(picked ? { from: { book: l.bookId, section: l.sectionId || '', pages: picked.pages } } : {}) };
       await write(pack);
       use(pack);
       off = false; saveState();
@@ -232,7 +239,7 @@ export function createStudy(d) {
     async list() {
       await load();
       return [...packs.values()].sort((a, b) => (b.madeAt || 0) - (a.madeAt || 0)).map((p) => ({
-        id: p.id, title: p.title, grade: p.grade || '', madeAt: p.madeAt, lines: p.lines.length, solutions: p.solutions.length,
+        id: p.id, title: p.title, grade: p.grade || '', madeAt: p.madeAt, lines: p.lines.length, solutions: p.solutions.length, from: p.from || null,
         verified: p.solutions.filter((s) => s.verified).length, audio: (p.audio || []).length, active: p.id === active?.id,
       }));
     },
@@ -244,6 +251,13 @@ export function createStudy(d) {
       return p;
     },
     async setOff(v = true) { await load(); off = Boolean(v); await saveState(); },
+    /** The lesson in use, chosen by its id (the panel's ▶ button). */
+    async useId(id) {
+      await load();
+      const p = packs.get(String(id));
+      if (p) { off = false; use(p); }
+      return Boolean(p);
+    },
     /** The teacher's verdict on one line: approved (may be said), rejected (never), or back to the default. */
     async review(id, lineId, verdict) {
       await load();

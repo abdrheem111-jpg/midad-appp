@@ -17,7 +17,7 @@ export class MemoryPanel {
     this.close();
     this.root = el('section', 'memory-panel fx-ui');
     const head = el('div', 'mp-head');
-    const tabs = [['memory', '🧠 الذاكرة'], ...(this.d.bridge.memory ? [['long', '🗂 اللي يتذكره']] : []), ...(this.d.bridge.books ? [['books', '📚 الكتب']] : []), ['log', '📜 السجل']];
+    const tabs = [['memory', '🧠 الذاكرة'], ...(this.d.bridge.memory ? [['long', '🗂 اللي يتذكره']] : []), ...(this.d.bridge.study ? [['study', '🎓 المذاكرة']] : []), ...(this.d.bridge.books ? [['books', '📚 الكتب']] : []), ['log', '📜 السجل']];
     for (const [id, label] of tabs) {
       const b = el('button', id === tab ? 'on' : '', label); b.type = 'button';
       b.addEventListener('click', () => this.show(id));
@@ -29,7 +29,7 @@ export class MemoryPanel {
     this.root.append(head, this.body);
     this.parent.append(this.root);
     this.d.onOpen?.();
-    if (tab === 'log') await this.renderLog(); else if (tab === 'long') await this.renderLong(); else if (tab === 'books') await this.renderBooks(); else await this.renderMemory();
+    if (tab === 'log') await this.renderLog(); else if (tab === 'long') await this.renderLong(); else if (tab === 'books') await this.renderBooks(); else if (tab === 'study') await this.renderStudy(); else await this.renderMemory();
   }
 
   section(title, rows, empty) {
@@ -73,6 +73,77 @@ export class MemoryPanel {
       const v = prompt(`«${from}» يعني:`, to);
       if (v && v.trim()) { this.d.setData({ dictionary: { ...(this.d.getData().dictionary || {}), [from]: v.trim().slice(0, 40) } }); this.show('memory'); }
     })), 'فاضي. قل «لما أقول … أقصد …».');
+  }
+
+  // ----- 5.9 «خلفون يذاكر الدرس قبل الحصة»: pick a PDF (or a lesson of a book already added) and
+  // Khalfoon studies it; the studied lessons with their state, the one in use, and delete.
+  async renderStudy(note = '', picked = null) {
+    const s = this.d.bridge.study;
+    const l = await s.list().catch(() => null);
+    if (!this.root) return;
+    this.body.textContent = '';
+    this.body.dataset.tab = 'study';
+    if (!l) { this.body.append(el('p', 'mp-empty', 'المذاكرة مو متاحة الحين.')); return; }
+    const n = (x) => Number(x || 0).toLocaleString('ar-EG');
+    const info = el('div', 'mp-info');
+    info.append(el('span', '', 'اختار ملف PDF فيه الدرس (أو درس من كتاب ضايفه)، وخلفون يذاكره قبل الحصة: يحل كل مسألة ويتأكد منها بالحساب، ويجهز كلامه وصوته. في الحصة يرد على اللي ذاكره على طول. وبالصوت: «ذاكر من ملف PDF» أو «ذاكر درس الكسور».'));
+    if (l.working) {
+      info.append(el('p', 'mp-empty', `⏳ أذاكر الحين: «${l.working}»… (دقيقة أو دقيقتين)`));
+      setTimeout(() => { if (this.root && this.body.dataset.tab === 'study') this.renderStudy(); }, 3000);
+    } else {
+      const pdf = el('button', 'mp-dl', '📄 اختار PDF وخلفون يذاكر منه'); pdf.type = 'button';
+      pdf.addEventListener('click', async () => {
+        pdf.disabled = true; pdf.textContent = 'اختار الملف… (القراءة تاخذ شوي)';
+        const r = await s.pdf().catch(() => null);
+        if (!this.root) return;
+        if (r?.error === 'cancelled') { this.renderStudy(); return; }
+        this.renderStudy(r?.say || (r?.ok ? '' : 'ما قدرت أقرا الملف.'), r?.ok && !r.studying && r.lessons?.length > 1 ? { bookId: r.bookId, title: r.title, lessons: r.lessons } : null);
+      });
+      info.append(pdf);
+    }
+    if (note) info.append(el('p', 'mp-empty', note));
+    this.body.append(info);
+    const study = (o, label) => {
+      const b = el('button', '', '🎓 ذاكر'); b.type = 'button'; b.title = `ذاكر ${label}`;
+      b.disabled = Boolean(l.working);
+      b.addEventListener('click', async () => { b.disabled = true; const r = await s.prepare(o).catch(() => null); this.renderStudy(r?.say || 'ما قدرت أبدا المذاكرة.'); });
+      return b;
+    };
+    const lessonRow = (x) => {
+      const r = el('div', 'mp-row');
+      r.append(el('span', '', `${x.code ? `${x.code} ` : ''}${x.title}${x.pageFrom ? ` (ص${n(x.pageFrom)})` : ''}`));
+      r.append(study({ bookId: x.book, sectionId: x.id, title: x.title }, x.title));
+      return r;
+    };
+    if (picked) this.section(`دروس «${picked.title}»: اختار اللي أذاكره`, picked.lessons.slice(0, 80).map(lessonRow), 'ما لقيت دروس في الملف.');
+    // the studied lessons: the one in use, how much of its voice is ready, use it, delete it
+    const packs = (l.packs || []).map((p) => {
+      const r = this.row(`${p.active && !l.off ? '▶️ ' : ''}${p.title}${p.grade ? ` · ${p.grade}` : ''} — ${n(p.lines)} جملة، ${n(p.solutions)} مسألة (${n(p.verified)} متأكد منها)${p.audio ? ` · الصوت جاهز ${n(p.audio)}` : ' · الصوت يتسجل'}`, () => s.remove(p.id));
+      if (!p.active || l.off) {
+        const use = el('button', '', '▶'); use.type = 'button'; use.title = 'استخدم هالدرس في الحصة';
+        use.addEventListener('click', async () => { await s.use(p.id); this.renderStudy(`تمام، شغّلت مذاكرة «${p.title}».`); });
+        r.insertBefore(use, r.lastChild);
+      }
+      return r;
+    });
+    this.section('اللي ذاكره', packs, 'ما ذاكر ولا درس بعد.');
+    if ((l.packs || []).length) {
+      const t = el('button', 'mp-dl', l.off ? '▶ رجّع المذاكرة' : '⏸ بطّل المذاكرة (يجاوب كل شي من المخ)'); t.type = 'button';
+      t.addEventListener('click', async () => { await s.off(!l.off); this.renderStudy(); });
+      this.body.append(t);
+    }
+    // the lessons of the books he already added, ready to study with one press
+    const books = (l.books || []).filter((b) => !picked || b.id !== picked.bookId);
+    for (const b of books.slice(0, 6)) {
+      const ls = (l.lessons || []).filter((x) => x.book === b.id);
+      if (ls.length) this.section(`📘 ${b.title}`, ls.slice(0, 40).map(lessonRow), '');
+      else {
+        const r = el('div', 'mp-row');
+        r.append(el('span', '', `📘 ${b.title} (الملف كامل)`));
+        r.append(study({ bookId: b.id, sectionId: '', title: b.title }, b.title));
+        this.body.append(r);
+      }
+    }
   }
 
   // ----- 3.14: the long memory: what he remembers (facts with their history, lessons), searchable;

@@ -175,6 +175,15 @@ contextBridge.exposeInMainWorld('khalfoun', {
     rename: (id, meta) => ipcRenderer.invoke('books:rename', String(id), meta && typeof meta === 'object' ? { title: String(meta.title || '').slice(0, 120) } : {}),
     ask: (q) => ipcRenderer.invoke('books:ask', String(q || '').slice(0, 300)),
   },
+  // 5.9 «خلفون يذاكر الدرس قبل الحصة» (main/main.js registerStudyIpc): the PDF is picked in Windows' own file box
+  study: {
+    list: () => ipcRenderer.invoke('study:list'),
+    prepare: (o) => ipcRenderer.invoke('study:prepare', o && typeof o === 'object' ? { title: String(o.title || '').slice(0, 120), grade: String(o.grade || '').slice(0, 20), bookId: String(o.bookId || '').slice(0, 16), sectionId: String(o.sectionId || '').slice(0, 40) } : {}),
+    pdf: () => ipcRenderer.invoke('study:pdf'),
+    use: (id) => ipcRenderer.invoke('study:use', String(id)),
+    off: (v) => ipcRenderer.invoke('study:off', v !== false),
+    remove: (id) => ipcRenderer.invoke('study:remove', String(id)),
+  },
   // 3.14: the long memory (main/memory-ipc.js)
   memory: {
     list: () => ipcRenderer.invoke('memory:list'),

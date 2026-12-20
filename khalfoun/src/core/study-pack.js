@@ -326,18 +326,21 @@ const PREP = new RegExp(`^${LEAD}(?:ذاكر|ذاكرلي|ذاكر لي|ذاكر
 const NEXT = new RegExp(`^${LEAD}(?:ذاكر|ذاكره|(?:حضر|جهز) نفسك|استعد)\\s+(?:لي\\s+)?(?:ل|لل)?(?:الحصه|الدرس|حصه|درس)\\s+(?:الجايه|الجاي|القادمه|القادم|الياي|اليايه|بكره|باجر)$`);
 const LIST = new RegExp(`^${LEAD}(?:وش|ويش|شو|ايش)\\s+(?:الدروس\\s+(?:اللي|الي)\\s+)?(?:ذاكرت|ذاكرتها|ذاكرتهن)`);
 const USE = new RegExp(`^${LEAD}(?:خلنا|خلك|نبدا|ابدا|شغل)\\s+(?:علي|في|ب)?\\s*(?:مذاكره\\s+)?(?:درس|الدرس)\\s+(.+)\\s+(?:اللي|الي)\\s+ذاكرته$|^${LEAD}(?:استعمل|استخدم|رجع)\\s+مذاكره\\s+(?:درس|الدرس)\\s+(.+)$`);
+const PDF = new RegExp(`^${LEAD}(?:ذاكر|ذاكرلي|ذاكر لي|ذاكره|استعد|(?:حضر|جهز) نفسك)\\s+(?:لي\\s+)?(?:من\\s+)?(?:ملف\\s+|الملف\\s+)?(?:ال)?(?:pdf|بي دي اف|بيدي اف|البي دي اف|ملف|الملف)(?:\\s+(?:اللي|الي)\\s+(?:باختاره|بعطيك|اختاره|بختاره))?$`);
 const OFF = new RegExp(`^${LEAD}(?:بطل|لا تستخدم|لا تستعمل|خلاص من)\\s+(?:ال)?مذاكره$`);
 
 /**
  * «ذاكر درس نظرية فيثاغورس للصف التاسع», «جهّز نفسك للحصة الجاية», «وش ذاكرت؟»,
  * «استخدم مذاكرة درس الكسور», «خلنا على درس الكسور اللي ذاكرته», «بطّل المذاكرة» («وقف» and «طفي»
  * are taken by stop and close).
- * @returns {{op: 'prepare', title: string, grade: string}|{op: 'next'}|{op: 'list'}|{op: 'use', title: string}|{op: 'off'}|null}
+ * «ذاكر من ملف PDF» opens the file box (5.9).
+ * @returns {{op: 'prepare', title: string, grade: string}|{op: 'next'}|{op: 'pdf'}|{op: 'list'}|{op: 'use', title: string}|{op: 'off'}|null}
  */
 export function parseStudyCommand(text) {
   const n = normalize(String(text || ''));
   if (!n) return null;
   if (NEXT.test(n)) return { op: 'next' };
+  if (PDF.test(n)) return { op: 'pdf' };
   if (LIST.test(n)) return { op: 'list' };
   if (OFF.test(n)) return { op: 'off' };
   let m = PREP.exec(n);

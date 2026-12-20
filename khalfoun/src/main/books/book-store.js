@@ -89,6 +89,9 @@ export function createBookStore(o) {
 
     async lessons(bookId) { await load(); return lib.lessons(bookId); },
 
+    /** 5.9: a lesson's (or a short book's) whole text, for studying it before class. */
+    async studyText(bookId, sectionId) { await load(); return lib.studyText(bookId, sectionId); },
+
     /**
      * Adds a PDF (path on the PC). Re-adding the same file replaces its old reading.
      * @param {string} path @param {{subject?: string, grade?: string, title?: string, signal?: AbortSignal, onProgress?: Function}} [opt]

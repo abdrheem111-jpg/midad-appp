@@ -2188,6 +2188,7 @@ async function setMathWriting(patch) {
 $('mt-digits')?.addEventListener('change', () => setMathWriting({ digits: $('mt-digits').value === 'latin' ? 'latin' : 'arabic' }));
 $('mt-dir')?.addEventListener('change', () => setMathWriting({ mathDir: $('mt-dir').value === 'ltr' ? 'ltr' : 'rtl' }));
 $('mt-minus')?.addEventListener('change', () => setMathWriting({ minusSide: $('mt-minus').value }));
+$('k3-study')?.addEventListener('click', () => { closeSettings(); memoryPanel.show('study'); }); // 5.9
 $('k3-memory')?.addEventListener('click', () => { closeSettings(); memoryPanel.show('memory'); });
 $('k3-log')?.addEventListener('click', () => { closeSettings(); memoryPanel.show('log'); });
 $('phone-unpair')?.addEventListener('click', async () => {
