@@ -12,7 +12,7 @@ import { z } from 'zod';
 /** tool → [family, the «Not for» line]. */
 export const TOOL_GUIDE = Object.freeze({
   // seeing the screen
-  look_screen: ['see', 'Not for reading words (read_screen), numbered question items (screen_state) or buttons in Word, settings or a browser (ui_elements); skip it when the screenshot came with the sentence.'],
+  look_screen: ['see', 'Not for reading words (read_screen), numbered question items (screen_state); press its listed buttons with ui_press. Skip it when the screenshot came with the sentence.'],
   read_screen: ['see', 'Not for clicking or seeing pictures (look_screen) or for the numbered questions of a page (screen_state).'],
   screen_state: ['see', 'Not for reading a slide aloud (read_screen) or for clicking (look_screen).'],
   find_text: ['see', 'Not for reading the screen (read_screen); only to find where a few known words are.'],

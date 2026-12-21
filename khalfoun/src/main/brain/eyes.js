@@ -251,6 +251,7 @@ export function createEyes(deps) {
     return {
       ok: true, data, mime: 'image/jpeg', width: size.width, height: size.height,
       full: map.picture, cursor, layout, window: win?.title ? `${win.title}${win.process ? ` — ${win.process}` : ''}` : '',
+      toPicture: (x, y) => map.fromPhysical(x, y), // 5.11: the window's buttons go with the picture
     };
   }
 
