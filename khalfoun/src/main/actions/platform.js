@@ -108,6 +108,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const KEYS_HOST_MS = 8000;
 /** After this many helper failures in a row, this run goes back to one PowerShell per action. */
 export const KEYS_HOST_MAX_FAILS = 3;
+/** How long the helper may take to start (a cold PowerShell on a slow school PC). */
+export const KEYS_HOST_WARM_MS = 30000;
 
 /** A process id the helper may bring forward, or null (same rule as activate()). */
 function pidOf(pid) {
@@ -140,43 +142,65 @@ export function createPlatform(deps) {
   const now = deps.now || Date.now;
 
   // 5.10 «يد ثابتة»: the quick Windows actions go to one PowerShell that stays open (keys-host.ps1)
-  // instead of starting a new PowerShell for every press. When that helper cannot be used, the
-  // old one-off command does the job. A press the helper may already have made (it stopped or
-  // went quiet midway) is NOT repeated: a slide skipped twice is worse than a press to say again.
-  const hands = { fails: 0, off: false, host: { n: 0, ms: 0 }, oneOff: { n: 0, ms: 0 } };
-  const NOT_SENT = /^(unsupported|host_start|host_write)/;
-  const HELPER_TROUBLE = /^(unsupported|host_|timeout)/;
+  // instead of starting a new PowerShell for every press. While that helper is not up yet (first
+  // press, or after 45 quiet minutes) the press goes the old way at once and the helper is woken
+  // for the next one. If a request never reached the helper (it could not start, it was restarted
+  // before getting to it, the program could not be brought forward), the old way does it once.
+  // A press the helper may already have made (it stopped or went quiet midway) is NOT repeated:
+  // a slide skipped twice is worse than a press to say again.
+  const hands = { fails: 0, off: false, warming: null, host: { n: 0, ms: 0 }, oneOff: { n: 0, ms: 0 } };
+  const NOT_SENT = /^(unsupported|host_start|host_write|host_restarted|not_front)/;
+  const HELPER_TROUBLE = /^(unsupported|host_start|host_write|host_exit|host_error|timeout)/;
   const note = (path, op, ms, ok) => {
     const s = hands[path]; s.n += 1; s.ms += ms;
     log(`quick action: ${op} via ${path === 'host' ? 'the open helper' : 'a new PowerShell'} ${ms} ms${ok ? '' : ' (failed)'}`);
+    if ((hands.host.n + hands.oneOff.n) % 20 === 0) log('quick actions so far:', JSON.stringify(quickStats()));
   };
+  const trouble = (why) => {
+    hands.fails += 1;
+    if (hands.fails >= KEYS_HOST_MAX_FAILS && !hands.off) {
+      hands.off = true;
+      log(`quick action helper: ${hands.fails} failures in a row (${why}), one PowerShell per action again for this run`);
+    }
+  };
+  /** Starts the helper (once at a time); a helper that does not come up counts as one failure. */
+  function warmQuick() {
+    const host = deps.keysHost;
+    if (platform !== 'win32' || !host?.available || hands.off) return Promise.resolve(false);
+    if (host.ready) return Promise.resolve(true);
+    hands.warming ??= host.call('ping', {}, KEYS_HOST_WARM_MS).then((r) => {
+      if (r.ok) { hands.fails = 0; log('quick action helper: ready'); return true; }
+      log(`quick action helper: not ready (${String(r.error || '').slice(0, 120)})`);
+      trouble(String(r.error || 'failed'));
+      return false;
+    }).catch(() => false).finally(() => { hands.warming = null; });
+    return hands.warming;
+  }
   /**
    * @param {string} op the helper's operation  @param {object} args  @param {string} script the old one-off command
-   * @param {{repeatable?: boolean}} [o] repeatable: safe to do twice (reading, or closing what is open)
+   * @param {{repeatable?: boolean}} [o] repeatable: safe to do twice (closing what is open)
    */
   async function quick(op, args, script, o = {}) {
     const host = deps.keysHost;
     if (host?.available && !hands.off) {
-      const t0 = now();
-      const r = await host.call(op, args, KEYS_HOST_MS);
-      if (r.ok) {
-        hands.fails = 0;
-        note('host', op, now() - t0, true);
-        return { ok: true, code: 0, stdout: typeof r.data === 'string' ? r.data : String(r.data ?? ''), stderr: '', error: null };
+      if (!host.ready) warmQuick(); // not up yet: this press goes the old way, the next one is quick
+      else {
+        const t0 = now();
+        const r = await host.call(op, args, KEYS_HOST_MS);
+        if (r.ok) {
+          hands.fails = 0;
+          note('host', op, now() - t0, true);
+          return { ok: true, code: 0, stdout: typeof r.data === 'string' ? r.data : String(r.data ?? ''), stderr: '', error: null };
+        }
+        const err = String(r.error || 'failed');
+        note('host', op, now() - t0, false);
+        log(`quick action helper: ${op} → ${err.slice(0, 160)}`);
+        if (HELPER_TROUBLE.test(err)) trouble(err);
+        if (!NOT_SENT.test(err)) {
+          // it failed in the helper (the old way would fail the same), or it may already have happened
+          if (!HELPER_TROUBLE.test(err) || !o.repeatable) return { ok: false, code: 1, stdout: '', stderr: err, error: err };
+        }
       }
-      const err = String(r.error || 'failed');
-      note('host', op, now() - t0, false);
-      log(`quick action helper: ${op} → ${err.slice(0, 160)}`);
-      if (!HELPER_TROUBLE.test(err)) {
-        // the action itself failed inside the helper: the old way would most likely fail the same
-        return { ok: false, code: 1, stdout: '', stderr: err, error: err };
-      }
-      hands.fails += 1;
-      if (hands.fails >= KEYS_HOST_MAX_FAILS && !hands.off) {
-        hands.off = true;
-        log(`quick action helper: ${hands.fails} failures in a row, one PowerShell per action again for this run`);
-      }
-      if (!NOT_SENT.test(err) && !o.repeatable) return { ok: false, code: 1, stdout: '', stderr: err, error: err };
     }
     const t0 = now();
     const r = await powershell(script);
@@ -248,7 +272,8 @@ export function createPlatform(deps) {
     if (installedCache && Date.now() - installedCache.at < 10 * 60000) return installedCache.apps;
     let apps = [];
     if (platform === 'win32') {
-      const r = await quick('start_apps', {}, '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress', { repeatable: true });
+      // a one-off command on purpose: it can take seconds and must not hold up presses in the helper
+      const r = await powershell('[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress');
       if (r.ok && r.stdout.trim()) {
         try {
           const data = JSON.parse(r.stdout.trim());
@@ -421,5 +446,5 @@ export function createPlatform(deps) {
     return { helperOn: Boolean(deps.keysHost?.available) && !hands.off, helper: { count: hands.host.n, avgMs: avg(hands.host) }, oneOff: { count: hands.oneOff.n, avgMs: avg(hands.oneOff) } };
   }
 
-  return { platform, quickStats, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, search, volume, typeText, screenshot };
+  return { platform, quickStats, warmQuick, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, search, volume, typeText, screenshot };
 }

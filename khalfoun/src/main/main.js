@@ -2428,7 +2428,6 @@ async function start() {
   // 5.10 «يد ثابتة»: one PowerShell kept open for the quick actions (next slide, copy, paste, volume…),
   // started now so the first press of the lesson is already quick; it closes after 45 quiet minutes
   keysHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'actions', 'keys-host.ps1'), copyName: 'khalfoun-keys.ps1', sta: true, timeoutMs: 8000, idleMs: 45 * 60000, log: (...a) => diag.write(...a) });
-  if (keysHost.available) keysHost.call('ping', {}, 15000).then((r) => diag.write('quick action helper:', r.ok ? 'ready' : `not ready (${r.error})`)).catch(() => {});
   const platform = createPlatform({
     shell,
     clipboard,
@@ -2439,6 +2438,7 @@ async function start() {
     home: app.getPath('home'),
     paths: { downloads: downloadsDir, documents: app.getPath('documents'), pictures: app.getPath('pictures'), desktop: app.getPath('desktop') },
   });
+  platform.warmQuick(); // the helper starts now, so the first press of the lesson is already quick
   reminderScheduler = new ReminderScheduler({ store: new JsonStore(userData, 'reminders.json', { items: [] }), onFire: showReminder });
   await reminderScheduler.restore();
   officeHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), log: (...a) => diag.write(...a) });

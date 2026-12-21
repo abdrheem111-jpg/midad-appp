@@ -7,18 +7,22 @@ import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createPlatform, KEY_WIN, KEYS_HOST_MAX_FAILS } from '../src/main/actions/platform.js';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { tmpdir } from 'node:os';
+import { createPlatform, KEY_WIN, KEYS_HOST_MAX_FAILS, KEYS_HOST_WARM_MS } from '../src/main/actions/platform.js';
 import { OfficeHost } from '../src/main/office/office-host.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, '../src/main/actions/keys-host.ps1');
 
 /** A fake helper: answers from a list (one per call), and records what it was asked. */
-function fakeHost(answers, available = true) {
+function fakeHost(answers, available = true, ready = true) {
   const calls = [];
   return {
     calls,
     available,
+    ready,
     async call(op, args, timeoutMs) {
       calls.push({ op, args, timeoutMs });
       const a = answers.length > 1 ? answers.shift() : answers[0];
@@ -56,17 +60,18 @@ test('a key press goes to the open helper, with the person\'s program, and no ne
   assert.deepEqual(host.calls[0], { op: 'keys', args: { keys: '{RIGHT}', pid: 4242 }, timeoutMs: 8000 });
 });
 
-test('paste, copy, show desktop, volume, closing folders and the Start list all use the helper', async () => {
-  const host = fakeHost([(op) => ({ ok: true, data: op === 'close_folders' ? 2 : op === 'start_apps' ? '[{"Name":"Notepad","AppID":"np"}]' : 'sent' })]);
-  const { p, runs } = make({ host });
+test('paste, copy, show desktop, volume and closing folders use the helper; the slow Start list does not', async () => {
+  const host = fakeHost([(op) => ({ ok: true, data: op === 'close_folders' ? 2 : 'sent' })]);
+  const { p, runs } = make({ host, stdout: '[{"Name":"Notepad","AppID":"np"}]' });
   assert.equal((await p.typeText('مرحبا')).ok, true);
   assert.equal((await p.readSelection()).ok, true);
   assert.equal((await p.pressKey('show_desktop')).ok, true);
   assert.equal((await p.volume('mute')).ok, true);
   assert.deepEqual(await p.closeApp('explorer'), { ok: true });
-  assert.deepEqual(await p.listInstalled(), [{ name: 'Notepad', id: 'np' }]);
   assert.equal(runs.length, 0);
-  assert.deepEqual(host.calls.map((c) => c.op), ['keys', 'keys', 'desktop', 'volume', 'close_folders', 'start_apps']);
+  assert.deepEqual(await p.listInstalled(), [{ name: 'Notepad', id: 'np' }]);
+  assert.equal(runs.length, 1, 'Get-StartApps stays a one-off command (it must not hold up presses)');
+  assert.deepEqual(host.calls.map((c) => c.op), ['keys', 'keys', 'desktop', 'volume', 'close_folders']);
   assert.deepEqual(host.calls[0].args, { keys: '^v', pid: 4242 });
   assert.deepEqual(host.calls[1].args, { keys: '^c', pid: 4242 });
   assert.deepEqual(host.calls[3].args, { key: 173, times: 1 });
@@ -90,7 +95,7 @@ test('the helper could not start: the press is made the old way, once', async ()
 });
 
 test('the helper went quiet or stopped midway: a key press is NOT made again (no slide skipped twice)', async () => {
-  for (const error of ['timeout', 'host_exit', 'host_restarted']) {
+  for (const error of ['timeout', 'host_exit', 'host_error']) {
     const host = fakeHost([{ ok: false, error }]);
     const { p, runs } = make({ host });
     assert.deepEqual(await p.pressKey('next_slide'), { ok: false, error: 'key_failed' }, error);
@@ -98,15 +103,60 @@ test('the helper went quiet or stopped midway: a key press is NOT made again (no
   }
 });
 
-test('…but reading the Start list and closing folder windows are tried again the old way', async () => {
+test('…but closing folder windows (safe to do twice) is tried again the old way', async () => {
   const host = fakeHost([{ ok: false, error: 'timeout' }]);
   const { p, runs } = make({ host, stdout: '3' });
   assert.deepEqual(await p.closeApp('downloads'), { ok: true });
   assert.equal(runs.length, 1);
-  const host2 = fakeHost([{ ok: false, error: 'host_exit' }]);
-  const b = make({ host: host2, stdout: '{"Name":"Paint","AppID":"mspaint"}' });
-  assert.deepEqual(await b.p.listInstalled(), [{ name: 'Paint', id: 'mspaint' }]);
-  assert.equal(b.runs.length, 1);
+});
+
+test('a press that waited behind a stuck one never ran: it is made the old way, and is not counted as a failure', async () => {
+  const host = fakeHost([{ ok: false, error: 'host_restarted' }]);
+  const { p, runs } = make({ host });
+  for (let i = 0; i < KEYS_HOST_MAX_FAILS + 1; i += 1) assert.deepEqual(await p.pressKey('next_slide'), { ok: true });
+  assert.equal(runs.length, KEYS_HOST_MAX_FAILS + 1);
+  assert.equal(p.quickStats().helperOn, true, 'presses that never ran do not turn the helper off');
+});
+
+test('Windows did not let the helper bring the program forward: nothing was pressed, so the old way presses', async () => {
+  const host = fakeHost([{ ok: false, error: 'not_front' }]);
+  const { p, runs } = make({ host });
+  assert.deepEqual(await p.pressKey('copy'), { ok: true });
+  assert.equal(runs.length, 1);
+  assert.ok(runs[0].args.at(-1).includes('AppActivate(4242)'));
+  assert.equal(p.quickStats().helperOn, true);
+});
+
+test('while the helper is not up yet (first press, after 45 quiet minutes) the press goes the old way and the helper is woken', async () => {
+  const host = fakeHost([{ ok: true, data: 'pong' }], true, false);
+  const { p, runs } = make({ host });
+  assert.deepEqual(await p.pressKey('next_slide'), { ok: true });
+  assert.equal(runs.length, 1, 'no waiting for a cold PowerShell');
+  assert.deepEqual(host.calls.map((c) => [c.op, c.timeoutMs]), [['ping', KEYS_HOST_WARM_MS]]);
+});
+
+test('a helper that never comes up counts as a failure each time; after three the old way is used without trying', async () => {
+  const host = fakeHost([{ ok: false, error: 'host_exit' }], true, false);
+  const { p, runs } = make({ host });
+  for (let i = 0; i < KEYS_HOST_MAX_FAILS; i += 1) { assert.equal(await p.warmQuick(), false); }
+  assert.equal(p.quickStats().helperOn, false);
+  await p.pressKey('enter');
+  assert.equal(runs.length, 1);
+  assert.equal(host.calls.length, KEYS_HOST_MAX_FAILS);
+  assert.equal(await p.warmQuick(), false);
+  assert.equal(host.calls.length, KEYS_HOST_MAX_FAILS, 'not woken again');
+});
+
+test('two wake-ups at once share one start', async () => {
+  let release;
+  const host = fakeHost([() => new Promise((r) => { release = () => r({ ok: true, data: 'pong' }); })], true, false);
+  const { p } = make({ host });
+  const a = p.warmQuick();
+  const b = p.warmQuick();
+  await new Promise((r) => setImmediate(r));
+  release();
+  assert.deepEqual(await Promise.all([a, b]), [true, true]);
+  assert.equal(host.calls.length, 1);
 });
 
 test('the action itself failed inside the helper: no second try the old way', async () => {
@@ -171,7 +221,8 @@ test('without a helper (or off Windows) nothing changes', async () => {
 test('the helper script only runs fixed operations and never evaluates text', async () => {
   const ps = await readFile(SCRIPT, 'utf8');
   for (const bad of ['Invoke-Expression', 'iex ', 'Start-Process', 'ScriptBlock', '& $', 'Add-Type']) assert.ok(!ps.includes(bad), bad);
-  for (const op of ['ping', 'keys', 'desktop', 'volume', 'close_folders', 'start_apps']) assert.ok(ps.includes(`'${op}' {`), op);
+  for (const op of ['ping', 'keys', 'desktop', 'volume', 'close_folders']) assert.ok(ps.includes(`'${op}' {`), op);
+  assert.ok(ps.includes("if (-not $shell.AppActivate($n)) { throw 'not_front' }"), 'keys never go to a window that was not brought forward');
   assert.ok(ps.includes("default { throw 'bad_op' }"));
   if (process.platform === 'win32') {
     const check = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
@@ -193,4 +244,39 @@ test('a helper can be kept open longer than the Office helper (idleMs)', () => {
   const h = new OfficeHost({ tempDir: '.', platform: 'linux', idleMs: 45 * 60000 });
   assert.equal(h.idleMs, 45 * 60000);
   assert.equal(new OfficeHost({ tempDir: '.', platform: 'linux' }).idleMs, 10 * 60000);
+});
+
+/** A fake PowerShell for OfficeHost: answers each request line after `delay` ms. */
+function fakeSpawn(spawned, delay = 0) {
+  return () => {
+    const child = new EventEmitter();
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = () => child.emit('exit');
+    let buf = '';
+    child.stdin.on('data', (d) => {
+      buf += d;
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const req = JSON.parse(Buffer.from(buf.slice(0, nl), 'base64').toString('utf8'));
+        buf = buf.slice(nl + 1);
+        setTimeout(() => child.stdout.write(`${Buffer.from(JSON.stringify({ id: req.id, ok: true, data: 'pong' })).toString('base64')}\n`), delay);
+      }
+    });
+    spawned.push(child);
+    return child;
+  };
+}
+
+test('two requests before the helper exists start ONE PowerShell (none left running), and «ready» follows the first answer', async () => {
+  const spawned = [];
+  const h = new OfficeHost({ tempDir: join(tmpdir(), `kh-${process.pid}`), platform: 'win32', scriptPath: SCRIPT, spawnFn: fakeSpawn(spawned, 5) });
+  assert.equal(h.ready, false);
+  const [a, b] = await Promise.all([h.call('ping', {}, 2000), h.call('ping', {}, 2000)]);
+  assert.ok(a.ok && b.ok);
+  assert.equal(spawned.length, 1);
+  assert.equal(h.ready, true);
+  h.stop();
+  assert.equal(h.ready, false, 'a stopped helper is not ready');
 });

@@ -1,5 +1,5 @@
 # 5.10 «يد ثابتة»: Khalfoun's quick keyboard actions (a shortcut in the person's window, the
-# volume keys, show desktop, closing folder windows, the Start menu list) in ONE PowerShell
+# volume keys, show desktop, closing folder windows) in ONE PowerShell
 # that stays open, instead of a new PowerShell for every press.
 # Each request is one line of base64 JSON on stdin, each answer one line of base64 JSON on
 # stdout (the same as office-host.ps1). Only the fixed operations below exist; key strings,
@@ -26,11 +26,13 @@ function Check-Keys($k) {
 }
 
 # Brings the person's program (by process id) to the front first, as the one-off commands did.
+# If Windows does not let this helper do it, nothing is pressed (not_front): Khalfoun then makes
+# the press the old way, so keys never land in a window the person was not using.
 function Bring-Front($p) {
   if ($null -eq $p) { return }
   $n = 0
   if (-not [int]::TryParse([string]$p, [ref]$n) -or $n -le 0) { throw 'bad_pid' }
-  $null = $shell.AppActivate($n)
+  if (-not $shell.AppActivate($n)) { throw 'not_front' }
   Start-Sleep -Milliseconds 200
 }
 
@@ -66,16 +68,12 @@ while ($true) {
         (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like '*explorer.exe' } | ForEach-Object { $_.Quit(); $n++ }
         $data = $n
       }
-      'start_apps' {
-        # the same JSON text the one-off command printed, so it is read the same way
-        $data = [string](Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress)
-      }
       default { throw 'bad_op' }
     }
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume)$') { $msg = 'ps: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume|not_front)$') { $msg = 'ps: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

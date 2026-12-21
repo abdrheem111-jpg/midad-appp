@@ -102,12 +102,13 @@ await check('typing pastes into the program in front and keeps the clipboard', a
 
 // 5.10 «يد ثابتة»: the same quick actions through the PowerShell that stays open, and how much
 // quicker each press is than starting a new PowerShell for it (numbers printed for the log).
-await check('the always-open helper presses keys and pastes, and is quicker than a new PowerShell each time', async () => {
+await check('the always-open helper brings Notepad forward from behind another window, pastes, copies, and is quicker', async () => {
   const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
   const dir = join(tmpdir(), `khalfoun-keys-${Date.now()}`);
   mkdirSync(dir, { recursive: true });
   const keysHost = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'actions', 'keys-host.ps1'), copyName: 'khalfoun-keys-check.ps1', sta: true, timeoutMs: 60000 });
-  const notepadPid = () => Number(ps('(Get-Process notepad | Select-Object -First 1).Id'));
+  const targetPid = Number(ps('(Get-Process notepad | Select-Object -First 1).Id'));
+  const notepadPid = () => targetPid;
   const quick = createPlatform({
     shell: { openExternal: async () => {}, openPath: async () => '' },
     clipboard: { readText: () => ps('Get-Clipboard -Raw'), writeText: (t) => ps(`Set-Clipboard -Value '${String(t).replace(/'/g, "''")}'`) },
@@ -119,18 +120,25 @@ await check('the always-open helper presses keys and pastes, and is quicker than
   try {
     const warm = await keysHost.call('ping', {}, 60000);
     assert(warm.ok, `ping: ${JSON.stringify(warm)}`);
+    // another window in front: the helper itself must bring the person's Notepad forward
+    const other = Number(ps('(Start-Process notepad -PassThru).Id'));
+    await sleep(1500);
+    ps(`$w = New-Object -ComObject WScript.Shell; [void]$w.AppActivate(${other})`);
+    await sleep(500);
     ps("Set-Clipboard -Value 'before-khalfoun'");
-    const typed = await quick.typeText('يد ثابتة');
+    const typed = await quick.typeText('steady hands 510');
     assert(typed.ok, JSON.stringify(typed));
     assert(ps('Get-Clipboard -Raw') === 'before-khalfoun', 'clipboard not restored');
+    assert((await quick.pressKey('select_all')).ok, 'select all');
+    const read = await quick.readSelection();
+    assert(read.ok && read.data.text.includes('steady hands 510'), `Notepad holds: ${JSON.stringify(read)}`);
+    try { execFileSync('taskkill', ['/PID', String(other), '/F'], { stdio: 'ignore' }); } catch { /* gone */ }
     const time = async (p) => { const t0 = Date.now(); for (let i = 0; i < 5; i += 1) { const r = await p.pressKey('bottom'); assert(r.ok, JSON.stringify(r)); } return Math.round((Date.now() - t0) / 5); };
     const viaHelper = await time(quick);
     const viaNew = await time(slow);
-    const apps = await quick.listInstalled();
-    assert(apps.length > 0, 'the Start list came back empty through the helper');
     const s = quick.quickStats();
-    assert(s.oneOff.count === 0, `fell back to a new PowerShell ${s.oneOff.count} times`);
-    return `per press: helper ${viaHelper} ms, new PowerShell ${viaNew} ms (each includes the 250 ms wait); ${apps.length} Start apps`;
+    assert(s.oneOff.count === 0, `fell back to a new PowerShell ${s.oneOff.count} times (not_front?)`);
+    return `per press: helper ${viaHelper} ms, new PowerShell ${viaNew} ms (each includes the 250 ms wait)`;
   } finally { keysHost.stop(); }
 });
 

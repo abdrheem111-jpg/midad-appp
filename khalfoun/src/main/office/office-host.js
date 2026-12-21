@@ -33,8 +33,17 @@ export class OfficeHost {
 
   get available() { return this.platform === 'win32'; }
 
-  async start() {
-    if (this.child) return this.child;
+  /** 5.10: true once the helper running now has answered at least once (it has started for real). */
+  get ready() { return Boolean(this.child) && this.answered === true; }
+
+  /** One start at a time: two early requests must not start two PowerShells (one left running). */
+  start() {
+    if (this.child) return Promise.resolve(this.child);
+    this.starting ??= this.spawnHelper().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  async spawnHelper() {
     const script = await readFile(this.scriptPath, 'utf8');
     await mkdir(this.tempDir, { recursive: true });
     // PowerShell cannot run a script from inside the app's archive, so it gets its own copy.
@@ -53,6 +62,7 @@ export class OfficeHost {
     child.on('exit', () => reset('exit'));
     child.on('error', () => reset('error'));
     this.child = child;
+    this.answered = false;
     return child;
   }
 
@@ -65,6 +75,7 @@ export class OfficeHost {
       if (!line) continue;
       let msg;
       try { msg = JSON.parse(Buffer.from(line, 'base64').toString('utf8')); } catch { continue; }
+      this.answered = true;
       const w = this.waiting.get(msg.id);
       if (!w) continue;
       this.waiting.delete(msg.id);
