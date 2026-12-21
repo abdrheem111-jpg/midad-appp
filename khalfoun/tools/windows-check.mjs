@@ -6,6 +6,7 @@ import { WindowWatcher } from '../src/main/windows-watcher.js';
 import { createPlatform } from '../src/main/actions/platform.js';
 import { visiblePlatforms } from '../src/renderer/platforms.js';
 import { OfficeHost } from '../src/main/office/office-host.js';
+import { createVerifier } from '../src/main/actions/verify.js';
 import { parseOcrOutput } from '../src/main/ocr.js';
 import { numberLines } from '../src/core/screen-text.js';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -281,6 +282,38 @@ await check('UI Automation: Khalfoun reads Notepad\'s own controls, fills the te
       await hands.call('keys', { keys: 'esc', times: 1 }, 30000);
     }
     return `${els.length} elements in ${ms} ms; filled ${box[1]}; pressed ${pressed}`;
+  } finally { hands.stop(); kill('notepad.exe'); }
+});
+
+// 5.12 «يتأكد بعينه»: on real Windows, a program that opens is seen, typed words are seen on the
+// page, and words that are not there are reported as not seen.
+await check('Khalfoun looks that a program opened and that typed words reached the page', async () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = join(tmpdir(), `khalfoun-verify-${Date.now()}`);
+  mkdirSync(dir, { recursive: true });
+  const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands-verify.ps1', sta: false, timeoutMs: 60000 });
+  const misses = [];
+  const v = createVerifier({ hands: (op, args) => hands.call(op, args, 30000), ownProcesses: () => ['node'], ownPids: () => [process.pid], onMiss: (m) => misses.push(m.why) });
+  try {
+    kill('notepad.exe');
+    await sleep(500);
+    const open = { type: 'open_app', params: { app: 'notepad' } };
+    const was = await v.before(open);
+    assert(was, 'the window list could not be read');
+    const r = await platform.openApp('notepad');
+    assert(r.ok, JSON.stringify(r));
+    const seenOpen = await v.after(open, r, was);
+    assert(seenOpen === 'seen', `opening Notepad: ${seenOpen}`);
+    ps('$w = New-Object -ComObject WScript.Shell; [void]$w.AppActivate((Get-Process notepad | Select-Object -First 1).Id)');
+    await sleep(500);
+    const words = 'Khalfoun checked this line';
+    const typed = await platform.typeText(words);
+    assert(typed.ok, JSON.stringify(typed));
+    const seenText = await v.after({ type: 'type_text', params: { text: words } }, typed);
+    const absent = await v.after({ type: 'type_text', params: { text: 'qqzz words that were never typed' } }, { ok: true });
+    assert(seenText === 'seen', `typed words: ${seenText}`);
+    assert(absent === 'missed' && misses.includes('not_typed'), `words that are not there: ${absent}`);
+    return 'open seen, typed seen, absent words reported';
   } finally { hands.stop(); kill('notepad.exe'); }
 });
 

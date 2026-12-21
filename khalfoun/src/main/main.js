@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
+import { createVerifier } from './actions/verify.js';
 import { HandsGuard, cursorLabel } from '../core/hands-guard.js';
 import { findWhisper, transcribe, wavSeconds } from './stt.js';
 import { findServer, createWhisperServer } from './whisper-server.js';
@@ -2455,7 +2456,17 @@ async function start() {
     log: (...a) => diag.write(...a),
   });
   handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, log: (...a) => diag.write(...a) });
+  // 5.12 «يتأكد بعينه»: after opening a program or typing, Khalfoun looks that it really happened
+  const ownExe = basename(process.execPath).replace(/\.exe$/i, '');
+  const verifier = createVerifier({
+    hands: (op, args) => (handsHost ? handsHost.call(op, args, 4000) : Promise.resolve({ ok: false, error: 'unsupported' })),
+    ownProcesses: () => [ownExe],
+    ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
+    log: (...a) => diag.write(...a),
+    onMiss: ({ why, action }) => send('verify-miss', { why, name: String(action.params?.name || '').slice(0, 40) }),
+  });
   const executor = createExecutor({
+    verifier: SMOKE ? null : verifier,
     isHalted: () => halted, softConfirm, beforeClick: showClickMarker,
     // 5.4: what a click or a press lands on is read first (password boxes, «موافق» in a «حذف؟» dialog)
     checkTargets: process.platform === 'win32' && !SMOKE,

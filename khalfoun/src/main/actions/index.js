@@ -174,7 +174,12 @@ export function createExecutor(deps) {
       const g = deps.handsGuard.check(action, pointer);
       if (!g.ok) { try { deps.onHandsStop?.(g.error, action); } catch { /* only a notice */ } return { ok: false, error: g.error }; }
     }
+    // 5.12 «يتأكد بعينه»: what can be checked afterwards is noted first (the windows open now)
+    const watch = Boolean(deps.verifier?.watches(action));
+    const was = watch ? await deps.verifier.before(action).catch(() => null) : null;
     const res = await perform(action);
+    // …and looked at after the answer, in the background: the reply is never held up by it
+    if (watch && res?.ok) deps.verifier.after(action, res, was).catch(() => {});
     if (res?.ok) deps.handsGuard?.done(action, res);
     if (res?.ok) { const u = undoFor(action); if (u) lastUndo = { action: u, from: action.type, at: Date.now() }; }
     try { deps.onDone?.(action, res); } catch { /* the log never gets in the way */ }
