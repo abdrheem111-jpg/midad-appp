@@ -141,6 +141,7 @@ test('the page\'s text reader is built when Khalfoon starts, never in the middle
   const main = await readFile(new URL('../src/main/main.js', import.meta.url), 'utf8');
   assert.ok(main.includes("handsHost.call('text_ready', {}, 60000)"), 'built at start');
   assert.ok(main.includes("if (!handsHost || !textReady) return Promise.resolve({ ok: false, error: 'unsupported' });"), 'typed words are not checked until it is built');
-  assert.ok(main.includes('if (pageRead) await Promise.race([pageRead'), 'the command box waits for a page read to end before taking the focus');
-  assert.ok(main.indexOf('if (pageRead) await') < main.indexOf("diag.write('focus taken from program'"));
+  assert.ok(main.includes('await Promise.race([pageRead, '), 'the command box waits for a page read to end before taking the focus');
+  assert.ok(main.indexOf('await Promise.race([pageRead, ') < main.indexOf("diag.write('focus taken from program'"));
+  assert.ok(main.includes('if (takingFocus || (win && !win.isDestroyed() && win.isFocused()))'), 'no read starts while the box takes the focus');
 });
