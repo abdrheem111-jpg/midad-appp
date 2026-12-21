@@ -2459,9 +2459,17 @@ async function start() {
   handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, log: (...a) => diag.write(...a) });
   // 5.12 «يتأكد بعينه»: after opening a program or typing, Khalfoun looks that it really happened
   const APP_LABEL = { notepad: 'المفكرة', calculator: 'الحاسبة', paint: 'الرسام', word: 'الوورد', excel: 'الإكسل', powerpoint: 'البوربوينت', explorer: 'الملفات', settings: 'الإعدادات' };
+  // The page's text reader is built now, while Khalfoun starts, never in the middle of typing: until
+  // it is ready, typed words are not checked (building it runs the compiler, which once spoiled the
+  // command typed right after dictation in the installed app).
+  let textReady = false;
+  if (process.platform === 'win32' && !SMOKE) {
+    handsHost.call('text_ready', {}, 60000)
+      .then((r) => { textReady = Boolean(r?.ok); diag.write('verify: text reader', r?.ok ? 'ready' : r?.error); })
+      .catch((e) => diag.write('verify: text reader', String(e?.message || e)));
+  }
   const verifier = createVerifier({
-    // only the keys helper that is already open reads the text (never a helper starting now)
-    caretText: async (skip) => (keysHost?.ready ? keysHost.call('caret_text', { skip }, 3000) : null),
+    hands: (op, args) => (handsHost && textReady ? handsHost.call(op, args, 4000) : Promise.resolve({ ok: false, error: 'unsupported' })),
     windowIds: () => (lastWins ? new Set(lastWins.map((w) => String(w.id))) : null), // the window watcher's own list
     front: async () => { const r = await activeWindow().catch(() => null); return r?.ok ? r.data : null; },
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],

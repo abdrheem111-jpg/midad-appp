@@ -32,9 +32,21 @@ export function typedTail(text, letters = 24) {
   return s.length > letters ? s.slice(-letters) : s;
 }
 
+/** A line the hands process cut short (it keeps 300 characters of a line). */
+const CUT_AT = 290;
+
 /**
- * Is what was typed just before the caret? The last letters must be there; one word changed by the
- * program (AutoCorrect) still counts, so three overlapping pieces of the end are tried.
+ * «L\ttext\tbox» lines of the page (hands.ps1 ui_text) → the visible text squashed, and whether a
+ * line was cut short (then a missing tail proves nothing); null when nothing was read.
+ */
+export function pageText(data) {
+  const lines = String(data || '').split('\n').map((l) => l.split('\t')).filter((f) => (f[0] === 'L' || f[0] === 'S') && f.length >= 2).map((f) => f[1]);
+  return lines.length ? { text: squash(lines.join('')), cut: lines.some((l) => l.length >= CUT_AT) } : null;
+}
+
+/**
+ * Is what was typed on the page? The last letters must be there; one word changed by the program
+ * (AutoCorrect) still counts, so three overlapping pieces of the end are tried.
  */
 export function typedOnPage(text, page) {
   const tail = typedTail(text);
@@ -50,13 +62,12 @@ export function windowsOf(data) {
 }
 
 /**
- * @param {{caretText?: (skip: number[]) => Promise<{ok: boolean, data?: string, error?: string}|null>,
+ * @param {{hands: (op: string, args?: object) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   windowIds?: () => (Set<string>|null), front?: () => Promise<{process?: string, title?: string}|null>,
  *   ownPids?: () => number[], onMiss?: (miss: {why: string, action: object}) => void,
  *   wait?: (ms: number) => Promise<void>, now?: () => number, log?: (...a: any[]) => void, platform?: string}} d
- * windowIds: the open windows the window watcher sees now (its own PowerShell); front: the person's window in front (the focus helper); caretText: the text just
- * before the caret in that window, read by the keys helper that is already open (keys-host.ps1),
- * so nothing new starts while the person types (a helper starting can take the focus for a moment).
+ * windowIds: the open windows the window watcher sees now (its own PowerShell, so the hands are not
+ * kept busy); front: the person's window in front (the focus helper).
  */
 export function createVerifier(d) {
   const wait = d.wait || ((ms) => new Promise((r) => { setTimeout(r, ms); }));
@@ -99,13 +110,13 @@ export function createVerifier(d) {
   async function checkTyped(action) {
     const tail = typedTail(action.params?.text);
     if (tail.length < 2) return 'unknown';
-    if (!d.caretText) return 'unknown';
     await wait(TYPE_WAIT_MS);
-    const r = await d.caretText(d.ownPids?.() || []).catch(() => null);
-    if (!r?.ok || typeof r.data !== 'string') return 'unknown'; // a box that can't be read: no claim either way
-    const before = squash(r.data);
-    if (before.length === 0) return 'unknown';
-    return typedOnPage(action.params?.text, before) ? 'seen' : 'missed';
+    const r = await d.hands('ui_text', { skip: d.ownPids?.() || [] }).catch(() => null);
+    if (!r?.ok) return 'unknown';
+    const page = pageText(r.data);
+    if (!page || page.text.length === 0) return 'unknown'; // a page that can't be read: no claim either way
+    if (typedOnPage(action.params?.text, page.text)) return 'seen';
+    return page.cut ? 'unknown' : 'missed'; // a long line was cut short: the end may be past the cut
   }
 
   /**

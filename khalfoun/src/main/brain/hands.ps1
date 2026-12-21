@@ -375,11 +375,16 @@ public static class KText {
 }
 '@
 $script:ktext = 0 # 0 not built yet, 1 ready, -1 failed to build (never tried again)
-function Ui-Text($a) {
+# 5.12: built when Khalfoun starts (text_ready), not in the middle of the person's typing: building
+# runs the C# compiler, and in the installed app that once spoiled the command typed right after.
+function Build-KText {
   if ($script:ktext -eq -1) { throw 'unsupported' }
   if ($script:ktext -eq 0) {
     try { Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition $script:KTextSource; $script:ktext = 1 } catch { $script:ktext = -1; throw 'unsupported' }
   }
+}
+function Ui-Text($a) {
+  Build-KText
   # Khalfoun's own process ids (from main): his window is never read as the page
   [int[]]$skip = @($a.skip | Where-Object { "$_" -match '^\d{1,9}$' } | ForEach-Object { [int]$_ })
   try { return ([KText]::Read(140, 1200, $skip) -join "`n") } catch { throw (Inner-Message $_) }
@@ -588,6 +593,7 @@ while ($true) {
       'ui_list' { $data = Ui-List $a }
       'ui_do' { $data = Ui-Do $a }
       'ui_text' { $data = Ui-Text $a }
+      'text_ready' { Build-KText; $data = 'ready' }
       'ui_info' { $data = Ui-Info $a }
       'ui_at' { $data = Ui-At $a }
       'cursor' { $pt = New-Object K.H+POINT; [void][K.H]::GetCursorPos([ref]$pt); $data = @{ x = $pt.X; y = $pt.Y } }

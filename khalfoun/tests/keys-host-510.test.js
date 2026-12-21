@@ -230,11 +230,8 @@ test('without a helper (or off Windows) nothing changes', async () => {
 test('the helper script only runs fixed operations and never evaluates text', async () => {
   const ps = await readFile(SCRIPT, 'utf8');
   for (const bad of ['Invoke-Expression', 'iex ', 'Start-Process', 'ScriptBlock', '& $', 'Add-Type -TypeDefinition', 'Add-Type -Path']) assert.ok(!ps.includes(bad), bad);
-  assert.equal((ps.match(/Add-Type(?! -AssemblyName UIAutomationClient, UIAutomationTypes;)/g) || []).length, 1, 'one fixed Win32 definition only (5.12 loads the built-in UI Automation, nothing compiled)');
-  for (const op of ['ping', 'keys', 'desktop', 'volume', 'close_folders', 'caret_text']) assert.ok(ps.includes(`'${op}' {`), op);
-  const caret = ps.slice(ps.indexOf("'caret_text' {"), ps.indexOf("'close_folders' {"));
-  for (const bad of ['SendKeys', 'keybd_event', 'SetValue', 'Select(', 'Bring-Front']) assert.ok(!caret.includes(bad), `caret_text only reads: ${bad}`);
-  assert.ok(caret.includes("$skip -contains $fp) { throw 'not_front' }"), 'Khalfoon\'s own window is never read');
+  assert.equal((ps.match(/Add-Type/g) || []).length, 1, 'one fixed Win32 definition only');
+  for (const op of ['ping', 'keys', 'desktop', 'volume', 'close_folders']) assert.ok(ps.includes(`'${op}' {`), op);
   assert.ok(ps.includes("if ((Front-Pid) -ne $n) { throw 'not_front' }"), 'keys never go to a window that is not really in front');
   const bring = ps.indexOf('Bring-Front $a.pid'); const send = ps.indexOf('$shell.SendKeys($k)');
   assert.ok(bring > 0 && send > bring, 'the program is checked before any key is sent');
