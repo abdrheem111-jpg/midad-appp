@@ -634,6 +634,11 @@ async function writePdf(text, position, dirs, page = 1) {
 let focusTimer = null;
 let returnPid = null; // the program that was in front when Khalfoun took the focus (Windows)
 let returnHwnd = null; // its exact window (one program can have several, like Notepad)
+// 5.12 «يتأكد بعينه»: a read of the person's page that is still running. Taking the focus while
+// UI Automation is inside that program (Windows 11 Notepad) can leave the keys in the program, so
+// the command box waits for the read to end first (it takes well under a second).
+let pageRead = null;
+let takingFocus = 0; // the command box is taking the focus now: no page read starts meanwhile
 
 /**
  * Before typing or pressing keys: hands the focus back to the person's program.
@@ -786,6 +791,15 @@ async function findOnScreenWords(text) {
 /** Brings Khalfoun's window forward for typing, even right after he gave the focus away. */
 async function focusOverlay() {
   if (!win || win.isDestroyed()) return;
+  takingFocus = Date.now();
+  try { await takeFocus(); } finally { takingFocus = 0; }
+}
+
+async function takeFocus() {
+  if (pageRead) {
+    await Promise.race([pageRead, new Promise((r) => { setTimeout(r, 1500); })]);
+    if (!win || win.isDestroyed()) return;
+  }
   clearTimeout(focusTimer);
   if (!win.isFocused()) {
     // Remember who had the focus, so typing later goes back to that program.
@@ -2469,7 +2483,15 @@ async function start() {
       .catch((e) => diag.write('verify: text reader', String(e?.message || e)));
   }
   const verifier = createVerifier({
-    hands: (op, args) => (handsHost && textReady ? handsHost.call(op, args, 4000) : Promise.resolve({ ok: false, error: 'unsupported' })),
+    hands: (op, args) => {
+      if (!handsHost || !textReady) return Promise.resolve({ ok: false, error: 'unsupported' });
+      if (takingFocus || (win && !win.isDestroyed() && win.isFocused())) return Promise.resolve({ ok: false, error: 'busy' }); // the command box is open
+      const p = handsHost.call(op, args, 4000);
+      const done = p.then(() => {}, () => {});
+      pageRead = done;
+      done.then(() => { if (pageRead === done) pageRead = null; });
+      return p;
+    },
     windowIds: () => (lastWins ? new Set(lastWins.map((w) => String(w.id))) : null), // the window watcher's own list
     front: async () => { const r = await activeWindow().catch(() => null); return r?.ok ? r.data : null; },
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
