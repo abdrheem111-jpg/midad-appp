@@ -10,6 +10,23 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $shell = New-Object -ComObject WScript.Shell
+Add-Type -Name F -Namespace KK -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint f, UIntPtr extra);
+[DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+'@
+
+function Front-Pid {
+  $p = [uint32]0
+  [void][KK.F]::GetWindowThreadProcessId([KK.F]::GetForegroundWindow(), [ref]$p)
+  return [int]$p
+}
 
 function Send-Answer($id, [bool]$ok, $data, [string]$err) {
   $o = [ordered]@{ id = $id; ok = $ok; data = $data; error = $err }
@@ -25,15 +42,42 @@ function Check-Keys($k) {
   return $s
 }
 
-# Brings the person's program (by process id) to the front first, as the one-off commands did.
-# If Windows does not let this helper do it, nothing is pressed (not_front): Khalfoun then makes
-# the press the old way, so keys never land in a window the person was not using.
+# Brings the person's program (by process id) to the front first, as the one-off commands did,
+# and checks that it really is in front: a helper that has been open for a while is not always
+# allowed to change the window in front (Windows keeps that for the program the person used
+# last), so it borrows the front window's input for a moment, like the focus helper does
+# (foreground-script.js). If it is still not in front, nothing is pressed (not_front) and
+# Khalfoun makes the press the old way, so keys never land in a window the person was not using.
 function Bring-Front($p) {
   if ($null -eq $p) { return }
   $n = 0
   if (-not [int]::TryParse([string]$p, [ref]$n) -or $n -le 0) { throw 'bad_pid' }
-  if (-not $shell.AppActivate($n)) { throw 'not_front' }
-  Start-Sleep -Milliseconds 200
+  if ((Front-Pid) -eq $n) { return }
+  [void]$shell.AppActivate($n)
+  Start-Sleep -Milliseconds 120
+  if ((Front-Pid) -ne $n) {
+    $w = [IntPtr]::Zero
+    try { $w = (Get-Process -Id $n -ErrorAction Stop).MainWindowHandle } catch { throw 'not_front' }
+    if ($w -eq [IntPtr]::Zero) { throw 'not_front' }
+    if ([KK.F]::IsIconic($w)) { [void][KK.F]::ShowWindow($w, 9) }
+    $x = [uint32]0
+    $fgt = [KK.F]::GetWindowThreadProcessId([KK.F]::GetForegroundWindow(), [ref]$x)
+    $me = [KK.F]::GetCurrentThreadId()
+    $att = $false
+    if ($fgt -ne 0 -and $fgt -ne $me) { $att = [KK.F]::AttachThreadInput($me, $fgt, $true) }
+    [void][KK.F]::BringWindowToTop($w)
+    [void][KK.F]::SetForegroundWindow($w)
+    if ($att) { [void][KK.F]::AttachThreadInput($me, $fgt, $false) }
+    Start-Sleep -Milliseconds 80
+    if ((Front-Pid) -ne $n) {
+      # an unassigned key (0xE8, means nothing to any program) counts as input for Windows
+      [KK.F]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero); [KK.F]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero)
+      [void][KK.F]::SetForegroundWindow($w)
+      Start-Sleep -Milliseconds 80
+    }
+    if ((Front-Pid) -ne $n) { throw 'not_front' }
+  }
+  Start-Sleep -Milliseconds 80
 }
 
 while ($true) {

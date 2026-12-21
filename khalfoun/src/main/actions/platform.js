@@ -148,7 +148,7 @@ export function createPlatform(deps) {
   // before getting to it, the program could not be brought forward), the old way does it once.
   // A press the helper may already have made (it stopped or went quiet midway) is NOT repeated:
   // a slide skipped twice is worse than a press to say again.
-  const hands = { fails: 0, off: false, warming: null, host: { n: 0, ms: 0 }, oneOff: { n: 0, ms: 0 } };
+  const hands = { fails: 0, notFront: 0, off: false, warming: null, host: { n: 0, ms: 0 }, oneOff: { n: 0, ms: 0 } };
   const NOT_SENT = /^(unsupported|host_start|host_write|host_restarted|not_front)/;
   const HELPER_TROUBLE = /^(unsupported|host_start|host_write|host_exit|host_error|timeout)/;
   const note = (path, op, ms, ok) => {
@@ -188,7 +188,7 @@ export function createPlatform(deps) {
         const t0 = now();
         const r = await host.call(op, args, KEYS_HOST_MS);
         if (r.ok) {
-          hands.fails = 0;
+          hands.fails = 0; hands.notFront = 0;
           note('host', op, now() - t0, true);
           return { ok: true, code: 0, stdout: typeof r.data === 'string' ? r.data : String(r.data ?? ''), stderr: '', error: null };
         }
@@ -196,6 +196,11 @@ export function createPlatform(deps) {
         note('host', op, now() - t0, false);
         log(`quick action helper: ${op} → ${err.slice(0, 160)}`);
         if (HELPER_TROUBLE.test(err)) trouble(err);
+        if (err === 'not_front' && ++hands.notFront >= KEYS_HOST_MAX_FAILS && !hands.off) {
+          // this PC does not let the helper bring programs forward: stop paying for the try
+          hands.off = true;
+          log(`quick action helper: Windows did not let it bring the program forward ${hands.notFront} times in a row, one PowerShell per action again for this run`);
+        }
         if (!NOT_SENT.test(err)) {
           // it failed in the helper (the old way would fail the same), or it may already have happened
           if (!HELPER_TROUBLE.test(err) || !o.repeatable) return { ok: false, code: 1, stdout: '', stderr: err, error: err };

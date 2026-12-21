@@ -127,6 +127,15 @@ test('Windows did not let the helper bring the program forward: nothing was pres
   assert.equal(p.quickStats().helperOn, true);
 });
 
+test('if Windows never lets the helper bring programs forward, it stops trying after three', async () => {
+  const host = fakeHost([{ ok: false, error: 'not_front' }]);
+  const { p, runs } = make({ host });
+  for (let i = 0; i < KEYS_HOST_MAX_FAILS + 2; i += 1) assert.deepEqual(await p.pressKey('copy'), { ok: true });
+  assert.equal(host.calls.length, KEYS_HOST_MAX_FAILS);
+  assert.equal(runs.length, KEYS_HOST_MAX_FAILS + 2);
+  assert.equal(p.quickStats().helperOn, false);
+});
+
 test('while the helper is not up yet (first press, after 45 quiet minutes) the press goes the old way and the helper is woken', async () => {
   const host = fakeHost([{ ok: true, data: 'pong' }], true, false);
   const { p, runs } = make({ host });
@@ -220,9 +229,12 @@ test('without a helper (or off Windows) nothing changes', async () => {
 
 test('the helper script only runs fixed operations and never evaluates text', async () => {
   const ps = await readFile(SCRIPT, 'utf8');
-  for (const bad of ['Invoke-Expression', 'iex ', 'Start-Process', 'ScriptBlock', '& $', 'Add-Type']) assert.ok(!ps.includes(bad), bad);
+  for (const bad of ['Invoke-Expression', 'iex ', 'Start-Process', 'ScriptBlock', '& $', 'Add-Type -TypeDefinition', 'Add-Type -Path']) assert.ok(!ps.includes(bad), bad);
+  assert.equal((ps.match(/Add-Type/g) || []).length, 1, 'one fixed Win32 definition only');
   for (const op of ['ping', 'keys', 'desktop', 'volume', 'close_folders']) assert.ok(ps.includes(`'${op}' {`), op);
-  assert.ok(ps.includes("if (-not $shell.AppActivate($n)) { throw 'not_front' }"), 'keys never go to a window that was not brought forward');
+  assert.ok(ps.includes("if ((Front-Pid) -ne $n) { throw 'not_front' }"), 'keys never go to a window that is not really in front');
+  const bring = ps.indexOf('Bring-Front $a.pid'); const send = ps.indexOf('$shell.SendKeys($k)');
+  assert.ok(bring > 0 && send > bring, 'the program is checked before any key is sent');
   assert.ok(ps.includes("default { throw 'bad_op' }"));
   if (process.platform === 'win32') {
     const check = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
