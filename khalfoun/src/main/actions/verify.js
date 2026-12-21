@@ -111,7 +111,8 @@ export function createVerifier(d) {
     const tail = typedTail(action.params?.text);
     if (tail.length < 2) return 'unknown';
     await wait(TYPE_WAIT_MS);
-    const r = await d.hands('ui_text', { skip: d.ownPids?.() || [] }).catch(() => null);
+    // the window in front, read without asking where the focus is (see KText.Read in hands.ps1)
+    const r = await d.hands('ui_text', { skip: d.ownPids?.() || [], focus: false }).catch(() => null);
     if (!r?.ok) return 'unknown';
     const page = pageText(r.data);
     if (!page || page.text.length === 0) return 'unknown'; // a page that can't be read: no claim either way

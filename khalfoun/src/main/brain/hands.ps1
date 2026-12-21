@@ -306,6 +306,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Text;
 public static class KText {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   static string Clean(string s, int max) {
     if (s == null) return "";
     s = s.Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim();
@@ -320,8 +321,8 @@ public static class KText {
     if (x1 <= x0 || y1 <= y0) return null;
     return (int)x0 + "," + (int)y0 + "," + (int)(x1 - x0) + "," + (int)(y1 - y0);
   }
-  static AutomationElement FindText(AutomationElement root) {
-    try {
+  static AutomationElement FindText(AutomationElement root, bool useFocus) {
+    if (useFocus) try {
       var f = AutomationElement.FocusedElement;
       object p;
       if (f != null && f.Current.ProcessId == root.Current.ProcessId && f.TryGetCurrentPattern(TextPattern.Pattern, out p)) return f;
@@ -330,16 +331,22 @@ public static class KText {
   }
   // "S\ttext\tx,y,w,h" for the selection, "L\ttext\tx,y,w,h" for each visible line (physical pixels);
   // "#OWN" when the window in front belongs to one of skip (Khalfoun's own processes: never the page)
-  public static List<string> Read(int maxLines, int budgetMs, int[] skip) {
+  // 5.12: useFocus false never asks which element has the focus (the focus may move to Khalfoun's
+  // own command box in that moment, and asking his Chromium window turns on its accessibility, which
+  // can drop the keys being typed there); the first text control of the window in front is read.
+  public static List<string> Read(int maxLines, int budgetMs, int[] skip, bool useFocus) {
     var task = Task.Run<List<string>>(() => {
       var res = new List<string>();
       IntPtr w = GetForegroundWindow();
       if (w == IntPtr.Zero) return res;
+      // Khalfoun's own window is known by its process id before UI Automation touches it
+      uint wp; GetWindowThreadProcessId(w, out wp);
+      if (skip != null && Array.IndexOf(skip, (int)wp) >= 0) { res.Add("#OWN"); return res; }
       // 5.3: a window closing under us throws here: no text, not an error
       AutomationElement root;
       try { root = AutomationElement.FromHandle(w); } catch { return res; }
       try { if (skip != null && Array.IndexOf(skip, root.Current.ProcessId) >= 0) { res.Add("#OWN"); return res; } } catch { return res; }
-      var el = FindText(root);
+      var el = FindText(root, useFocus);
       if (el == null) return res;
       var tp = (TextPattern)el.GetCurrentPattern(TextPattern.Pattern);
       var clock = Stopwatch.StartNew();
@@ -387,7 +394,8 @@ function Ui-Text($a) {
   Build-KText
   # Khalfoun's own process ids (from main): his window is never read as the page
   [int[]]$skip = @($a.skip | Where-Object { "$_" -match '^\d{1,9}$' } | ForEach-Object { [int]$_ })
-  try { return ([KText]::Read(140, 1200, $skip) -join "`n") } catch { throw (Inner-Message $_) }
+  $focus = -not ($a.focus -eq $false)
+  try { return ([KText]::Read(140, 1200, $skip, $focus) -join "`n") } catch { throw (Inner-Message $_) }
 }
 
 function Win-List {

@@ -43,7 +43,7 @@ test('typed words that are on the page: seen, nothing said', async () => {
   const out = await v.after({ type: 'type_text', params: { text: 'مرحبا، هذا اختبار ' } }, { ok: true });
   assert.equal(out, 'seen');
   assert.deepEqual(misses, []);
-  assert.deepEqual(calls, [['ui_text', { skip: [11, 12] }]], 'Khalfoon\'s own window is never read as the page');
+  assert.deepEqual(calls, [['ui_text', { skip: [11, 12], focus: false }]], 'Khalfoon\'s own window is never read as the page, and the focus is not asked');
 });
 
 test('typed words that never reached the page (the 5.10 bug): the teacher is told, and nothing is typed again', async () => {
@@ -135,6 +135,9 @@ test('the page\'s text reader is built when Khalfoon starts, never in the middle
   const hands = await readFile(new URL('../src/main/brain/hands.ps1', import.meta.url), 'utf8');
   assert.ok(hands.includes("'text_ready' { Build-KText; $data = 'ready' }"));
   assert.ok(/function Ui-Text\(\$a\) \{\s+Build-KText/.test(hands));
+  const own = hands.indexOf('GetWindowThreadProcessId(w, out wp)'); const touch = hands.indexOf('root = AutomationElement.FromHandle(w)');
+  assert.ok(own > 0 && touch > own, 'Khalfoon\'s own window is skipped before UI Automation touches it');
+  assert.ok(hands.includes('if (useFocus) try {'));
   const main = await readFile(new URL('../src/main/main.js', import.meta.url), 'utf8');
   assert.ok(main.includes("handsHost.call('text_ready', {}, 60000)"), 'built at start');
   assert.ok(main.includes('handsHost && textReady ? handsHost.call(op, args, 4000)'), 'typed words are not checked until it is built');

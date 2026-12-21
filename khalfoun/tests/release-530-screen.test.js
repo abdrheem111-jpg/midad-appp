@@ -329,9 +329,10 @@ test('screen watch: Khalfoun in front → his own window is not read through UIA
 
 test('hands.ps1: ui_text refuses Khalfoun\'s own window (by process id)', () => {
   const ps = readFileSync(new URL('../src/main/brain/hands.ps1', import.meta.url), 'utf8');
-  assert.match(ps, /public static List<string> Read\(int maxLines, int budgetMs, int\[\] skip\)/);
+  assert.match(ps, /public static List<string> Read\(int maxLines, int budgetMs, int\[\] skip, bool useFocus\)/);
+  assert.match(ps, /Array\.IndexOf\(skip, \(int\)wp\) >= 0\) \{ res\.Add\("#OWN"\); return res; \}/); // 5.12: before UI Automation touches it
   assert.match(ps, /Array\.IndexOf\(skip, root\.Current\.ProcessId\) >= 0\) \{ res\.Add\("#OWN"\); return res; \}/);
-  assert.match(ps, /\[KText\]::Read\(140, 1200, \$skip\)/);
+  assert.match(ps, /\[KText\]::Read\(140, 1200, \$skip, \$focus\)/);
   const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
   assert.match(main, /data: \{ \.\.\.lastOther, behind: true \}/);
   assert.match(main, /ownPids: \(\) =>/);
