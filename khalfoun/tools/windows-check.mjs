@@ -291,14 +291,17 @@ await check('Khalfoun looks that a program opened and that typed words reached t
   const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
   const dir = join(tmpdir(), `khalfoun-verify-${Date.now()}`);
   mkdirSync(dir, { recursive: true });
-  const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands-verify.ps1', sta: false, timeoutMs: 60000 });
+  // the text is read by the keys helper, as in the app (nothing new starts while the person types)
+  const keys = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'actions', 'keys-host.ps1'), copyName: 'khalfoun-keys-verify.ps1', sta: true, timeoutMs: 30000 });
   const misses = [];
   // the window list comes from the window watcher, as in the app
   let wins = null;
   const watcher = new WindowWatcher({ onChange: (l) => { wins = l; }, toDip: (r) => r, getWorkArea: () => ({ x: 0, y: 0 }), selfPid: process.pid, intervalMs: 400 });
-  const v = createVerifier({ hands: (op, args) => hands.call(op, args, 30000), windowIds: () => (wins ? new Set(wins.map((w) => String(w.id))) : null), ownPids: () => [process.pid], onMiss: (m) => misses.push(m.why) });
+  const v = createVerifier({ caretText: (skip) => keys.call('caret_text', { skip }, 30000), windowIds: () => (wins ? new Set(wins.map((w) => String(w.id))) : null), ownPids: () => [process.pid], onMiss: (m) => misses.push(m.why) });
   try {
     assert(await watcher.start(), 'the window watcher did not start');
+    const pong = await keys.call('ping', {}, 30000);
+    assert(pong.ok, `keys helper: ${JSON.stringify(pong)}`);
     for (let i = 0; i < 40 && !wins; i += 1) await sleep(250);
     kill('notepad.exe');
     await sleep(500);
@@ -319,7 +322,7 @@ await check('Khalfoun looks that a program opened and that typed words reached t
     assert(seenText === 'seen', `typed words: ${seenText}`);
     assert(absent === 'missed' && misses.includes('not_typed'), `words that are not there: ${absent}`);
     return 'open seen, typed seen, absent words reported';
-  } finally { watcher.stop(); hands.stop(); kill('notepad.exe'); }
+  } finally { watcher.stop(); keys.stop(); kill('notepad.exe'); }
 });
 
 kill('notepad.exe');

@@ -2,7 +2,7 @@
 // and tells the teacher when he can't see it. Nothing is ever done a second time on its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVerifier, squash, typedTail, typedOnPage, pageText, windowsOf, OPEN_WAIT_MS } from '../src/main/actions/verify.js';
+import { createVerifier, squash, typedTail, typedOnPage, windowsOf, OPEN_WAIT_MS } from '../src/main/actions/verify.js';
 import { createExecutor } from '../src/main/actions/index.js';
 
 function make({ answers = {}, platform = 'win32', windows = null, fronts = null } = {}) {
@@ -11,9 +11,9 @@ function make({ answers = {}, platform = 'win32', windows = null, fronts = null 
   let t = 0;
   const v = createVerifier({
     platform,
-    hands: async (op, args) => {
-      calls.push([op, args]);
-      const a = answers[op];
+    caretText: async (skip) => {
+      calls.push(['caret_text', { skip }]);
+      const a = answers.caret_text;
       if (Array.isArray(a)) return a.length > 1 ? a.shift() : a[0];
       return a || { ok: false, error: 'unsupported' };
     },
@@ -32,30 +32,28 @@ const WINS = (...rows) => ({ ok: true, data: rows.map(([h, p]) => `${h}\t${p}\tn
 test('letters only decide what was seen: spaces, line breaks, punctuation and marks are ignored', () => {
   assert.equal(squash('مرحبًا، هذا\nاختبار!'), 'مرحباهذااختبار');
   assert.equal(typedTail('a'.repeat(40) + ' xyz', 5), 'aaxyz');
-  assert.deepEqual(pageText('L\tمرحبا، هذا\t1,1,1,1\nL\tاختبار\t1,1,1,1'), { text: 'مرحباهذااختبار', cut: false });
-  assert.equal(pageText(''), null);
   assert.deepEqual(windowsOf('12\tnotepad\tnormal\t0,0,1,1\tبلا عنوان\nx\ty'), [{ hwnd: '12', process: 'notepad' }]);
 });
 
 test('typed words that are on the page: seen, nothing said', async () => {
-  const { v, calls, misses } = make({ answers: { ui_text: { ok: true, data: 'L\tمرحبا، هذا اختبار\t1,1,1,1' } } });
+  const { v, calls, misses } = make({ answers: { caret_text: { ok: true, data: 'قبل\r\nمرحبا، هذا اختبار ' } } });
   const out = await v.after({ type: 'type_text', params: { text: 'مرحبا، هذا اختبار ' } }, { ok: true });
   assert.equal(out, 'seen');
   assert.deepEqual(misses, []);
-  assert.deepEqual(calls, [['ui_text', { skip: [11, 12] }]], 'Khalfoon\'s own window is never read as the page');
+  assert.deepEqual(calls, [['caret_text', { skip: [11, 12] }]], 'Khalfoon\'s own window is never read as the page');
 });
 
 test('typed words that never reached the page (the 5.10 bug): the teacher is told, and nothing is typed again', async () => {
-  const { v, calls, misses } = make({ answers: { ui_text: { ok: true, data: 'L\tالنص القديم\t1,1,1,1' } } });
+  const { v, calls, misses } = make({ answers: { caret_text: { ok: true, data: 'النص القديم' } } });
   const out = await v.after({ type: 'type_text', params: { text: 'مرحبا، هذا اختبار ' } }, { ok: true });
   assert.equal(out, 'missed');
   assert.equal(misses[0].why, 'not_typed');
-  assert.deepEqual(calls.map((c) => c[0]), ['ui_text']);
+  assert.deepEqual(calls.map((c) => c[0]), ['caret_text']);
 });
 
 test('a page that can\'t be read (a game, a picture) makes no claim either way', async () => {
-  for (const ans of [{ ok: false, error: 'unsupported' }, { ok: true, data: '' }]) {
-    const { v, misses } = make({ answers: { ui_text: ans } });
+  for (const ans of [{ ok: false, error: 'unsupported' }, { ok: true, data: '' }, { ok: false, error: 'not_front' }, null]) {
+    const { v, misses } = make({ answers: { caret_text: ans } });
     assert.equal(await v.after({ type: 'type_text', params: { text: 'مرحبا' } }, { ok: true }), 'unknown');
     assert.deepEqual(misses, []);
   }
@@ -89,14 +87,16 @@ test(`a program that shows nothing within ${OPEN_WAIT_MS / 1000} s: the teacher 
   assert.deepEqual(calls, []);
 });
 
-test('maths signs count, a word changed by AutoCorrect still counts, and a long cut line proves nothing', async () => {
+test('maths signs count, a word changed by AutoCorrect still counts, and only the text before the caret is read', async () => {
   assert.equal(squash('٢ + ٣ = ٥'), '٢+٣=٥');
   assert.equal(typedOnPage('this is a lovely teh day for us all here', squash('this is a lovely the day for us all here')), true);
   assert.equal(typedOnPage('٣+٤', squash('٣٤')), false);
-  const long = 'x'.repeat(300);
-  const { v, misses } = make({ answers: { ui_text: { ok: true, data: `L\t${long}\t1,1,1,1` } } });
-  assert.equal(await v.after({ type: 'type_text', params: { text: 'the end of a long dictated line' } }, { ok: true }), 'unknown');
+  const long = `${'x'.repeat(500)} the end of a long dictated line`;
+  const { v, misses } = make({ answers: { caret_text: { ok: true, data: long.slice(-600) } } });
+  assert.equal(await v.after({ type: 'type_text', params: { text: 'the end of a long dictated line' } }, { ok: true }), 'seen');
   assert.deepEqual(misses, []);
+  const none = createVerifier({ platform: 'win32', wait: async () => {} });
+  assert.equal(await none.after({ type: 'type_text', params: { text: 'مرحبا بكم' } }, { ok: true }), 'unknown', 'no keys helper open: no claim');
 });
 
 test('only what can be checked is watched: not the browser, not off Windows, not a failed action', async () => {

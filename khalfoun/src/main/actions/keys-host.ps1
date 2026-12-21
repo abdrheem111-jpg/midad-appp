@@ -107,6 +107,28 @@ while ($true) {
         1..$times | ForEach-Object { $shell.SendKeys([string][char]$key) }
         $data = 'sent'
       }
+      'caret_text' {
+        # 5.12 «يتأكد بعينه»: the text just before the caret in the person's window, to see that
+        # what Khalfoun typed is there. Read only; Khalfoun's own window is never read. The UI
+        # Automation assemblies are loaded, not compiled (nothing new starts while the person types).
+        if (-not $script:uia) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $script:uia = $true }
+        [int[]]$skip = @($a.skip | Where-Object { "$_" -match '^\d{1,9}$' } | ForEach-Object { [int]$_ })
+        $fp = Front-Pid
+        if ($fp -le 0 -or $skip -contains $fp) { throw 'not_front' }
+        $f = [System.Windows.Automation.AutomationElement]::FocusedElement
+        if ($null -eq $f -or $f.Current.ProcessId -ne $fp) { throw 'no_text' }
+        $pat = $null
+        if ($f.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pat)) {
+          $sel = $pat.GetSelection()
+          if ($sel.Length -lt 1) { throw 'no_text' }
+          $r = $sel[0].Clone()
+          [void]$r.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -400)
+          $data = [string]$r.GetText(600)
+        } elseif ($f.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) {
+          $v = [string]$pat.Current.Value
+          $data = $v.Substring([Math]::Max(0, $v.Length - 600))
+        } else { throw 'no_text' }
+      }
       'close_folders' {
         $n = 0
         (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like '*explorer.exe' } | ForEach-Object { $_.Quit(); $n++ }
@@ -117,7 +139,7 @@ while ($true) {
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume|not_front)$') { $msg = 'ps: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume|not_front|no_text)$') { $msg = 'ps: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

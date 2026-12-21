@@ -2460,7 +2460,8 @@ async function start() {
   // 5.12 «يتأكد بعينه»: after opening a program or typing, Khalfoun looks that it really happened
   const APP_LABEL = { notepad: 'المفكرة', calculator: 'الحاسبة', paint: 'الرسام', word: 'الوورد', excel: 'الإكسل', powerpoint: 'البوربوينت', explorer: 'الملفات', settings: 'الإعدادات' };
   const verifier = createVerifier({
-    hands: (op, args) => (handsHost ? handsHost.call(op, args, 4000) : Promise.resolve({ ok: false, error: 'unsupported' })),
+    // only the keys helper that is already open reads the text (never a helper starting now)
+    caretText: async (skip) => (keysHost?.ready ? keysHost.call('caret_text', { skip }, 3000) : null),
     windowIds: () => (lastWins ? new Set(lastWins.map((w) => String(w.id))) : null), // the window watcher's own list
     front: async () => { const r = await activeWindow().catch(() => null); return r?.ok ? r.data : null; },
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
