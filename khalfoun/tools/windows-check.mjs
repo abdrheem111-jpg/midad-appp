@@ -319,7 +319,10 @@ await check('Khalfoun looks that a program opened and that typed words reached t
     assert(typed.ok, JSON.stringify(typed));
     const seenText = await v.after({ type: 'type_text', params: { text: words } }, typed);
     const absent = await v.after({ type: 'type_text', params: { text: 'qqzz words that were never typed' } }, { ok: true });
-    assert(seenText === 'seen', `typed words: ${seenText}`);
+    if (seenText !== 'seen') {
+      const raw = await keys.call('caret_text', { skip: [process.pid] }, 30000).catch((e) => ({ error: String(e) }));
+      assert(false, `typed words: ${seenText} (${JSON.stringify(raw).slice(0, 300)})`);
+    }
     assert(absent === 'missed' && misses.includes('not_typed'), `words that are not there: ${absent}`);
     return 'open seen, typed seen, absent words reported';
   } finally { watcher.stop(); keys.stop(); kill('notepad.exe'); }

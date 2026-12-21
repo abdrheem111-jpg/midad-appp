@@ -28,6 +28,34 @@ function Front-Pid {
   return [int]$p
 }
 
+# 5.12: the reading done beside the key loop (fixed text, no input reaches it but two numbers).
+$ReadCaret = @'
+param([int64]$hw, [int]$fp)
+$A = [System.Windows.Automation.AutomationElement]
+$TP = [System.Windows.Automation.TextPattern]
+$el = $null
+try {
+  $f = $A::FocusedElement; $p = $null
+  if ($f -and $f.Current.ProcessId -eq $fp) {
+    if ($f.TryGetCurrentPattern($TP::Pattern, [ref]$p)) { $el = $f }
+    elseif ($f.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $v = [string]$p.Current.Value; return $v.Substring([Math]::Max(0, $v.Length - 600)) }
+  }
+} catch { }
+if (-not $el) {
+  $root = $A::FromHandle([IntPtr]$hw)
+  $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::IsTextPatternAvailableProperty, $true)))
+}
+if (-not $el) { return '' }
+$tp = $el.GetCurrentPattern($TP::Pattern)
+$sel = $tp.GetSelection()
+if ($sel.Length -ge 1) { $r = $sel[0].Clone() } else {
+  $r = $tp.DocumentRange.Clone()
+  [void]$r.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, $r, [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End)
+}
+[void]$r.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -400)
+[string]$r.GetText(600)
+'@
+
 function Send-Answer($id, [bool]$ok, $data, [string]$err) {
   $o = [ordered]@{ id = $id; ok = $ok; data = $data; error = $err }
   $json = $o | ConvertTo-Json -Compress -Depth 4
@@ -110,24 +138,30 @@ while ($true) {
       'caret_text' {
         # 5.12 «يتأكد بعينه»: the text just before the caret in the person's window, to see that
         # what Khalfoun typed is there. Read only; Khalfoun's own window is never read. The UI
-        # Automation assemblies are loaded, not compiled (nothing new starts while the person types).
+        # Automation assemblies are loaded, not compiled (nothing new starts while the person types),
+        # and the reading runs beside the key loop with a time limit, so a slow program (a big Word
+        # page) never holds up the next key press.
         if (-not $script:uia) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $script:uia = $true }
         [int[]]$skip = @($a.skip | Where-Object { "$_" -match '^\d{1,9}$' } | ForEach-Object { [int]$_ })
         $fp = Front-Pid
         if ($fp -le 0 -or $skip -contains $fp) { throw 'not_front' }
-        $f = [System.Windows.Automation.AutomationElement]::FocusedElement
-        if ($null -eq $f -or $f.Current.ProcessId -ne $fp) { throw 'no_text' }
-        $pat = $null
-        if ($f.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pat)) {
-          $sel = $pat.GetSelection()
-          if ($sel.Length -lt 1) { throw 'no_text' }
-          $r = $sel[0].Clone()
-          [void]$r.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -400)
-          $data = [string]$r.GetText(600)
-        } elseif ($f.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) {
-          $v = [string]$pat.Current.Value
-          $data = $v.Substring([Math]::Max(0, $v.Length - 600))
-        } else { throw 'no_text' }
+        if ($script:reader -and -not $script:reader.Done.IsCompleted) { throw 'busy' } # the last read is still stuck
+        if ($script:reader) { try { $script:reader.Ps.Dispose() } catch { }; $script:reader = $null }
+        if (-not $script:readRs -or $script:readRs.RunspaceStateInfo.State -ne 'Opened') { $script:readRs = [runspacefactory]::CreateRunspace(); $script:readRs.Open() }
+        $rp = [powershell]::Create()
+        $rp.Runspace = $script:readRs
+        [void]$rp.AddScript($ReadCaret).AddArgument([int64][KK.F]::GetForegroundWindow()).AddArgument($fp)
+        $done = $rp.BeginInvoke()
+        if (-not $done.AsyncWaitHandle.WaitOne(1500)) {
+          $script:reader = @{ Ps = $rp; Done = $done }
+          $script:readRs = $null # a stuck read keeps its own runspace; the next one gets a new one
+          throw 'busy'
+        }
+        $out = @($rp.EndInvoke($done))
+        $why = @($rp.Streams.Error | ForEach-Object { [string]$_ }) -join ' | '
+        $rp.Dispose()
+        $data = [string]($out | Select-Object -Last 1)
+        if ($data.Length -eq 0) { throw ('no_text' + $(if ($why) { ': ' + $why.Substring(0, [Math]::Min(160, $why.Length)) } else { '' })) }
       }
       'close_folders' {
         $n = 0
@@ -139,7 +173,7 @@ while ($true) {
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume|not_front|no_text)$') { $msg = 'ps: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume|not_front|no_text|busy)') { $msg = 'ps: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }
