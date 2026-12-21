@@ -72,9 +72,12 @@ export function validateAction(action) {
     case 'open_file':
       return typeof p.path === 'string' && p.path.length <= 600 && isAbsolute(p.path) && OPENABLE.has(extname(p.path).toLowerCase()) ? null : 'bad_file';
     case 'window_list': return null;
-    case 'ui_list': return p.hwnd === undefined || (typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd)) ? null : 'bad_window';
+    case 'ui_list':
+      if (p.budget !== undefined && !(Number.isInteger(p.budget) && p.budget >= 200 && p.budget <= 2500)) return 'bad_window';
+      return p.hwnd === undefined || (typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd)) ? null : 'bad_window';
     case 'ui_do':
       if (!Number.isInteger(p.index) || p.index < 0 || p.index > 999 || !['invoke', 'focus', 'set'].includes(p.op)) return 'bad_element';
+      if (p.gen !== undefined && !(Number.isInteger(p.gen) && p.gen >= 0)) return 'bad_element';
       return p.op !== 'set' || (typeof p.text === 'string' && p.text.length <= 2000) ? null : 'bad_text';
     case 'window_op':
       return typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd) && ['focus', 'minimize', 'maximize', 'restore', 'close'].includes(p.op) ? null : 'bad_window';
@@ -283,9 +286,9 @@ export function createExecutor(deps) {
         }
         case 'window_list': return await hands('win_list', {});
         // the window's own buttons and boxes (UI Automation); a button with no other way is clicked
-        case 'ui_list': return await hands('ui_list', p.hwnd ? { hwnd: p.hwnd } : {});
+        case 'ui_list': return await hands('ui_list', { ...(p.hwnd ? { hwnd: p.hwnd } : {}), ...(p.budget ? { budget: p.budget } : {}) });
         case 'ui_do': {
-          const res = await hands('ui_do', { index: p.index, op: p.op, ...(p.op === 'set' ? { text: p.text } : {}) });
+          const res = await hands('ui_do', { index: p.index, op: p.op, ...(p.op === 'set' ? { text: p.text } : {}), ...(Number.isInteger(p.gen) ? { gen: p.gen } : {}) });
           if (res?.ok && p.op === 'set' && res.data === 'paste') {
             return await platform.pasteHere?.(p.text, () => hands('keys', { keys: 'ctrl+v' })) ?? { ok: false, error: 'unsupported' };
           }

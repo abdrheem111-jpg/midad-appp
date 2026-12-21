@@ -252,8 +252,13 @@ await check('UI Automation: Khalfoun reads Notepad\'s own controls, fills the te
     assert(els.length >= 2, `too few elements: ${list.data}`);
     const box = els.find((f) => /v/.test(f[4] || '') && /Edit|Document/.test(f[1]));
     assert(box, `no fillable text box: ${els.map((f) => `${f[1]}:${f[2]}:${f[4]}`).join(' | ')}`);
+    // 5.11: every list has a number; a press that names an older list is refused, nothing is done
+    const gen = Number((String(list.data).match(/^G\t(\d+)$/m) || [])[1]);
+    assert(Number.isInteger(gen) && gen > 0, `no list number: ${String(list.data).slice(0, 40)}`);
+    const old = await hands.call('ui_do', { index: Number(box[0]), op: 'focus', gen: gen - 1 }, 30000);
+    assert(!old.ok && old.error === 'stale', `an older list's press must be stale: ${JSON.stringify(old)}`);
     const words = 'Khalfoun UIA خلفون';
-    const set = await hands.call('ui_do', { index: Number(box[0]), op: 'set', text: words }, 30000);
+    const set = await hands.call('ui_do', { index: Number(box[0]), op: 'set', text: words, gen }, 30000);
     assert(set.ok, `ui_do set: ${JSON.stringify(set)}`);
     if (set.data === 'paste') { // a rich text area: the caret is there now, and Khalfoun pastes (as the executor does)
       const pasted = await platform.pasteHere(words, () => hands.call('keys', { keys: 'ctrl+v', times: 1 }, 30000));

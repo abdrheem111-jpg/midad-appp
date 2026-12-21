@@ -21,7 +21,7 @@ const rectOf = (s) => {
  * @param {Array<{id: number, type: string, name: string, rect: string, flags: string, dialog?: string}>} elements from parseUiLines
  * @param {(x: number, y: number) => {x: number, y: number}} toPicture physical screen pixels -> picture pixels
  * @param {{width: number, height: number}} picture
- * @param {{max?: number}} [o]
+ * @param {{max?: number, idBase?: number}} [o] idBase: added to each number shown (look_screen's own numbers)
  * @returns {{lines: string[], shown: number, total: number}}
  */
 export function glanceLines(elements, toPicture, picture, o = {}) {
@@ -42,7 +42,7 @@ export function glanceLines(elements, toPicture, picture, o = {}) {
   const ordered = [...rows.filter((r) => r.el.dialog), ...rows.filter((r) => !r.el.dialog)];
   const lines = ordered.slice(0, max).map(({ el, name, c }) => {
     const flags = String(el.flags || '').trim();
-    return `[${el.id}] ${el.type} «${name.slice(0, 60)}» @${Math.round(c.x)},${Math.round(c.y)}${flags ? ` (${flags})` : ''}${el.dialog ? ` [في نافذة تسأل: «${String(el.dialog).slice(0, 60)}»]` : ''}`;
+    return `[${el.id + (o.idBase || 0)}] ${el.type} «${name.slice(0, 60)}» @${Math.round(c.x)},${Math.round(c.y)}${flags ? ` (${flags})` : ''}${el.dialog ? ` [في نافذة تسأل: «${String(el.dialog).slice(0, 60)}»]` : ''}`;
   });
   return { lines, shown: lines.length, total: rows.length };
 }

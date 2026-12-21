@@ -18,11 +18,15 @@ import { allLessons, searchLessons, lessonById } from '../../core/maths-lessons.
 import { z } from 'zod';
 import { TEACH_CATALOGUE, TEACH_CATEGORIES, SHAPE_NAMES, searchTeach, teachClip, isTeachId } from '../../core/teach-motions.js';
 import { riskOf, riskQuestion } from '../../core/risky-action.js';
-import { parseUiLines, parseTarget, resolveTarget, opFor } from '../../core/ui-resolve.js';
+import { parseUiLines, parseTarget, resolveTarget, opFor, listGen } from '../../core/ui-resolve.js';
 import { glanceLines } from '../../core/ui-glance.js';
 
 /** How long look_screen waits for the window's items after the picture is ready (a huge ribbon is skipped). */
 export const GLANCE_WAIT_MS = 1200;
+/** The hands process stops reading the window after this long, so it is free again for the next press. */
+export const GLANCE_BUDGET_MS = 1000;
+/** look_screen's items are numbered from here, so they can never be taken for a ui_elements number. */
+export const GLANCE_ID_BASE = 500;
 import { targetRisk, targetQuestion } from '../../core/target-risk.js';
 import { ActionLog } from '../../core/action-log.js';
 import { runSteps } from '../../core/do-steps.js';
@@ -104,7 +108,7 @@ function why(res) {
     blocked_window: 'ما أكتب في موجه الأوامر أو نافذة «تشغيل» (للأمان).', needs_yes: 'هذا يحتاج موافقة المعلم أول.',
     teacher_mouse: 'المعلم مسك الماوس بنفسه، فوقفت. لا تكمل بالماوس أو الكيبورد لين يطلب منك المعلم من جديد، وقول له بجملة إنك وقفت.',
     loop: 'نفس الحركة في نفس المكان ثلاث مرات وما تغيّر شي. لا تعيدها: شوف الشاشة من جديد (look_screen) وجرّب طريقة ثانية أو اسأل المعلم.',
-    stale: 'القائمة قديمة (النافذة تغيّرت): اطلب ui_elements من جديد.', bad_element: 'رقم عنصر غير صحيح.',
+    stale: 'القائمة قديمة (النافذة تغيّرت، أو انقرت قائمة أحدث): استعمل أرقام آخر look_screen أو اطلب ui_elements من جديد.', bad_element: 'رقم عنصر غير صحيح.',
     secure: 'هذي خانة كلمة سر: خلفون ما يلمسها أبداً. المعلم يكتبها بنفسه.',
     teacher_no: 'المعلم ما وافق، فما سويتها.', not_teacher: 'الصوت مو صوت المعلم، فما سويتها.',
     // 5.3: every code the executor can give has its Arabic words (a raw «bad_url» was read aloud by some minds)
@@ -144,19 +148,31 @@ export function khalfounTools(ctx) {
   // safe class mode is on unless the teacher turned it off: ask before send / delete / grades / submit
   const safeClass = () => ctx.safeClass?.() !== false;
   let lastUi = []; // the last ui_elements list, so a press knows the button's name
-  /**
-   * 5.11: the window's items, read for look_screen. The list is kept as the one ui_press numbers
-   * refer to even when it comes back after the picture was answered, because the hands process
-   * numbers its items by its own latest list.
-   */
+  let lastGen = null; // 5.11: that list's number in the hands process (a press of an older list is refused there)
+  /** 5.11: look_screen's own list, numbered from GLANCE_ID_BASE, kept apart from ui_elements' list. */
+  let glanced = { list: [], gen: null };
+  const keepList = (data) => { lastUi = parseUiLines(data); lastGen = listGen(data); return lastUi; };
+  /** 5.11: the window's items, read for look_screen at the same time as the picture. */
   function uiGlance() {
-    return ctx.run({ type: 'ui_list', params: {} }).then((res) => {
+    return ctx.run({ type: 'ui_list', params: { budget: GLANCE_BUDGET_MS } }).then((res) => {
       if (!res?.ok) return null;
-      lastUi = parseUiLines(res.data);
-      return lastUi;
+      glanced = { list: parseUiLines(res.data), gen: listGen(res.data) };
+      return glanced.list;
     }).catch(() => null);
   }
-  const within = (p, ms) => Promise.race([p, new Promise((r) => { setTimeout(() => r(null), ms); })]);
+  /** A number Claude gave → the list it came from, the item, and what the hands process calls it. */
+  function itemFor(id) {
+    if (id >= GLANCE_ID_BASE) {
+      const index = id - GLANCE_ID_BASE;
+      return { el: glanced.list.find((e) => e.id === index) || null, index, gen: glanced.gen };
+    }
+    return { el: lastUi.find((e) => e.id === id) || null, index: id, gen: lastGen };
+  }
+  const genOf = (g) => (Number.isInteger(g) ? { gen: g } : {});
+  const within = (p, ms) => {
+    let timer;
+    return Promise.race([p, new Promise((r) => { timer = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(timer));
+  };
   let lastWrite = null; // 4.5: the last answer block written on the screen, so the next one goes under it
   const written = []; // 4.5: the blocks written since the screen was last cleared (picture pixels)
   // 3.35 «يشرح بعشر طرق»: which ways were tried for each idea, and how far each stuck question climbed the hint ladder
@@ -241,7 +257,8 @@ export function khalfounTools(ctx) {
         const [r, drawn] = await Promise.all([ctx.look({ zoom }), ctx.ui('board', { op: 'drawn' }).catch(() => null)]);
         if (!r?.ok) return fail(`ما قدرت أشوف الشاشة: ${why(r)}`);
         const ui = items ? await within(items, GLANCE_WAIT_MS) : null;
-        const glance = ui && r.toPicture ? glanceLines(ui, r.toPicture, r.full || { width: r.width, height: r.height }) : null;
+        // Khalfoun himself in front: his own buttons are not the teacher's window
+        const glance = ui && r.toPicture && !r.ownFront ? glanceLines(ui, r.toPicture, r.full || { width: r.width, height: r.height }, { idBase: GLANCE_ID_BASE }) : null;
         // Khalfoun hides himself for the picture, so his own drawings are not in it: they are listed instead
         const mine = (drawn?.items || []).slice(0, 12).map((d) => { const b = ctx.screen.boxFromOverlay?.(d.box) || d.box; return `${d.name}${d.thumb ? ' (مصغّرة جنب)' : ''} ${b.x},${b.y} ${b.w}×${b.h}`; });
         const lines = [
@@ -446,8 +463,7 @@ export function khalfounTools(ctx) {
       handler: async ({ window_id: hwnd, filter }) => {
         const res = await ctx.run({ type: 'ui_list', params: hwnd ? { hwnd } : {} });
         if (!res.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(res)}`);
-        const all = parseUiElements(res.data);
-        lastUi = all;
+        const all = keepList(res.data);
         const f = String(filter || '').trim().toLowerCase();
         const list = f ? all.filter((e) => e.name.toLowerCase().includes(f)) : all;
         if (!all.length) return text('ما لقيت عناصر مقروءة في هالنافذة (بعض البرامج والألعاب ترسم نفسها): استعمل look_screen و click.');
@@ -457,19 +473,21 @@ export function khalfounTools(ctx) {
     },
     {
       name: 'ui_press',
-      description: 'Press one item from the last ui_elements list by its number: a button is pressed, a check box ticked or unticked, a tab / list item chosen, a menu opened. Items with no such ability are clicked in their middle. Or give name instead of id: the window is read again and the item with that name is pressed (a stable way when the window keeps changing). In safe class mode, a button that sends, deletes, posts grades or submits asks the teacher first.',
+      description: 'Press one item by its number from the last ui_elements list or the last look_screen list: a button is pressed, a check box ticked or unticked, a tab / list item chosen, a menu opened. Items with no such ability are clicked in their middle. Or give name instead of id: the window is read again and the item with that name is pressed (a stable way when the window keeps changing). In safe class mode, a button that sends, deletes, posts grades or submits asks the teacher first.',
       schema: { id: z.number().int().min(0).max(999).optional(), name: z.string().min(1).max(80).optional() },
       handler: async ({ id, name }) => {
-        let el = Number.isInteger(id) ? lastUi.find((e) => e.id === id) : null;
+        let item = Number.isInteger(id) ? itemFor(id) : null;
+        let el = item?.el || null;
         if (!Number.isInteger(id)) {
           if (!name) return fail('حدد رقم العنصر (id) أو اسمه (name).');
           const list = await ctx.run({ type: 'ui_list', params: {} });
           if (!list.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(list)}`);
-          lastUi = parseUiElements(list.data);
+          keepList(list.data);
           const want = name.trim().toLowerCase();
           el = lastUi.find((e) => e.name.toLowerCase() === want && !/d/.test(e.flags)) || lastUi.find((e) => e.name.toLowerCase().includes(want) && !/d/.test(e.flags));
           if (!el) return fail(`ما لقيت عنصر اسمه «${name}» في النافذة اللي قدام.`);
           id = el.id;
+          item = { el, index: el.id, gen: lastGen };
         }
         const tr = el ? targetRisk(el) : null;
         if (tr?.kind === 'secure') return fail(why({ error: 'secure' }));
@@ -479,7 +497,7 @@ export function khalfounTools(ctx) {
         if (voice && voice.ok === false) { did('ui_press', `ما ضغطت «${el.name}» (الصوت مو صوت المعلم)`, false); return fail(voice.say); }
         const yes = risk && safeClass();
         if (yes && !(await ask(tr ? targetQuestion(tr) : riskQuestion(el.name, risk)))) { did('ui_press', `ما ضغطت «${el.name}» (المعلم ما وافق)`, false); return text('المعلم ما وافق، ما ضغطت.'); }
-        const res = await runWithYes({ type: 'ui_do', params: { index: id, op: 'invoke' }, ...(yes ? { confirmed: true } : {}) });
+        const res = await runWithYes({ type: 'ui_do', params: { index: item.index, op: 'invoke', ...genOf(item.gen) }, ...(yes ? { confirmed: true } : {}) });
         if (res.error === 'teacher_no') { did('ui_press', `ما ضغطت «${el?.name || id}» (المعلم ما وافق)`, false); return text('المعلم ما وافق، ما ضغطت.'); }
         if (res.error === 'not_teacher') return fail(res.say || why(res));
         did('ui_press', `ضغطت «${el?.name || `عنصر ${id}`}»`, res.ok);
@@ -491,11 +509,12 @@ export function khalfounTools(ctx) {
     },
     {
       name: 'ui_fill',
-      description: 'Put text into a text box from the last ui_elements list (number of an item with flag v, or any box: it is clicked and the text pasted). Replaces what was in the box.',
+      description: 'Put text into a text box by its number from the last ui_elements list or the last look_screen list (an item with flag v, or any box: it is clicked and the text pasted). Replaces what was in the box.',
       schema: { id: z.number().int().min(0).max(999), text: z.string().max(2000) },
       handler: async ({ id, text: t }) => {
-        const res = await ctx.run({ type: 'ui_do', params: { index: id, op: 'set', text: t } });
-        const el = lastUi.find((e) => e.id === id);
+        const item = itemFor(id);
+        const res = await ctx.run({ type: 'ui_do', params: { index: item.index, op: 'set', text: t, ...genOf(item.gen) } });
+        const el = item.el;
         did('ui_fill', `كتبت في «${el?.name || `خانة ${id}`}»`, res.ok, 'ctrl+z');
         log('claude action', 'ui_do set', res.ok ? 'ok' : `failed: ${res.error}`);
         return res.ok ? text('كتبت فيه.') : fail(`ما زبط: ${why(res)}`);
@@ -511,7 +530,7 @@ export function khalfounTools(ctx) {
         if (!want) return fail('قول اسم الزر أو ترتيبه، مثل «زر حفظ» أو «الملف الثاني».');
         const list = await ctx.run({ type: 'ui_list', params: hwnd ? { hwnd } : {} });
         if (!list.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(list)}`);
-        lastUi = parseUiLines(list.data);
+        keepList(list.data);
         if (!lastUi.length) return fail('ما لقيت عناصر مقروءة في هالنافذة (بعض البرامج ترسم نفسها): استعمل look_screen و click.');
         const got = resolveTarget(want, lastUi);
         if (!got) return fail(`ما لقيت «${target}» في النافذة اللي قدام. جرّب ui_elements وشوف الأسماء.`);
@@ -526,7 +545,7 @@ export function khalfounTools(ctx) {
           if (voice && voice.ok === false) { did('press_named', `ما ضغطت «${el.name}» (الصوت مو صوت المعلم)`, false); return fail(voice.say); }
           if (!(await ask(targetQuestion(risk)))) { did('press_named', `ما ضغطت «${el.name}» (المعلم ما وافق)`, false); return text('المعلم ما وافق، ما ضغطت.'); }
         }
-        const res = await runWithYes({ type: 'ui_do', params: { index: el.id, op }, ...(yes ? { confirmed: true } : {}) });
+        const res = await runWithYes({ type: 'ui_do', params: { index: el.id, op, ...genOf(lastGen) }, ...(yes ? { confirmed: true } : {}) });
         did('press_named', op === 'focus' ? `حطيت المؤشر في «${el.name}»` : `ضغطت «${el.name}»`, res.ok);
         log('claude action', `ui_do ${op} (press_named)`, res.ok ? 'ok' : `failed: ${res.error}`);
         if (!res.ok) return res.error === 'teacher_no' ? text('المعلم ما وافق، ما ضغطت.') : fail(`ما زبط: ${res.say || why(res)}`);

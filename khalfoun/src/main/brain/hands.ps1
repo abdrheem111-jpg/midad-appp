@@ -159,9 +159,14 @@ public static class KUia {
   }
   // index, type, name, x,y,w,h (physical pixels), flags (d = disabled, v = can be filled, on/off = a check box,
   // p = a password box), and for a button in a dialog the dialog's text
+  // 5.11: each list has a number; a press that names an older list's number is refused (stale),
+  // so two readers (look_screen's glance, a voice press, ui_elements) never press each other's items
+  static int gen = 0;
+  public static int Gen { get { return gen; } }
   public static List<string> List(IntPtr win, int max, int budgetMs) {
     var o = new List<string>();
     cache.Clear(); cacheSig.Clear(); cacheRect.Clear(); cacheInfo.Clear();
+    gen++;
     var memo = new Dictionary<string, string>();
     if (win == IntPtr.Zero) win = GetForegroundWindow();
     if (win == IntPtr.Zero || !IsWindow(win)) throw new Exception("no_window");
@@ -208,7 +213,8 @@ public static class KUia {
   }
   // op: invoke (press / tick / choose / open), focus, set (fill a box). Returns "ok", or
   // "click:x,y" when the element has no way to be pressed except by a real click there.
-  public static string Do(int i, string op, string text) {
+  public static string Do(int i, string op, string text, int listGen) {
+    if (listGen >= 0 && listGen != gen) throw new Exception("stale");
     if (i < 0 || i >= cache.Count || cacheWin == IntPtr.Zero || !IsWindow(cacheWin)) throw new Exception("stale");
     var el = cache[i];
     System.Windows.Rect r;
@@ -263,7 +269,10 @@ public static class KUia {
 function Ui-List($a) {
   $w = [IntPtr]::Zero
   if ($a.hwnd) { if ([string]$a.hwnd -notmatch '^\d{1,20}$') { throw 'bad_window' }; $w = [IntPtr][long]$a.hwnd }
-  try { return ([KUia]::List($w, 250, 2500) -join "`n") } catch { throw (Inner-Message $_) }
+  # 5.11: a shorter budget for the quick glance that comes with look_screen
+  $b = 2500
+  if ($null -ne $a.budget) { $b = [Math]::Max(200, [Math]::Min(2500, [int]$a.budget)) }
+  try { $lines = [KUia]::List($w, 250, $b); return ("G`t" + [KUia]::Gen + "`n" + ($lines -join "`n")) } catch { throw (Inner-Message $_) }
 }
 # a .NET method's own message («stale», «no_window») rather than PowerShell's wrapper around it
 function Inner-Message($e) { $x = $e.Exception; while ($x.InnerException) { $x = $x.InnerException }; return [string]$x.Message }
@@ -279,7 +288,9 @@ function Ui-Do($a) {
   $i = [int]$a.index
   $op = [string]$a.op
   if ($op -notin @('invoke', 'focus', 'set')) { throw 'bad_op' }
-  try { return [KUia]::Do($i, $op, [string]$a.text) } catch { throw (Inner-Message $_) }
+  $g = -1
+  if ($null -ne $a.gen) { $g = [int]$a.gen }
+  try { return [KUia]::Do($i, $op, [string]$a.text, $g) } catch { throw (Inner-Message $_) }
 }
 
 # ---- 3.20 a document's own text through UI Automation (Word, Edge/Chrome pages and PDFs):

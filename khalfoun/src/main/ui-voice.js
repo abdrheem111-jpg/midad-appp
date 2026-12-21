@@ -5,7 +5,7 @@
 // asks the teacher first). Every press still passes the executor's checks (permission level, the
 // teacher's mouse, the target check).
 
-import { parseUiLines, parsePressCommand, resolveTarget, opFor } from '../core/ui-resolve.js';
+import { listGen, parseUiLines, parsePressCommand, resolveTarget, opFor } from '../core/ui-resolve.js';
 import { targetRisk } from '../core/target-risk.js';
 
 /**
@@ -31,7 +31,8 @@ export function createVoicePress(deps) {
     if (risk?.kind === 'secure') return { ok: false, why: 'secure', name: el.name };
     if (risk) return { ok: false, handOff: true, why: 'risky', name: el.name };
     const op = opFor(el);
-    const res = await deps.run({ type: 'ui_do', params: { index: el.id, op } });
+    const gen = listGen(list.data);
+    const res = await deps.run({ type: 'ui_do', params: { index: el.id, op, ...(gen !== null ? { gen } : {}) } });
     log('voice press', `«${el.name}» ${op}`, res?.ok ? 'ok' : `failed: ${res?.error}`);
     if (res?.ok) return { ok: true, name: el.name, op };
     // a list that went old under it, or the executor asking for a yes: Claude takes it from here

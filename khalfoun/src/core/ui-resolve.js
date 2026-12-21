@@ -24,6 +24,12 @@ export function parseUiLines(data) {
     });
 }
 
+/** 5.11: the number of the list (the «G\t<n>» line the hands process puts first), or null. */
+export function listGen(data) {
+  const m = String(data || '').match(/^G\t(\d{1,9})$/m);
+  return m ? Number(m[1]) : null;
+}
+
 // role words → UI Automation types
 const ROLES = [
   [/^(?:ال)?(?:زر|زرار|ازرار|بوتون|button)$/, ['Button', 'SplitButton']],

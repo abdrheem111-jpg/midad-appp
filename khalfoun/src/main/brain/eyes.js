@@ -252,6 +252,7 @@ export function createEyes(deps) {
       ok: true, data, mime: 'image/jpeg', width: size.width, height: size.height,
       full: map.picture, cursor, layout, window: win?.title ? `${win.title}${win.process ? ` — ${win.process}` : ''}` : '',
       toPicture: (x, y) => map.fromPhysical(x, y), // 5.11: the window's buttons go with the picture
+      ownFront: Boolean(win?.behind), // Khalfoun himself is in front: his own buttons are not the teacher's window
     };
   }
 

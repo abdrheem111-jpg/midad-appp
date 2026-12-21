@@ -2464,6 +2464,7 @@ async function start() {
     onHandsStop: (why) => { diag.write('hands stopped', why); send('hands-stop', { why }); },
     // every action Khalfoun did, for the teacher to look through (settings → سجل اللي سواه خلفون)
     onDone: (action, res) => {
+      if (action.type === 'ui_list') return; // 5.11: a reading is not something Khalfoun did (look_screen reads it every time)
       const p = action.params || {};
       const what = p.app || p.url || p.text || p.keys || p.name || p.op || p.query || '';
       actionLog.push({ at: Date.now(), type: action.type, what: String(what).slice(0, 80), ok: Boolean(res?.ok), error: res?.ok ? '' : String(res?.error || '').slice(0, 60) });

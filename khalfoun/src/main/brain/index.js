@@ -130,7 +130,8 @@ export function createClaudeMind(deps) {
   const runAction = async (action) => {
     const step = stepScope.getStore();
     if (step && (step.gen !== stopGen || (step.claude && brain?.settling))) { log('action refused: the turn was stopped', action?.type); return { ok: false, error: 'stopped' }; }
-    eyes.changed(); return deps.run(action);
+    if (action?.type !== 'ui_list') eyes.changed(); // 5.11: reading a window's buttons changes nothing on the screen
+    return deps.run(action);
   };
   // What Khalfoun has learned about the teacher (notes + habits), on his computer.
   const notes = deps.notes || new TeacherNotes(join(deps.userData, 'teacher-notes.json'));
