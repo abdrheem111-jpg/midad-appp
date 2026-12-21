@@ -111,7 +111,8 @@ await check('the always-open helper brings Notepad forward from behind another w
   const notepadPid = () => targetPid;
   const quick = createPlatform({
     shell: { openExternal: async () => {}, openPath: async () => '' },
-    clipboard: { readText: () => ps('Get-Clipboard -Raw'), writeText: (t) => ps(`Set-Clipboard -Value '${String(t).replace(/'/g, "''")}'`) },
+    // readSelection empties the clipboard first, and Set-Clipboard refuses an empty value
+    clipboard: { readText: () => ps('Get-Clipboard -Raw') || '', writeText: (t) => (String(t) ? ps(`Set-Clipboard -Value '${String(t).replace(/'/g, "''")}'`) : ps('Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::Clear()')) },
     paths: { downloads: '.', documents: '.', pictures: '.' },
     beforeType: notepadPid,
     keysHost,
@@ -139,7 +140,7 @@ await check('the always-open helper brings Notepad forward from behind another w
     const s = quick.quickStats();
     assert(s.oneOff.count === 0, `fell back to a new PowerShell ${s.oneOff.count} times (not_front?)`);
     return `per press: helper ${viaHelper} ms, new PowerShell ${viaNew} ms (each includes the 250 ms wait)`;
-  } finally { keysHost.stop(); }
+  } finally { keysHost.stop(); ps("Set-Clipboard -Value 'after-khalfoun'"); }
 });
 
 // Reading the screen: both OCR engines on one picture with Arabic, English and maths (the
