@@ -40,7 +40,7 @@ const LINUX_PROCESSES = {
   paint: ['pinta', 'kolourpaint', 'gimp'], browser: ['firefox', 'chrome', 'chromium'], word: ['soffice.bin'], excel: ['soffice.bin'], powerpoint: ['soffice.bin'],
 };
 /** How each key id is pressed: SendKeys on Windows, System Events on macOS, xdotool on Linux. */
-const KEY_WIN = {
+export const KEY_WIN = {
   enter: '{ENTER}', tab: '{TAB}', escape: '{ESC}', space: ' ', backspace: '{BACKSPACE}', delete_word: '^{BACKSPACE}',
   copy: '^c', paste: '^v', cut: '^x', select_all: '^a', save: '^s', print: '^p', undo: '^z', redo: '^y', find: '^f',
   slideshow: '{F5}', next_slide: '{RIGHT}', prev_slide: '{LEFT}', end_show: '{ESC}',
@@ -104,6 +104,16 @@ export function runCommand(cmd, args = [], opts = {}) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** How long a quick action may wait for the always-open helper (5.10 «يد ثابتة»). */
+export const KEYS_HOST_MS = 8000;
+/** After this many helper failures in a row, this run goes back to one PowerShell per action. */
+export const KEYS_HOST_MAX_FAILS = 3;
+
+/** A process id the helper may bring forward, or null (same rule as activate()). */
+function pidOf(pid) {
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
 /** PowerShell that brings a program (by process id) to the front before typing; empty when unknown. */
 function activate(pid) {
   return Number.isInteger(pid) && pid > 0 ? `$null = $w.AppActivate(${pid}); Start-Sleep -Milliseconds 200; ` : '';
@@ -114,7 +124,9 @@ function activate(pid) {
  *   shell: {openExternal: (u: string) => Promise<void>, openPath: (p: string) => Promise<string>},
  *   clipboard?: {readText: () => string, writeText: (t: string) => void},
  *   capture?: () => Promise<Buffer>, paths: Record<string, string>, home?: string,
- *   beforeType?: () => (number|null|void), wait?: (ms: number) => Promise<void>}} deps
+ *   beforeType?: () => (number|null|void), wait?: (ms: number) => Promise<void>,
+ *   keysHost?: {available: boolean, call: (op: string, args?: object, timeoutMs?: number) => Promise<{ok: boolean, data?: any, error?: string}>},
+ *   log?: (...a: any[]) => void, now?: () => number}} deps
  */
 export function createPlatform(deps) {
   const platform = deps.platform || process.platform;
@@ -124,6 +136,53 @@ export function createPlatform(deps) {
   const { shell } = deps;
 
   const powershell = (script) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script]);
+  const log = deps.log || (() => {});
+  const now = deps.now || Date.now;
+
+  // 5.10 «يد ثابتة»: the quick Windows actions go to one PowerShell that stays open (keys-host.ps1)
+  // instead of starting a new PowerShell for every press. When that helper cannot be used, the
+  // old one-off command does the job. A press the helper may already have made (it stopped or
+  // went quiet midway) is NOT repeated: a slide skipped twice is worse than a press to say again.
+  const hands = { fails: 0, off: false, host: { n: 0, ms: 0 }, oneOff: { n: 0, ms: 0 } };
+  const NOT_SENT = /^(unsupported|host_start|host_write)/;
+  const HELPER_TROUBLE = /^(unsupported|host_|timeout)/;
+  const note = (path, op, ms, ok) => {
+    const s = hands[path]; s.n += 1; s.ms += ms;
+    log(`quick action: ${op} via ${path === 'host' ? 'the open helper' : 'a new PowerShell'} ${ms} ms${ok ? '' : ' (failed)'}`);
+  };
+  /**
+   * @param {string} op the helper's operation  @param {object} args  @param {string} script the old one-off command
+   * @param {{repeatable?: boolean}} [o] repeatable: safe to do twice (reading, or closing what is open)
+   */
+  async function quick(op, args, script, o = {}) {
+    const host = deps.keysHost;
+    if (host?.available && !hands.off) {
+      const t0 = now();
+      const r = await host.call(op, args, KEYS_HOST_MS);
+      if (r.ok) {
+        hands.fails = 0;
+        note('host', op, now() - t0, true);
+        return { ok: true, code: 0, stdout: typeof r.data === 'string' ? r.data : String(r.data ?? ''), stderr: '', error: null };
+      }
+      const err = String(r.error || 'failed');
+      note('host', op, now() - t0, false);
+      log(`quick action helper: ${op} → ${err.slice(0, 160)}`);
+      if (!HELPER_TROUBLE.test(err)) {
+        // the action itself failed inside the helper: the old way would most likely fail the same
+        return { ok: false, code: 1, stdout: '', stderr: err, error: err };
+      }
+      hands.fails += 1;
+      if (hands.fails >= KEYS_HOST_MAX_FAILS && !hands.off) {
+        hands.off = true;
+        log(`quick action helper: ${hands.fails} failures in a row, one PowerShell per action again for this run`);
+      }
+      if (!NOT_SENT.test(err) && !o.repeatable) return { ok: false, code: 1, stdout: '', stderr: err, error: err };
+    }
+    const t0 = now();
+    const r = await powershell(script);
+    note('oneOff', op, now() - t0, r.ok);
+    return r;
+  }
 
   async function openApp(app) {
     if (URL_APPS[app]) { await shell.openExternal(URL_APPS[app]); return { ok: true }; }
@@ -154,7 +213,7 @@ export function createPlatform(deps) {
   async function closeApp(app) {
     if (platform === 'win32') {
       if (FOLDER_IDS.has(app)) {
-        const r = await powershell('$n = 0; (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like "*explorer.exe" } | ForEach-Object { $_.Quit(); $n++ }; Write-Output $n');
+        const r = await quick('close_folders', {}, '$n = 0; (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like "*explorer.exe" } | ForEach-Object { $_.Quit(); $n++ }; Write-Output $n', { repeatable: true });
         if (!r.ok) return { ok: false, error: 'close_failed' };
         return Number(r.stdout.trim()) > 0 ? { ok: true } : { ok: false, error: 'not_running' };
       }
@@ -189,7 +248,7 @@ export function createPlatform(deps) {
     if (installedCache && Date.now() - installedCache.at < 10 * 60000) return installedCache.apps;
     let apps = [];
     if (platform === 'win32') {
-      const r = await powershell('[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress');
+      const r = await quick('start_apps', {}, '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress', { repeatable: true });
       if (r.ok && r.stdout.trim()) {
         try {
           const data = JSON.parse(r.stdout.trim());
@@ -251,7 +310,7 @@ export function createPlatform(deps) {
     if (platform === 'win32') {
       const key = direction === 'up' ? 175 : direction === 'down' ? 174 : 173;
       const times = direction === 'mute' ? 1 : 5;
-      const r = await powershell(`$w = New-Object -ComObject WScript.Shell; 1..${times} | ForEach-Object { $w.SendKeys([char]${key}) }`);
+      const r = await quick('volume', { key, times }, `$w = New-Object -ComObject WScript.Shell; 1..${times} | ForEach-Object { $w.SendKeys([char]${key}) }`);
       return r.ok ? { ok: true } : { ok: false, error: 'volume_failed' };
     }
     if (platform === 'darwin') {
@@ -275,7 +334,7 @@ export function createPlatform(deps) {
     const target = deps.beforeType ? deps.beforeType() : null;
     await wait(300);
     let r;
-    if (platform === 'win32') r = await powershell(`$w = New-Object -ComObject WScript.Shell; ${activate(target)}$w.SendKeys('^v')`);
+    if (platform === 'win32') r = await quick('keys', { keys: '^v', pid: pidOf(target) }, `$w = New-Object -ComObject WScript.Shell; ${activate(target)}$w.SendKeys('^v')`);
     else if (platform === 'darwin') r = await run('osascript', ['-e', 'tell application "System Events" to keystroke "v" using command down']);
     else r = await run('xdotool', ['key', '--clearmodifiers', 'ctrl+v']);
     await wait(500);
@@ -312,7 +371,7 @@ export function createPlatform(deps) {
     const target = deps.beforeType ? deps.beforeType() : null;
     await wait(250);
     let r;
-    if (platform === 'win32') r = await powershell(`$w = New-Object -ComObject WScript.Shell; ${activate(target)}$w.SendKeys('^c')`);
+    if (platform === 'win32') r = await quick('keys', { keys: '^c', pid: pidOf(target) }, `$w = New-Object -ComObject WScript.Shell; ${activate(target)}$w.SendKeys('^c')`);
     else if (platform === 'darwin') r = await run('osascript', ['-e', 'tell application "System Events" to keystroke "c" using command down']);
     else r = await run('xdotool', ['key', '--clearmodifiers', 'ctrl+c']);
     await wait(400);
@@ -330,8 +389,8 @@ export function createPlatform(deps) {
     await wait(250);
     let r;
     if (platform === 'win32') {
-      if (key === 'show_desktop') r = await powershell('(New-Object -ComObject Shell.Application).ToggleDesktop()');
-      else if (KEY_WIN[key]) r = await powershell(`$w = New-Object -ComObject WScript.Shell; ${activate(target)}$w.SendKeys('${KEY_WIN[key]}')`);
+      if (key === 'show_desktop') r = await quick('desktop', {}, '(New-Object -ComObject Shell.Application).ToggleDesktop()');
+      else if (KEY_WIN[key]) r = await quick('keys', { keys: KEY_WIN[key], pid: pidOf(target) }, `$w = New-Object -ComObject WScript.Shell; ${activate(target)}$w.SendKeys('${KEY_WIN[key]}')`);
       else return { ok: false, error: 'bad_key' };
     } else if (platform === 'darwin') {
       const k = KEY_MAC[key];
@@ -356,5 +415,11 @@ export function createPlatform(deps) {
     return { ok: true, data: { file } };
   }
 
-  return { platform, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, search, volume, typeText, screenshot };
+  /** How the quick actions went this run (for the diagnostic log and the Windows check). */
+  function quickStats() {
+    const avg = (x) => (x.n ? Math.round(x.ms / x.n) : null);
+    return { helperOn: Boolean(deps.keysHost?.available) && !hands.off, helper: { count: hands.host.n, avgMs: avg(hands.host) }, oneOff: { count: hands.oneOff.n, avgMs: avg(hands.oneOff) } };
+  }
+
+  return { platform, quickStats, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, search, volume, typeText, screenshot };
 }

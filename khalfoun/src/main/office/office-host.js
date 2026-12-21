@@ -12,7 +12,8 @@ const IDLE_MS = 10 * 60000;
 
 export class OfficeHost {
   /**
-   * @param {{tempDir: string, platform?: string, spawnFn?: typeof spawn, log?: (...a: any[]) => void, timeoutMs?: number}} opts
+   * @param {{tempDir: string, platform?: string, spawnFn?: typeof spawn, log?: (...a: any[]) => void, timeoutMs?: number,
+   *   idleMs?: number, scriptPath?: string, copyName?: string, sta?: boolean}} opts
    */
   constructor(opts) {
     this.tempDir = opts.tempDir;
@@ -20,6 +21,7 @@ export class OfficeHost {
     this.spawnFn = opts.spawnFn || spawn;
     this.log = opts.log || (() => {});
     this.timeoutMs = opts.timeoutMs || 45000;
+    this.idleMs = opts.idleMs || IDLE_MS; // 5.10: the keys helper stays open through a whole lesson
     this.child = null;
     this.nextId = 1;
     this.waiting = new Map();
@@ -78,7 +80,7 @@ export class OfficeHost {
     const id = this.nextId;
     this.nextId += 1;
     clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => this.stop(), IDLE_MS);
+    this.idleTimer = setTimeout(() => this.stop(), this.idleMs);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);

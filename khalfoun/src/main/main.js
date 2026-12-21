@@ -170,6 +170,7 @@ let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
+let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
 let voicePress = null; // 5.4 «اضغط على زر حفظ» (main/ui-voice.js)
 let study = null; // 5.9 «خلفون يذاكر الدرس قبل الحصة» (main/study/study.js)
@@ -2424,11 +2425,17 @@ async function start() {
     await writeFile(join(downloadsDir, 'نموذج.pdf'), await sample.save());
   }
 
+  // 5.10 «يد ثابتة»: one PowerShell kept open for the quick actions (next slide, copy, paste, volume…),
+  // started now so the first press of the lesson is already quick; it closes after 45 quiet minutes
+  keysHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'actions', 'keys-host.ps1'), copyName: 'khalfoun-keys.ps1', sta: true, timeoutMs: 8000, idleMs: 45 * 60000, log: (...a) => diag.write(...a) });
+  if (keysHost.available) keysHost.call('ping', {}, 15000).then((r) => diag.write('quick action helper:', r.ok ? 'ready' : `not ready (${r.error})`)).catch(() => {});
   const platform = createPlatform({
     shell,
     clipboard,
     capture: captureScreen,
     beforeType: releaseFocus,
+    keysHost,
+    log: (...a) => diag.write(...a),
     home: app.getPath('home'),
     paths: { downloads: downloadsDir, documents: app.getPath('documents'), pictures: app.getPath('pictures'), desktop: app.getPath('desktop') },
   });
@@ -2632,6 +2639,7 @@ if (!app.requestSingleInstanceLock()) {
     if (fgHelper) { try { fgHelper.child.kill(); } catch { /* gone */ } }
     officeHost?.stop();
     handsHost?.stop();
+    keysHost?.stop();
     phoneMic?.stop();
     mind?.close();
     memoryDb?.flush().catch(() => {});
