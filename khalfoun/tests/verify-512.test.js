@@ -2,10 +2,10 @@
 // and tells the teacher when he can't see it. Nothing is ever done a second time on its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVerifier, squash, typedTail, pageText, windowsOf, OPEN_WAIT_MS } from '../src/main/actions/verify.js';
+import { createVerifier, squash, typedTail, typedOnPage, pageText, windowsOf, OPEN_WAIT_MS } from '../src/main/actions/verify.js';
 import { createExecutor } from '../src/main/actions/index.js';
 
-function make({ answers = {}, platform = 'win32' } = {}) {
+function make({ answers = {}, platform = 'win32', windows = null, fronts = null } = {}) {
   const calls = [];
   const misses = [];
   let t = 0;
@@ -17,7 +17,8 @@ function make({ answers = {}, platform = 'win32' } = {}) {
       if (Array.isArray(a)) return a.length > 1 ? a.shift() : a[0];
       return a || { ok: false, error: 'unsupported' };
     },
-    ownProcesses: () => ['Khalfoun3'],
+    windowIds: () => (windows ? (windows.length > 1 ? windows.shift() : windows[0]) : null),
+    front: async () => (fronts ? (fronts.length > 1 ? fronts.shift() : fronts[0]) : null),
     ownPids: () => [11, 12],
     onMiss: (m) => misses.push(m),
     wait: async (ms) => { t += ms; },
@@ -31,7 +32,7 @@ const WINS = (...rows) => ({ ok: true, data: rows.map(([h, p]) => `${h}\t${p}\tn
 test('letters only decide what was seen: spaces, line breaks, punctuation and marks are ignored', () => {
   assert.equal(squash('مرحبًا، هذا\nاختبار!'), 'مرحباهذااختبار');
   assert.equal(typedTail('a'.repeat(40) + ' xyz', 5), 'aaxyz');
-  assert.equal(pageText('L\tمرحبا، هذا\t1,1,1,1\nL\tاختبار\t1,1,1,1'), 'مرحباهذااختبار');
+  assert.deepEqual(pageText('L\tمرحبا، هذا\t1,1,1,1\nL\tاختبار\t1,1,1,1'), { text: 'مرحباهذااختبار', cut: false });
   assert.equal(pageText(''), null);
   assert.deepEqual(windowsOf('12\tnotepad\tnormal\t0,0,1,1\tبلا عنوان\nx\ty'), [{ hwnd: '12', process: 'notepad' }]);
 });
@@ -60,29 +61,48 @@ test('a page that can\'t be read (a game, a picture) makes no claim either way',
   }
 });
 
-test('a program that opens a new window, or comes to the front, is seen', async () => {
-  const a = make({ answers: { win_list: [WINS(['1', 'Khalfoun3'], ['5', 'explorer']), WINS(['9', 'notepad'], ['5', 'explorer'])] } });
+test('a program that opens a new window, or comes to the front, is seen (the hands are not used for it)', async () => {
+  const a = make({ windows: [['5'], ['5', '9']], fronts: [{ process: 'explorer', title: 'التنزيلات' }] });
   const was = await a.v.before({ type: 'open_app', params: { app: 'notepad' } });
-  assert.deepEqual([...was.hwnds], ['5'], 'Khalfoon\'s own window is left out');
   assert.equal(await a.v.after({ type: 'open_app', params: { app: 'notepad' } }, { ok: true }, was), 'seen');
-  const b = make({ answers: { win_list: [WINS(['5', 'explorer'], ['7', 'winword']), WINS(['7', 'winword'], ['5', 'explorer'])] } });
+  assert.deepEqual(a.calls, []);
+  const b = make({ fronts: [{ process: 'explorer', title: 'التنزيلات' }, { process: 'WINWORD', title: 'مستند1 - Word' }] });
   const was2 = await b.v.before({ type: 'open_app', params: { app: 'word' } });
+  assert.equal(was2.ids, null, 'no window list (the watcher is off): the window in front is enough');
   assert.equal(await b.v.after({ type: 'open_app', params: { app: 'word' } }, { ok: true }, was2), 'seen');
 });
 
+test('the program that was already in front, «opened» again, is seen (no false alarm)', async () => {
+  const { v, misses } = make({ fronts: [{ process: 'notepad', title: 'درس.txt - Notepad' }] });
+  const was = await v.before({ type: 'open_app', params: { app: 'notepad' } });
+  assert.equal(await v.after({ type: 'open_app', params: { app: 'notepad' } }, { ok: true }, was), 'seen');
+  assert.deepEqual(misses, []);
+});
+
 test(`a program that shows nothing within ${OPEN_WAIT_MS / 1000} s: the teacher is told, and it is not opened again`, async () => {
-  const { v, calls, misses } = make({ answers: { win_list: WINS(['5', 'explorer']) } });
+  const { v, calls, misses } = make({ windows: [['5']], fronts: [{ process: 'explorer', title: 'التنزيلات' }] });
   const action = { type: 'open_installed', params: { name: 'جيوجبرا' } };
   const was = await v.before(action);
   assert.equal(await v.after(action, { ok: true }, was), 'missed');
   assert.equal(misses[0].why, 'not_opened');
   assert.equal(misses[0].action.params.name, 'جيوجبرا');
-  assert.ok(calls.every((c) => c[0] === 'win_list'));
+  assert.deepEqual(calls, []);
+});
+
+test('maths signs count, a word changed by AutoCorrect still counts, and a long cut line proves nothing', async () => {
+  assert.equal(squash('٢ + ٣ = ٥'), '٢+٣=٥');
+  assert.equal(typedOnPage('this is a lovely teh day for us all here', squash('this is a lovely the day for us all here')), true);
+  assert.equal(typedOnPage('٣+٤', squash('٣٤')), false);
+  const long = 'x'.repeat(300);
+  const { v, misses } = make({ answers: { ui_text: { ok: true, data: `L\t${long}\t1,1,1,1` } } });
+  assert.equal(await v.after({ type: 'type_text', params: { text: 'the end of a long dictated line' } }, { ok: true }), 'unknown');
+  assert.deepEqual(misses, []);
 });
 
 test('only what can be checked is watched: not the browser, not off Windows, not a failed action', async () => {
   const { v } = make();
   assert.equal(v.watches({ type: 'open_app', params: { app: 'browser' } }), false);
+  assert.equal(v.watches({ type: 'open_installed', params: { name: 'Google Chrome' } }), false);
   assert.equal(v.watches({ type: 'mouse_click', params: {} }), false);
   assert.equal(v.watches({ type: 'type_text', params: { text: 'x' } }), true);
   assert.equal(make({ platform: 'linux' }).v.watches({ type: 'type_text', params: {} }), false);

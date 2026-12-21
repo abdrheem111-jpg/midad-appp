@@ -176,7 +176,7 @@ export function createExecutor(deps) {
     }
     // 5.12 «يتأكد بعينه»: what can be checked afterwards is noted first (the windows open now)
     const watch = Boolean(deps.verifier?.watches(action));
-    const was = watch ? await deps.verifier.before(action).catch(() => null) : null;
+    const was = watch ? await Promise.race([deps.verifier.before(action).catch(() => null), new Promise((r) => { setTimeout(() => r(null), 300).unref?.(); })]) : null;
     const res = await perform(action);
     // …and looked at after the answer, in the background: the reply is never held up by it
     if (watch && res?.ok) deps.verifier.after(action, res, was).catch(() => {});

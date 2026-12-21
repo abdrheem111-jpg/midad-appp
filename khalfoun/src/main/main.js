@@ -172,6 +172,7 @@ let officeHost = null; // the PowerShell that writes and draws inside Office (Wi
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
+let lastWins = null; // 5.12: the windows the window watcher saw last (for «يتأكد بعينه»)
 let memoryDb = null; // 3.14: the long memory (main/memory-db.js), null if it could not open
 let voicePress = null; // 5.4 «اضغط على زر حفظ» (main/ui-voice.js)
 let study = null; // 5.9 «خلفون يذاكر الدرس قبل الحصة» (main/study/study.js)
@@ -1997,7 +1998,7 @@ function setupIpc(stores, executor) {
   ipcMain.on('ui:watch-windows', (event, on) => {
     if (!fromApp(event) || !watcher) return;
     if (on) watcher.start().catch((err) => console.warn('window watcher failed:', err));
-    else watcher.stop();
+    else { watcher.stop(); lastWins = null; } // 5.12: a list that is no longer kept up to date is not used
   });
 
   ipcMain.on('app:quit', (event) => { if (fromApp(event)) app.quit(); });
@@ -2457,13 +2458,14 @@ async function start() {
   });
   handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, log: (...a) => diag.write(...a) });
   // 5.12 «يتأكد بعينه»: after opening a program or typing, Khalfoun looks that it really happened
-  const ownExe = basename(process.execPath).replace(/\.exe$/i, '');
+  const APP_LABEL = { notepad: 'المفكرة', calculator: 'الحاسبة', paint: 'الرسام', word: 'الوورد', excel: 'الإكسل', powerpoint: 'البوربوينت', explorer: 'الملفات', settings: 'الإعدادات' };
   const verifier = createVerifier({
     hands: (op, args) => (handsHost ? handsHost.call(op, args, 4000) : Promise.resolve({ ok: false, error: 'unsupported' })),
-    ownProcesses: () => [ownExe],
+    windowIds: () => (lastWins ? new Set(lastWins.map((w) => String(w.id))) : null), // the window watcher's own list
+    front: async () => { const r = await activeWindow().catch(() => null); return r?.ok ? r.data : null; },
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
     log: (...a) => diag.write(...a),
-    onMiss: ({ why, action }) => send('verify-miss', { why, name: String(action.params?.name || '').slice(0, 40) }),
+    onMiss: ({ why, action }) => send('verify-miss', { why, name: String(action.params?.name || APP_LABEL[action.params?.app] || '').slice(0, 40) }),
   });
   const executor = createExecutor({
     verifier: SMOKE ? null : verifier,
@@ -2501,7 +2503,7 @@ async function start() {
     docFontCss = `${pdfFontCss}\n@font-face { font-family: 'Tajawal'; font-weight: 400; src: url(data:font/woff2;base64,${regular.toString('base64')}) format('woff2'); }`;
   } catch { /* system fonts still work */ }
   watcher = new WindowWatcher({
-    onChange: (list) => send('windows', { list }),
+    onChange: (list) => { lastWins = list; send('windows', { list }); },
     toDip: (r) => (process.platform === 'win32' ? screen.screenToDipRect(null, r) : r),
     getWorkArea: () => screen.getPrimaryDisplay().workArea,
     selfPid: process.pid,

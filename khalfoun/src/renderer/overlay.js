@@ -3757,7 +3757,7 @@ async function start() {
       // 5.12 «يتأكد بعينه»: he did it, looked, and did not see it happen: he says so plainly
       case 'verify-miss':
         if (ev.why === 'not_typed') showBubble('كتبت، بس ما شفت الكلام ظهر في الصفحة 👀 تأكد إن المؤشر في المكان الصح، وقول لي أعيدها.', 'sorry');
-        else if (ev.why === 'not_opened') showBubble(`ما شفت ${ev.name ? `«${String(ev.name).slice(0, 40)}»` : 'البرنامج'} انفتح 👀 لو ما طلع، قول «افتح» مرة ثانية.`, 'sorry');
+        else if (ev.why === 'not_opened') showBubble(`للحين ما شفت ${ev.name ? `«${String(ev.name).slice(0, 40)}»` : 'البرنامج'} انفتح 👀 بعض البرامج تتأخر، فانتظر شوي قبل لا تقول «افتح» مرة ثانية.`, 'sorry');
         break;
       case 'hands-stop':
         if (ev.why === 'teacher_mouse') { safety.steps(null); showBubble('حسيت إنك مسكت الماوس، فوقفت ✋ قول لي لو تبيني أكمل.', 'calm'); }
