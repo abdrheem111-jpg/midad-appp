@@ -108,7 +108,7 @@ import { speechHygiene } from '../core/style-guard.js';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ORIGIN = 'app://khalfoun';
 // (checks on a machine with no graphics chip, in a test folder only: his living body may be drawn by the processor)
-const START_URL = `${ORIGIN}/src/renderer/index.html${process.env.KHALFOUN_USER_DATA && process.env.KHALFOUN_SOFTGL === '1' ? '?softgl=1' : ''}`;
+const START_URL = `${ORIGIN}/src/renderer/index.html${process.env.KHALFOUN_USER_DATA && process.env.KHALFOUN_SOFTGL === '1' ? '?softlive=1' : ''}`;
 const SMOKE = process.env.KHALFOUN_SMOKE === '1';
 // The maths whiteboard «مِداد» ships next to Khalfoun: the repository root when run from
 // the code, resources/midad in the installed app (see "extraResources" in package.json).

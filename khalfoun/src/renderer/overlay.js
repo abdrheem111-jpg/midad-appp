@@ -1030,7 +1030,7 @@ const liveExplain = new LiveExplain({
   // the next slide's key, or his words in Word, went into the box)
   opened: () => { if (!els.command.hidden && !els.input.value) closeCommand({ forceGiveBack: true }); },
   living: (on) => { document.body.classList.toggle('living-card', on); bridge.note?.(on ? 'living: his body is in the card' : 'living: his body left the card'); },
-  software: () => new URLSearchParams(location.search).has('softgl'), // browser UI checks only
+  software: () => /[?&]soft(?:gl|live)\b/.test(location.search), // checks only (softlive: his body in the card alone, not the desktop's 3D)
 });
 // 5.6 «خلفون يشتغل بيده»: a small Khalfoun's body does the maths on a card (renderer/body-math-card.js)
 const bodyMath = new BodyMathCard({
