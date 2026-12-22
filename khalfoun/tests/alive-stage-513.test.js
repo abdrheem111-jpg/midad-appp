@@ -7,7 +7,8 @@ import { rehearse } from '../src/core/alive/rehearse.js';
 import { crownAnswers, named, planBeat, newMemory, freshStep, boxesOf, placeOn, LEVELS } from '../src/core/alive/director.js';
 import { MOVES } from '../src/core/alive/moves/index.js';
 import { checkMove } from '../src/core/alive/check.js';
-import { Act, createPlayer } from '../src/core/alive/act.js';
+import { Act, createPlayer, cut } from '../src/core/alive/act.js';
+import { livingGap, PaceKeeper, CALM_MS } from '../src/renderer/alive/pace.js';
 import { equationScene, perform } from '../src/core/alive/solve.js';
 import { resolveAct, LIVING_RULES, ACT_GUIDE } from '../src/core/alive/brief.js';
 import { ENTER, SAY, TALK, touch } from '../src/core/alive/teach.js';
@@ -75,4 +76,27 @@ test('living: he solves equations with his own hands and the right answer', () =
 test('living: a grid with no names on top is a net of squares, and bars keep their feet when one joins', () => {
   const s = buildStageScene(script([{ say: 'هذي الشبكة.', add: [{ id: 'g', type: 'table', cols: ['', '', ''] }, { id: 'g1', type: 'row', in: 'g', cells: ['', '1', ''] }] }])); assert.ok(s.ok); assert.equal(s.beats[0].state.objs.g.grid, true); assert.deepEqual(s.dropped || [], []);
   const P = placeOn(1174, 560); assert.ok(boxesOf(s.beats[0].state, new Map(), P).size === 0);
+});
+
+test('living: brackets stay whole, and every piece of an equation he puts up is real maths', () => {
+  assert.deepEqual(cut('3(x-2)=5x+8'), ['3(x−2)', '=', '5x', '+', '8']); assert.deepEqual(cut('7 − (−2) = 9'), ['7', '−', '(−2)', '=', '9']); assert.deepEqual(cut('√(x+4)=3'), ['√(x+4)', '=', '3']);
+  assert.deepEqual(cut('(x+1)/2 = 5'), ['(x+1)/2', '=', '5']); assert.deepEqual(cut('2(3x-(4-x))=8'), ['2(3x−(4−x))', '=', '8']); assert.deepEqual(cut('-2x+4=10'), ['−2x', '+', '4', '=', '10']); assert.deepEqual(cut('□-3=7'), ['□', '−', '3', '=', '7']);
+  const alone = /^[=+−×÷<>≤≥≠≈؟□✓✔️()]$/;
+  for (const e of ['3(x−2)=5x+8', '4(x+2)=20', '2(x-3)=10', '-2(x+1)=6', '5-(x-2)=3', '3x+5=20', 'x/3=5', '12x-30=2x+45', '7=2x+1']) {
+    const r = equationScene({ equation: e }, { box }); assert.ok(r.ok, e); const s = new Act({ box, dir: 'rtl', digits: 'arabic', seed: 3 }); const pl = createPlayer(s);
+    for (const b of r.beats) { s.trim(pl.t); const had = new Set(s.objs.keys()); perform(s, b.act); for (const [id, q] of s.objs) if (!had.has(id) && ['text', 'card'].includes(q.kind) && !alone.test(q.o.src)) assert.ok(parseDisplay(q.o.src.replace(/^[+×÷](?=.)/, '')).ok, `${e}: «${q.o.src}» is not maths`); while (pl.t < s.end) pl.step(0.1); }
+  }
+});
+
+test('living: < and ≤ open towards the bigger side in a line that runs right to left, also when they stand alone', () => {
+  const sign = (src, dir) => box(src, { size: 50, dir, digits: 'arabic' }).items.map((it) => it.s).find((x) => /[<>≤≥]/.test(x || ''));
+  for (const c of ['<', '>', '≤', '≥']) for (const dir of ['rtl', 'ltr']) assert.equal(sign(c, dir), sign(`3 ${c} 8`, dir), `${c} ${dir}`);
+  assert.equal(sign('<', 'rtl'), '>');
+  for (const [dir, first] of [['rtl', 'right'], ['ltr', 'left']]) { const b = new Act({ box, dir, digits: 'arabic' }).boxOf('+5', 50); const x = Object.fromEntries(b.items.map((it) => [it.s, it.x])); assert.equal(x['+'] > x['٥'] ? 'right' : 'left', first, `+5 ${dir}`); }
+});
+
+test('living: he costs little while he waits, and steps out of the card on a PC that cannot keep up', () => {
+  assert.equal(livingGap(300), 0); assert.equal(livingGap(5000), CALM_MS); let drawn = 0; for (let t = 60000; t < 120000;) { drawn += 1; t += livingGap(t); } assert.ok(drawn < 180 && drawn > 60, `${drawn} drawings in a waiting minute`);
+  const play = (fps, sec) => { const k = new PaceKeeper(); const out = []; for (let t = 1000; t < 1000 + sec * 1000; t += 1000 / fps) { const r = k.drawn(t); if (r) out.push(r); } return out; };
+  assert.deepEqual(play(30, 60), []); assert.deepEqual(play(16, 60), []); assert.deepEqual(play(8, 5), []); assert.deepEqual(play(8, 30).slice(0, 2), ['lighter', 'leave']);
 });

@@ -2774,6 +2774,55 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
   await mpage.close();
 }
 
+// ------------------------------------------------------------------ 5.13 «خلفون حي»: his living body explains inside the card
+// (software drawing is allowed here with ?softgl=1; without it these pages check the card a PC with no graphics chip gets)
+{
+  const apage = await browser.newPage({ viewport: { width: 1000, height: 620 }, deviceScaleFactor: 1 });
+  apage.on('pageerror', (e) => problems.push(`living page error: ${e.message}`));
+  apage.on('console', (m) => { if (m.type() === 'error') problems.push(`living console: ${m.text()}`); });
+  await apage.goto(`${base}?fakevoice=1&avatar=2d&softgl=1`);
+  await apage.evaluate(() => { localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false })); localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', humor: 1 })); });
+  await apage.reload();
+  const A = (fn, arg) => apage.evaluate(fn, arg);
+  const aUntil = async (fn, ms = 15000, arg) => { const end = Date.now() + ms; for (;;) { const v = await A(fn, arg); if (v || Date.now() > end) return v; await apage.waitForTimeout(100); } };
+  assert(await aUntil(() => document.documentElement.dataset.ready === '1'), 'living page never ready');
+  const ahear = async (t, ms = 200) => { await A((s) => window.__khalfoun.hear(s), t); await apage.waitForTimeout(ms); };
+  const alive = () => A(() => { const le = window.__khalfoun.liveExplain; const T = le.teacher; return { kind: le.scene?.kind, beat: le.i, body: Boolean(document.querySelector('.live-card.living canvas.live-teacher')), away: document.body.classList.contains('living-card'), did: T?.plan?.did || [], failed: T?.failed || 0, settled: T?.settled, board: T?.onBoard, paused: le.paused }; });
+
+  await check('5.13: «اشرح دورة الماء» — his living body is in the card, the desktop body steps aside, every step is acted with no failure', async () => {
+    await ahear('اشرح دورة الماء');
+    assert(await aUntil(() => window.__khalfoun.liveExplain.state()?.kind === 'stage'), 'no stage');
+    const a = await alive(); assert(a.body && a.away, JSON.stringify(a));
+    const n = await A(() => window.__khalfoun.liveExplain.scene.beats.length);
+    for (let i = 0; i < n; i += 1) {
+      await A((i) => window.__khalfoun.liveExplain.go(i, { ask: false }), i); const s = await alive(); assert(s.beat === i && s.did.length && !s.failed, `step ${i}: ${JSON.stringify(s)}`);
+      // «كمل» finishes his acting at once: everything of the step has arrived
+      await A(() => window.__khalfoun.liveExplain.next()); const f = await alive(); assert(f.beat === i && f.settled, `step ${i} not finished: ${JSON.stringify(f)}`);
+      const missing = await A(() => { const le = window.__khalfoun.liveExplain; return le.beat.added.filter((id) => (le.teacher.appear(id) ?? 1) < 0.98); }); assert(!missing.length, `step ${i}: did not arrive: ${missing}`);
+    }
+    await apage.waitForTimeout(600); await apage.screenshot({ path: `${outDir}/living-water.png` });
+  });
+
+  await check('5.13: while the card only waits he is drawn gently, and «سكر الشرح» brings the desktop body back', async () => {
+    await A(() => { const le = window.__khalfoun.liveExplain; le.paused = false; le.toggle(); }); assert((await alive()).paused, 'not paused');
+    await apage.waitForTimeout(1500);
+    const frames = await A(async () => { const le = window.__khalfoun.liveExplain; let k = 0; const f = le.draw.bind(le); le.draw = (u) => { k += 1; f(u); }; await new Promise((r) => { setTimeout(r, 2000); }); delete le.draw; return k; });
+    assert(frames >= 2 && frames <= 28, `${frames} drawings in two seconds of waiting`);
+    await ahear('سكر الشرح', 300); const z = await alive(); assert(!z.kind && !z.body && !z.away, JSON.stringify(z));
+  });
+
+  await check('5.13: «اشرح لي حل ٢س + ٣ = ١١» — his hands solve it on the big board; «وريني حركات خلفون» and «سكر الحركات» use the same body', async () => {
+    await ahear('اشرح لي حل ٢س + ٣ = ١١');
+    assert(await aUntil(() => window.__khalfoun.liveExplain.scene?.kind === 'living'), 'not solved by his hands');
+    const say = await A(() => window.__khalfoun.liveExplain.scene.beats.map((b) => b.say).join(' ')); assert(/[٤4]/.test(say), `no answer: ${say}`);
+    await A(() => window.__khalfoun.liveExplain.go(1, { ask: false })); const a = await alive(); assert(a.board && !a.failed, JSON.stringify(a));
+    await apage.waitForTimeout(1500); await apage.screenshot({ path: `${outDir}/living-equation.png` });
+    await ahear('وريني حركات خلفون', 400); assert((await alive()).kind === 'living' && await apage.locator('.bm-card').count() === 0, 'two bodies, or none');
+    await ahear('سكر الحركات', 400); assert(!(await alive()).kind, '«سكر الحركات» left the card');
+  });
+  await apage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

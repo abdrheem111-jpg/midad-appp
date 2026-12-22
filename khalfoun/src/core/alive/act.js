@@ -310,7 +310,7 @@ export class Act {
     return this.obj('solid', { name, parts, w: w || 60, h: h || 60, alpha: o.alpha, ...extra }, at, { show, ...ch });
   }
   /** Maths on paper, a sign, a plate. at = its middle. */
-  card(src, at, { size = 60, show = true, bg, edge, pad, round, cw, ch, lines, color = '#153f47', ...o } = {}) { const box = this.o.box(String(src), { size, dir: this.o.dir, digits: this.o.digits }); const p = pad ?? 22; return this.obj('card', { src: String(src), box, size, bg, edge, pad, round, cw, ch, lines, color, w: Math.max(cw || 0, box.w + p * 2), h: Math.max(ch || 0, box.asc + box.desc + p * 1.1), ...o }, at, { show }); }
+  card(src, at, { size = 60, show = true, bg, edge, pad, round, cw, ch, lines, color = '#153f47', ...o } = {}) { const box = this.boxOf(src, size); const p = pad ?? 22; return this.obj('card', { src: String(src), box, size, bg, edge, pad, round, cw, ch, lines, color, w: Math.max(cw || 0, box.w + p * 2), h: Math.max(ch || 0, box.asc + box.desc + p * 1.1), ...o }, at, { show }); }
   /** A rope, a string, a stiff pole between two ends (points, things, hands). sag: how much it hangs. */
   rope(a, b, { sag = 20, r = 3.4, color, stiff = false, show = true } = {}) { return this.obj('rope', { ends: [this.refOf(a), this.refOf(b)], r, stiff, color: color || undefined }, [0, 0, 0], { sag: stiff ? 0 : sag, show }); }
   /** A soft light or a highlighter bar behind a thing or a line. */
@@ -419,8 +419,11 @@ export class Act {
   // ---------------------------------------------------------------- written maths
   /** ASCII maths → what the class sees (the layout engine turns digits and letters itself). */
   fm(text) { if (this.o.digits === 'latin') return String(text); return String(text).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]).replace(/\bx\b/g, 'س').replace(/\by\b/g, 'ص'); }
-  /** The layout of one piece. A bracket on its own is turned to face what it holds when the line runs right to left. */
-  boxOf(src, size) { const one = String(src); const t = this.D < 0 ? ({ '(': ')', ')': '(' })[one] || one : one; return this.o.box(t, { size, dir: this.o.dir, digits: this.o.digits }); }
+  /** The layout of one piece. A bracket on its own is turned to face what it holds when the line runs right to left (the layout itself turns < and ≤). */
+  boxOf(src, size) {
+    const one = String(src); const t = this.D < 0 ? ({ '(': ')', ')': '(' })[one] || one : one; const b = (x) => this.o.box(x, { size, dir: this.o.dir, digits: this.o.digits });
+    return /^[+×÷]\s*[^\s=]/.test(t) ? sideBySide(b(t[0]), b(t.slice(1).trim()), size * 0.12, this.D) : b(t); // «÷3», «+5»: what is done to a side
+  }
   /** One piece of maths as a thing with weight: a number, a sign, a fraction. */
   text(src, at, { size = 92, color = 'chalk', show = true, kind = 'text', ...o } = {}) {
     const box = this.boxOf(src, size); const w = box.w; const h = box.asc + box.desc;
@@ -435,7 +438,7 @@ export class Act {
     const wide = (q) => { const b = parts.map((p) => this.boxOf(p, q).w); return b.reduce((a, v) => a + v, 0) + gap * q * (parts.length - 1); };
     const W0 = wide(sz); if (W0 > max) sz *= max / W0; const W = wide(sz);
     let cx = x - (this.D * W) / 2; const toks = [];
-    for (const p of parts) { const b = this.boxOf(p, sz); toks.push(this.text(p, [cx + (this.D * b.w) / 2, y, z], { size: sz, color: colors[p] || (/[xyسص]/.test(p) && !/[=]/.test(p) ? 'sun' : color), show })); cx += this.D * (b.w + gap * sz); }
+    for (const p of parts) { const b = this.boxOf(p, sz); toks.push(this.text(p, [cx + (this.D * b.w) / 2, y, z], { size: sz, color: colors[p] || (/[xyسص]/.test(p) && !/[=(]/.test(p) ? 'sun' : color), show })); cx += this.D * (b.w + gap * sz); }
     const l = { toks, src: parts.join(''), parts, x, y, size: sz, w: W, find: (p) => (typeof p === 'number' ? toks[p < 0 ? toks.length + p : p] : toks.find((q) => q.src === p)) };
     this.lines.push(l); this.now = l; return l;
   }
@@ -543,10 +546,21 @@ export class Act {
   lastPos(id, t, last) { const o = this.objs.get(id); if (!o) return [0, 200, 0]; const s = [...o.pos.k].reverse().find((q) => q.t <= t); if (last?.pos?.[id] && s && !Array.isArray(s.r)) return last.pos[id]; return this.posOf(o, t); }
 }
 
-/** An equation cut into its pieces: «3x+5=20» → 3x | + | 5 | = | 20. */
+/**
+ * An equation cut into its pieces: «3x+5=20» → 3x | + | 5 | = | 20. What stands inside brackets stays in
+ * one piece with what is in front of it (3(x−2), √(x+4), (−7)), or half a bracket would be drawn alone.
+ */
 export function cut(src) {
-  if (String(src).includes('|')) return String(src).split('|').map((p) => p.trim()).filter(Boolean);
-  return String(src).replace(/([=+×÷<>≤≥])/g, ' $1 ').replace(/([\p{L}\p{N})])\s*[-−]\s*/gu, '$1 − ').split(/\s+/).filter(Boolean).map((p) => p.replace(/^-(?=\S)/, '−'));
+  const all = String(src); if (all.includes('|')) return all.split('|').map((p) => p.trim()).filter(Boolean);
+  const held = []; let out = ''; let depth = 0; let g = '';
+  for (const ch of all) { if (ch === '(') { depth += 1; g += ch; } else if (depth) { g += ch; if (ch === ')') { depth -= 1; if (!depth) { out += `\uE200${String.fromCharCode(0xE300 + held.length)}`; held.push(g.replace(/-/g, '−').replace(/\s+/g, '')); g = ''; } } } else out += ch; }
+  out += g; // a bracket that never closes: as it was written
+  return out.replace(/([=+×÷<>≤≥≠≈])/g, ' $1 ').replace(/([\p{L}\p{N})\uE300-\uE3FF□؟!%])\s*[-−]\s*/gu, '$1 − ').split(/\s+/).filter(Boolean).map((p) => p.replace(/^-(?=\S)/, '−').replace(/\uE200([\uE300-\uE3FF])/g, (m, c) => held[c.charCodeAt(0) - 0xE300]));
+}
+/** Two pieces as one, the first where the line begins (right when D is −1). */
+function sideBySide(a, b, gap, D) {
+  const w = a.w + gap + b.w; const put = (q, dx) => (q.items || []).map((it) => ({ ...it, ...(it.pts ? { pts: it.pts.map(([x, y]) => [x + dx, y]) } : {}), ...(Number.isFinite(it.x) ? { x: it.x + dx } : {}) }));
+  return { ...b, w, asc: Math.max(a.asc, b.asc), desc: Math.max(a.desc, b.desc), items: [...put(a, D < 0 ? b.w + gap : 0), ...put(b, D < 0 ? 0 : a.w + gap)], hls: (b.hls || []).map((h) => ({ ...h, x: h.x + (D < 0 ? 0 : a.w + gap) })), anchor: null };
 }
 function smoothPts(pts) { if (pts.length < 3) return pts; const out = []; for (let i = 0; i + 1 < pts.length; i += 1) { const a = pts[i]; const b = pts[i + 1]; const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8)); for (let j = 0; j < n; j += 1) out.push([mix(a[0], b[0], j / n), mix(a[1], b[1], j / n)]); } out.push(pts[pts.length - 1]); return out; }
 

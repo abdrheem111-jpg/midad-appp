@@ -879,7 +879,10 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 .live-card.kind-stage .live-caption { display: none; }
 /* 5.13 «خلفون حي»: he lives in the card, so his words are its caption */
 .live-teacher { position: absolute; pointer-events: none; display: block; }
-.live-card.living .live-caption { display: block; }
+/* always the same height: the picture must not change size between one line and the next */
+.live-card.living .live-caption { display: block; flex: none; box-sizing: border-box; min-height: 0; height: 84px; overflow: hidden; }
+.live-card.living .live-caption.long { font-size: 22px; line-height: 1.2; }
+.live-card.living .live-caption.longer { font-size: 18px; line-height: 1.2; }
 body.living-card .stage { visibility: hidden; }
 .live-card.kind-stage .live-title { background: linear-gradient(135deg, #2563c9, #4f8ef0); box-shadow: 0 4px 12px rgba(37,99,201,.3); }
 .live-card.subject-arabic { border-color: rgba(208,52,58,.28); } .live-card.subject-arabic .live-title { background: linear-gradient(135deg, #b8242b, #e0565b); }

@@ -969,6 +969,7 @@ const liveExplain = new LiveExplain({
   // 5.13 «خلفون حي»: while a card is open he is inside it, explaining with his whole body; «الحركة: خفيفة» keeps him calm
   level: () => (character.motionLevel === 'light' ? 1 : 2),
   living: (on) => document.body.classList.toggle('living-card', on),
+  software: () => new URLSearchParams(location.search).has('softgl'), // browser UI checks only
 });
 // 5.6 «خلفون يشتغل بيده»: a small Khalfoun's body does the maths on a card (renderer/body-math-card.js)
 const bodyMath = new BodyMathCard({
@@ -979,8 +980,10 @@ const bodyMath = new BodyMathCard({
 });
 /** 5.13: the same maths moves by his living body (core/alive); false when only the older card has the move. */
 function livingBody(p = {}) {
-  const op = p.op || 'show'; if (op === 'gallery') return liveExplain.explain({ kind: 'gallery' }).ok; if (op !== 'show' || !liveExplain.canLive()) return false;
-  const c = cleanMove(p); return c.ok && liveExplain.explain({ kind: 'body', spec: c.spec }).ok;
+  const op = p.op || 'show'; let ok = false;
+  const his = liveExplain.scene?.kind === 'living'; if (op === 'close') { if (his) return liveExplain.close(); } else if (op === 'replay') { if (his) { liveExplain.restart(); return true; } } else if (op === 'gallery') ok = liveExplain.explain({ kind: 'gallery' }).ok;
+  else if (op === 'show' && liveExplain.canLive()) { const c = cleanMove(p); ok = c.ok && liveExplain.explain({ kind: 'body', spec: c.spec }).ok; }
+  if (ok) bodyMath.close(); return ok; // one of them on the screen, not both
 }
 // 3.23: the big captions light up with each piece of his voice
 voiceOut.onWindow = (w) => {
@@ -3589,7 +3592,8 @@ let lastX = motion.x;
 function frame(now) {
   const talking = performance.now() < bubbleUntil;
   // rests between drawings when nothing moves (frame-rate.js): kinder to a laptop's graphics all day
-  const gap = frameInterval({ asleep: Boolean(brain?.emotions.asleep), mode: motion.mode, playing: Boolean(animator.playing), talking, busy: interactive || Boolean(effects.running) || recorder.active || !els.command.hidden, light: brain?.memory.data.motion === 'light' });
+  const inside = document.body.classList.contains('living-card'); // 5.13: he is in the card, this body is hidden
+  const gap = frameInterval({ inside, asleep: Boolean(brain?.emotions.asleep), mode: motion.mode, playing: Boolean(animator.playing), talking, busy: interactive || Boolean(effects.running) || recorder.active || !els.command.hidden, light: brain?.memory.data.motion === 'light' });
   if (gap && now - last < gap) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -3624,7 +3628,8 @@ function frame(now) {
   animator.setBase(motion.baseAnimation);
   if (motion.mode === 'walk' || motion.mode === 'run') character.setFacing(motion.facing);
   const freeBody = !animator.playing && motion.mode === 'idle';
-  character.render(dt, talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody, feeling: character.emotion?.emotion }), { free: freeBody });
+  const pose = talkGestures.apply(animator.update(dt), dt, character.talkLevel, { free: freeBody, feeling: character.emotion?.emotion });
+  if (!inside) character.render(dt, pose, { free: freeBody });
   layout();
   frameCount += 1;
   requestAnimationFrame(frame);

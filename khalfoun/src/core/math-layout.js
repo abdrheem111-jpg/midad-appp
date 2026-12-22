@@ -625,11 +625,11 @@ export function layout(tree, o = {}) {
   const box = L(tree, size0, 0);
   box.asc = Math.max(box.asc, size0 * 0.74); box.desc = Math.max(box.desc, size0 * 0.24);
   if (rtl) {
-    const W = box.w;
+    const W = box.w; const lone = tree?.t === 'text' && /^\s*[<>≤≥]\s*$/.test(String(tree.v)); // 5.13: a sign that stands alone opens towards the same side as in its line
     for (const it of box.items) {
       if (it.k === 'p') it.pts = it.pts.map(([x, y]) => [W - x, y]);
       else it.x = W - it.x - it.w;
-      if (it.k === 't' && (it.role === 'rel' || it.role === 'op') && MIRROR[it.s]) it.s = MIRROR[it.s];
+      if (it.k === 't' && (lone || it.role === 'rel' || it.role === 'op') && MIRROR[it.s]) it.s = MIRROR[it.s];
     }
     for (const h of box.hls) h.x = W - h.x - h.w;
     if (box.anchor !== null) box.anchor = W - box.anchor;

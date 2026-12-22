@@ -109,7 +109,8 @@ function triangleScene(data, o) {
   }
   const a = Number(data.a); const b = Number(data.b); let c = Number(data.c);
   if (mode === 'leg') {
-    if (!int(a, 1, 40) || !int(c, 2, 60) || c <= a) return fail('فيثاغورس: الوتر أطول من الضلع.');
+    if (!int(a, 1, 40) || !int(c, 2, 60)) return fail('فيثاغورس هنا بأضلاع صحيحة بس (٥ و ١٣). للكسور العشرية اشرحها على المسرح بشكل shape والأرقام عليه.');
+    if (c <= a) return fail('فيثاغورس: الوتر أطول من الضلع.');
   } else if (!int(a, 1, 40) || !int(b, 1, 40)) return fail('فيثاغورس: أضلاع صحيحة من ١ إلى ٤٠.');
   const legs = mode === 'leg' ? [a, Math.sqrt(c * c - a * a)] : [a, b];
   if (mode !== 'leg') c = Math.sqrt(a * a + b * b);

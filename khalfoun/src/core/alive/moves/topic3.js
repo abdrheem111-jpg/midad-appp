@@ -26,7 +26,7 @@ const floorLine = (s, { from, to, u, size = 38 }) => {
   return { X, n };
 };
 /** «less than» between two written things: the wide side is toward the bigger one whichever way the line runs. */
-const less = (s) => (s.D < 0 ? '>' : '<'); const more = (s) => (s.D < 0 ? '<' : '>');
+const less = () => '<'; const more = () => '>'; // written the usual way: the line turns them when it runs right to left
 
 export const TOPIC3 = [
   {

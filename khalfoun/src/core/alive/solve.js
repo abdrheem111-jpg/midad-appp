@@ -38,7 +38,7 @@ export function equationSteps(src, { steps: engine = null } = {}) {
 }
 /** One bracket on a side is opened: 4(x+2)=20 → 4x+8=20. */
 function expand(src) {
-  const m = /^(-?\d*)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const m2 = m ? null : /^(.*[=+-])(\d+)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const q = m ? { pre: '', k: m[1], a: m[2], s: m[3], b: m[4], post: m[5] } : m2 ? { pre: m2[1], k: m2[2], a: m2[3], s: m2[4], b: m2[5], post: m2[6] } : null; if (!q) return null;
+  const m = /^(-?\d*)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const m2 = m ? null : /^(.*[=+-])(\d*)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const q = m ? { pre: '', k: m[1], a: m[2], s: m[3], b: m[4], post: m[5] } : m2 ? { pre: m2[1], k: m2[2], a: m2[3], s: m2[4], b: m2[5], post: m2[6] } : null; if (!q) return null;
   const k = q.k === '' ? 1 : q.k === '-' ? -1 : Number(q.k); const c = /^(-?\d*)([xy])$/.exec(q.a); const ac = (c[1] === '' ? 1 : c[1] === '-' ? -1 : Number(c[1])) * k * (q.pre.endsWith('-') ? -1 : 1); const bc = (q.s === '-' ? -1 : 1) * Number(q.b) * k * (q.pre.endsWith('-') ? -1 : 1);
   const pre = q.pre.replace(/[+-]$/, ''); const A = termText({ c: ac, v: c[2] }, { first: true }); const mid = `${pre && !pre.endsWith('=') && ac > 0 ? '+' : ''}${A}${bc < 0 ? '-' : '+'}${Math.abs(bc)}`; const line = `${pre}${mid}${q.post}`; if (/[()]/.test(line)) return null;
   return { line, bracket: !q.pre && k > 1 && q.s === '+' && q.a === c[2] ? { k: String(k), a: q.a, b: q.b, ka: A, kb: String(bc) } : null };
@@ -74,7 +74,8 @@ export const OWN = {
   same_on_both(s, { line, by, next }) {
     front(s);
     const l = s.raise(s.have(line, { x: 0, y: 330 }), 336); const eq = l.find('='); const i = l.toks.indexOf(eq); const e = s.posOf(eq); const mid = (L) => { const b = s.boundsOf(L); return b.x; }; const sides = [mid(l.toks.slice(0, i)), mid(l.toks.slice(i + 1))].sort((p, q) => p - q); s.enter(e[0], { face: 0 }); s.look('class').mood('happy');
-    const c = ['R', 'L'].map((h) => s.card(by, { hand: h, off: [0, 30, 6] }, { size: 40, pad: 14, round: 10, bg: '#FFC93C', show: false })); s.reach('B', { R: { chest: [-52, 8, 56] }, L: { chest: [52, 8, 56] } }, { d: 0.28, shape: 'pinch' }); s.show(c, 0.22); s.sfx('pop'); s.wait(0.32); s.reach('B', { R: { chest: [-26, 10, 58] }, L: { chest: [26, 10, 58] } }, { d: 0.12, shape: 'pinch', e: 'in' }); s.sfx('ding'); s.wait(0.36);
+    const c = ['R', 'L'].map((h) => s.card(by, { hand: h, off: [0, 6, 14] }, { size: 40, pad: 14, round: 10, bg: '#FFC93C', show: false })); const half = c[0].w / 2; // side by side under his chin, however wide they are
+    s.reach('B', { R: { chest: [-half - 26, -4, 56] }, L: { chest: [half + 26, -4, 56] } }, { d: 0.28, shape: 'pinch' }); s.show(c, 0.22); s.sfx('pop'); s.wait(0.32); s.reach('B', { R: { chest: [-half - 1, -2, 58] }, L: { chest: [half + 1, -2, 58] } }, { d: 0.12, shape: 'pinch', e: 'in' }); s.sfx('ding'); s.wait(0.36);
     s.look([e[0], 330, 0]).mood('focus'); s.pose({ hip: 9 }, 0.16, { async: true }); s.reach('B', { R: { chest: [-40, -34, 50] }, L: { chest: [40, -34, 50] } }, { d: 0.18, shape: 'pinch' }); s.pose({ hip: 0 }, 0.1, { async: true }); s.hand.R.p.to(s.t, { chest: [-62, 78, 40] }, 0.13, 'in'); s.hand.L.p.to(s.t, { chest: [62, 78, 40] }, 0.13, 'in'); s.shape('B', 'open', 0.08); s.sfx('whoosh');
     c.forEach((q, j) => { q.pos.to(s.t + 0.1, [sides[j], 252, 6], 0.36, 'out', 20); }); s.wait(0.48); s.sfx('place'); s.pop(l, 0.08, 0.3); s.mood('surprise'); s.look('class'); s.rest('B', 0.36); s.wait(0.55);
     s.look(l).mood('happy'); c.forEach((q, j) => { q.pos.to(s.t, [sides[j], 336, 6], 0.24, 'in'); }); s.wait(0.22); s.sfx('slam'); s.hide(c, 0.1, { how: 'shrink' }); for (const q of l.toks) s.wobble(q, 0.06, 0.4); s.burst([sides[0], 336], { r: 60 }); s.burst([sides[1], 336], { r: 60 }); s.wait(0.25);
@@ -109,7 +110,7 @@ export function equationScene(data = {}, { digits = 'arabic', box, dir = 'rtl', 
 /** The older «body_math» moves (core/body-math.js cleaned spec) done by the living body, or null when it has no such move. */
 export function bodyScene(spec, { digits = 'arabic', box, dir = 'rtl' } = {}) {
   const line = (x) => String(x || '').replace(/-/g, '−').replace(/\*/g, '×').replace(/_/g, '□').replace(/\?/g, '؟').trim(); const W = (x) => wordy(line(x), digits); const ok = (id, c) => { try { return !checkMove(id, { box, dir, digits, c, maxSeconds: 16 }).problems.length; } catch { return false; } }; const beats = []; const add = (act, say) => beats.push({ op: act.id || act.own, ms: 900, say, act, state: {} });
-  const split = (x) => cut(line(x)).join('|').replace(/([+−×÷=])/g, '|$1|').replace(/\|+/g, '|').replace(/^\||\|$/g, '');
+  const split = (x) => cut(line(x)).join('|');
   switch (spec?.move) {
     case 'pull': add({ id: 'arrive_pull_rope', c: { line: split(spec.question) } }, W(spec.question)); break;
     case 'write': add({ own: 'write', c: { line: split(spec.text) } }, W(spec.text)); break;

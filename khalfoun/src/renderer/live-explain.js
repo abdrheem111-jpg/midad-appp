@@ -16,6 +16,8 @@ import { lessonScript } from '../core/stage-lessons.js';
 import { StagePainter } from './stage.js';
 // 5.13 «خلفون حي»: his living body acts the explanation out inside the card
 import { Teacher } from './alive/teacher.js';
+import { livingGap, PaceKeeper } from './alive/pace.js';
+import { webglAvailable } from './gl-name.js';
 import { equationScene, bodyScene, galleryLiving } from '../core/alive/solve.js';
 import { resolveAct } from '../core/alive/brief.js';
 import { crownAnswers, aboutOf } from '../core/alive/director.js';
@@ -230,7 +232,18 @@ export class LiveExplain {
     return { ok: true, beats: scene.beats.length, title: scene.title };
   }
 
-  canLive() { return Boolean(this.d.living) && !this.calm() && Boolean(this.d.level?.() ?? 2); }
+  /** He lives in the card on a PC with a graphics chip that keeps up; otherwise the card is as it was before 5.13. */
+  canLive() {
+    if (!this.d.living || this.tooSlow || this.calm() || !(this.d.level?.() ?? 2)) return false;
+    this.chip ??= webglAvailable({ allowSoftware: Boolean(this.d.software?.()) }); return this.chip;
+  }
+  /** The drawings while he acts: too slow → sharpness goes down, still too slow → he steps out (until the app starts again). */
+  keepPace(now) {
+    if (this.d.software?.()) return; const what = (this.keeper ||= new PaceKeeper()).drawn(now); if (!what) return;
+    this.d.note?.(`living teacher ${what}: the drawings came too slowly`);
+    if (what === 'lighter') { this.teacher.lighter(); return; }
+    this.tooSlow = true; this.teacher.close(); this.teacher = null; this.root.classList.remove('living'); this.d.living(false); this.resize();
+  }
   /** What he does when a step begins: the lesson's things, a move on the big board, or presenting a scene that draws itself. */
   teach(b) {
     const T = this.teacher; if (!T) return; const act = this.actOf(b);
@@ -246,8 +259,7 @@ export class LiveExplain {
   }
   /** 5.13 «خلفون حي»: his living body stands in the card and acts the explanation out (renderer/alive/teacher.js). */
   enterTeacher() {
-    this.teacher = null; const level = this.d.level?.() ?? 2;
-    if (this.calm() || !level || !this.d.living) return;
+    this.teacher = null; if (!this.canLive()) return; this.keeper?.skip();
     const T = new Teacher({ box: (src, o) => mathBox(src, o).box, digits: () => this.digits(), dir: () => this.dir, level: () => this.d.level?.() ?? 2, sound: (n) => this.d.sound?.(n, { alive: true }), talking: () => Boolean(this.d.talking?.()), note: this.d.note, keep: this.d.keepPixels });
     if (T.mount(this.root, { before: this.caption })) { this.teacher = T; this.root.classList.add('living'); this.d.living(true); }
   }
@@ -255,8 +267,8 @@ export class LiveExplain {
   resize() {
     if (!this.canvas) return;
     const dpr = Math.min(2, devicePixelRatio || 1);
-    const b = this.canvas.getBoundingClientRect();
-    this.fullW = Math.max(120, b.width); this.fullH = Math.max(120, b.height);
+    // the laid-out size: while the card pops in it is scaled, and a measured box would be too small for good
+    this.fullW = Math.max(120, this.canvas.offsetWidth); this.fullH = Math.max(120, this.canvas.offsetHeight);
     this.canvas.width = Math.round(this.fullW * dpr); this.canvas.height = Math.round(this.fullH * dpr);
     // 5.13: the living teacher keeps a strip and a floor; the scenes draw in what is left
     const T = this.teacher; if (T) { T.resize(this.fullW, this.fullH); T.place(this.canvas); } this.ox = T ? T.field.x : 0; this.cw = T ? T.field.w : this.fullW; this.ch = T ? T.field.h : this.fullH;
@@ -274,7 +286,7 @@ export class LiveExplain {
   }
 
   close(quiet = false) {
-    cancelAnimationFrame(this.raf); this.raf = 0;
+    cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.rest); this.quietAt = 0;
     const was = Boolean(this.root);
     if (this.onResize) window.removeEventListener('resize', this.onResize);
     if (this.teacher) { this.teacher.close(); this.teacher = null; this.d.living?.(false); }
@@ -452,7 +464,7 @@ export class LiveExplain {
     if (!this.scene) return false;
     this.paused = false;
     if (this.phase === 'ask') this.startPlay();
-    else if (this.phase === 'play') { this.voiceGate = 0; this.clock = this.beat.ms; this.kick(true); }
+    else if (this.phase === 'play' && (this.clock < this.beat.ms || this.teacher?.settled === false)) { this.voiceGate = 0; this.clock = this.beat.ms; this.teacher?.finish(); this.kick(true); }
     else if (this.i < this.last) this.go(this.i + 1);
     else { this.d.say?.('خلصنا الشرح 👏 قول «عيد من البداية» لو تبغاه مرة ثانية.', 'happy'); return false; }
     this.updateUi();
@@ -548,6 +560,8 @@ export class LiveExplain {
     });
     if (!words.length && line) this.caption.textContent = line;
     this.caption.classList.toggle('karaoke', words.length > 1);
+    // 5.13: under the living teacher the caption keeps its height, so a long line gets smaller letters
+    const C = this.caption; const over = () => this.teacher && C.scrollHeight > C.clientHeight + 6; C.classList.remove('long', 'longer'); if (over()) { C.classList.add('long'); if (over()) { C.classList.remove('long'); C.classList.add('longer'); } }
     this.captionTick(this.capAt);
   }
 
@@ -593,7 +607,7 @@ export class LiveExplain {
   }
 
   kick(force = false) {
-    if (force) this.lastDraw = 0;
+    if (force) { this.lastDraw = 0; clearTimeout(this.rest); this.quietAt = 0; }
     if (!this.raf && this.root) this.raf = requestAnimationFrame(() => this.frame());
   }
 
@@ -634,6 +648,10 @@ export class LiveExplain {
     }
     // (the stage keeps a few frames going while Claude is still writing the next beats: the «…» moves)
     const moving = !this.paused && (this.phase !== 'wait' || (this.streamOpen && this.i === this.last));
+    if (this.teacher && !moving) { // he only waits: gently, then hardly at all (alive/pace.js)
+      this.keeper?.skip(); this.quietAt ||= now; const gap = livingGap(now - this.quietAt);
+      if (gap) { clearTimeout(this.rest); this.rest = setTimeout(() => this.kick(), gap); return; }
+    } else if (this.teacher) { this.quietAt = 0; this.keepPace(now); }
     if (moving || this.phase === 'hold' || this.teacher) this.raf = requestAnimationFrame(() => this.frame());
   }
 

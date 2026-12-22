@@ -3,12 +3,13 @@
 // gently when he only breathes, and slowly when he sleeps.
 
 /**
- * @param {{asleep: boolean, mode: string, playing: boolean, talking: boolean, busy: boolean, light?: boolean}} s
+ * @param {{asleep: boolean, mode: string, playing: boolean, talking: boolean, busy: boolean, light?: boolean, inside?: boolean}} s
  *   busy: anything else on screen moving (an effect, a drag, a panel animating, the mouse on him)
  *   light: 3.26 «الحركة: خفيفة» (a weak PC or a teacher who wants him calm): 20 a second at rest
  * @returns {number} milliseconds between drawings (0 = every frame)
  */
 export function frameInterval(s) {
+  if (s.inside) return 100; // he is explaining inside the card: this body is not drawn at all
   if (s.talking || s.playing || s.busy) return 0;
   if (s.mode !== 'idle' && s.mode !== 'sleep' && s.mode !== 'focus') return 0; // walking, falling, dragged…
   if (s.asleep || s.mode === 'sleep') return 125; // 8 a second: slow breathing

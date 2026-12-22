@@ -32,6 +32,8 @@ export class Teacher {
     const P = this.P = placeOn(cw, ch, this.o.dir?.() !== 'ltr'); for (const k of ['cw', 'ch', 'sc', 'W', 'H', 'floor', 'field', 'rtl', 'side', 'ux', 'uy']) this[k] = P[k];
     if (!this.on) return; this.stage.resize(cw, ch); this.stage.focus(P.view); this.stage.aim(1);
   }
+  /** A PC that cannot keep up: fewer pixels. */
+  lighter() { if (!this.on) return; this.stage.renderer.setPixelRatio(0.75); this.stage.resize(this.cw, this.ch); }
   /** Exactly over the card's own canvas. */
   place(canvas) { if (!this.canvas) return; Object.assign(this.canvas.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${this.cw}px`, height: `${this.ch}px` }); }
 
@@ -88,6 +90,9 @@ export class Teacher {
   get since() { return this.stage?.player ? this.stage.player.t - this.t0 : 0; }
   /** The step's acting is over (the card may go on). */
   get settled() { return !this.on || !this.plan || this.stage.player.t >= this.plan.end - 0.05; }
+
+  /** «كمل»: what is left of the step's acting is done at once. */
+  finish() { for (let n = 0; n < 60 && this.on && !this.settled; n += 1) this.stage.render(1, { draw: false }); this.read(); }
 
   // ------------------------------------------------------------------ what the painter asks
   g(id) { return this.act.objs.get(id); }
