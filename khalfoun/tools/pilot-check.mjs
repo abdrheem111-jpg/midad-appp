@@ -1,4 +1,4 @@
-// 5.11 «الطيّار» on a real Windows machine (CI, windows-latest): whole spoken orders done on real
+// 5.13 «الطيّار» on a real Windows machine (CI, windows-latest): whole spoken orders done on real
 // programs, and how long they take beside the way 5.10 did the same steps (its fixed waits, without
 // the mind's own time, which needs his Claude account). Needs no packages.
 import { execFileSync, spawn } from 'node:child_process';

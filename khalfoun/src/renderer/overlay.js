@@ -208,7 +208,7 @@ function stopWork(why) {
   voiceOut.stop();
   safety.cancel();
   safety.steps?.(null);
-  pilotUi?.stop(); // 5.11
+  pilotUi?.stop(); // 5.13
   waitingQueue = false;
   if (brain) brain.queue = [];
   turn?.clearHeld?.();
@@ -599,7 +599,7 @@ const safety = new SafetyUi(document.body, {
   note: (t) => bridge.note?.(t),
   onStop: () => { const busy = mind?.busy; if (gate.busy) gate.cancel('stop button'); else mind?.stopNow?.(); if (busy) showBubble('وقفت 👍', 'calm'); },
 });
-// 5.11 «الطيّار»: orders for the computer understood here are done here, and may start while he talks
+// 5.13 «الطيّار»: orders for the computer understood here are done here, and may start while he talks
 const pilotOn = () => Boolean(bridge.pilot) && bridge.platform === 'win32' && brain?.memory?.data?.pilot !== false;
 const pilotUi = bridge.pilot ? createPilotUi({
   pilot: bridge.pilot, gate, steps: (p) => safety.steps(p), show: (t, mood, long) => showBubble(t, mood, long), note: (t) => bridge.note?.(t),
@@ -1584,7 +1584,7 @@ function hearNow(text, opts = {}) {
   if (rc?.op === 'list') { const r = Object.values(brain.memory.data.routines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
   if (recording && !opts.routineStep) recording.steps.push(t);
-  // 5.11 «الطيّار»: an order of two parts or more («افتح المفكرة واكتب مرحبا») is done here, step by step
+  // 5.13 «الطيّار»: an order of two parts or more («افتح المفكرة واكتب مرحبا») is done here, step by step
   if (flyOrder(t, opts, g, true)) return;
   // the lesson's moments (for quiet suggestions)
   if (!opts.routineStep && !opts.noPress) {
@@ -1775,7 +1775,7 @@ function hearNow(text, opts = {}) {
   // «حل ٢س + ٣ = ١١» / «حلل س تربيع ناقص تسعة»: SymPy on this PC solves it step by step, no Claude needed
   const mc = !opts.noMath ? mathCommand(t) : null;
   if (mc && bridge.math) { localMath(mc, t, opts); return; }
-  // 5.11: one step he is sure of («صغر النافذة», «اضغط على إدراج»): here, at once
+  // 5.13: one step he is sure of («صغر النافذة», «اضغط على إدراج»): here, at once
   if (flyOrder(t, opts, g, false)) return;
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);
   // «اشرح الشريحه» goes to Claude when it is on (it reads the slide itself)
@@ -2061,6 +2061,7 @@ function renderK3() {
   $('k3-photos').checked = !!d.maskPhotos;
   $('k3-yellow').checked = d.yellowCountdown === true;
   $('k3-ask').checked = d.askFirst === true;
+  if ($('k3-early')) $('k3-early').checked = d.pilotEarly !== false;
   if ($('k3-safe')) $('k3-safe').checked = d.safeClass !== false;
   if ($('k3-roomear')) $('k3-roomear').checked = d.roomEar === true;
   if ($('k3-dyscalc')) $('k3-dyscalc').checked = d.dyscalculia === true;
@@ -2081,7 +2082,7 @@ async function setK3(patch) {
   if ('provider' in patch) { await mind?.refresh(); renderMind(); }
   pushPhoneState();
 }
-for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions'], ['k3-dyscalc', 'dyscalculia']]) {
+for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-early', 'pilotEarly'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions'], ['k3-dyscalc', 'dyscalculia']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
 // 3.38 «أذن الصف»: the small model (about 29 MB) comes down the first time he turns it on
@@ -2444,7 +2445,7 @@ function startStream(st) {
     st.buf = null; st.live = true;
   }).catch(() => { if (streaming === st) streaming = null; });
 }
-/** The words so far: shown, and (5.11) an opening he is sure of starts while he goes on talking. */
+/** The words so far: shown, and (5.13) an opening he is sure of starts while he goes on talking. */
 function onLiveWords(text) {
   const st = streaming;
   const hit = findWakeWord(text, { students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(st.named) });
@@ -2467,7 +2468,7 @@ const wake = new WakeListener({
     turn?.speechStarted();
     if (!wakeBusy && !turn?.held) pilotUi?.letGo(); // (a sentence still being read, or waiting for its rest, keeps what it started)
     if (haltedUi || voiceOut.speaking || brain.memory.data.streamStt === false || !cloudHearsNow() || !bridge.stt) return;
-    // 5.11: outside a session the sound stays here until his own ear hears «يا خلفون» in it
+    // 5.13: outside a session the sound stays here until his own ear hears «يا خلفون» in it
     const session = inSession();
     if (!session && (ear?.mode !== 'on' || brain.dictation)) return;
     streaming = { at: Date.now(), buf: [pre], live: false, waits: !session, named: false };
@@ -2569,7 +2570,7 @@ function onEarAudio(samples) {
       ear.hitAt = Date.now();
       bridge.note?.(`ear: heard his name (${score.toFixed(2)})`);
       if (ear.mode === 'on') {
-        if (streaming?.waits && cloudHearsNow()) { streaming.named = true; startStream(streaming); } // 5.11: his words come live from here
+        if (streaming?.waits && cloudHearsNow()) { streaming.named = true; startStream(streaming); } // 5.13: his words come live from here
         els.ear.classList.add('heard'); setTimeout(() => els.ear.classList.remove('heard'), 900);
         // he shows he heard at once (well under the 300 ms target): the frame (80 ms) plus the model's time
         if (!voiceOut.speaking) setStatus('listening');
@@ -3813,7 +3814,7 @@ async function start() {
         else if (ev.why === 'not_opened') showBubble(`للحين ما شفت ${ev.name ? `«${String(ev.name).slice(0, 40)}»` : 'البرنامج'} انفتح 👀 بعض البرامج تتأخر، فانتظر شوي قبل لا تقول «افتح» مرة ثانية.`, 'sorry');
         break;
       case 'hands-stop':
-        // 5.11: Esc twice while the mind works (the pilot's own steps see it by themselves)
+        // 5.13: Esc twice while the mind works (the pilot's own steps see it by themselves)
         if (ev.why === 'esc' && mind?.busy) { if (gate.busy) gate.cancel('esc'); else mind.stopNow?.(); showBubble('وقفت 👍', 'calm'); }
         if (ev.why === 'teacher_mouse') { safety.steps(null); showBubble('حسيت إنك مسكت الماوس، فوقفت ✋ قول لي لو تبيني أكمل.', 'calm'); }
         break;

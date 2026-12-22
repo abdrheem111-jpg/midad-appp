@@ -1,4 +1,4 @@
-// 5.11 «الطيّار»: the teacher's whole order for the computer, understood here at once.
+// 5.13 «الطيّار»: the teacher's whole order for the computer, understood here at once.
 //
 // Before this, «افتح الوورد» or «صغر النافذة» went to the mind in the cloud and came back seconds
 // later, and an order of several steps cost one trip per step. This file reads the whole sentence as
@@ -548,7 +548,7 @@ export function parseOrder(text, ctx = {}) {
   if (!all.length || all.length > 60 || NOT_AN_ORDER.has(all[0].n)) return null;
   // «اضغط على يساوي يا طلال»: somebody else is called (inside words to write it is only words)
   const call = all.findIndex((x, i) => x.n === 'يا' && all[i + 1] && !/^خلف[وا]ن$/.test(all[i + 1].n));
-  if (call >= 0 && !(ctx.named && all.slice(0, call).some((x) => TYPE.has(headOf(x.n)?.v)))) return null;
+  if (call >= 0 && !all.slice(0, call).some((x, i) => (i > 0 || ctx.named) && TYPE.has(headOf(x.n)?.v))) return null;
   const got = readOrder(all, ctx, null, 0);
   if (!got || !got.steps.length) return null;
   const { steps } = got;

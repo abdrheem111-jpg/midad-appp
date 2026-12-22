@@ -1,4 +1,4 @@
-// 5.11: the mind's «fly» tool: many steps in one call through the pilot, his yes where it is needed,
+// 5.13: the mind's «fly» tool: many steps in one call through the pilot, his yes where it is needed,
 // the window's buttons with a control sentence, and what the page did by itself told to the mind.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

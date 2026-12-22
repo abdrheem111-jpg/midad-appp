@@ -62,7 +62,9 @@ function createPreviewBridge() {
   };
   return {
     setup,
-    platform: 'preview',
+    // 5.13: the UI checks put a stand-in for the pilot here before the page loads
+    platform: window.__khalfounPilot ? 'win32' : 'preview',
+    ...(window.__khalfounPilot ? { pilot: window.__khalfounPilot } : {}),
     async loadState() {
       return {
         memory: readJSON(MEM_KEY),

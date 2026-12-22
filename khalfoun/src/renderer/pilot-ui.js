@@ -1,4 +1,4 @@
-// 5.11 «الطيّار» in the page: takes a spoken order that is understood here for sure (core/pilot.js), has
+// 5.13 «الطيّار» in the page: takes a spoken order that is understood here for sure (core/pilot.js), has
 // its steps done one after the other (main/actions/pilot.js), shows them as a list with a stop button,
 // and gives the mind only what is left. The first steps may have started from the live words
 // (core/pilot-live.js). Kept out of overlay.js so it can be tested in Node with stand-ins.
@@ -108,7 +108,7 @@ export function createPilotUi(d) {
     const waiting = ahead.slice(0, skip);
     const already = extra.map(stepText);
     forget();
-    note(`pilot: «${t}» → ${order.steps.map((s) => s.op).join(', ')}${order.rest ? ` + the mind: «${order.rest}»` : ''}${skip ? ` (${skip} already started)` : ''}`);
+    note(`heard «${t}» → pilot: ${order.steps.map((s) => s.op).join(', ')}${order.rest ? ` + the mind: «${order.rest}»` : ''}${skip ? ` (${skip} already started)` : ''}`);
     const r = d.gate.begin(`pilot «${t.slice(0, 40)}»`, (id) => fly(id, t, order, opts, waiting, already), { key: o.key ?? null, supersede: Boolean(o.supersede) });
     if (r.act !== 'run') note(`pilot: job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
     return true;

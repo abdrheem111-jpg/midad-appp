@@ -63,7 +63,7 @@ public static class KWin {
     }, IntPtr.Zero);
     return o;
   }
-  // 5.11 the pilot: the window in front, in one quick call: hwnd, process id, program, class, place, title
+  // 5.13 the pilot: the window in front, in one quick call: hwnd, process id, program, class, place, title
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   static Dictionary<uint, string> names = new Dictionary<uint, string>();
   public static string NameOf(uint pid) {
@@ -135,7 +135,7 @@ public static class KWin {
     BringWindowToTop(w); SetForegroundWindow(w);
     if (att) AttachThreadInput(me, fgt, false);
     if (GetForegroundWindow() == w) return true;
-    // 5.11: Windows keeps a program that was opened from the background behind his window; with Alt
+    // 5.13: Windows keeps a program that was opened from the background behind his window; with Alt
     // down it lets go (a key that means nothing goes with it, so no menu opens)
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 2, UIntPtr.Zero);
     SetForegroundWindow(w); keybd_event(0x12, 0, 2, UIntPtr.Zero);
@@ -280,7 +280,7 @@ public static class KUia {
     }
     return o;
   }
-  // 5.11 the pilot: the same list, asked for in ONE request (Windows sends every name, place and state
+  // 5.13 the pilot: the same list, asked for in ONE request (Windows sends every name, place and state
   // back together) instead of a question per button. The walk above stays for windows that refuse it.
   static CacheRequest quickAsk = null; static Condition quickWant = null;
   static void QuickSetup() {
@@ -409,7 +409,7 @@ function Ui-List($a) {
   # 5.11: a shorter budget for the quick glance that comes with look_screen
   $b = 2500
   if ($null -ne $a.budget) { $b = [Math]::Max(200, [Math]::Min(2500, [int]$a.budget)) }
-  # 5.11: one request for the whole window first (quick); a window that refuses it, or is slow, is walked
+  # 5.13: one request for the whole window first (quick); a window that refuses it, or is slow, is walked
   if ($a.quick) {
     try { $q = [KUia]::Quick($w, 400, $b) } catch { throw (Inner-Message $_) }
     if ($null -ne $q -and $q.Count -gt 0) { return ("G`t" + [KUia]::Gen + "`n" + ($q -join "`n")) }
@@ -739,7 +739,7 @@ while ($true) {
       'ocr' { $data = Ocr-Read ([string]$a.path) @($a.langs | Where-Object { $_ -match '^[a-z]{2}$' }) }
       'win_list' { $data = Win-List }
       'win_do' { $data = Win-Do $a }
-      # 5.11 the pilot: the window in front and how many times Esc was pressed twice (watched while he works)
+      # 5.13 the pilot: the window in front and how many times Esc was pressed twice (watched while he works)
       'front' { $e = [KWin]::EscStops; if ($a.arm) { $e = [KWin]::Arm([Math]::Max(500, [Math]::Min(60000, [int]$a.arm))) }; $data = "$e`n" + [KWin]::Front() }
       'ocr_init' { $data = Ocr-Info }
       'ui_list' { $data = Ui-List $a }

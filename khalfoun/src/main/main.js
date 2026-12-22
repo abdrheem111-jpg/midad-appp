@@ -172,7 +172,7 @@ let watcher = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
 let pilot = null;
-let watchEsc = null; let escTimer = null; // 5.11: Esc twice, while the mind works // 5.11: does the steps of a spoken order
+let watchEsc = null; let escTimer = null; // 5.13: Esc twice, while the mind works // 5.13: does the steps of a spoken order
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
@@ -855,7 +855,7 @@ function sanitizeSettingsPatch(patch) {
   if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
   if ('avatar' in patch && ['3d', 'vrm', '2d'].includes(patch.avatar)) out.avatar = patch.avatar;
   if ('proactivity' in patch && ['silent', 'suggest', 'act'].includes(patch.proactivity)) out.proactivity = patch.proactivity;
-  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
+  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'pilotEarly', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
   if ('dyscalculia' in patch) out.dyscalculia = patch.dyscalculia === true; // 3.40 accessibility
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   // 3.24 «روح عُمانية»: how Khalfoun addresses the teacher and the class (never guessed from names)
@@ -2550,8 +2550,8 @@ async function start() {
     getWorkArea: () => screen.getPrimaryDisplay().workArea,
     selfPid: process.pid,
   });
-  // the mind's hands and the pilot's (5.11): the same checks, and the keys always reach his program
-  const handsRun = async (action) => {
+  // the mind's hands and the pilot's (5.13): the same checks, and the keys always reach his program
+  const handsRun = async (action, who = 'action (claude)') => {
     // Keys and typing must reach the teacher's program, never Khalfoun's own window.
     if (['type_text', 'key_combo', 'slide'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
       await giveFocusBack();
@@ -2564,12 +2564,12 @@ async function start() {
       const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
       if (r?.ok && fg) r.data = { ...(r.data || {}), window: own.has(fg.pid) ? 'خلفون نفسه (ما وصلت لأي برنامج!)' : `${fg.title || ''} — ${fg.process || ''}` };
     }
-    diag.write('action (claude)', action?.type, JSON.stringify(action?.params || {}).slice(0, 200), '→', r?.ok ? 'ok' : `failed: ${r?.error}`);
+    if (action?.type !== 'ui_list' || !r?.ok) diag.write(who, action?.type, JSON.stringify(action?.params || {}).slice(0, 200), '→', r?.ok ? 'ok' : `failed: ${r?.error}`);
     return r;
   };
-  // 5.11 «الطيّار»: the steps of a spoken order, done here one after the other (main/actions/pilot.js)
+  // 5.13 «الطيّار»: the steps of a spoken order, done here one after the other (main/actions/pilot.js)
   pilot = createPilot({
-    run: handsRun,
+    run: (action) => handsRun(action, 'action'),
     hands: (op, args, ms) => handsHost.call(op, args, ms),
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
     copyImage: (file) => { const img = nativeImage.createFromPath(file); if (!img.isEmpty()) clipboard.writeImage(img); },

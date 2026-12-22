@@ -1,4 +1,4 @@
-// 5.11 «الطيّار»: starting while he is still talking, like a person who hears «افتح المفكرة و…» and is
+// 5.13 «الطيّار»: starting while he is still talking, like a person who hears «افتح المفكرة و…» and is
 // already on his way to it. The live words (Azure streaming) are read again each time they grow; a step
 // may start before the sentence ends only when
 //   • it opens something or goes to it (EARLY_OPS): nothing written, pressed, closed or sent;

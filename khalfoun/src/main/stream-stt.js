@@ -14,7 +14,7 @@ export function createStreamSession(o) {
   const sdk = o.sdk;
   const t0 = Date.now();
   let finalText = ''; let done = false; let failed = null;
-  // 5.11: how much sound went out and how much of it has its final words, so the end does not wait
+  // 5.13: how much sound went out and how much of it has its final words, so the end does not wait
   // for the service to close the session when the last words are already here
   let sentMs = 0; let readMs = 0; let heardMore = false; let closing = false;
   let resolveEnd = null;

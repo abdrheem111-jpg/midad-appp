@@ -154,7 +154,7 @@ export function createClaudeMind(deps) {
     classes.routines = new RoutineBook(d?.routines || {});
   }).catch(() => {});
   classes.save = async () => { await classesReady; await classStore.write({ ...classes.book.toJSON(), calendar: classes.cal.toJSON(), phrases: classes.phrases.toJSON(), routines: classes.routines.toJSON() }); };
-  // 5.11 «الطيّار» for the mind (its «fly» tool): the same steps the page runs, stopped by the same «وقف»
+  // 5.13 «الطيّار» for the mind (its «fly» tool): the same steps the page runs, stopped by the same «وقف»
   let windowNow = null;
   const pilot = deps.pilot ? {
     begin: () => deps.pilot().begin(),
@@ -404,7 +404,7 @@ export function createClaudeMind(deps) {
   // Commands done at once from his habits, told to Claude in his next message (so it knows).
   let doneAlone = [];
   let lastAlone = null;
-  // 5.11: what the pilot did by itself (main/pilot-ipc.js), told to the mind with his next sentence
+  // 5.13: what the pilot did by itself (main/pilot-ipc.js), told to the mind with his next sentence
   let flown = [];
   const noteDone = (lines) => { const at = Date.now(); flown = [...flown, ...lines.map((line) => ({ line, at }))].slice(-12); };
 
@@ -517,7 +517,7 @@ export function createClaudeMind(deps) {
     const okLines = ['praise', 'encourage'].flatMap((k) => classes.phrases.approved[k] || []).slice(0, 6);
     if (okLines.length) turn = `[عبارات معتمدة من المعلم: ${okLines.join(' | ')}]\n${turn}`;
     if (doneAlone.length) { turn = `[سويتها لحالي من عاداته قبل شوي: ${doneAlone.join(' | ')}]\n${turn}`; doneAlone = []; }
-    const lately = flown.filter((f) => Date.now() - f.at < 10 * 60000).map((f) => f.line); // 5.11
+    const lately = flown.filter((f) => Date.now() - f.at < 10 * 60000).map((f) => f.line); // 5.13
     flown = [];
     if (lately.length) turn = `[سويتها بنفسي على الجهاز قبل شوي، لا تعيدها: ${gateText(lately.join('، '), gated())}]\n${turn}`;
     let pic = image;
@@ -536,7 +536,7 @@ export function createClaudeMind(deps) {
         log('claude look (with the sentence)', `${seen.width}x${seen.height}`, `${Date.now() - t0} ms`);
       }
     }
-    // 5.11: an order for the computer goes with the window's own buttons, so he can press at once
+    // 5.13: an order for the computer goes with the window's own buttons, so he can press at once
     if (!pic && windowNow && deps.front && soundsLikeControl(text)) {
       const t1 = Date.now();
       const now = await Promise.race([windowNow(700).catch(() => ''), new Promise((r) => { setTimeout(() => r(''), 1200).unref?.(); })]);

@@ -123,7 +123,7 @@ function why(res) {
   return /^[\w.:-]+$/.test(e) && !/[\u0600-\u06FF]/.test(e) ? 'ما زبطت لسبب ما أعرفه. جرّب طريقة ثانية.' : e;
 }
 
-/** 5.11: why a step of «fly» was not done, in the pilot's own words. */
+/** 5.13: why a step of «fly» was not done, in the pilot's own words. */
 const FLY_WHY = {
   bad_step: 'خطوة غير معروفة أو ناقصة.', not_found: 'ما لقيت هالاسم في النافذة. شوف أزرارها تحت، أو look_screen.', ambiguous: 'فيه أكثر من واحد بهالاسم.', not_opened: 'البرنامج ما ظهر قدام.',
   no_window: 'ما فيه نافذة بهالاسم.', in_browser: 'هو صفحة في المتصفح، ما أسكّر المتصفح كله. استعمل keys ctrl+w بعد ما تروح له.', office: 'في البوربوينت اكتب بـ office_write.', not_ready: 'الصفحة ما جهزت للكتابة.',
@@ -181,7 +181,7 @@ export function khalfounTools(ctx) {
     let timer;
     return Promise.race([p, new Promise((r) => { timer = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(timer));
   };
-  /** 5.11: the window in front and its items by number, without a picture (read in one request). */
+  /** 5.13: the window in front and its items by number, without a picture (read in one request). */
   async function windowNow(budget = 900) {
     const [f, l] = await Promise.all([ctx.front?.().catch(() => null), ctx.run({ type: 'ui_list', params: { quick: true, budget } }).catch(() => null)]);
     if (!f?.win || f.win.own) return '';

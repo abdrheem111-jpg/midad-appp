@@ -1,4 +1,4 @@
-// 5.11 «الطيّار»: a whole spoken order understood on the PC, step by step.
+// 5.13 «الطيّار»: a whole spoken order understood on the PC, step by step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize } from '../src/core/arabic.js';

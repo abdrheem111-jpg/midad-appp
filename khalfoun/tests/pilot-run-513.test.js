@@ -1,4 +1,4 @@
-// 5.11 «الطيّار» (main/actions/pilot.js): an order runs as fast as the programs do, and never ahead of them.
+// 5.13 «الطيّار» (main/actions/pilot.js): an order runs as fast as the programs do, and never ahead of them.
 // A pretend PC: windows come to the front after a while, buttons show up after a while, and time is counted, not slept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

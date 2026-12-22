@@ -391,7 +391,7 @@ export function createPlatform(deps) {
     cb.writeText(text);
     await wait(60);
     const r = await press();
-    // the program reads the clipboard a moment later: his own text goes back after that. 5.11 quick:
+    // the program reads the clipboard a moment later: his own text goes back after that. 5.13 quick:
     // the pilot goes on to the next step meanwhile (it waits for `restored` before using the clipboard)
     const restored = wait(450).then(() => { cb.writeText(previous); });
     if (!o.quick) await restored;

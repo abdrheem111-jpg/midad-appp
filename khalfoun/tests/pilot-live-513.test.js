@@ -1,4 +1,4 @@
-// 5.11 «الطيّار»: starting while he is still talking (core/pilot-live.js), and the page's side of an
+// 5.13 «الطيّار»: starting while he is still talking (core/pilot-live.js), and the page's side of an
 // order (renderer/pilot-ui.js): nothing twice, nothing after «وقف», and the mind gets only what is left.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

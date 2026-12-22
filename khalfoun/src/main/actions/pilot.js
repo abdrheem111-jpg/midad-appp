@@ -1,4 +1,4 @@
-// 5.11 «الطيّار»: does one step of an order (core/pilot.js) and gets the next one ready, without the
+// 5.13 «الطيّار»: does one step of an order (core/pilot.js) and gets the next one ready, without the
 // fixed sleeps the hands had before. After «افتح المفكرة», the next step does not wait 1.2 seconds: it
 // waits until Notepad is really in front (asked every 60 ms), and a press waits until its button is
 // really there. So an order runs as fast as the programs themselves do, on a fast PC and a slow one.

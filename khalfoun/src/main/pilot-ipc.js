@@ -1,4 +1,4 @@
-// 5.11 «الطيّار»: the page's door to the pilot (main/actions/pilot.js). One step per call; every step is
+// 5.13 «الطيّار»: the page's door to the pilot (main/actions/pilot.js). One step per call; every step is
 // checked again there (core/pilot.js cleanStep), and the executor checks the action itself.
 
 /**

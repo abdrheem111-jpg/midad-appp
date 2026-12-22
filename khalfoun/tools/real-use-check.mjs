@@ -94,6 +94,23 @@ try {
   typeCommand('سكرها');
   step('«سكرها» closes Notepad', await until(async () => Number(notepadCount()) <= before, 10000), `notepad processes: ${notepadCount()}`);
 
+  // 5.13 «الطيّار»: a whole order, done step by step, each step waiting for the window it needs
+  await sleep(1500);
+  const t0 = Date.now();
+  typeCommand('افتح المفكرة واكتب صباح الخير يا طلاب');
+  const flew = await until(async () => /action type_text \{"text":"صباح الخير يا طلاب"[^\n]*→ ok/.test(await readLog()), 20000);
+  step('«افتح المفكرة واكتب صباح الخير يا طلاب»: opened, awaited, written', flew, (await readLog()).split('\n').filter((l) => /pilot|type_text/.test(l)).slice(-6).join('\n  '));
+  if (flew) console.log(`  (${Date.now() - t0} ms, the typing of the order included)`);
+  await sleep(800);
+  typeCommand('حدد الكل وانسخ');
+  await until(async () => /action key_combo \{"keys":"ctrl\+c"\} → ok/.test(await readLog()), 8000);
+  await sleep(600);
+  let note = '';
+  try { note = execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw'], { encoding: 'utf8' }); } catch { /* empty */ }
+  step('…and the words are in Notepad, once', note.split('صباح الخير يا طلاب').length === 2, `clipboard: ${JSON.stringify(note.slice(0, 80))}`);
+  try { execFileSync('taskkill', ['/IM', 'notepad.exe', '/F'], { stdio: 'ignore' }); } catch { /* none */ }
+  await sleep(1000);
+
   // Dictation into a fresh Notepad, then «حدد الكل» + «انسخ» to read back what landed there.
   typeCommand('افتح المفكرة');
   await until(async () => Number(notepadCount()) > before, 10000);
@@ -108,7 +125,7 @@ try {
   typeCommand('خلاص');
   await until(async () => /heard «خلاص» → dictation_done/.test(await readLog()), 8000);
   typeCommand('حدد الكل');
-  await until(async () => /action press_key \{"key":"select_all"\} → ok/.test(await readLog()), 8000);
+  await until(async () => /action (?:press_key \{"key":"select_all"\}|key_combo \{"keys":"ctrl\+a"\}) → ok/.test(await readLog()), 8000);
   typeCommand('انسخ');
   await until(async () => /action press_key \{"key":"copy"\} → ok/.test(await readLog()), 8000);
   await sleep(800);
