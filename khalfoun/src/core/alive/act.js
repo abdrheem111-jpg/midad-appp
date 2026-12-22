@@ -230,7 +230,7 @@ export class Act {
     this.t = t0 + T; this.c.lean.to(this.t, 0, 0.3); for (const k of ['R', 'L']) this.feet[k].to(this.t, [x1 + SIDE[k] * 11, fn(x1 + SIDE[k] * 11), this.at('z')], 0.2, 'io', 5); return this;
   }
   /** Lifts the line up so he can work under it without covering it. */
-  raise(l = this.now, y = 322, d = 0.4) { if (Math.abs(l.y - y) > 4) this.moveLine(l, { y }, d); return l; }
+  raise(l = this.now, y = 304, d = 0.4) { if (Math.abs(l.y - y) > 4) this.moveLine(l, { y }, d); return l; }
 
   /**
    * Where he starts: at the first move of a script he simply is there; after another move he walks.
@@ -448,6 +448,8 @@ export class Act {
   become(toks, { x = null, y = null, size = null } = {}) { const b = this.boundsOf(toks); const l = { toks, src: toks.map((q) => q.src).join(''), parts: toks.map((q) => q.src), x: x ?? b.x, y: y ?? b.y, size: size ?? toks[0].size, w: b.w, find: (p) => (typeof p === 'number' ? toks[p < 0 ? toks.length + p : p] : toks.find((q) => q.src === p)) }; this.lines.push(l); this.now = l; return l; }
   /** Changes what a thing says (12 → 4): the old one shrinks away as the new one pops up in its place. */
   swap(o, src, { color = null, dt = 0, d = 0.3 } = {}) { const p = this.posOf(o, this.t + dt); const q = this.text(src, p, { size: o.size, color: color || o.color.at(this.t) || 'chalk', show: false }); this.hide(o, 0.12, { dt, how: 'shrink' }); this.show(q, d, { dt: dt + 0.06 }); return q; }
+  /** Swaps one piece of the line for new maths and lets the rest of the line make room for it. */
+  replace(o, src, { l = this.now, color = 'mint', d = 0.36 } = {}) { const q = this.swap(o, src, { color }); const toks = l.toks.flatMap((x) => (x === o ? [q] : [x])); const r = this.become(toks, { x: l.x, y: l.y, size: l.size }); this.settle(toks, { x: l.x, y: l.y, size: l.size, d, dt: 0.04, e: 'back' }); return q; }
   /** Walks out of the way so the whole line can be read, and turns to the class. */
   clear(l = this.now, { side = null, v = 'go', gap = 78, mood = 'happy' } = {}) { const b = this.boundsOf(l); const s = side ?? (this.x < b.x ? -1 : 1); const x = s < 0 ? b.x0 - gap : b.x1 + gap; this.rest('B', 0.35); this.straight(0.3, { async: true }); this.mood(mood); if (this.x > b.x0 - gap + 8 && this.x < b.x1 + gap - 8) this.walk(x, { v, face: -s * 0.3 }); else { this.face(-s * 0.3, 0.3); this.t += 0.25; } this.look('class'); return this; }
 
@@ -469,7 +471,7 @@ export class Act {
   write(l, { k = null, tool = 'marker', speed = 1, color = null, walk = true, tail = true } = {}) {
     const toks = this.each(l); const D = this.D; const h = k || (D < 0 ? 'R' : 'L'); // the hand on the side he moves toward, so he stands ahead of… nothing written
     const b0 = this.posOf(toks[0]); const stand = (px) => px + D * 104; // ahead of the pen: what is written stays in view behind it
-    if (walk) this.walk(stand(b0[0] - (D * toks[0].w) / 2), { face: -D * 0.62 }); else this.face(-D * 0.62, 0.3);
+    if (walk) { const x0 = stand(b0[0] - (D * toks[0].w) / 2); if (this.t === 0) this.enter(x0 + D * 90, { face: -D * 0.62 }); this.walk(x0, { face: -D * 0.62 }); } else this.face(-D * 0.62, 0.3);
     const hand = D < 0 ? 'L' : 'R'; const use = k || hand; void h;
     this.mood('focus'); this.focus_.to(this.t, true);
     const pen = tool === 'finger' ? null : this.obj('tool', { tool, color: INKS[color] || color || toks[0].o.color, w: 10, h: 60 }, { hand: use, off: [0, 0, 0] }, { rot: D < 0 ? -0.55 : 0.55 });
@@ -480,8 +482,8 @@ export class Act {
       const c = this.posOf(q); const base = [c[0] - q.box.w / 2, c[1] - (q.box.asc - q.box.desc) / 2]; // the box's left edge and baseline
       const strokes = strokesOf(q.box); q.c.k.to(this.t, 0, 0); q.show.to(this.t, true); q.pen = [];
       const total = strokes.length; let done = 0;
-      const wantX = stand(c[0]); if (walk && Math.abs(wantX - this.x) > 22) { this.c.x.to(this.t, wantX, 0.42, 'soft'); this.foot(D < 0 ? 'R' : 'L', 0, 0.2, 5); this.foot(D < 0 ? 'L' : 'R', 0.2, 0.2, 5); }
       for (const s of strokes) {
+        const wantX = stand(base[0] + s.pts.reduce((m, p) => m + p[0], 0) / s.pts.length); if (walk && Math.abs(wantX - this.x) > 20) { this.c.x.to(this.t, wantX, 0.34, 'soft'); this.foot(D < 0 ? 'R' : 'L', 0, 0.17, 5); this.foot(D < 0 ? 'L' : 'R', 0.17, 0.17, 5); }
         const pts = s.pts.map(([x, y]) => [base[0] + x, base[1] + y, Z]); let L = 0; const cum = [0]; for (let i = 1; i < pts.length; i += 1) { L += len(sub(pts[i], pts[i - 1])); cum.push(L); }
         const lift = last ? clamp(len(sub(pts[0], last)) / 900, 0.05, 0.24) : 0.34; H.to(this.t, add(pts[0], [0, 0, last ? 0 : 12]), lift, 'io', last ? 7 : 16); if (!last) { this.hand[use].shape.to(this.t + 0.1, tool === 'finger' ? 'point' : 'pen'); this.hand[use].palm.to(this.t, [0, -0.25, -1]); }
         this.look({ hand: use, off: [0, 0, 0] }); this.t += lift;
@@ -496,12 +498,12 @@ export class Act {
     if (tail) { this.reach(use, 'rest', { d: 0.4, async: true }); this.t += 0.12; } this.pen = pen; this.penHand = use; return this;
   }
   /** Draws a free line with a tool in the hand; the ink grows under the tip. pts: [[x, y]…]. */
-  draw(pts, { k = null, tool = 'marker', color = 'sun', w = 7, d = null, dash = false, close = false, keep = false, e = 'soft', reachD = 0.3, z = 12 } = {}) {
+  draw(pts, { k = null, tool = 'marker', color = 'sun', w = 7, d = null, dash = false, close = false, keep = false, e = 'soft', reachD = 0.3, z = 12, follow = true } = {}) {
     const p3 = smoothPts(close ? [...pts, pts[0]] : pts).map((p) => [p[0], p[1], z]); const use = k || this.near(p3[0][0]);
     let L = 0; const cum = [0]; for (let i = 1; i < p3.length; i += 1) { L += len(sub(p3[i], p3[i - 1])); cum.push(L); }
     const pen = tool && tool !== 'finger' && !(this.pen && keep && this.penHand === use) ? this.obj('tool', { tool, color: INKS[color] || color, w: 10, h: 60 }, { hand: use, off: [0, 0, 0] }, { rot: this.x < p3[0][0] ? 0.55 : -0.55 }) : null; if (pen) this.show(pen, 0.14);
     this.hand[use].stretch.to(this.t, 1.75); this.hand[use].steady.to(this.t, true); this.look({ hand: use }); this.reach(use, add(p3[0], [0, 0, 14]), { d: reachD, shape: tool === 'finger' ? 'point' : 'pen', palm: [0, -0.25, -1], arc: 14 });
-    const T = d ?? Math.max(0.2, L / 420); const at = (u) => { const q = u * L; let i = 1; while (i < cum.length - 1 && cum[i] < q) i += 1; const f = cum[i] - cum[i - 1] > 0 ? (q - cum[i - 1]) / (cum[i] - cum[i - 1]) : 1; return add(mix3(p3[i - 1] || p3[0], p3[i] || p3[0], clamp(f, 0, 1)), [0, 0, 14]); };
+    const T = d ?? Math.max(0.2, L / 420); const sx = Math.sign(this.x - p3[0][0]) || 1; if (follow && p3.some((q) => Math.abs(this.x - q[0]) > 128 || Math.abs(this.x - q[0]) < 52)) { const n = Math.max(2, Math.round(T / 0.24)); for (let i = 1; i <= n; i += 1) { const q = p3[Math.round(((i - 0.5) / n) * (p3.length - 1))]; this.c.x.to(this.t + (T * (i - 1)) / n, q[0] + sx * 92, T / n, 'soft'); this.foot(i % 2 ? 'R' : 'L', (T * (i - 1)) / n, T / n, 5); } } const at = (u) => { const q = u * L; let i = 1; while (i < cum.length - 1 && cum[i] < q) i += 1; const f = cum[i] - cum[i - 1] > 0 ? (q - cum[i - 1]) / (cum[i] - cum[i - 1]) : 1; return add(mix3(p3[i - 1] || p3[0], p3[i] || p3[0], clamp(f, 0, 1)), [0, 0, 14]); };
     const ink = this.obj('ink', { pts: p3.map(([x, y]) => [x, y]), width: w, color: INKS[color] || color, dash, w: 10, h: 10 }, [0, 0, z], { k: 0 }); this.hand[use].p.to(this.t, add(p3[p3.length - 1], [0, 0, 14]), T, e, 0, at); ink.c.k.to(this.t, 1, T, e); this.sfx('scratch'); this.t += T;
     this.hand[use].steady.to(this.t, false); this.hand[use].stretch.to(this.t + 0.3, 1.32); if (pen && !keep) this.hide(pen, 0.14, { dt: 0.16, how: 'shrink' }); if (!keep) this.reach(use, 'rest', { d: 0.4, async: true }); if (keep) { this.pen = pen || this.pen; this.penHand = use; } return ink;
   }

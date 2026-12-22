@@ -28,9 +28,9 @@ export const ARRIVE = [
   {
     id: 'arrive_catch_drop', ar: 'يلقف السؤال النازل ويثبّته', moment: 'arrive', takes: 'line', demo: { line: '7x−4=24' },
     run(s, { line }) {
-      const l = s.line(line, { x: -20 }); const w = l.w; const y0 = l.y; s.moveLine(l, { y: 760 }, 0); s.c.x.to(0, -20 + s.D * 20, 0);
+      const l = s.line(line, { x: -20 }); const w = l.w; const y0 = l.y; s.moveLine(l, { y: 760 }, 0); s.enter(-20 + s.D * 20);
       s.look('class').wait(0.35); s.sfx('whistle'); s.look([-20, 700, 40]).mood('surprise'); s.wait(0.35);
-      s.par(() => s.moveLine(l, { y: 300 }, 0.55, { e: 'in' }), () => { s.wait(0.12); for (const k of ['R', 'L']) s.reach(k, [-20 + SIDE[k] * Math.min(60, w * 0.2), 268, 34], { d: 0.3, shape: 'flat', async: true, fingers: [SIDE[k] * 0.2, 0.8, 0.4], palm: [0, 1, 0] }); s.stance(2); s.wait(0.45); });
+      s.par(() => s.moveLine(l, { y: 300 }, 0.55, { e: 'in' }), () => { s.wait(0.12); for (const k of ['R', 'L']) s.reach(k, [-20 + SIDE[k] * Math.min(60, w * 0.2), 268, 34], { d: 0.3, shape: 'flat', async: true, stretch: 1.75, fingers: [SIDE[k] * 0.2, 0.8, 0.4], palm: [0, 1, 0] }); s.stance(2); s.wait(0.45); });
       s.sfx('thud'); s.mood('effort').effort(1); s.moveLine(l, { y: 232 }, 0.2, { e: 'out' }); for (const k of ['R', 'L']) s.hand[k].p.to(s.t, [-20 + SIDE[k] * Math.min(60, w * 0.2), 200, 34], 0.2, 'out');
       s.pose({ hip: 30, sq: 0.84 }, 0.2, { e: 'out' }); s.wait(0.42); s.glance({ hold: 0.45, wait: true });
       s.par(() => s.pose({ hip: 0, sq: 1 }, 0.7, { e: 'heavy' }), () => { for (const k of ['R', 'L']) s.hand[k].p.to(s.t, [-20 + SIDE[k] * Math.min(60, w * 0.2), 268, 34], 0.7, 'heavy'); s.moveLine(l, { y: 302 }, 0.7, { e: 'heavy' }); s.wait(0.7); });

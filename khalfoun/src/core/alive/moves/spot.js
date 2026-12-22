@@ -47,8 +47,8 @@ export const SPOT = [
   {
     id: 'spot_circle_it', ar: 'يحوّط المهم بقلمه', moment: 'spot', takes: 'line and one piece', demo: { line: '12+7×2', from: 2, to: 4 },
     run(s, { line, from, to }) {
-      const l = s.have(line); const b = s.boundsOf(l.toks.slice(from, to + 1)); const side = s.x > b.x ? 1 : -1; s.walk(b.x + side * (b.w / 2 + 92), { face: -side * 0.7 });
-      s.mood('focus'); s.draw(arc(b.x, b.y, b.w / 2 + 24, b.h / 2 + 8, side > 0 ? 20 : 160, side > 0 ? 400 : -220), { color: 'coral', w: 8, d: 0.75 }); s.pop(l.toks.slice(from, to + 1), 0.12, 0.3); s.glance({ hold: 0.6, mood: 'sly', wait: true }); s.home({ mood: 'happy' });
+      const l = s.have(line); const b = s.boundsOf(l.toks.slice(from, to + 1)); const side = s.x > b.x ? 1 : -1; s.enter(b.x + side * (b.w / 2 + 92), { face: -side * 0.7 });
+      s.mood('focus'); s.draw(arc(b.x, b.y, b.w / 2 + 24, b.h / 2 + 8, side > 0 ? 20 : 160, side > 0 ? 400 : -220), { color: 'coral', w: 8, d: 0.75 }); s.pop(l.toks.slice(from, to + 1), 0.12, 0.3); s.glance({ hold: 0.6, mood: 'sly', wait: true }); s.clear(l);
     },
   },
 ];

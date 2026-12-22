@@ -3,10 +3,10 @@ export const OPERATE = [
   {
     id: 'op_take_from_both', ar: 'يسحب نفس العدد من الطرفين', moment: 'operate', takes: 'x-side + n = m', demo: { line: '3x+5=20', n: '5', left: '15', result: '3x=15' },
     run(s, { line, n, left }) {
-      const D = s.D; const l = s.raise(s.have(line, { y: 322 }), 322, 0.3); const eq = l.find('='); const plus = l.find('+') || l.find('−'); const five = l.toks[l.toks.indexOf(plus) + 1]; const big = l.toks[l.toks.length - 1];
+      const D = s.D; const l = s.raise(s.have(line, { y: 304 })); const eq = l.find('='); const plus = l.find('+') || l.find('−'); const five = l.toks[l.toks.indexOf(plus) + 1]; const big = l.toks[l.toks.length - 1];
       const e = s.posOf(eq); const pb = s.posOf(big); s.enter(pb[0] + D * 30); s.look(big).mood('think'); s.wait(0.25);
       // the big number is cracked into two: what we take, and what stays
-      s.reach('B', { R: [pb[0] - 66, 292, 40], L: [pb[0] + 66, 292, 40] }, { d: 0.26, shape: 'flat', stretch: 1.6, fingers: [0, 1, 0] }); s.wait(0.08); s.par(() => s.reach('R', [pb[0] - 20, 292, 40], { d: 0.09, e: 'in', shape: 'flat' }), () => s.reach('L', [pb[0] + 20, 292, 40], { d: 0.09, e: 'in', shape: 'flat' }));
+      s.reach('B', { R: [pb[0] - 66, 274, 40], L: [pb[0] + 66, 274, 40] }, { d: 0.26, shape: 'flat', stretch: 1.8, fingers: [0, 1, 0] }); s.wait(0.08); s.par(() => s.reach('R', [pb[0] - 20, 274, 40], { d: 0.09, e: 'in', shape: 'flat' }), () => s.reach('L', [pb[0] + 20, 274, 40], { d: 0.09, e: 'in', shape: 'flat' }));
       s.sfx('crack'); s.hide(big, 0.06, { how: 'shrink' }); const size = l.size; const take = s.text(n, pb, { size, color: 'coral' }); const p2 = s.text('+', pb, { size }); const keep = s.text(left, pb, { size }); s.burst(pb, { r: 60 });
       const gap = size * 0.2; let cx = e[0] + (D * eq.w) / 2 + D * gap; const place = (q) => { const x = cx + (D * q.w) / 2; cx += D * (q.w + gap); return x; }; for (const q of [take, p2, keep]) s.move(q, { x: place(q) }, 0.34, { e: 'back' });
       s.rest('B', 0.26); s.color(five, 'coral'); s.pop([five, take], 0.2, 0.4); s.wait(0.4);
@@ -17,8 +17,8 @@ export const OPERATE = [
       s.mood('effort').effort(0.8); s.pose({ hip: 14 }, 0.16, { async: true }); s.wobble([A, B], 0.06, 0.4); s.wait(0.42);
       s.par(() => { s.hand.R.p.to(s.t, [e[0] - 58, 92, 80], 0.26, 'in'); s.hand.L.p.to(s.t, [e[0] + 58, 92, 80], 0.26, 'in'); s.wait(0.26); }, () => s.pose({ hip: 34, sq: 0.88 }, 0.26, { e: 'in' })); s.sfx('pop'); s.effort(0);
       const op = [plus, p2]; s.hide(op, 0.12, { how: 'shrink' }); s.mood('laugh'); s.hide([A, B], 0.2, { dt: 0.24, how: 'shrink' }); s.puff(e[0] - 58, 70); s.puff(e[0] + 58, 70);
-      const rest = [...l.toks.slice(0, l.toks.indexOf(plus)), eq, keep]; s.settle(rest, { x: -30, y: 322, size, d: 0.5, dt: 0.3, e: 'back' }); s.wait(0.4); s.pose({ hip: 0, sq: 1 }, 0.36, { e: 'back' }); s.shape('B', 'open'); s.wait(0.1); s.rest('B', 0.3); s.feetHome(); s.color(keep, 'mint'); s.wait(0.2);
-      const r = s.become(rest, { x: -30, y: 322, size }); s.moveLine(r, { y: 300 }, 0.3); s.home({ mood: 'proud' }); s.wait(0.2);
+      const rest = [...l.toks.slice(0, l.toks.indexOf(plus)), eq, keep]; s.settle(rest, { x: -30, y: 304, size, d: 0.5, dt: 0.3, e: 'back' }); s.wait(0.4); s.pose({ hip: 0, sq: 1 }, 0.36, { e: 'back' }); s.shape('B', 'open'); s.wait(0.1); s.rest('B', 0.3); s.feetHome(); s.color(keep, 'mint'); s.wait(0.2);
+      const r = s.become(rest, { x: -30, y: 304, size }); void r; s.home({ mood: 'proud' }); s.wait(0.2);
     },
   },
   {
