@@ -65,12 +65,13 @@ public static class KWin {
   }
   // 5.13 the pilot: the window in front, in one quick call: hwnd, process id, program, class, place, title
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-  static Dictionary<uint, string> names = new Dictionary<uint, string>();
+  // (a program's number is given to another one after it closes: a name is kept 2 seconds, never longer)
+  static Dictionary<uint, string> names = new Dictionary<uint, string>(); static long namesAt = 0;
   public static string NameOf(uint pid) {
-    string n;
+    string n; long at = DateTime.UtcNow.Ticks / 10000;
+    if (at - namesAt > 2000) { names.Clear(); namesAt = at; }
     if (names.TryGetValue(pid, out n)) return n;
     try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; }
-    if (names.Count > 200) names.Clear();
     names[pid] = n;
     return n;
   }
