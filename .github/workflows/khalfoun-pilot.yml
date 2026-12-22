@@ -37,6 +37,22 @@ jobs:
         with:
           node-version: 22
       - run: node tools/eye-check.mjs
+  eye-app:
+    # …and inside the real app: his movement while the eye works, and how soon the picture is ready
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: khalfoun/package-lock.json
+      - run: npm ci
+      - run: node tools/eye-app-check.mjs
   real-use:
     # The app itself, used from the real keyboard: here a failed step fails the job (in khalfoun.yml it does not).
     # «released» is the control: 5.10.0 as it was released, on the same kind of machine.

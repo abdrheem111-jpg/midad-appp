@@ -45,6 +45,12 @@ let open = false;
 const eye = createLiveEye({ host: () => hands, wanted: () => open, ownPids: () => [process.pid], log: (...x) => lines.push(x.join(' ')) });
 const set = async (on) => { open = on; await eye.apply(); };
 const until = async (fn, ms = 12000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(120); } };
+/** Windows does not always give a new program the front here: the hands bring it, as the pilot does. */
+const bring = async (want) => {
+  await sleep(700); const w = await front(); if (w && want.test(w.process)) return;
+  const l = await call('win_list', {}); const row = String(l.data || '').split('\n').map((x) => x.split('\t')).find((f) => want.test(f[4] || ''));
+  if (row) await call('win_do', { hwnd: row[0], op: 'focus' });
+};
 const inFront = (want) => until(async () => { const w = await front(); return w && want.test(w.process) && !/Progman|Shell_TrayWnd/.test(w.cls) ? w : null; });
 const html = (name, body) => { const f = join(dir, name); writeFileSync(f, `<!doctype html><meta charset="utf-8">${body}`); return pathToFileURL(f).href; };
 const edge = async (url) => { start('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', '--new-window', url]); };
@@ -63,7 +69,7 @@ await check('hands.ps1 starts with the eye in it', async () => {
 
 const WINDOWS = [
   ['Explorer', async () => start('explorer.exe', [process.env.USERPROFILE]), /^explorer$/i],
-  ['Notepad', async () => platform.openApp('notepad'), /^notepad$/i],
+  ['Notepad', async () => { await platform.openApp('notepad'); await bring(/notepad/i); }, /^notepad$/i],
   ['Settings', async () => start('cmd', ['/c', 'start', '', 'ms-settings:display']), /systemsettings|applicationframehost/i],
   ['Edge (a page with 300 buttons)', async () => edge(html('many.html', `<title>درس الكسور</title><h1>تمارين</h1>${Array.from({ length: 300 }, (_, i) => `<button>تمرين ${i + 1}</button>`).join(' ')}`)), /^msedge$/i],
 ];
@@ -90,6 +96,63 @@ await check('the list of buttons an order needs: with the eye shut, and open (he
   assert(out.filter((l) => l.includes('→')).length >= 2, out.join('; '));
   return out.join('\n     ');
 }, 200000);
+
+await check('the first order after a program or a page opens (3 s after it came up): shut, and open', async () => {
+  const out = [];
+  const cases = [
+    ['Edge, just opened', 'msedge.exe', /^msedge$/i, (k) => edge(html(`first${k}.html`, `<title>صفحة ${k}</title>${Array.from({ length: 200 }, (_, i) => `<button>زر ${i + 1}</button>`).join(' ')}`))],
+    ['Settings, just opened', 'SystemSettings.exe', /systemsettings|applicationframehost/i, async () => start('cmd', ['/c', 'start', '', 'ms-settings:sound'])],
+    ['Notepad, just opened', 'notepad.exe', /^notepad$/i, async () => { await platform.openApp('notepad'); await bring(/notepad/i); }],
+  ];
+  for (const [name, image, want, go] of cases) {
+    const got = { false: [], true: [] }; let n = [];
+    for (let k = 0; k < 6; k += 1) {
+      const on = k % 2 === 1; kill(image); await sleep(900); await set(on);
+      await go(k); if (!(await inFront(want))) { out.push(`${name}: did not come to the front`); break; }
+      await sleep(1900); if (on) await call('eye', { soon: 8000 }); await sleep(1100); // (he speaks for a second)
+      const t = Date.now(); const r = await call('ui_list', { quick: true, budget: 1500 }); got[on].push(Date.now() - t); n.push(names(r).length);
+    }
+    if (got.true.length === 3) out.push(`${name}: ${median(got.false)} → ${median(got.true)} ms (${got.false.join(', ')} → ${got.true.join(', ')}; items ${n.join(', ')})`);
+  }
+  assert(out.some((l) => l.includes('→')), out.join('; '));
+  return out.join('\n     ');
+}, 150000);
+
+await check('a slide show is left alone (a window of the class PowerPoint gives its show)', async () => {
+  const src = join(dir, 'show.ps1');
+  writeFileSync(src, `\uFEFFAdd-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class S {
+  public delegate IntPtr P(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct WC { public uint style; public P proc; public int a; public int b; public IntPtr inst; public IntPtr icon; public IntPtr cur; public IntPtr bg; public string menu; public string name; }
+  [StructLayout(LayoutKind.Sequential)] public struct M { public IntPtr h; public uint m; public IntPtr w; public IntPtr l; public uint t; public int x; public int y; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClass(ref WC c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(uint ex, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr z);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMessage(out M m, IntPtr h, uint a, uint b);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref M m);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  static P keep = DefWindowProc;
+  public static void Go() {
+    var c = new WC(); c.proc = keep; c.name = "screenClass"; c.bg = (IntPtr)5; RegisterClass(ref c);
+    var h = CreateWindowEx(0, "screenClass", "PowerPoint Slide Show - [lesson.pptx]", 0x90000000, 0, 0, 1200, 900, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    CreateWindowEx(0, "BUTTON", "on the slide", 0x50000000, 40, 40, 200, 60, h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    SetForegroundWindow(h); M m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref m);
+  }
+}
+"@
+[S]::Go()`.replace('\\uFEFF', '\uFEFF'));
+  await set(true);
+  const show = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', src], { stdio: 'ignore' });
+  try {
+    let w = await until(async () => { const x = await front(); return x?.cls === 'screenClass' ? x : null; }, 6000);
+    if (!w) { const l = await call('win_list', {}); const row = String(l.data || '').split('\n').find((x) => /Slide Show/.test(x)); if (row) await call('win_do', { hwnd: row.split('\t')[0], op: 'focus' }); w = await until(async () => { const x = await front(); return x?.cls === 'screenClass' ? x : null; }, 5000); }
+    assert(w, `the show did not come to the front: ${JSON.stringify(await front())}`);
+    await sleep(200); const a = await eye.info(); await call('eye', { soon: 8000 }); await sleep(2500); const b = await eye.info();
+    assert(/show/.test(b.reading) && b.reads === a.reads && b.items === 0, JSON.stringify(b));
+    return `${b.reading}, 0 readings`;
+  } finally { show.kill(); }
+});
 
 await check('a whole order «اضغط على …» on a real page: shut, and open', async () => {
   const url = html('press.html', `<title>اختبار الضغط</title>${Array.from({ length: 120 }, (_, i) => `<button>خيار ${i + 1}</button>`).join(' ')}<p><button onclick="n=(window.n||0)+1;document.title='ضغطات '+n">الحل</button>`);
@@ -140,8 +203,8 @@ await check('what was read ends with his click, a key, a change of the title or 
   const ends = async (what, act) => { assert(await ready(), `${what}: nothing was ready before it: ${JSON.stringify(await eye.info())}`); const a = await front(); await act(); await sleep(60); const b = await front(); assert(a.stamp && a.stamp !== b.stamp, `${what}: the stamp stayed ${a.stamp}`); out.push(what); };
   await ends('a click of his', async () => clickAt(w.rect.x + Math.round(w.rect.w / 2), w.rect.y + Math.round(w.rect.h * 0.75)));
   await ends('a key by Khalfoun', async () => call('keys', { keys: 'tab', times: 1 }));
-  await ends('the window moved', async () => call('win_do', { hwnd: w.hwnd, do: 'left' }));
-  await ends('another window', async () => { await platform.openApp('notepad'); await inFront(/^notepad$/i); });
+  await ends('the window moved', async () => call('win_do', { hwnd: w.hwnd, op: 'left' }));
+  await ends('another window', async () => { await platform.openApp('notepad'); await bring(/notepad/i); await inFront(/^notepad$/i); });
   return out.join(', ');
 });
 
@@ -163,7 +226,7 @@ await check('private windows are never read: a chat, a mail and a video call; th
 });
 
 await check('typing goes on whole while it watches', async () => {
-  kill('notepad.exe'); await sleep(400); await platform.openApp('notepad'); assert(await inFront(/^notepad$/i), 'Notepad did not open'); await sleep(1500);
+  kill('notepad.exe'); await sleep(400); await platform.openApp('notepad'); await bring(/notepad/i); assert(await inFront(/^notepad$/i), `Notepad did not open: ${JSON.stringify(await front())}`); await sleep(1500);
   await set(true); const want = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ');
   for (let k = 0; k < 3; k += 1) await call('eye', { soon: 9000 });
   ps(`Add-Type -AssemblyName System.Windows.Forms; foreach ($w in '${want}'.Split(' ')) { [System.Windows.Forms.SendKeys]::SendWait($w + ' '); Start-Sleep -Milliseconds 45 }`);
