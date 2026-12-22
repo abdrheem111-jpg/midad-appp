@@ -1,0 +1,174 @@
+// 5.11 «الطيّار»: a whole spoken order understood on the PC, step by step.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseOrder, keyCombo, soundsLikeControl, stepText, EARLY_OPS } from '../src/core/pilot.js';
+
+const named = { named: true };
+/** A short form of the steps: «open:word type:مرحبا». */
+const short = (o) => (o ? o.steps.map((s) => {
+  switch (s.op) {
+    case 'open': case 'url': case 'close': return `${s.op}:${s.app}`;
+    case 'program': return `program:${s.name}`;
+    case 'folder': return `folder:${s.folder}`;
+    case 'settings': return `settings:${s.page}`;
+    case 'focus': return `focus:${s.app || s.name}`;
+    case 'window': return `win:${s.do}${s.app || s.name ? `:${s.app || s.name}` : ''}`;
+    case 'press': return `press:${s.target.name || s.target.roleWord}${s.target.ordinal != null ? `#${s.target.ordinal}` : ''}${s.button ? `:${s.button}` : ''}${s.clicks ? `:x${s.clicks}` : ''}`;
+    case 'type': return `type${s.field ? `[${s.field}]` : ''}:${s.text}`;
+    case 'key': return `key:${s.key}`;
+    case 'combo': return `combo:${s.keys}${s.times > 1 ? `x${s.times}` : ''}`;
+    case 'scroll': return `scroll:${s.dir}${s.amount}`;
+    case 'search': return `search:${s.engine}:${s.query}`;
+    case 'find': return `find:${s.text}`;
+    case 'format': return `format:${s.fmt}${s.value ? `:${s.value}` : ''}`;
+    case 'file': return `file:${s.query}${s.kind ? `:${s.kind}` : ''}`;
+    case 'wait': return `wait:${s.ms}`;
+    case 'local': return `local:${s.text}`;
+    default: return s.op;
+  }
+}).join(' | ') + (o.rest ? ` >> ${o.rest}` : '') : null);
+
+const CASES = {
+  // one step
+  'افتح الوورد': 'open:word',
+  'يا خلفون افتح البوربوينت لو سمحت': 'open:powerpoint',
+  'افتح يوتيوب': 'url:youtube',
+  'افتح المتصفح': 'open:browser',
+  'افتح جيوجبرا': 'program:geogebra',
+  'افتح GeoGebra': 'program:geogebra',
+  'افتح التنزيلات': 'folder:downloads',
+  'افتح الإعدادات': 'open:settings',
+  'افتح إعدادات الواي فاي': 'settings:network-wifi',
+  'افتح إعدادات البلوتوث': 'settings:bluetooth',
+  'افتح ملف الكسور': 'file:الكسور',
+  'افتح الملف الثاني': 'press:الملف#2:x2',
+  'سكر الوورد': 'close:word',
+  'سكر النافذة': 'win:close',
+  'صغر النافذة': 'win:minimize',
+  'كبر النافذة': 'win:maximize',
+  'صغر الوورد': 'win:minimize:word',
+  'صغر كل النوافذ': 'key:show_desktop',
+  'رجع النافذة': 'win:restore',
+  'بدل بين النوافذ': 'key:switch_window',
+  'روح للوورد': 'focus:word',
+  'ارجع للبوربوينت': 'focus:powerpoint',
+  'جيب البوربوينت قدام': 'focus:powerpoint',
+  'حط الوورد يمين': 'win:right:word',
+  'حرك النافذة يسار': 'win:left',
+  'حط الوورد يمين والمتصفح يسار': 'win:right:word | win:left:browser',
+  'احفظ الملف': 'key:save',
+  'انسخ هذا والصقه في الوورد': 'key:copy | focus:word | key:paste',
+  'حدد الكل': 'key:select_all',
+  'اطبع الصفحة': 'key:print',
+  'انزل تحت': 'scroll:down7',
+  'انزل شوي': 'scroll:down3',
+  'انزل في الصفحة كثير': 'scroll:down15',
+  'اطلع في الصفحة': 'key:page_up',
+  'روح لأول الصفحة': 'key:top',
+  'روح لآخر الصفحة': 'key:bottom',
+  'ارجع للصفحة السابقة': 'back',
+  'اضغط انتر': 'key:enter',
+  'اضغط انتر مرتين': 'combo:enterx2',
+  'اضغط كنترول اس': 'combo:ctrl+s',
+  'اضغط سهم يمين ثلاث مرات': 'combo:rightx3',
+  'اضغط على زر حفظ': 'press:حفظ',
+  'كليك يمين على الملف الأول': 'press:الملف#1:right',
+  'اضغط مرتين على الملف الأول': 'press:الملف#1:x2',
+  'ابحث عن المثلث القائم في قوقل': 'search:google:المثلث القائم',
+  'ابحث في يوتيوب عن شرح الكسور': 'search:youtube:شرح الكسور',
+  'دور على كلمة الكسور في الصفحة': 'find:الكسور',
+  'شغل الفيديو': 'combo:mediaplay',
+  'وقف الفيديو': 'combo:mediaplay',
+  'خذ صورة للشاشة': 'shot',
+  'وسط العنوان': 'format:center',
+  'خل الخط عريض': 'format:bold',
+  'خلي الكلام أحمر': 'format:color:red',
+  'كبر الخط': 'format:grow',
+  'اكتب السلام عليكم': 'type:السلام عليكم',
+  'اكتب في خانة البحث مثلث قائم': 'type[البحث]:مثلث قائم',
+  'اكتب السلام عليكم في المفكرة': 'focus:notepad | type:السلام عليكم',
+  // several steps in one breath
+  'افتح الوورد واكتب عنوان الدرس الكسور': 'open:word | type:عنوان الدرس الكسور',
+  'افتح المفكرة واكتب السلام عليكم وبعدين احفظ': 'open:notepad | type:السلام عليكم | key:save',
+  'افتح المفكرة واكتب مرحبا وحدد الكل وانسخ': 'open:notepad | type:مرحبا | key:select_all | key:copy',
+  'افتح يوتيوب وابحث عن شرح الكسور': 'search:youtube:شرح الكسور',
+  'افتح يوتيوب وشغل لي فيديو عن دورة الماء': 'search:youtube:دورة الماء',
+  'سكر المتصفح وافتح البوربوينت': 'close:browser | open:powerpoint',
+  'اضغط على إدراج واختار جدول': 'press:ادراج | press:جدول',
+  'افتح الحاسبة، وبعدها صغر النافذة': 'open:calculator | win:minimize',
+  'افتح الوورد وشغل مؤقت خمس دقايق': 'open:word | local:شغل مؤقت خمس دقايق',
+  // the hearing drops «و» now and then
+  'افتح المفكرة اكتب مرحبا': 'open:notepad | type:مرحبا',
+  // he changes his mind
+  'افتح الوورد لا البوربوينت': 'open:powerpoint',
+  'افتح الوورد لا افتح البوربوينت': 'open:powerpoint',
+};
+
+for (const [said, want] of Object.entries(CASES)) {
+  test(`«${said}»`, () => assert.equal(short(parseOrder(said, named)), want));
+}
+
+test('«اضغط على ملف» means the File button by name, then the next press', () => {
+  const o = parseOrder('اضغط على قائمة ملف وبعدين اضغط على حفظ باسم', named);
+  assert.equal(o.steps.length, 2);
+  assert.equal(o.steps[1].target.name, 'حفظ باسم');
+});
+
+test('words to be written keep their own «و» and verbs', () => {
+  assert.equal(short(parseOrder('اكتب أحمد ومحمد وعلي', named)), 'type:أحمد ومحمد وعلي');
+  assert.equal(short(parseOrder('اكتب حل السؤال وافتح الكتاب', named)), 'type:حل السؤال وافتح الكتاب');
+  assert.equal(short(parseOrder('اكتب اقرأ الدرس واكتب الملخص', named)), 'type:اقرأ الدرس واكتب الملخص');
+  assert.equal(short(parseOrder('اكتب مرحبا واضغط انتر', named)), 'type:مرحبا | key:enter');
+  assert.equal(short(parseOrder('اكتب مرحبا وافتح الوورد', named)), 'type:مرحبا | open:word');
+  assert.equal(parseOrder('اكتب مرحبا وسوي جدول', named), null); // the mind decides
+});
+
+test('what it does not know goes to the mind, after the steps it knows', () => {
+  const o = parseOrder('افتح المتصفح وسوي لي ملخص عن الكسور', named);
+  assert.equal(short(o), 'open:browser >> وسوي لي ملخص عن الكسور');
+  // Office alone before a job for the mind: its own Office tools open the program
+  assert.equal(parseOrder('افتح الوورد وسوي ورقة عمل عن الكسور', named), null);
+});
+
+test('questions, «لا تفتح», words to the class, and secrets are not orders', () => {
+  for (const s of ['كيف أفتح الوورد؟', 'لا تفتح الوورد', 'هل تقدر تفتح الوورد', 'ليش ما انفتح الوورد', 'افتح الوورد؟', 'اكتب يا أحمد الجواب', 'اكتب في دفترك الحل', 'اكتب كلمة السر', 'افتحوا الكتاب', 'اشرح لي الكسور', 'وش هذا', 'افتح الباب', 'افتح السي ام دي', 'افتح باورشيل', 'اضغط ويندوز ار', 'سكر كل النوافذ', '']) {
+    assert.equal(short(parseOrder(s, named)), null, s);
+  }
+});
+
+test('the class\'s own commands stay with the class', () => {
+  for (const s of ['اختار طالب', 'شغل مؤقت خمس دقايق', 'الشريحة اللي بعدها خلها حمرا']) {
+    const o = parseOrder(s, named);
+    assert.ok(o === null || o.steps.every((x) => x.op !== 'press'), s);
+  }
+  assert.equal(parseOrder('شغل مؤقت خمس دقايق واختار طالب', named), null);
+});
+
+test('in a class session «اكتب…» alone needs his name; after a step it does not', () => {
+  assert.equal(parseOrder('اكتب السلام عليكم', { named: false }), null);
+  assert.equal(short(parseOrder('افتح المفكرة واكتب السلام عليكم', { named: false })), 'open:notepad | type:السلام عليكم');
+  assert.equal(short(parseOrder('اكتب السلام عليكم', { named: false, recent: true })), 'type:السلام عليكم');
+});
+
+test('«انزل» is Khalfoun\'s own climbing while he stands on a window', () => {
+  assert.equal(parseOrder('انزل', named), null);
+  assert.equal(parseOrder('انزل تحت', { ...named, perched: true }), null);
+  assert.equal(short(parseOrder('انزل', { ...named, lastOp: 'scroll' })), 'scroll:down7');
+});
+
+test('shortcuts: blocked ones never come out', () => {
+  assert.deepEqual(keyCombo(['كنترول', 'شفت', 'esc']), null);
+  assert.deepEqual(keyCombo(['التر', 'تاب']), { keys: 'alt+tab', times: 1 });
+  assert.equal(keyCombo(['حفظ']), null);
+  assert.equal(keyCombo(['كنترول']), null);
+});
+
+test('only opening and going somewhere may start before he finishes', () => {
+  for (const op of ['type', 'press', 'key', 'combo', 'close', 'window', 'search', 'scroll', 'file']) assert.ok(!EARLY_OPS.has(op), op);
+});
+
+test('every step has Arabic words for the list, and control sentences are known as such', () => {
+  for (const said of Object.keys(CASES)) for (const s of parseOrder(said, named)?.steps || []) assert.match(stepText(s), /[\u0600-\u06FF]/);
+  assert.ok(soundsLikeControl('اضغط على الزر اللي فوق يمين'));
+  assert.ok(!soundsLikeControl('اشرح لي الكسور'));
+});
