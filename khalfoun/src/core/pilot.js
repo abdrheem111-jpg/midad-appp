@@ -47,7 +47,7 @@ const WAIT = set('انتظر استنى استني اصبر');
 const OTHER = set('انسخ انسخي انسخه انسخها قص قصه قصها الصق الصقه الصقها لصق احفظ احفظه احفظها اطبع اطبعه اطبعها حدد ظلل تراجع حدث وسط لون خذ صور ارفع وطي قصر اكتم زيد قلل بدل غير رجع قرب ابدا');
 
 /** Every word an order can start with (after «و», «ثم», a comma…). */
-const VERBS = new Set([set('علم وريني بعد'), OPEN, GO, BRING, CLOSE, PRESS, CHOOSE, TYPE, SEARCH, SHRINK, GROW, PUT, SCROLL, MEDIA_ON, MEDIA_OFF, WAIT, OTHER].flatMap((x) => [...x]));
+const VERBS = new Set([set('علم وريني بعد ظهر'), OPEN, GO, BRING, CLOSE, PRESS, CHOOSE, TYPE, SEARCH, SHRINK, GROW, PUT, SCROLL, MEDIA_ON, MEDIA_OFF, WAIT, OTHER].flatMap((x) => [...x]));
 /** Orders only the mind can do: they end the part before them, and the sentence goes to it from there. */
 const FOR_THE_MIND = set('سو سوي سويلي جهز جهزلي اشرح ترجم لخص احسب حل ارسم اقرا علمني قول قولي حضر اعمل صمم رتب ضيف اضف عدل صلح ارسل شوف سم سمي احذف امسح شيل وصل قدم سرع عيد كرر نقص');
 /** «و» before these is often part of the words themselves («وغير ذلك», «وحل»…): inside a text they are only words. */
@@ -105,6 +105,7 @@ function orderWord(x) {
 const MORE_SITES = [
   { id: 'gmail', kind: 'url', url: 'https://mail.google.com', names: ['الجيميل', 'جيميل', 'الجي ميل', 'جي ميل', 'gmail'] },
   { id: 'geogebra', kind: 'url', url: 'https://www.geogebra.org', names: ['موقع جيوجبرا', 'موقع الجيوجبرا', 'موقع جيو جبرا'] }, // (the program itself opens by its name)
+  { id: 'whatsapp', kind: 'url', url: 'https://web.whatsapp.com', names: ['واتساب ويب', 'الواتساب ويب', 'واتس ويب'] },
 ];
 const NAMES = new Map();
 for (const a of [...APPS, ...MORE_SITES]) for (const n of a.names) { NAMES.set(n, a); NAMES.set(bare(n), a); }
@@ -204,6 +205,7 @@ function placeAtEnd(w) {
 const windowed = (p) => (p?.op === 'url' && p.app === 'whatsapp' ? { op: 'program', name: 'whatsapp' } : p);
 const whose = (p) => (p.op === 'program' ? { name: p.name } : { app: p.app });
 const focusOf = (p) => (p.op === 'open' ? { op: 'focus', app: p.app } : p.op === 'program' ? { op: 'focus', name: p.name } : p);
+const RIBBON = new Set(['ادراج', 'الادراج', 'تصميم', 'التصميم', 'تخطيط', 'مراجعه', 'المراجعه', 'انتقالات', 'الانتقالات', 'حركات', 'الحركات']);
 const isProgram = (p) => p?.op === 'open' || p?.op === 'program';
 const isWindowStep = (s) => ['open', 'program', 'focus', 'url', 'folder', 'window', 'settings', 'file'].includes(s?.op);
 
@@ -228,9 +230,10 @@ const KEY_SAID = [
   [/^(?:الصق|لصق) (?:اللي )?(?:نسخته|نسخناه|المنسوخ)(?: هني| هنا| فيه)?$/, 'paste'],
   [/^(?:ارجع|روح|انتقل|رد) (?:علي |ل)?(?:لل|ال)?شريحه (?:اللي )?(?:قبل(?:ها)?|السابقه)$/, 'prev_slide'],
   [/^(?:روح|انتقل) (?:علي |ل)?(?:لل|ال)?شريحه (?:اللي )?(?:بعد(?:ها)?|الجايه|التاليه)$/, 'next_slide'],
-  [/^(?:ارفع|طلع|ودي) (?:ال|ه|هال)?صفحه (?:لين |ل|الي )?(?:فوق|اولها)$/, 'top'],
-  [/^(?:نزل|ودي) (?:ال|ه|هال)?صفحه (?:لين |ل|الي )?(?:تحت|اخرها)$/, 'bottom'],
+  [/^(?:ارفع|طلع|ودي) (?:ال|ه|هال)?صفحه (?:(?:لين |ل|الي )(?:فوق|اولها)|اولها)$/, 'top'],
+  [/^(?:نزل|ودي) (?:ال|ه|هال)?صفحه (?:(?:لين |ل|الي )(?:تحت|اخرها)|اخرها)$/, 'bottom'],
   [/^(?:نزل|صغر|خفي) (?:كل|جميع) (?:النوافذ|البرامج)(?: .*سطح المكتب)?$/, 'show_desktop'],
+  [/^(?:ظهر|وريني) (?:لي )?سطح المكتب$/, 'show_desktop'],
 ];
 /** «سو نسخ», «سوي حجم الخط عشرين»: making, but only what a key or the text's look does. */
 const MAKE = set('سو سوي سويلي اعمل');
@@ -378,6 +381,9 @@ function parseClause(w, raw, env) {
   // ---- a page of Windows' settings, a tab by its place
   if (OPEN.has(v) || GO.has(v)) {
     const m = /^(?:علي |ل|لل)?(?:ال)?صفحه (.+?)( (?:من|في|مال|حق) الاعدادات)?$/.exec(rest);
+    // «افتح الإعدادات وروح على البلوتوث»
+    const inside = prev?.op === 'open' && prev.app === 'settings' ? PAGES.get(strip(r, TO).join(' ')) : null;
+    if (inside) return [{ op: 'settings', page: inside }];
     const id = m && (m[2] || (prev?.op === 'open' && prev.app === 'settings') || prev?.op === 'settings') ? PAGES.get(m[1]) || PAGES.get(bare(m[1])) : null;
     if (id) return [{ op: 'settings', page: id }];
     const tab = /^(?:علي |ل|لل)?(?:(اول|اخر) (?:تبويب|تاب)|(?:ال)?(?:تبويب|تاب) (?:رقم )?(\S+))$/.exec(rest);
@@ -392,6 +398,8 @@ function parseClause(w, raw, env) {
     if (/^(?:لل|ل|الي |علي )?(?:ال)?صفحه (?:السابقه|اللي قبل(?:ها)?)$|^(?:ورا|لورا|خلف)$/.test(rest)) return [{ op: 'back' }];
     // «روح تبويب إدراج»
     if (/^(?:لل|علي )?(?:ال)?(?:تبويب|تاب|قايمه) \S/.test(rest)) return pressStep(toName(strip(r, TO)), {});
+    // «روح على إدراج»: the tabs of Word and PowerPoint, by the names they have
+    if (RIBBON.has(strip(r, TO).join(' '))) return pressStep(['تبويب', ...strip(r, TO)], {});
     const to = toName(strip(r, TO)).join(' ');
     const p = findPlace(to);
     if (p) return [focusOf(p)];
@@ -404,6 +412,9 @@ function parseClause(w, raw, env) {
     if (p) return [focusOf(p)];
     const w1 = siteStep(rest); if (w1) return w1;
   }
+  // «نزل الصفحة تحت شوي»: a little further, not to its end
+  const pull = /^(نزل|ارفع|طلع) (?:ال|ه|هال)?صفحه (?:تحت|فوق)(?: شوي)?$/.exec(said);
+  if (pull) return [{ op: 'scroll', dir: pull[1] === 'نزل' ? 'down' : 'up', amount: /شوي$/.test(said) ? 3 : 7 }];
   if (SCROLL.has(v)) {
     const up = /^(?:اطلع|اصعد)$/.test(v);
     const more = /كثير|وايد|واجد/.test(rest); const less = /شوي/.test(rest);
@@ -563,7 +574,7 @@ function trimPolite(all) {
   // the reason after a complete order goes, but never out of words he wants written or looked for
   const why = list.findIndex((x, i) => i >= 2 && (BECAUSE.test(x.n) && (x.n !== 'قبل' || /^(?:لا|ما)$/.test(list[i + 1]?.n || '')) && (x.n !== 'عن' || /^[يت]/.test(list[i + 1]?.n || ''))));
   if (why > 0 && !list.slice(0, why).some((x) => { const h = headOf(x.n); return h && (TYPE.has(h.v) || SEARCH.has(h.v) || h.mind); })) list = list.slice(0, why);
-  for (let m = null; list.length > 2 && (m = THANKS.exec(list.map((x) => x.n).join(' '))); ) { const n = m[0].trim().split(' ').length; if (n >= list.length) break; list = list.slice(0, -n); }
+  for (let m = null; list.length > 2 && (m = THANKS.exec(list.map((x) => x.n).join(' '))); ) { const n = m[0].trim().split(' ').length; if (n >= list.length || (m[0].trim() === 'شوي' && /^(?:تحت|فوق)$/.test(list[list.length - 2].n))) break; list = list.slice(0, -n); }
   return list;
 }
 

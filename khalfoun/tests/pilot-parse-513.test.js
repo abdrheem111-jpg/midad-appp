@@ -257,3 +257,16 @@ test('still more ways to say it, and what must stay out (from a second set writt
   assert.equal(parseOrder('ابحث في النت وقول لي اي موقع احسن حق الاختبارات', named), null);
   assert.equal(short(parseOrder('اكتب ممنوع الغش عشان النتيجة تكون عادلة', named)), 'type:ممنوع الغش عشان النتيجة تكون عادلة', 'a reason inside words to write is part of them');
 });
+
+test('a little further down is not the end of the page; the places inside Settings, the ribbon and the web', () => {
+  const one = (x) => parseOrder(x, { named: true })?.steps;
+  assert.deepEqual(one('نزل الصفحة تحت شوي'), [{ op: 'scroll', dir: 'down', amount: 3 }]);
+  assert.deepEqual(one('نزل الصفحة تحت'), [{ op: 'scroll', dir: 'down', amount: 7 }]);
+  assert.deepEqual(one('ارفع الصفحة فوق شوي'), [{ op: 'scroll', dir: 'up', amount: 3 }]);
+  assert.deepEqual(one('نزل الصفحة لين تحت'), [{ op: 'key', key: 'bottom' }]);
+  assert.deepEqual(one('ظهر لي سطح المكتب'), [{ op: 'key', key: 'show_desktop' }]);
+  assert.deepEqual(one('افتح الإعدادات وروح على البلوتوث').at(-1), { op: 'settings', page: 'bluetooth' });
+  assert.deepEqual(one('روح على إدراج واختار جدول').map((s) => s.target.name), ['ادراج', 'جدول']);
+  assert.equal(one('ممكن تفتح واتساب ويب')[0].url, 'https://web.whatsapp.com');
+  assert.equal(parseOrder('روح على البلوتوث', { named: true }), null); // (alone it could be anything)
+});
