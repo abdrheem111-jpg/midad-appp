@@ -47,13 +47,19 @@ const set = async (on) => { open = on; await eye.apply(); };
 const until = async (fn, ms = 12000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(120); } };
 /** Windows does not always give a new program the front here: the hands bring it, as the pilot does. */
 const bring = async (want) => {
-  await sleep(700); const w = await front(); if (w && want.test(w.process)) return;
+  await sleep(700); const w = await front(); if (w && (want.test(w.process) || want.test(w.title))) return;
   const l = await call('win_list', {}); const row = String(l.data || '').split('\n').map((x) => x.split('\t')).find((f) => want.test(f[4] || ''));
   if (row) await call('win_do', { hwnd: row[0], op: 'focus' });
 };
 const inFront = (want) => until(async () => { const w = await front(); return w && want.test(w.process) && !/Progman|Shell_TrayWnd/.test(w.cls) ? w : null; });
 const html = (name, body) => { const f = join(dir, name); writeFileSync(f, `<!doctype html><meta charset="utf-8">${body}`); return pathToFileURL(f).href; };
 const edge = async (url) => { start('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', '--new-window', url]); };
+/** Opens a page and waits until its window is in front (by its title). */
+const openPage = async (url, title) => {
+  await edge(url); await bring(title);
+  const w = await until(async () => { const x = await front(); return x && title.test(x.title) ? x : null; }, 9000);
+  if (!w) { await bring(title); assert(await until(async () => title.test((await front())?.title || ''), 5000), `the page did not come to the front: ${JSON.stringify(await front())}`); }
+};
 const names = (r) => (r.ok ? parseUiLines(r.data).map((e) => e.name) : []);
 /** Real clicks and keys by another program, like the teacher's own. */
 const NATIVE = `Add-Type -Name N -Namespace T -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);';`;
@@ -65,6 +71,15 @@ await check('hands.ps1 starts with the eye in it', async () => {
   const i = await eye.info(); assert(i && !i.on, `closed until told: ${JSON.stringify(i)}`);
   await set(true); await sleep(300); const j = await eye.info(); assert(j?.on, JSON.stringify(j));
   return `ready in ${Date.now() - t0} ms`;
+});
+
+const memory = () => ps(`$p = Get-Process -Id ${hands.child.pid}; [math]::Round($p.PrivateMemorySize64 / 1MB)`);
+await check('memory of the hands: before the eye, and after half a minute of talking with it open', async () => {
+  await set(false); await openPage(html('mem.html', `<title>ذاكرة</title>${Array.from({ length: 200 }, (_, i) => `<button>م ${i}</button>`).join(' ')}`), /ذاكرة/); await sleep(2000);
+  for (let i = 0; i < 3; i += 1) await call('ui_list', { quick: true, budget: 2500 });
+  const a = memory(); await set(true); const m = [];
+  for (let i = 0; i < 30; i += 1) { await call('eye', { soon: 8000 }); await sleep(1000); if (i % 10 === 9) m.push(memory()); }
+  return `${a} MB → ${m.join(', ')} MB (${(await eye.info()).reads} readings)`;
 });
 
 const WINDOWS = [
@@ -156,7 +171,7 @@ public static class S {
 
 await check('a whole order «اضغط على …» on a real page: shut, and open', async () => {
   const url = html('press.html', `<title>اختبار الضغط</title>${Array.from({ length: 120 }, (_, i) => `<button>خيار ${i + 1}</button>`).join(' ')}<p><button onclick="n=(window.n||0)+1;document.title='ضغطات '+n">الحل</button>`);
-  await edge(url); assert(await until(async () => /اختبار الضغط/.test((await front())?.title || '')), 'the page did not open'); await sleep(2500);
+  await openPage(url, /اختبار الضغط/); await sleep(2500);
   const run = async (on) => {
     await set(on); const a = []; let done = 0;
     for (let i = 0; i < 6; i += 1) {
@@ -174,9 +189,24 @@ await check('a whole order «اضغط على …» on a real page: shut, and ope
   return `${median(shut)} → ${median(seen)} ms (all: ${shut.join(', ')} → ${seen.join(', ')}); every press arrived, once`;
 });
 
+await check('«اضغط على الحل» as the first order on a page that has just opened: shut, and open', async () => {
+  const got = { false: [], true: [] }; const why = [];
+  for (let k = 0; k < 8; k += 1) {
+    const on = k % 2 === 1; kill('msedge.exe'); await sleep(900); await set(on);
+    const T = new RegExp(`جديدة${k}`);
+    await openPage(html(`new${k}.html`, `<title>جديدة${k}</title>${Array.from({ length: 150 }, (_, i) => `<button>زر ${i + 1}</button>`).join(' ')}<p><button onclick="document.title='انضغط ${k}'">الحل</button>`), T);
+    await sleep(1500); if (on) await call('eye', { soon: 8000 }); await sleep(1100);
+    pilot.begin(); lines.length = 0; const t = Date.now(); const r = await pilot.step({ op: 'press', target: { name: 'الحل', ordinal: null } });
+    const hit = r.ok && await until(async () => new RegExp(`انضغط ${k}`).test((await front())?.title || ''), 3000);
+    if (hit) got[on].push(Date.now() - t); else why.push(`${on ? 'open' : 'shut'}: ${JSON.stringify(r)}`);
+  }
+  assert(got.true.length >= 3, `open: ${got.true.length} of 4 arrived; ${why.join('; ')}`);
+  return `from the order to the page having changed: ${got.false.length ? median(got.false) : '-'} → ${median(got.true)} ms (${got.false.join(', ')} → ${got.true.join(', ')}); arrived ${got.false.length} of 4 → ${got.true.length} of 4${why.length ? `; ${why.join('; ')}` : ''}`;
+}, 150000);
+
 await check('it is true at the moment of the order: a page that changes by itself, a click of his, another page', async () => {
   const url = html('moves.html', '<title>يتغير</title><div id="b"><button>الأول</button></div><script>let n=0;function next(){n+=1;b.innerHTML="<button>زر "+n+"</button>"}setInterval(next,1700)</script>');
-  await edge(url); assert(await until(async () => /يتغير/.test((await front())?.title || '')), 'the page did not open'); await sleep(2500);
+  await openPage(url, /يتغير/); await sleep(2500);
   await set(true); await call('eye', { soon: 20000 }); await sleep(1500);
   let old = 0; let looked = 0; let reused = 0; const gaps = [];
   // his orders at any moment of the page's life: the list must hold the button that is there now
@@ -196,7 +226,7 @@ await check('it is true at the moment of the order: a page that changes by itsel
 
 await check('what was read ends with his click, a key, a change of the title or place, and Khalfoun\'s own press', async () => {
   const url = html('still.html', '<title>ساكنة</title><button>واحد</button><button>اثنين</button><p style="height:300px">نص</p>');
-  await edge(url); assert(await until(async () => /ساكنة/.test((await front())?.title || '')), 'the page did not open'); await sleep(2500);
+  await openPage(url, /ساكنة/); await sleep(2500);
   await set(true);
   const ready = async () => until(async () => { await call('eye', { soon: 8000 }); return (await eye.info()).ready; }, 8000);
   const w = await front(); const out = [];
@@ -211,8 +241,7 @@ await check('what was read ends with his click, a key, a change of the title or 
 await check('private windows are never read: a chat, a mail and a video call; the password box is marked and never read out', async () => {
   const out = [];
   for (const title of ['WhatsApp', 'Inbox (3) - someone@example.com - Gmail', 'Zoom Meeting']) {
-    await edge(html(`p${out.length}.html`, `<title>${title}</title><button>سر</button><p>كلام خاص</p>`));
-    assert(await until(async () => (await front())?.title?.startsWith(title.slice(0, 8))), `${title} did not open`);
+    await openPage(html(`p${out.length}.html`, `<title>${title}</title><button>سر</button><p>كلام خاص</p>`), new RegExp(`^${title.slice(0, 5)}`));
     await sleep(400); const a = await eye.info(); await call('eye', { soon: 9000 }); await sleep(2600); const b = await eye.info();
     assert(/private/.test(b.reading) && b.items === 0 && b.reads === a.reads, `${title}: ${JSON.stringify(b)}`);
     out.push(`«${title.split(' ')[0]}» ${b.reading}, 0 readings`);
@@ -251,26 +280,36 @@ await check('reading the screen (OCR) does not hold the hands: the window in fro
 
 const ticks = () => { const o = {}; for (const l of ps(`$h = Get-Process -Id ${hands.child.pid}; "hands=" + $h.TotalProcessorTime.TotalMilliseconds; "mem=" + ($h.PrivateMemorySize64 / 1MB); $e = 0; Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { try { $e += $_.TotalProcessorTime.TotalMilliseconds } catch {} }; "edge=" + $e; "cores=" + [Environment]::ProcessorCount`).split(/\r?\n/)) { const [k, v] = l.split('='); o[k] = Number(v); } return o; };
 await check('what it costs: processor time of the hands and of the browser, eye shut and open', async () => {
-  const out = []; const SEC = 20;
+  const out = []; const SEC = 20; const drawn = async () => Number(/تتحرك (\d+)/.exec((await front())?.title || '')?.[1] || 0);
   const pages = [
     ['a quiet page', html('quiet.html', `<title>هادئة</title>${Array.from({ length: 200 }, (_, i) => `<button>ب ${i}</button>`).join('')}`), false],
-    ['a page that moves all the time', html('busy.html', `<title>تتحرك</title><canvas id=c width=900 height=400></canvas><div id=l></div>${Array.from({ length: 150 }, (_, i) => `<button>ب ${i}</button>`).join('')}<script>const g=c.getContext('2d');let t=0;(function f(){t+=1;g.clearRect(0,0,900,400);g.fillRect((t*7)%900,100,60,60);requestAnimationFrame(f)})();setInterval(()=>{l.innerHTML='<button>جديد '+t+'</button>'},250)</script>`), false],
+    ['a page that moves all the time', html('busy.html', `<title>تتحرك</title><canvas id=c width=900 height=400></canvas><div id=l></div>${Array.from({ length: 150 }, (_, i) => `<button>ب ${i}</button>`).join('')}<script>const g=c.getContext('2d');let t=0;(function f(){t+=1;g.clearRect(0,0,900,400);g.fillRect((t*7)%900,100,60,60);requestAnimationFrame(f)})();setInterval(()=>{document.title='تتحرك '+t},9000);setInterval(()=>{l.innerHTML='<button>جديد '+t+'</button>'},250)</script>`), false],
     ['the busy page while he talks to Khalfoun all the time', null, true],
+    ['the busy page after that, quiet again (the browser knows it is being read)', null, false],
   ];
   for (const [name, url, talking] of pages) {
     if (url) { kill('msedge.exe'); await sleep(800); await edge(url); assert(await inFront(/^msedge$/i), 'Edge did not open'); await sleep(5000); }
     const row = {};
     for (const on of [false, true]) {
-      await set(on); await sleep(1500); const a = ticks(); const t = Date.now(); const i0 = await eye.info();
+      await set(on); await sleep(1500); const a = ticks(); const t = Date.now(); const i0 = await eye.info(); const d0 = await drawn();
       while (Date.now() - t < SEC * 1000) { if (talking && on) await call('eye', { soon: 8000 }); await sleep(1000); }
-      const ms = Date.now() - t; const b = ticks(); const i1 = await eye.info();
-      row[on] = { hands: ((b.hands - a.hands) / ms) * 100, edge: ((b.edge - a.edge) / ms) * 100, mem: b.mem, reads: i1.reads - i0.reads, readMs: i1.readMs - i0.readMs, cores: b.cores };
+      const ms = Date.now() - t; const b = ticks(); const i1 = await eye.info(); const d1 = await drawn();
+      row[on] = { hands: ((b.hands - a.hands) / ms) * 100, edge: ((b.edge - a.edge) / ms) * 100, mem: b.mem, reads: i1.reads - i0.reads, readMs: i1.readMs - i0.readMs, cores: b.cores, drawn: d1 - d0 };
     }
     const f = (v) => v.toFixed(1);
-    out.push(`${name}: hands ${f(row.false.hands)}% → ${f(row.true.hands)}% of one core; browser ${f(row.false.edge)}% → ${f(row.true.edge)}%; memory of the hands ${f(row.false.mem)} → ${f(row.true.mem)} MB; ${row.true.reads} readings in ${SEC} s, ${row.true.readMs} ms in all (${row.true.cores} cores)`);
+    out.push(`${name}: hands ${f(row.false.hands)}% → ${f(row.true.hands)}% of one core; browser ${f(row.false.edge)}% → ${f(row.true.edge)}%; memory of the hands ${f(row.false.mem)} → ${f(row.true.mem)} MB; ${row.true.reads} readings in ${SEC} s, ${row.true.readMs} ms in all (${row.true.cores} cores)${row.true.drawn ? `; the page drew ${row.false.drawn} → ${row.true.drawn} frames` : ''}`);
   }
   return out.join('\n     ');
 }, 260000);
+
+await check('a page with 6000 buttons (like a very full sheet): it is not read again and again', async () => {
+  kill('msedge.exe'); await sleep(800); await edge(html('huge.html', `<title>كبيرة</title>${Array.from({ length: 6000 }, (_, i) => `<button>خ${i}</button>`).join('')}<script>let n=0;setInterval(()=>{const b=document.createElement('button');b.textContent='+'+(++n);document.body.prepend(b)},2500)</script>`));
+  assert(await inFront(/^msedge$/i), 'Edge did not open'); await sleep(4000); await set(true); const i0 = await eye.info();
+  await sleep(25000); const i1 = await eye.info(); for (let k = 0; k < 6; k += 1) { await call('eye', { soon: 8000 }); await sleep(1000); } const i2 = await eye.info();
+  const quiet = i1.readMs - i0.readMs; assert(quiet < 25000 * 0.05 + 2500 + i1.lastTook, `${quiet} ms of reading in 25 s`);
+  const t = Date.now(); const r = await call('ui_list', { quick: true, budget: 1500 }); const ms = Date.now() - t;
+  return `quiet: ${i1.reads - i0.reads} readings in 25 s (${quiet} ms); while he talks: ${i2.reads - i1.reads} in 6 s (${i2.readMs - i1.readMs} ms); the last took ${i2.lastTook} ms; an order's list then ${ms} ms, ${names(r).length} items`;
+});
 
 await check('shut again: it stops at once and keeps nothing', async () => {
   await set(false); await sleep(400); const a = await eye.info(); await call('eye', { soon: 5000 }); await sleep(1500); const b = await eye.info();

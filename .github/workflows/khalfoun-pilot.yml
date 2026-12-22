@@ -27,7 +27,7 @@ jobs:
   eye:
     # 5.15 «عين حية»: the same orders with the eye shut and open, what it never reads, and what it costs
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     defaults:
       run:
         working-directory: khalfoun

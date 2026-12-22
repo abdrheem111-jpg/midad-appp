@@ -58,6 +58,8 @@ export function screenMap(display, max = PICTURE_MAX, area = PICTURE_AREA) {
 
 /** 5.15: how long a picture taken ahead stands for the screen, when nothing is known to have changed. */
 export const AHEAD_MS = 3500;
+/** …and after this long it is compared with the screen before it is used. */
+export const LOOK_AGAIN_MS = 1500;
 
 /**
  * @param {{electron: {screen: any, desktopCapturer: any}, ocrImage?: Function, hideWhile: (fn: () => Promise<any>) => Promise<any>,
@@ -213,7 +215,7 @@ export function createEyes(deps) {
   }
 
   // 5.15 «عين حية»: the picture taken before it is asked for. It is used only when nothing happened in between.
-  let ready = null; // {at, stamp, acts, when, promise, got, grid}
+  let ready = null; // {at, stamp, acts, when, promise, got, grid, own}
   let lastStart = 0;
   const stampNow = async () => { try { return String(await deps.stamp?.() || ''); } catch { return ''; } };
   const still = (r, stamp, keepMs) => r.acts === acts && Date.now() - r.at < keepMs && (r.stamp ? r.stamp === stamp : r.when === 'end');
@@ -233,20 +235,20 @@ export function createEyes(deps) {
     if (old && still(old, stamp, old.stamp ? AHEAD_MS * 2 : 5000)) {
       if (when === 'start' || old.when === 'end') return;
       await old.promise;
-      if (await looksSame(old, own)) { old.at = Date.now(); old.when = 'end'; return; }
+      if (await looksSame(old, own)) { old.at = Date.now(); old.when = 'end'; old.own = own; return; }
       if (ready !== old) return; // his sentence took it meanwhile
     }
-    const mine = { at: Date.now(), stamp, acts, when, promise: null, got: null };
+    const mine = { at: Date.now(), stamp, acts, when, own, promise: null, got: null };
     ready = mine;
     setTimeout(() => { if (ready === mine) ready = null; }, 20000).unref?.(); // not kept after its sentence
-    mine.promise = shoot({}, (shot) => { if (when === 'start') mine.grid = gridOf(shot); }).catch(() => null);
+    mine.promise = shoot({}, (shot) => { if (stamp) mine.grid = gridOf(shot); }).catch(() => null);
     mine.got = await mine.promise;
   }
 
   /** The brightness of the screen in 48×27 cells: enough to see a page turn or a video, never to read. */
   const gridOf = (shot) => { try { const s = shot.resize({ width: 392, height: 221, quality: 'good' }); const z = s.getSize(); return lumaGrid(s.toBitmap(), z.width, z.height); } catch { return null; } };
 
-  async function looksSame(r, own) {
+  async function looksSame(r, own = []) {
     if (!r.grid || !r.got?.ok) return false;
     const g = await glance({ small: true }).catch(() => null);
     const b = g && gridOf(g.shot);
@@ -264,6 +266,8 @@ export function createEyes(deps) {
     if (!still(r, await stampNow(), r.stamp ? AHEAD_MS * 2 : 15000)) return null;
     const got = await r.promise;
     if (!got?.ok || (r.stamp && !still(r, await stampNow(), AHEAD_MS * 3))) return null;
+    // Claude may ask for it some seconds after his words: a page that moved by itself since then is looked at anew
+    if (r.stamp && Date.now() - r.at > LOOK_AGAIN_MS && !(await looksSame(r, r.own))) return null;
     deps.log?.('claude look: ready since', r.when === 'start' ? 'he began to speak' : 'he stopped talking', `${Date.now() - r.at} ms`);
     // the mouse may have moved since («هذا» while he points at it)
     const cur = screen.getCursorScreenPoint(); const sf = screen.getPrimaryDisplay().scaleFactor || 1;

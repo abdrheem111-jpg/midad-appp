@@ -25,6 +25,19 @@ async function page(port) {
   let id = 0; const wait = new Map(); ws.onmessage = (m) => { const d = JSON.parse(m.data); wait.get(d.id)?.(d); };
   return (expression) => new Promise((r, no) => { id += 1; wait.set(id, (d) => { if (d.result?.exceptionDetails) no(new Error(JSON.stringify(d.result.exceptionDetails).slice(0, 400))); else r(d.result?.result?.value); }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
 }
+/** The screens of his classes are bigger than this machine's 1024×768. */
+const RES = `Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class D {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)] public struct DM { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string n; public short sv, dv, sz, ex; public int f; public int px, py, o, fo; public short c, d, y, t, col; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string fn; public short lp; public int bpp, w, h, df, hz, a1, a2, a3, a4, a5, a6, a7, a8; }
+  [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int EnumDisplaySettings(string n, int i, ref DM m);
+  [DllImport("user32.dll", CharSet = CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DM m, int f);
+  public static string Go(int w, int h) { var m = new DM(); m.sz = (short)Marshal.SizeOf(typeof(DM)); EnumDisplaySettings(null, -1, ref m); m.w = w; m.h = h; m.f = 0x180000; return w + "x" + h + " -> " + ChangeDisplaySettings(ref m, 0); }
+}
+"@
+[D]::Go(1920, 1080)`;
+const resFile = join(tmp, 'res.ps1'); writeFileSync(resFile, RES);
+try { console.log(`     screen: ${execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resFile], { encoding: 'utf8' }).trim()} (0 = done)`); } catch (e) { console.log(`     the screen's size stayed: ${String(e.message).slice(0, 120)}`); }
 const FRAMES = (ms) => `new Promise((done) => { let n = 0; let worst = 0; let was = performance.now(); const t0 = was; const f = (t) => { n += 1; worst = Math.max(worst, t - was); was = t; if (t - t0 < ${ms}) requestAnimationFrame(f); else done({ fps: Math.round(n / (t - t0) * 10000) / 10, worst: Math.round(worst) }); }; requestAnimationFrame(f); })`;
 
 const data = join(tmp, 'app');

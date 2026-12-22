@@ -384,6 +384,8 @@ public static class KUia {
   // Not read at all: Khalfoun's own window, chats, mail, calls and cameras (Main says which: core/privacy.js),
   // a slide show, a window that hangs. Kept in memory only, one window at a time; nothing is written or sent.
   // Its cost has a ceiling: 50 ms of reading for each second that passes (saved up to 2.5 s for a busy moment).
+  // A window that is slow to read (over 0.7 s, twice: a very full sheet or page; its own program does that work, and
+  // stands still meanwhile) is not read by itself any more, only when he speaks; over 1.5 s: not even then, for a minute.
   [StructLayout(LayoutKind.Sequential)] public struct RC { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] public struct LASTINPUT { public uint Size; public uint Time; }
@@ -516,6 +518,7 @@ public static class KUia {
   }
   static void Reader() {
     double saved = SAVED_MS; long was = Now(); IntPtr dull = IntPtr.Zero; long dullMark = 0;
+    IntPtr heavy = IntPtr.Zero; int heavyN = 0; long heavyMs = 0, heavyAt = 0;
     while (true) {
       int rest = 25;
       try {
@@ -527,6 +530,7 @@ public static class KUia {
         else if (w == IntPtr.Zero || !allowed || (full && !soon)) { if (s != null) seen = null; rest = 60; }
         else if (same && (!soon || n - s.At < 800)) rest = 25;
         else if (dull == w && dullMark == m && !soon) rest = 100; // it gave nothing, and nothing changed since
+        else if (heavy == w && heavyN >= 2 && (!soon || heavyMs > 1500) && n - heavyAt < 60000) rest = 100;
         else if (n - Interlocked.Read(ref markAt) < (soon ? 200 : 600)) rest = 25; // still moving
         else if (saved < (soon ? 0 : SAVED_MS / 2) || (!soon && s != null && s.Win == w && n - s.At < 2000)) rest = 50;
         else if (holding > 0 || IsIconic(w) || !IsWindowVisible(w) || IsHungAppWindow(w)) rest = 100;
@@ -536,6 +540,7 @@ public static class KUia {
           try { ReadNow(x, 400); x.Took = Now() - n; if (x.Infos.Count > 0) { seen = x; } else { dull = w; dullMark = m; } }
           catch { dull = w; dullMark = m; x.Took = Now() - n; }
           finally { reading = IntPtr.Zero; }
+          if (x.Took > 700) { heavyN = heavy == w ? heavyN + 1 : 1; heavy = w; heavyMs = x.Took; heavyAt = Now(); } else if (heavy == w) heavyN = 0;
           saved -= x.Took; Interlocked.Increment(ref reads); Interlocked.Add(ref readMs, x.Took); Interlocked.Exchange(ref lastTook, x.Took);
           rest = 10;
         }
