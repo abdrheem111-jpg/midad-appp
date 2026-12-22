@@ -642,6 +642,7 @@ let returnHwnd = null; // its exact window (one program can have several, like N
 // UI Automation is inside that program (Windows 11 Notepad) can leave the keys in the program, so
 // the command box waits for the read to end first (it takes well under a second).
 let pageRead = null;
+let boxAt = 0; // 5.13: when Khalfoun last took the focus (the pilot brings nothing over a box opened since)
 let takingFocus = 0; // the command box is taking the focus now: no page read starts meanwhile
 
 /**
@@ -666,8 +667,24 @@ function releaseFocus() {
   win.blur();
   keepOnTop();
   clearTimeout(focusTimer);
-  focusTimer = setTimeout(() => { if (win && !win.isDestroyed()) { win.setFocusable(true); keepOnTop(); } }, 1500);
+  focusTimer = setTimeout(focusableAgain, 1500);
   return returnPid;
+}
+
+/**
+ * 5.13: on Windows, Electron gives the focus to the next window behind (the taskbar) each time
+ * setFocusable is called, whoever had it. A second and a half after an order, that took the focus
+ * out of the program he had just opened, and the words after it were lost. So it goes straight back.
+ */
+async function focusableAgain() {
+  if (!win || win.isDestroyed()) return;
+  const was = win.isFocused() ? null : await foregroundInfo().catch(() => null);
+  if (!win || win.isDestroyed() || takingFocus || win.isFocusable()) return;
+  win.setFocusable(true);
+  keepOnTop();
+  if (!was?.hwnd) return;
+  const fg = await foregroundInfo().catch(() => null);
+  if (fg && fg.hwnd !== was.hwnd && !takingFocus && !win.isDestroyed() && !win.isFocused()) await foregroundInfo(`acth ${was.hwnd}`).catch(() => null);
 }
 
 /**
@@ -675,6 +692,11 @@ function releaseFocus() {
  * (blur alone lets Windows pick the next window, often a folder left open behind.)
  */
 async function giveFocusBack() {
+  // 5.13: straight to his window. (blur and setFocusable go through the taskbar first: see focusableAgain.)
+  if (process.platform === 'win32' && returnHwnd && win && !win.isDestroyed() && win.isFocused()) {
+    const to = await foregroundInfo(`acth ${returnHwnd}`).catch(() => null);
+    if (to?.hwnd === returnHwnd) { diag.write('focus given back to', to.process, `«${String(to.title || '').slice(0, 50)}»`); keepOnTop(); return to; }
+  }
   const pid = releaseFocus();
   if (!pid || process.platform !== 'win32') return null;
   // The exact window first (Notepad keeps several windows in one program), else the program.
@@ -795,6 +817,8 @@ async function findOnScreenWords(text) {
 /** Brings Khalfoun's window forward for typing, even right after he gave the focus away. */
 async function focusOverlay() {
   if (!win || win.isDestroyed()) return;
+  // the shortcut and the page both ask, a few milliseconds apart: once is enough
+  if (takingFocus) return;
   takingFocus = Date.now();
   try { await takeFocus(); } finally { takingFocus = 0; }
 }
@@ -812,8 +836,9 @@ async function takeFocus() {
     const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
     if (pid && !own.has(pid)) { returnPid = pid; returnHwnd = info.hwnd || null; lastOther = { process: info.process, title: info.title }; }
     diag.write('focus taken from program', pid ?? 'unknown', info?.process || '');
+    boxAt = Date.now();
   }
-  win.setFocusable(true);
+  if (!win.isFocusable()) win.setFocusable(true); // (see focusableAgain)
   win.show();
   win.focus();
   keepOnTop();
@@ -2573,6 +2598,7 @@ async function start() {
     hands: (op, args, ms) => handsHost.call(op, args, ms),
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
     bring: async (hwnd) => { const fg = await foregroundInfo(`acth ${hwnd}`).catch(() => null); if (fg?.hwnd !== String(hwnd)) await handsHost.call('win_do', { hwnd: String(hwnd), op: 'focus' }, 3000).catch(() => null); keepOnTop(); },
+    boxAt: () => boxAt,
     copyImage: (file) => { const img = nativeImage.createFromPath(file); if (!img.isEmpty()) clipboard.writeImage(img); },
     log: (...x) => diag.write(...x),
   });

@@ -66,7 +66,7 @@ const centre = (rect) => { const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(String
  * @param {{run: (action: object) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   hands: (op: string, args?: object, timeoutMs?: number) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   ownPids?: () => number[], wait?: (ms: number) => Promise<void>, now?: () => number,
- *   bring?: (hwnd: string) => Promise<any>, copyImage?: (file: string) => void, log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
+ *   bring?: (hwnd: string) => Promise<any>, boxAt?: () => number, copyImage?: (file: string) => void, log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
  */
 export function createPilot(d) {
   const wait = d.wait || ((ms) => new Promise((r) => { setTimeout(r, ms); }));
@@ -111,9 +111,10 @@ export function createPilot(d) {
    */
   async function his(g) {
     const until = now() + 900;
+    const nobody = (x) => !x || x.own || x.cls === 'Shell_TrayWnd'; // (the taskbar has it when he closed or minimised a window)
     let w = await front(g);
-    while (w?.own && now() < until) { await wait(POLL_MS); check(g); w = await front(g); }
-    if (!w?.own) return;
+    while (nobody(w) && now() < until) { await wait(POLL_MS); check(g); w = await front(g); }
+    if (!nobody(w)) return;
     const top = (await windows(g)).find((x) => x.state !== 'min' && x.title !== 'Program Manager');
     if (top) { await bring(top.hwnd); check(g); }
   }
@@ -148,7 +149,10 @@ export function createPilot(d) {
         if (seen === w.hwnd) { if (now() - since >= POLL_MS) { log('pilot: ready', w.process, `${now() - p.at} ms after it was asked for${lifted === w.hwnd ? ' (brought forward)' : ''}`); return { ok: true, win: w, sure: Boolean(p.want || named) }; } } else { seen = w.hwnd; since = now(); }
       } else {
         seen = null;
-        if (now() >= lift) {
+        // he opened Khalfoun's box since, to type the next order: nothing is brought over it
+        const box = Boolean(w?.own) && (d.boxAt?.() || 0) > p.at;
+        if (box && p.last) return { ok: true, win: null };
+        if (!box && now() >= lift) {
           lift = now() + LIFT_MS;
           const all = await windows(g); const list = all.filter((x) => (p.want ? matches(p.want, x) : p.name ? called(p.name, x) : false));
           const born = !p.want && now() - p.at > 2500 && p.had ? all.filter((x) => !p.had.has(x.hwnd)) : []; // («لوحة التحكم» opens with a name of its own)
@@ -311,6 +315,7 @@ export function createPilot(d) {
       return r;
     }
     // everything else works on the window in front: first the one just opened must really be there
+    if (s.op === 'land' && pending) pending.last = true;
     const st = await settle(g);
     if (!st.ok) return pass(st.why);
     if (s.op === 'land') return done();

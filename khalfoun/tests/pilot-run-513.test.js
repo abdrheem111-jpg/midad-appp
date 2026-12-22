@@ -6,7 +6,7 @@ import { parseTarget } from '../src/core/ui-resolve.js';
 import { createPilot, parseFront, POLL_MS } from '../src/main/actions/pilot.js';
 
 /** A PC with a clock. `opens`: action type/param → [ms, window]; `lists`: hwnd → items (with the time they appear). */
-function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', files = [], focus = null } = {}) {
+function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', files = [], focus = null, boxAt = null } = {}) {
   let t = 1000; let win = front; const later = []; const did = []; let stops = 0;
   const tick = (ms) => { t += ms; for (const l of later.filter((x) => !x.done && x.at <= t)) { l.done = true; l.go(); } };
   const lineOf = (w) => (w ? `${w.hwnd}\t${w.pid || 7}\t${w.process}\t${w.cls || 'X'}\t0,0,1000,800\t${w.title || ''}` : '');
@@ -31,7 +31,7 @@ function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', file
     if (op === 'cursor') return { ok: true, data: { x: 5, y: 5 } };
     return { ok: false, error: 'bad_op' };
   };
-  const pilot = createPilot({ run, hands, platform: 'win32', now: () => t, wait: async (ms) => tick(ms), ownPids: () => [99] });
+  const pilot = createPilot({ run, hands, platform: 'win32', now: () => t, wait: async (ms) => tick(ms), ownPids: () => [99], ...(boxAt ? { boxAt } : {}) });
   return { pilot, did, acts: () => did.filter((a) => !['ui_list', 'find_files'].includes(a.type)), esc: () => { stops += 1; }, time: () => t, at: (ms, go) => later.push({ at: t + ms, go }), show: (w) => { win = w; } };
 }
 const DESK = { hwnd: '1', process: 'explorer', cls: 'Progman', title: 'Program Manager' };
@@ -215,4 +215,23 @@ test('a step from outside the list is not done, on Windows or not', async () => 
   const p = pc({ front: NOTE });
   for (const bad of [{ op: 'shell', cmd: 'del' }, { op: 'combo', keys: 'win+r' }, { op: 'url', url: 'file:///c:/' }, null, 'open']) assert.equal((await p.pilot.step(bad)).ok, false);
   assert.equal(p.acts().length, 0);
+});
+
+const BAR = { hwnd: '3', process: 'explorer', cls: 'Shell_TrayWnd', title: '' };
+const BOX = { hwnd: '9', pid: 99, process: 'electron', title: 'خلفون' };
+
+test('the taskbar has the focus (he closed a window): «سكرها» is about the window he sees, not the taskbar', async () => {
+  const p = pc({ front: BAR, wins: '20\tnotepad\tnormal\t0,0,9,9\tUntitled - Notepad', focus: () => p.show(NOTE) });
+  assert.equal((await p.pilot.step({ op: 'window', do: 'close' })).ok, true);
+  assert.deepEqual(p.acts().map((a) => a.params), [{ hwnd: '20', op: 'close' }]);
+});
+
+test('he opened the box to type the next order while the program is still coming up: nothing is brought over it', async () => {
+  let at = 0; const brought = [];
+  const p = pc({ front: DESK, boxAt: () => at, wins: () => (p.time() > 1200 ? '20\tnotepad\tnormal\t0,0,9,9\tUntitled - Notepad' : ''), focus: (h) => brought.push(h) });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  at = p.time() + 1; p.show(BOX);
+  const r = await p.pilot.step({ op: 'land' });
+  assert.equal(r.ok, true); assert.ok(r.ms < 1000, `it does not wait (${r.ms} ms)`);
+  assert.deepEqual(brought, []);
 });
