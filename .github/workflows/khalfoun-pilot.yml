@@ -32,7 +32,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: this, ref: '' }
+          - { what: this, ref: '', part: first }
+          - { what: explaining, ref: '', part: together }
           - { what: released, ref: 1edebd3f9798ebaa06a76e6b7692700ed303e38a }
     runs-on: windows-latest
     timeout-minutes: 12
@@ -50,3 +51,5 @@ jobs:
           cache-dependency-path: khalfoun/package-lock.json
       - run: npm ci
       - run: node tools/real-use-check.mjs
+        env:
+          KHALFOUN_PART: ${{ matrix.part }}

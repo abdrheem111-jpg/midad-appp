@@ -161,7 +161,9 @@ export class LiveExplain {
   digits() { return this.d.digits?.() === 'latin' ? 'latin' : 'arabic'; }
   /** A line as this class writes and says it: in a maths lesson in Arabic, x and y are س and ص. */
   line(t) { return this.digits() === 'arabic' && this.scene?.subject === 'math' ? arabicTerms(t) : String(t ?? ''); }
-  calm() { return Boolean(this.d.calm?.()) || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  calm() { return Boolean(this.d.calm?.()) || this.stillPc(); }
+  /** Windows itself is set to show no animations (a test machine is, always: there the drawing is what is checked). */
+  stillPc() { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches && !this.d.software?.(); }
   get dir() { return mathPrefs().dir === 'ltr' ? 'ltr' : 'rtl'; }
 
   placeOf(place) {
@@ -228,6 +230,7 @@ export class LiveExplain {
     canvas.addEventListener('pointerdown', (e) => this.click(e));
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
+    this.d.opened?.();
     this.enterTeacher();
     if (this.teacher) { this.scene = crownAnswers(this.scene); this.about = aboutOf(this.scene); } // 5.13: he marks the answer himself
     this.resize();
@@ -242,6 +245,8 @@ export class LiveExplain {
     if (!this.d.living || this.tooSlow || this.calm() || !(this.d.level?.() ?? 2)) return false;
     this.chip ??= webglAvailable({ allowSoftware: Boolean(this.d.software?.()) }); return this.chip;
   }
+  /** Why he is not in the card, for the log («he does not move on my PC» is then one look). */
+  whyNot() { return this.tooSlow ? 'the drawings came too slowly' : this.stillPc() ? 'Windows shows no animations' : this.d.calm?.() ? 'effects are off' : this.chip === false ? 'no graphics chip' : 'his body could not be drawn'; }
   /** Can he solve this equation with his own hands, here and now? */
   solves(equation) { return this.canLive() && Boolean(equationSteps(equation).ok); }
   /** The drawings while he acts: too slow → sharpness goes down, still too slow → he steps out (until the app starts again). */
@@ -266,9 +271,9 @@ export class LiveExplain {
   }
   /** 5.13 «خلفون حي»: his living body stands in the card and acts the explanation out (renderer/alive/teacher.js). */
   enterTeacher() {
-    this.teacher = null; if (!this.canLive()) return; this.keeper?.skip();
+    this.teacher = null; if (!this.canLive()) { if (this.d.living) this.d.note?.(`living: not in the card (${this.whyNot()})`); return; } this.keeper?.skip();
     const T = new Teacher({ box: (src, o) => mathBox(src, o).box, digits: () => this.digits(), dir: () => this.dir, level: () => this.d.level?.() ?? 2, sound: (n) => this.d.sound?.(n, { alive: true }), talking: () => Boolean(this.d.talking?.()), note: this.d.note, keep: this.d.keepPixels });
-    if (T.mount(this.root, { before: this.caption })) { this.teacher = T; this.root.classList.add('living'); this.d.living(true); }
+    if (T.mount(this.root, { before: this.caption })) { this.teacher = T; this.root.classList.add('living'); this.d.living(true); } else this.d.note?.('living: not in the card (his body could not be drawn)');
   }
 
   resize() {

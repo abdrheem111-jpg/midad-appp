@@ -2922,6 +2922,16 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
     await told('سكر الشرح وافتح المفكرة'); const b = await now(); assert(b.flown.join() === 'open' && !b.open, JSON.stringify(b));
     await told('افتح المفكرة واكتب ٢س + ٣ = ١١', 1100); const c = await now(); assert(c.flown.join('|') === 'open|type:٢س + ٣ = ١١', JSON.stringify(c));
   });
+  await check('5.14: «اشرح…» typed in his box: the box goes and the keyboard is the teacher\'s again; a sentence he is writing meanwhile stays', async () => {
+    const box = () => T(() => { const c = document.querySelector('#command'); const i = c.querySelector('input'); return { hidden: c.hidden, on: document.activeElement === i, back: window.__back || 0 }; });
+    await T(() => { const b = window.__khalfoun.bridge; b.giveBack = () => { window.__back = (window.__back || 0) + 1; }; window.__khalfoun.openCommand(); });
+    assert(!(await box()).hidden, 'no box');
+    await T(() => { const f = document.querySelector('#command'); f.querySelector('input').value = 'اشرح دورة الماء'; f.requestSubmit(); }); await tpage.waitForTimeout(400);
+    const a = await box(); assert(a.hidden && !a.on && a.back === 1 && (await now()).open, JSON.stringify(a));
+    await T(() => { window.__khalfoun.openCommand(); document.querySelector('#command input').value = 'كم'; window.__khalfoun.hear('اشرح الكسور بالخبز', { typed: true }); }); await tpage.waitForTimeout(300);
+    const b = await box(); assert(!b.hidden && b.back === 1, JSON.stringify(b));
+    await T(() => { document.querySelector('#command input').value = ''; }); await told('سكر الشرح', 200);
+  });
   await check('5.14: an explanation asked for right after an order: the order is finished, and he explains', async () => {
     await told('افتح المفكرة واكتب مرحبا', 60);
     await told('اشرح دورة الماء', 1500);

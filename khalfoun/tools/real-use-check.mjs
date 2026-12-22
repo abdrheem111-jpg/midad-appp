@@ -108,6 +108,8 @@ try {
   step('keyboard shortcuts registered', /"Ctrl\+Shift\+K":true/.test(await readLog()), (await readLog()).split('\n').find((l) => l.includes('shortcuts')));
   await sleep(4000); // let the greeting finish
 
+  // KHALFOUN_PART: 'first' or 'together' runs one half alone (two machines at the same time); nothing = both
+  if (process.env.KHALFOUN_PART !== 'together') {
   typeCommand('كم الساعة');
   step('typed «كم الساعة» reaches him', await until(async () => /heard «كم الساعة» → time/.test(await said()), 10000));
   // The speech bubble must show the whole sentence, not stay empty.
@@ -188,6 +190,8 @@ try {
   typeCommand('افتح باورشيل');
   step('«افتح باورشيل» is refused for safety', await until(async () => /action open_installed .*→ failed: blocked_program/.test(await said()), 15000));
 
+  }
+  if (process.env.KHALFOUN_PART !== 'first') {
   // 5.14: he explains with his living body, and the teacher works on the same PC meanwhile
   try { execFileSync('taskkill', ['/IM', 'notepad.exe', '/F'], { stdio: 'ignore' }); } catch { /* none */ }
   await sleep(1000);
@@ -227,6 +231,7 @@ try {
   step('…and they are really in Notepad', sum.trim() === '٢س + ٣ = ١١', `Notepad: ${JSON.stringify(sum.slice(0, 120))}`);
   typeCommand('سكر الشرح');
   step('«سكر الشرح» closes the card', await until(async () => /living: his body left the card/.test(await said()), 8000));
+  }
 
 } finally {
   console.log('\n----- khalfoun-log.txt -----');
