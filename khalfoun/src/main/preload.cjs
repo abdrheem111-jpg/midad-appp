@@ -77,6 +77,8 @@ contextBridge.exposeInMainWorld('khalfoun', {
     step: (s) => ipcRenderer.invoke('pilot:step', s), begin: () => ipcRenderer.send('pilot:begin'),
     stop: () => ipcRenderer.send('pilot:stop'), done: (lines) => ipcRenderer.send('pilot:done', lines),
   },
+  // 5.15 «عين حية»: he began to speak; look: his words are for Khalfoun
+  eye: { soon: (look) => ipcRenderer.send('eye:soon', { look: look === true }) },
   hands: { pressNamed: (sentence) => ipcRenderer.invoke('hands:press-named', String(sentence || '').slice(0, 200)) },
   inbox: { add: (it) => ipcRenderer.invoke('inbox:add', it && typeof it === 'object' ? it : {}) },
   report: { weekly: (data) => ipcRenderer.invoke('report:weekly', data && typeof data === 'object' ? data : {}) },
@@ -145,7 +147,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
     signOut: () => ipcRenderer.invoke('mind:signout'),
     ask: (text, context, image) => ipcRenderer.invoke('mind:ask', { text: String(text || '').slice(0, 3000), context: context && typeof context === 'object' ? context : {}, image: image && typeof image === 'object' ? { data: String(image.data || ''), mime: String(image.mime || '') } : null }),
     stop: () => ipcRenderer.send('mind:stop'),
-    prefetch: () => ipcRenderer.send('mind:prefetch'),
+    prefetch: (own) => ipcRenderer.send('mind:prefetch', Array.isArray(own) ? own.slice(0, 12) : []),
     learned: () => ipcRenderer.invoke('mind:learned'),
     forget: (id) => ipcRenderer.invoke('mind:forget', id),
     forgetAll: () => ipcRenderer.invoke('mind:forget-all'),

@@ -2,7 +2,7 @@ name: Khalfoun pilot (Windows, quick)
 # Only the pilot's own checks on a real Windows machine, a minute or two after a push to its branch.
 on:
   push:
-    branches: ['claude/khalfoon-freefly', 'claude/khalfoon-5.11']
+    branches: ['claude/khalfoon-freefly', 'claude/khalfoon-5.11', 'claude/khalfoon-5.11-eye']
     paths:
       - 'khalfoun/**'
       - '.github/workflows/khalfoun-pilot.yml'
@@ -24,6 +24,19 @@ jobs:
         with:
           node-version: 22
       - run: node tools/pilot-check.mjs
+  eye:
+    # 5.15 «عين حية»: the same orders with the eye shut and open, what it never reads, and what it costs
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/eye-check.mjs
   real-use:
     # The app itself, used from the real keyboard: here a failed step fails the job (in khalfoun.yml it does not).
     # «released» is the control: 5.10.0 as it was released, on the same kind of machine.

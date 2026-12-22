@@ -14,6 +14,7 @@ import { parseOcrOutput } from '../ocr.js';
 import { bmpFromBgra } from './bmp.js';
 import { maskBitmap } from '../../core/privacy.js';
 import { nameBoxes } from '../../core/outbound.js';
+import { lumaGrid, changedRegions } from '../../core/screen-state.js';
 
 export const PICTURE_MAX = 1568;
 // Claude's own resize limit is on the area too (about 1.15 megapixels): a 1568×882 picture would be
@@ -55,11 +56,14 @@ export function screenMap(display, max = PICTURE_MAX, area = PICTURE_AREA) {
   return map;
 }
 
+/** 5.15: how long a picture taken ahead stands for the screen, when nothing is known to have changed. */
+export const AHEAD_MS = 3500;
+
 /**
  * @param {{electron: {screen: any, desktopCapturer: any}, ocrImage?: Function, hideWhile: (fn: () => Promise<any>) => Promise<any>,
- *   activeWindow?: () => Promise<{title?: string, process?: string}|null>, platform?: string, log?: Function}} deps
+ *   activeWindow?: () => Promise<{title?: string, process?: string}|null>, stamp?: () => Promise<string>, platform?: string, log?: Function}} deps
+ *   stamp (5.15): changes whenever the window in front may have changed; '' when nobody can tell
  */
-
 export function createEyes(deps) {
   const { screen, desktopCapturer } = deps.electron;
   const platform = deps.platform || process.platform;
@@ -208,10 +212,76 @@ export function createEyes(deps) {
     return { ok: true, image: `data:image/png;base64,${img.toPNG().toString('base64')}`, rect: { x: o1.x, y: o1.y, w: Math.max(4, o2.x - o1.x), h: Math.max(4, o2.y - o1.y) } };
   }
 
-  /** look_screen */
-  async function look({ zoom } = {}) {
+  // 5.15 «عين حية»: the picture taken before it is asked for. It is used only when nothing happened in between.
+  let ready = null; // {at, stamp, acts, when, promise, got, grid}
+  let lastStart = 0;
+  const stampNow = async () => { try { return String(await deps.stamp?.() || ''); } catch { return ''; } };
+  const still = (r, stamp, keepMs) => r.acts === acts && Date.now() - r.at < keepMs && (r.stamp ? r.stamp === stamp : r.when === 'end');
+
+  /**
+   * when 'start': he has just begun to speak; 'end': his sentence ended and its words are being recognised.
+   * What the start took is kept at the end when nothing happened in the window and the screen still looks the same
+   * (a quarter-size look, without hiding Khalfoun; own: his places, left out). Else a new picture is taken.
+   */
+  async function ahead(when = 'end', { own = [] } = {}) {
+    const stamp = await stampNow();
+    // no stamp: nobody could tell later whether it is still true. And Khalfoun is hidden for the moment of the picture,
+    // so not one more at every breath of a long talk
+    if (when === 'start' && (!stamp || Date.now() - lastStart < 6000)) return;
+    if (when === 'start') lastStart = Date.now();
+    const old = ready;
+    if (old && still(old, stamp, old.stamp ? AHEAD_MS * 2 : 5000)) {
+      if (when === 'start' || old.when === 'end') return;
+      await old.promise;
+      if (await looksSame(old, own)) { old.at = Date.now(); old.when = 'end'; return; }
+      if (ready !== old) return; // his sentence took it meanwhile
+    }
+    const mine = { at: Date.now(), stamp, acts, when, promise: null, got: null };
+    ready = mine;
+    setTimeout(() => { if (ready === mine) ready = null; }, 20000).unref?.(); // not kept after its sentence
+    mine.promise = shoot({}, (shot) => { if (when === 'start') mine.grid = gridOf(shot); }).catch(() => null);
+    mine.got = await mine.promise;
+  }
+
+  /** The brightness of the screen in 48×27 cells: enough to see a page turn or a video, never to read. */
+  const gridOf = (shot) => { try { const s = shot.resize({ width: 392, height: 221, quality: 'good' }); const z = s.getSize(); return lumaGrid(s.toBitmap(), z.width, z.height); } catch { return null; } };
+
+  async function looksSame(r, own) {
+    if (!r.grid || !r.got?.ok) return false;
+    const g = await glance({ small: true }).catch(() => null);
+    const b = g && gridOf(g.shot);
+    if (!b) return false;
+    const map = g.map; const pic = map.picture;
+    const ignore = own.filter((o) => o && o.w > 0 && o.h > 0).map((o) => { const a = map.fromOverlay(o.x, o.y); const c = map.fromOverlay(o.x + o.w, o.y + o.h); return { x: a.x, y: a.y, w: c.x - a.x, h: c.y - a.y }; });
+    return !changedRegions(r.grid, b, { width: pic.width, height: pic.height, ignore }).length;
+  }
+
+  /** The picture taken ahead, if it is still what the screen shows (null otherwise). wait false: only if it is done already. */
+  async function takeReady(wait = true) {
+    const r = ready;
+    if (!r || (!wait && !r.got)) return null;
+    ready = null; // used once: the next look is a new one
+    if (!still(r, await stampNow(), r.stamp ? AHEAD_MS * 2 : 15000)) return null;
+    const got = await r.promise;
+    if (!got?.ok || (r.stamp && !still(r, await stampNow(), AHEAD_MS * 3))) return null;
+    deps.log?.('claude look: ready since', r.when === 'start' ? 'he began to speak' : 'he stopped talking', `${Date.now() - r.at} ms`);
+    // the mouse may have moved since («هذا» while he points at it)
+    const cur = screen.getCursorScreenPoint(); const sf = screen.getPrimaryDisplay().scaleFactor || 1;
+    return { ...got, cursor: current().fromPhysical(Math.round(cur.x * sf), Math.round(cur.y * sf)) };
+  }
+
+  /** His sentence was not about the screen: a picture nobody can check later goes; one with a stamp waits for look_screen. */
+  function leave() { if (ready && !ready.stamp) ready = null; }
+
+  /** look_screen, and the picture that goes with a sentence about the screen. */
+  async function look(o = {}) {
+    return (o.zoom ? null : await takeReady()) || shoot(o);
+  }
+
+  async function shoot({ zoom } = {}, taken = null) {
     const c = await capture();
     if (!c) return { ok: false, error: 'no_screen' };
+    taken?.(c.shot);
     let { shot } = c;
     const { map } = c;
     const t0 = Date.now();
@@ -393,7 +463,7 @@ export function createEyes(deps) {
     size: () => current().size(),
   };
   return {
-    look, find, snap, read, resolve, glance, ocrLines, current, screen: screenApi,
+    look, ahead, takeReady, leave, find, snap, read, resolve, glance, ocrLines, current, screen: screenApi,
     changed: (kind) => { changes += 1; if (kind !== 'ink') acts += 1; },
     setOcrInfo: (info) => { ocrInfo = { langs: Array.isArray(info?.langs) ? info.langs.map(String) : null, max: Number(info?.max) || 0 }; cache.clear(); },
   };

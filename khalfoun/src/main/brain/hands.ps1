@@ -159,6 +159,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Automation;
 public static class KUia {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -290,6 +293,7 @@ public static class KUia {
     if (quickAsk != null) return;
     var types = new List<Condition>();
     foreach (var t in Wanted) types.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, t));
+    types.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window));
     quickWant = new AndCondition(new OrCondition(types.ToArray()), new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
     var c = new CacheRequest();
     c.Add(AutomationElement.NameProperty); c.Add(AutomationElement.ControlTypeProperty); c.Add(AutomationElement.HelpTextProperty);
@@ -298,32 +302,32 @@ public static class KUia {
     c.Add(ValuePattern.Pattern); c.Add(ValuePattern.IsReadOnlyProperty); c.Add(TogglePattern.Pattern); c.Add(TogglePattern.ToggleStateProperty);
     quickAsk = c;
   }
-  public static List<string> Quick(IntPtr win, int max, int budgetMs) {
-    if (win == IntPtr.Zero) win = GetForegroundWindow();
-    if (win == IntPtr.Zero || !IsWindow(win)) throw new Exception("no_window");
-    QuickSetup();
-    var job = System.Threading.Tasks.Task.Run<AutomationElementCollection>(() => {
-      using (quickAsk.Activate()) { return AutomationElement.FromHandle(win).FindAll(TreeScope.Descendants, quickWant); }
-    });
-    bool came = false;
-    try { came = job.Wait(budgetMs); } catch { }
-    if (!came || job.IsFaulted) return null; // too slow, or refused: the caller walks instead
-    var found = job.Result;
-    var o = new List<string>();
-    cache.Clear(); cacheSig.Clear(); cacheRect.Clear(); cacheInfo.Clear();
-    gen++; cacheWin = win;
+  /** One reading of a window: its items, and what the window was like when the reading began. */
+  public class Seen {
+    public IntPtr Win; public string Title = ""; public RC Place; public long Mark; public long At; public long Took; public bool Found;
+    public List<AutomationElement> Els = new List<AutomationElement>(); public List<string> Sigs = new List<string>();
+    public List<System.Windows.Rect> Rects = new List<System.Windows.Rect>(); public List<string> Infos = new List<string>();
+  }
+  static readonly object setup = new object();
+  static void ReadNow(Seen s, int max) {
+    lock (setup) QuickSetup();
+    AutomationElementCollection found;
+    using (quickAsk.Activate()) { found = AutomationElement.FromHandle(s.Win).FindAll(TreeScope.Descendants, quickWant); }
+    s.Found = true;
     // is there a question open (a dialog)? only then is each button's own dialog looked up
     var memo = new Dictionary<string, string>();
     string whole = ""; var asks = new List<System.Windows.Rect>();
     try {
-      var root = AutomationElement.FromHandle(win); object wp; var rc = root.Current;
+      var root = AutomationElement.FromHandle(s.Win); object wp; var rc = root.Current;
       if (rc.ClassName == "#32770" || (root.TryGetCurrentPattern(WindowPattern.Pattern, out wp) && ((WindowPattern)wp).Current.IsModal)) whole = DialogText(root, rc.Name);
-      foreach (AutomationElement w in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window))) { try { asks.Add(w.Current.BoundingRectangle); } catch { } }
     } catch { }
+    // (5.15: the windows inside come with the same request, not with a second walk through everything)
+    foreach (AutomationElement w in found) { try { if (w.Cached.ControlType == ControlType.Window) asks.Add(w.Cached.BoundingRectangle); } catch { } }
     foreach (AutomationElement el in found) {
-      if (cache.Count >= max) break;
+      if (s.Els.Count >= max) break;
       try {
         var c = el.Cached; var r = c.BoundingRectangle;
+        if (c.ControlType == ControlType.Window) continue;
         if (r.IsEmpty || r.Width < 2 || r.Height < 2) continue;
         string name = Clean(c.Name, 80); if (name.Length == 0) name = Clean(c.HelpText, 80);
         string flags = c.IsEnabled ? "" : "d"; object pat;
@@ -341,12 +345,203 @@ public static class KUia {
           if (dialog.Length == 0) foreach (var a in asks) if (a.Contains(r)) { dialog = DialogOf(el, memo); break; }
         }
         string type = c.ControlType.ProgrammaticName.Replace("ControlType.", "");
-        string info = type + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags + "\t" + dialog;
-        o.Add(cache.Count + "\t" + info);
-        cache.Add(el); cacheSig.Add(Sig(c)); cacheRect.Add(r); cacheInfo.Add(info);
+        s.Infos.Add(type + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags + "\t" + dialog);
+        s.Els.Add(el); s.Sigs.Add(Sig(c)); s.Rects.Add(r);
       } catch { }
     }
+  }
+  /** This reading becomes the list that a press is about (its number goes up, as with every new list). */
+  static List<string> Publish(Seen s) {
+    cache = new List<AutomationElement>(s.Els); cacheSig = new List<string>(s.Sigs); cacheRect = new List<System.Windows.Rect>(s.Rects); cacheInfo = new List<string>(s.Infos);
+    gen++; cacheWin = s.Win;
+    var o = new List<string>();
+    for (int i = 0; i < s.Infos.Count; i++) o.Add(i + "\t" + s.Infos[i]);
     return o;
+  }
+  public static List<string> Quick(IntPtr win, int max, int budgetMs, bool fresh) {
+    if (win == IntPtr.Zero) win = GetForegroundWindow();
+    if (win == IntPtr.Zero || !IsWindow(win)) throw new Exception("no_window");
+    if (!fresh) { var e = Ready(win, budgetMs); if (e != null) { Interlocked.Increment(ref reused); return Publish(e); } }
+    var s = new Seen(); s.Win = win;
+    Interlocked.Increment(ref holding);
+    try {
+      var job = System.Threading.Tasks.Task.Run(() => ReadNow(s, max));
+      bool came = false;
+      try { came = job.Wait(budgetMs); if (!came && s.Found) came = job.Wait(600); } catch { }
+      if (!came || job.IsFaulted) return null; // too slow, or refused: the caller walks instead
+    } finally { Interlocked.Decrement(ref holding); }
+    return Publish(s);
+  }
+
+  // ---- 5.15 «عين حية»: the buttons of the window in front are read BEFORE he gives an order.
+  // Two quiet threads, only in this process, and only while Main turned them on (Eye):
+  //   Pump   sees what may have changed the window: another window in front, its title or place, his clicks and
+  //          keys (that there was one, never which), and Windows' own notices of parts that came or went. Each
+  //          of them raises `marks`. No hook on the keyboard or the mouse.
+  //   Reader reads the window again once it is calm, and keeps that one reading here (`seen`).
+  // A kept reading is handed out only while nothing raised `marks` since it began, for 1.5 seconds at most, and a
+  // press still looks at the button itself first (Do): so nothing is ever pressed from an old list.
+  // Not read at all: Khalfoun's own window, chats, mail, calls and cameras (Main says which: core/privacy.js),
+  // a slide show, a window that hangs. Kept in memory only, one window at a time; nothing is written or sent.
+  // Its cost has a ceiling: 50 ms of reading for each second that passes (saved up to 2.5 s for a busy moment).
+  [StructLayout(LayoutKind.Sequential)] public struct RC { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct LASTINPUT { public uint Size; public uint Time; }
+  [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr H; public uint M; public IntPtr W; public IntPtr L; public uint T; public PT P; public uint X; }
+  delegate void Notice(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+  [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, Notice cb, uint pid, uint tid, uint flags);
+  [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr h);
+  [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint min, uint max, uint remove);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUT i);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLong")] static extern int StyleOf(IntPtr h, int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  const int KEEP_MS = 1500; const double SHARE = 0.05; const double SAVED_MS = 2500;
+  static volatile bool eyeOn = false; static int[] own = new int[0];
+  static Regex noProgram = null, noTitle = null, noBrowserTitle = null, browsers = null;
+  static volatile Seen seen = null; static long marks = 1; static long markAt = 0; static long soonUntil = 0;
+  static volatile IntPtr target = IntPtr.Zero; static volatile bool allowed = false; static volatile bool full = false; static string skip = "";
+  static volatile IntPtr reading = IntPtr.Zero; static long readingMark = 0; static int holding = 0;
+  static long reads = 0, reused = 0, readMs = 0, notices = 0; static long lastTook = 0;
+  static Thread pump = null, reader = null; static Notice onNotice = null; // (kept here: Windows calls it)
+  static long Now() { return DateTime.UtcNow.Ticks / 10000; }
+  static string TitleOf(IntPtr h) { var t = new StringBuilder(512); GetWindowText(h, t, 512); return t.ToString(); }
+  static bool SamePlace(RC a, RC b) { return a.L == b.L && a.T == b.T && a.R == b.R && a.B == b.B; }
+  /** The window may have changed: what was read before this moment is not handed out any more. */
+  public static void Mark() { Interlocked.Exchange(ref markAt, Now()); Interlocked.Increment(ref marks); }
+  static bool StillTrue(Seen s, IntPtr win) {
+    if (s == null || s.Win != win || s.Mark != Interlocked.Read(ref marks) || Now() - s.At > KEEP_MS || s.Infos.Count == 0) return false;
+    RC r; return GetWindowRect(win, out r) && SamePlace(r, s.Place) && TitleOf(win) == s.Title;
+  }
+  static Seen Ready(IntPtr win, int budgetMs) {
+    if (!eyeOn) return null;
+    if (StillTrue(seen, win)) return seen;
+    // it is being read right now, and nothing changed since that began: this answer is nearer than a second reading
+    long until = Now() + budgetMs;
+    while (reading == win && readingMark == Interlocked.Read(ref marks) && Now() < until) Thread.Sleep(4);
+    return StillTrue(seen, win) ? seen : null;
+  }
+  /** on: watch; mine: Khalfoun's own programs; the rest: what is never read (regular expressions). */
+  public static void Eye(bool on, int[] mine, string programs, string titles, string browserTitles, string browserPrograms) {
+    var o = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    own = mine ?? new int[0];
+    noProgram = new Regex(programs, o); noTitle = new Regex(titles, o); noBrowserTitle = new Regex(browserTitles, o); browsers = new Regex(browserPrograms, o);
+    target = IntPtr.Zero; seen = null; Mark();
+    eyeOn = on;
+    if (!on) return;
+    if (pump == null || !pump.IsAlive) { pump = new Thread(Pump); pump.IsBackground = true; pump.Start(); }
+    if (reader == null || !reader.IsAlive) { reader = new Thread(Reader); reader.IsBackground = true; reader.Priority = ThreadPriority.BelowNormal; reader.Start(); }
+  }
+  /** He began to speak, or opened the box: an order may follow within these milliseconds. */
+  public static void Soon(int ms) { Interlocked.Exchange(ref soonUntil, Now() + ms); }
+  /** Changes whenever the window in front, or anything known to be in it, does. Empty while the eye is off. */
+  public static string Stamp() { return eyeOn && target != IntPtr.Zero ? ((long)target) + ":" + Interlocked.Read(ref marks) : ""; }
+  /** For the log and the checks: numbers only, never what a window says. */
+  public static string EyeInfo() {
+    var s = seen;
+    return (eyeOn ? "on" : "off") + "\t" + Interlocked.Read(ref reads) + "\t" + Interlocked.Read(ref reused) + "\t" + Interlocked.Read(ref readMs) + "\t" + Interlocked.Read(ref lastTook) + "\t"
+      + Interlocked.Read(ref notices) + "\t" + Interlocked.Read(ref marks) + "\t" + (allowed ? "read" : "skip " + skip) + "\t" + (s == null ? 0 : s.Infos.Count) + "\t" + (s != null && StillTrue(s, target) ? 1 : 0);
+  }
+  static bool Mine(uint pid) { return Array.IndexOf(own, (int)pid) >= 0; }
+  /** Whether this window may be read, and why not. */
+  static bool May(IntPtr w, uint pid, string title) {
+    var c = new StringBuilder(200); GetClassName(w, c, 200); string cls = c.ToString();
+    skip = "";
+    if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") skip = "desktop";
+    else if (cls == "screenClass" || cls == "PodiumParent") skip = "show"; // PowerPoint's slide show
+    else {
+      string name = "";
+      try { using (var p = Process.GetProcessById((int)pid)) name = p.ProcessName; } catch { }
+      if (name.Length == 0) skip = "unknown";
+      else if (noProgram.IsMatch(name) || noTitle.IsMatch(title) || (browsers.IsMatch(name) && noBrowserTitle.IsMatch(title))) skip = "private";
+    }
+    return skip.Length == 0;
+  }
+  static bool Down(int k) { return (GetAsyncKeyState(k) & 0x8001) != 0; }
+  static void Pump() {
+    IntPtr h1 = IntPtr.Zero, h2 = IntPtr.Zero, h3 = IntPtr.Zero; uint hooked = 0; uint input = 0; PT at = new PT();
+    string title = ""; RC place = new RC();
+    onNotice = (hook, ev, h, obj, child, thread, time) => {
+      if (obj == -8 || obj == -9) return; // the caret's blink and the mouse pointer
+      Interlocked.Increment(ref notices); Mark();
+    };
+    while (true) {
+      try {
+        MSG m; while (PeekMessage(out m, IntPtr.Zero, 0, 0, 1)) DispatchMessage(ref m);
+        uint pid = 0; IntPtr w = eyeOn ? GetForegroundWindow() : IntPtr.Zero;
+        if (w != IntPtr.Zero) GetWindowThreadProcessId(w, out pid);
+        bool mine = w != IntPtr.Zero && Mine(pid); // his own box is open: the window behind it is still the one an order is about
+        var li = new LASTINPUT(); li.Size = 8; PT p;
+        if (GetLastInputInfo(ref li) && GetCursorPos(out p)) {
+          bool down = Down(1) | Down(2) | Down(4);
+          // a click, a wheel or a key in his program; moving the mouse alone changes nothing
+          if (li.Time != input) { if (!mine && (down || (p.X == at.X && p.Y == at.Y))) Mark(); input = li.Time; at = p; }
+        }
+        if (w != IntPtr.Zero && !mine && w != target) {
+          title = TitleOf(w); GetWindowRect(w, out place);
+          bool may = May(w, pid, title);
+          allowed = false; target = w; Mark(); allowed = may;
+        } else if (target != IntPtr.Zero && eyeOn) {
+          string t = TitleOf(target); RC r; bool there = GetWindowRect(target, out r);
+          if (!there) { target = IntPtr.Zero; allowed = false; Mark(); }
+          else if (t != title || !SamePlace(r, place)) {
+            uint tp; GetWindowThreadProcessId(target, out tp);
+            bool named = t != title; title = t; place = r; Mark();
+            if (named) { bool may = May(target, tp, t); allowed = may; } // (the same browser went to his mail)
+          }
+        }
+        full = target != IntPtr.Zero && place.L <= 0 && place.T <= 0 && place.R >= GetSystemMetrics(0) && place.B >= GetSystemMetrics(1) && (StyleOf(target, -16) & 0xC00000) != 0xC00000;
+        uint want = 0; if (eyeOn && allowed && target != IntPtr.Zero) GetWindowThreadProcessId(target, out want);
+        if (want != hooked) {
+          foreach (var h in new IntPtr[] { h1, h2, h3 }) if (h != IntPtr.Zero) UnhookWinEvent(h);
+          h1 = h2 = h3 = IntPtr.Zero; hooked = want;
+          if (want != 0) {
+            h1 = SetWinEventHook(0x8000, 0x8004, IntPtr.Zero, onNotice, want, 0, 2); // parts that came, went, showed, hid, changed order
+            h2 = SetWinEventHook(0x0006, 0x0007, IntPtr.Zero, onNotice, want, 0, 2); // a menu opened, closed
+            h3 = SetWinEventHook(0x0010, 0x0011, IntPtr.Zero, onNotice, want, 0, 2); // a dialog opened, closed
+          }
+        }
+      } catch { }
+      Thread.Sleep(eyeOn ? 25 : 250);
+    }
+  }
+  static void Reader() {
+    double saved = SAVED_MS; long was = Now(); IntPtr dull = IntPtr.Zero; long dullMark = 0;
+    while (true) {
+      int rest = 25;
+      try {
+        long n = Now(); saved = Math.Min(SAVED_MS, saved + Math.Max(0, n - was) * SHARE); was = n;
+        bool soon = n < Interlocked.Read(ref soonUntil);
+        IntPtr w = target; long m = Interlocked.Read(ref marks); var s = seen;
+        bool same = s != null && s.Win == w && s.Mark == m;
+        if (!eyeOn) { rest = 250; seen = null; }
+        else if (w == IntPtr.Zero || !allowed || (full && !soon)) { if (s != null) seen = null; rest = 60; }
+        else if (same && (!soon || n - s.At < 800)) rest = 25;
+        else if (dull == w && dullMark == m && !soon) rest = 100; // it gave nothing, and nothing changed since
+        else if (n - Interlocked.Read(ref markAt) < (soon ? 200 : 600)) rest = 25; // still moving
+        else if (saved < (soon ? 0 : SAVED_MS / 2) || (!soon && s != null && s.Win == w && n - s.At < 2000)) rest = 50;
+        else if (holding > 0 || IsIconic(w) || !IsWindowVisible(w) || IsHungAppWindow(w)) rest = 100;
+        else {
+          var x = new Seen(); x.Win = w; x.Mark = m; x.At = n; x.Title = TitleOf(w); GetWindowRect(w, out x.Place);
+          readingMark = m; reading = w;
+          try { ReadNow(x, 400); x.Took = Now() - n; if (x.Infos.Count > 0) { seen = x; } else { dull = w; dullMark = m; } }
+          catch { dull = w; dullMark = m; x.Took = Now() - n; }
+          finally { reading = IntPtr.Zero; }
+          saved -= x.Took; Interlocked.Increment(ref reads); Interlocked.Add(ref readMs, x.Took); Interlocked.Exchange(ref lastTook, x.Took);
+          rest = 10;
+        }
+      } catch { rest = 200; }
+      Thread.Sleep(rest);
+    }
   }
   static bool TextArea(AutomationElement.AutomationElementInformation c) {
     return c.IsEnabled && c.IsKeyboardFocusable && (c.ControlType == ControlType.Document || c.ControlType == ControlType.Edit);
@@ -414,13 +609,22 @@ function Ui-List($a) {
   if ($null -ne $a.budget) { $b = [Math]::Max(200, [Math]::Min(2500, [int]$a.budget)) }
   # 5.13: one request for the whole window first (quick); a window that refuses it, or is slow, is walked
   if ($a.quick) {
-    try { $q = [KUia]::Quick($w, 400, $b) } catch { throw (Inner-Message $_) }
+    # 5.15: what «عين حية» has ready is given at once, unless the caller wants it read now (after our own press)
+    try { $q = [KUia]::Quick($w, 400, $b, [bool]$a.fresh) } catch { throw (Inner-Message $_) }
     if ($null -ne $q -and $q.Count -gt 0) { return ("G`t" + [KUia]::Gen + "`n" + ($q -join "`n")) }
   }
   try { $lines = [KUia]::List($w, 250, $b); return ("G`t" + [KUia]::Gen + "`n" + ($lines -join "`n")) } catch { throw (Inner-Message $_) }
 }
 # a .NET method's own message («stale», «no_window») rather than PowerShell's wrapper around it
 function Inner-Message($e) { $x = $e.Exception; while ($x.InnerException) { $x = $x.InnerException }; return [string]$x.Message }
+function Eye-Do($a) {
+  if ($null -ne $a.on) {
+    $own = [int[]]@($a.own | Where-Object { [string]$_ -match '^\d{1,9}$' })
+    try { [KUia]::Eye([bool]$a.on, $own, [string]$a.programs, [string]$a.titles, [string]$a.browserTitles, [string]$a.browsers) } catch { throw (Inner-Message $_) }
+  }
+  if ($a.soon) { [KUia]::Soon([Math]::Max(0, [Math]::Min(20000, [int]$a.soon))) }
+  return [KUia]::EyeInfo()
+}
 function Ui-Info($a) {
   $i = [int]$a.index
   try { return [KUia]::Info($i) } catch { throw (Inner-Message $_) }
@@ -531,6 +735,7 @@ $script:ktext = 0 # 0 not built yet, 1 ready, -1 failed to build (never tried ag
 # runs the C# compiler, and in the installed app that once spoiled the command typed right after.
 function Build-KText {
   if ($script:ktext -eq -1) { throw 'unsupported' }
+  if ('KText' -as [type]) { $script:ktext = 1; return } # (built already, by the hands or by the reading beside them)
   if ($script:ktext -eq 0) {
     try { Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition $script:KTextSource; $script:ktext = 1 } catch { $script:ktext = -1; throw 'unsupported' }
   }
@@ -717,15 +922,60 @@ function Send-Answer($id, [bool]$ok, $data, [string]$err) {
   [Console]::Out.Flush()
 }
 
+# ---- 5.15 reading beside the hands: Windows' OCR takes half a second to two, and in a lesson it starts when he
+# stops talking, just when his order is about to come. Until now the press waited behind it. The same functions
+# run in a second runspace of this process, one job at a time, and answer by themselves.
+$script:jobs = $null
+function Side-Do($j) {
+  try {
+    $a = $j.args; $data = $null
+    switch ([string]$j.op) {
+      'ocr' { $data = Ocr-Read ([string]$a.path) @($a.langs | Where-Object { $_ -match '^[a-z]{2}$' }) }
+      'ocr_init' { $data = Ocr-Info }
+      'ui_text' { $data = Ui-Text $a }
+    }
+    Send-Answer $j.id $true $data ''
+  } catch {
+    $msg = [string]$_.Exception.Message
+    if ($msg -notmatch '^(no_file|no_window|unsupported|timeout)$') { $msg = 'input: ' + $msg }
+    Send-Answer $j.id $false $null $msg
+  }
+}
+function Side-Start {
+  $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+  foreach ($n in @('Ocr-Init', 'Ocr-Info', 'Await-Op', 'Ocr-Read', 'Build-KText', 'Ui-Text', 'Inner-Message', 'Send-Answer', 'Side-Do')) {
+    $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry($n, (Get-Item -LiteralPath "function:$n").Definition)))
+  }
+  $rs = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace($iss)
+  $rs.Open()
+  $script:jobs = New-Object 'System.Collections.Concurrent.BlockingCollection[object]'
+  $rs.SessionStateProxy.SetVariable('jobs', $script:jobs)
+  $rs.SessionStateProxy.SetVariable('KTextSource', $script:KTextSource)
+  $rs.SessionStateProxy.SetVariable('ktext', 0)
+  $rs.SessionStateProxy.SetVariable('ocrReady', $false)
+  $rs.SessionStateProxy.SetVariable('ErrorActionPreference', 'Stop')
+  $script:sidePs = [powershell]::Create()
+  $script:sidePs.Runspace = $rs
+  [void]$script:sidePs.AddScript('foreach ($j in $jobs.GetConsumingEnumerable()) { Side-Do $j }')
+  [void]$script:sidePs.BeginInvoke()
+}
+function Side($req) {
+  if ($null -eq $script:jobs) { Side-Start }
+  $script:jobs.Add($req)
+}
+
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($null -eq $line) { break }
-  $id = 0
+  $id = 0; $acts = $false
   try {
     $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line)) | ConvertFrom-Json
     $id = $req.id
     $a = $req.args
     $data = $null
+    if ([string]$req.op -in @('ocr', 'ocr_init') -or ([string]$req.op -eq 'ui_text' -and $a.side)) { Side $req; continue }
+    $acts = [string]$req.op -in @('click', 'drag', 'scroll', 'keys', 'win_do', 'ui_do')
+    if ($acts) { [KUia]::Mark() } # 5.15: what the eye read before our own act is not true after it
     switch ([string]$req.op) {
       'ping' { $data = 'pong' }
       'click' { Click $a }
@@ -739,12 +989,12 @@ while ($true) {
         for ($i = 0; $i -lt $n; $i++) { [K.H]::mouse_event($flag, 0, 0, 120 * $sign, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
       }
       'keys' { Press ([string]$a.keys) ([int]$a.times) }
-      'ocr' { $data = Ocr-Read ([string]$a.path) @($a.langs | Where-Object { $_ -match '^[a-z]{2}$' }) }
       'win_list' { $data = Win-List }
       'win_do' { $data = Win-Do $a }
       # 5.13 the pilot: the window in front and how many times Esc was pressed twice (watched while he works)
-      'front' { $e = [KWin]::EscStops; if ($a.arm) { $e = [KWin]::Arm([Math]::Max(500, [Math]::Min(60000, [int]$a.arm))) }; $data = "$e`n" + [KWin]::Front() }
-      'ocr_init' { $data = Ocr-Info }
+      'front' { $e = [KWin]::EscStops; if ($a.arm) { $e = [KWin]::Arm([Math]::Max(500, [Math]::Min(60000, [int]$a.arm))) }; $data = "$e`n" + [KWin]::Front() + "`n" + [KUia]::Stamp() }
+      # 5.15 «عين حية»: {on, own, programs, titles, browserTitles, browsers} turns it on or off, {soon: ms} says an order is near; answers with its numbers
+      'eye' { $data = Eye-Do $a }
       'ui_list' { $data = Ui-List $a }
       'ui_do' { $data = Ui-Do $a }
       'ui_text' { $data = Ui-Text $a }
@@ -754,8 +1004,10 @@ while ($true) {
       'cursor' { $pt = New-Object K.H+POINT; [void][K.H]::GetCursorPos([ref]$pt); $data = @{ x = $pt.X; y = $pt.Y } }
       default { throw 'bad_op' }
     }
+    if ($acts) { [KUia]::Mark() }
     Send-Answer $id $true $data ''
   } catch {
+    if ($acts) { [KUia]::Mark() }
     $msg = [string]$_.Exception.Message
     if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg

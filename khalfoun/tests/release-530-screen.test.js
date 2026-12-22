@@ -319,7 +319,7 @@ test('screen watch: Khalfoun in front → his own window is not read through UIA
   const calls2 = [];
   world.behind = false;
   await watch(world, calls2).get({ maxAge: 0 });
-  assert.ok(calls2.includes('ui_text:{"skip":[111,222]}'), calls2.join(','));
+  assert.ok(calls2.includes('ui_text:{"skip":[111,222],"side":true}'), calls2.join(','));
   // the hands say the window in front is Khalfoun's after all → nothing from UIA
   assert.deepEqual(parseUiText('#OWN').own, true);
   world.uia = '#OWN';

@@ -1977,7 +1977,7 @@ async function listen() {
 async function useCommandWav(wav) {
   showBubble('…', 'focused');
   // The screenshot is taken now, while the words are being recognised (seconds saved).
-  if (mind?.on) bridge.mind?.prefetch?.();
+  if (mind?.on) bridge.mind?.prefetch?.(screenUi.intent.own());
   const t0 = performance.now();
   noteVoice(wav); // whose voice gave this command (3.39), while it is being read
   const res = await bridge.transcribe(wav, 'command');
@@ -2121,6 +2121,7 @@ function renderK3() {
   $('k3-yellow').checked = d.yellowCountdown === true;
   $('k3-ask').checked = d.askFirst === true;
   if ($('k3-early')) $('k3-early').checked = d.pilotEarly !== false;
+  if ($('k3-eye')) $('k3-eye').checked = d.liveEye !== false;
   if ($('k3-safe')) $('k3-safe').checked = d.safeClass !== false;
   if ($('k3-roomear')) $('k3-roomear').checked = d.roomEar === true;
   if ($('k3-dyscalc')) $('k3-dyscalc').checked = d.dyscalculia === true;
@@ -2141,7 +2142,7 @@ async function setK3(patch) {
   if ('provider' in patch) { await mind?.refresh(); renderMind(); }
   pushPhoneState();
 }
-for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-early', 'pilotEarly'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions'], ['k3-dyscalc', 'dyscalculia']]) {
+for (const [id, key] of [['k3-ask', 'askFirst'], ['k3-early', 'pilotEarly'], ['k3-eye', 'liveEye'], ['k3-safe', 'safeClass'], ['k3-privacy', 'privacyMask'], ['k3-photos', 'maskPhotos'], ['k3-yellow', 'yellowCountdown'], ['k3-barge', 'bargeIn'], ['k3-fx', 'fxEnabled'], ['k3-suggest', 'suggestions'], ['k3-dyscalc', 'dyscalculia']]) {
   $(id)?.addEventListener('change', () => setK3({ [key]: $(id).checked }));
 }
 // 3.38 «أذن الصف»: the small model (about 29 MB) comes down the first time he turns it on
@@ -2525,6 +2526,8 @@ const wake = new WakeListener({
   onFrame: (prob, level, floor) => { turn?.onFrame(prob, level, floor); listenerBody(prob); },
   onSpeechStart: (pre) => {
     turn?.speechStarted();
+    // 5.15 «عين حية»: the window is read (and in a session the picture taken) while he talks, not after
+    if (!haltedUi && !voiceOut.speaking) bridge.eye?.soon?.(inSession() && Boolean(mind?.on));
     if (!wakeBusy && !turn?.held) pilotUi?.letGo(); // (a sentence still being read, or waiting for its rest, keeps what it started)
     if (haltedUi || voiceOut.speaking || brain.memory.data.streamStt === false || !cloudHearsNow() || !bridge.stt) return;
     // 5.13: outside a session the sound stays here until his own ear hears «يا خلفون» in it
@@ -2629,7 +2632,7 @@ function onEarAudio(samples) {
       ear.hitAt = Date.now();
       bridge.note?.(`ear: heard his name (${score.toFixed(2)})`);
       if (ear.mode === 'on') {
-        if (streaming?.waits && cloudHearsNow()) { streaming.named = true; startStream(streaming); } // 5.13: his words come live from here
+        if (streaming?.waits && cloudHearsNow()) { streaming.named = true; startStream(streaming); bridge.eye?.soon?.(Boolean(mind?.on)); } // 5.13: his words come live from here
         els.ear.classList.add('heard'); setTimeout(() => els.ear.classList.remove('heard'), 900);
         // he shows he heard at once (well under the 300 ms target): the frame (80 ms) plus the model's time
         if (!voiceOut.speaking) setStatus('listening');
@@ -2755,7 +2758,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   // 3.39: in a session every sentence may be a command, so its voice is checked while it is read
   const voiceCheck = session ? noteVoice(wav) : null;
   // A sentence starts the screenshot now, while it is being turned into words (seconds saved).
-  if (session && mind?.on) bridge.mind?.prefetch?.();
+  if (session && mind?.on) bridge.mind?.prefetch?.(screenUi.intent.own());
   // Khalfoun's own ear decides first whether his name was in it: when it is trusted ('on'), a
   // sentence it did not hear his name in is not sent anywhere (no cost, no limit).
   let peak = null;
@@ -2809,7 +2812,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   }
   if (!session && hit.found && head !== wav) {
     // His name was there and he kept talking: read the whole sentence properly.
-    if (mind?.on) bridge.mind?.prefetch?.();
+    if (mind?.on) bridge.mind?.prefetch?.(screenUi.intent.own());
     const full = await bridge.transcribe(wav, 'command');
     if (full?.ok && full.text) { res = full; const again = findWakeWord(full.text, wakeOpts); hit = again.found ? again : { found: true, rest: full.text }; }
   }

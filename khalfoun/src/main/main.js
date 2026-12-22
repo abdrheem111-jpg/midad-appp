@@ -95,6 +95,7 @@ import { registerMemoryIpc } from './memory-ipc.js';
 import { createBookStore } from './books/book-store.js';
 import { createVoicePress } from './ui-voice.js';
 import { createPilot, parseFront } from './actions/pilot.js';
+import { createLiveEye } from './live-eye.js';
 import { registerPilotIpc } from './pilot-ipc.js';
 import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
@@ -175,6 +176,7 @@ let officeHost = null; // the PowerShell that writes and draws inside Office (Wi
 let pilot = null;
 let watchEsc = null; let escTimer = null; let escTurns = 0; // 5.13: Esc twice, while the mind works // 5.13: does the steps of a spoken order
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
+let liveEye = null; // 5.15 «عين حية»: the window's buttons, read before the order (main/live-eye.js)
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
 let lastWins = null; // 5.12: the windows the window watcher saw last (for «يتأكد بعينه»)
@@ -503,6 +505,7 @@ let halted = false;
 function setHalted(on, source) {
   halted = !!on;
   if (halted) mind?.stop?.();
+  liveEye?.apply().catch(() => {}); // 5.15: stopped, he does not look either
   diag.write('emergency stop', halted ? 'ON' : 'off', `(${source})`);
   phoneUiState = { ...phoneUiState, halted };
   send('emergency', { on: halted, source });
@@ -834,6 +837,7 @@ async function startHands() {
   if (!handsHost.ready || handsWarm === handsHost.child) return;
   handsWarm = handsHost.child;
   handsHost.call('ui_list', { quick: true, budget: 300 }, 6000).catch(() => {});
+  liveEye?.apply().catch(() => {}); // 5.15
 }
 
 /** Brings Khalfoun's window forward for typing, even right after he gave the focus away. */
@@ -842,7 +846,7 @@ async function focusOverlay() {
   // the shortcut and the page both ask, a few milliseconds apart: once is enough
   if (takingFocus) return;
   takingFocus = Date.now();
-  handsReady();
+  if (liveEye) liveEye.soon().catch(() => {}); else handsReady();
   try { await takeFocus(); } finally { takingFocus = 0; }
 }
 
@@ -903,7 +907,7 @@ function sanitizeSettingsPatch(patch) {
   if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
   if ('avatar' in patch && ['3d', 'vrm', '2d'].includes(patch.avatar)) out.avatar = patch.avatar;
   if ('proactivity' in patch && ['silent', 'suggest', 'act'].includes(patch.proactivity)) out.proactivity = patch.proactivity;
-  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'pilotEarly', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
+  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'pilotEarly', 'liveEye', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
   if ('dyscalculia' in patch) out.dyscalculia = patch.dyscalculia === true; // 3.40 accessibility
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   // 3.24 «روح عُمانية»: how Khalfoun addresses the teacher and the class (never guessed from names)
@@ -1504,6 +1508,7 @@ function setupIpc(stores, executor) {
     const prev = settings;
     settings = next;
     await stores.settings.write(settings);
+    liveEye?.apply().catch(() => {}); // 5.15
     if (providerChanged) { mind?.close(); diag.write('provider →', settings.provider); }
     // 3.24 who Khalfoun is talking to is in his standing instructions: start a fresh session with them
     else if (personaChanged(prev, settings)) mind?.reset();
@@ -1801,13 +1806,20 @@ function setupIpc(stores, executor) {
   ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
   ipcMain.handle('mind:forget', async (event, id) => (fromApp(event) && mind && (typeof id === 'string' || typeof id === 'number') ? mind.forget(String(id).slice(0, 200)) : false));
   // A voice sentence just ended: take the screenshot while its words are recognised.
-  ipcMain.on('mind:prefetch', (event) => {
+  const ownPlaces = (list) => (Array.isArray(list) ? list.slice(0, 12).map((r) => ({ x: Number(r?.x), y: Number(r?.y), w: Number(r?.w), h: Number(r?.h) })).filter((r) => Object.values(r).every(Number.isFinite)) : []);
+  ipcMain.on('mind:prefetch', (event, own) => {
     if (!fromApp(event)) return;
     // 5.6: the voice service's line is opened while his words are recognised (the answer's first sentence goes faster)
     // (5.7: and Audar's engine starts loading if it was closed; the frequent sentences wait while he talks)
     lastSpokeAt = Date.now(); voiceBusyAt = lastSpokeAt;
     voice?.warm?.();
-    if (settings.mind === 'claude') mind?.prefetch();
+    if (settings.mind === 'claude') mind?.prefetch('end', { own: ownPlaces(own) });
+  });
+  // 5.15 «عين حية»: he began to speak (look: his words are for Khalfoun, so the picture is taken now, not after them)
+  ipcMain.on('eye:soon', (event, o) => {
+    if (!fromApp(event) || halted) return;
+    liveEye?.soon().catch(() => {});
+    if (o?.look === true && settings.liveEye !== false && settings.mind === 'claude') mind?.prefetch('start');
   });
   ipcMain.on('mind:reset', (event) => { if (fromApp(event)) mind?.reset(); });
   ipcMain.on('mind:model', (event, m) => { if (fromApp(event) && ['fast', 'smart', 'best', 'auto'].includes(m)) mind?.setModel(m === 'auto' ? 'smart' : m); });
@@ -2531,6 +2543,10 @@ async function start() {
     log: (...a) => diag.write(...a),
   });
   handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, idleMs: 3 * 3600000, log: (...a) => diag.write(...a) });
+  // 5.15 «عين حية»: open while Khalfoun runs, unless the teacher turned it off or stopped him
+  if (process.platform === 'win32' && !SMOKE) {
+    liveEye = createLiveEye({ host: () => handsHost, wanted: () => settings.liveEye !== false && !halted, ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)], start: () => handsReady(), log: (...a) => diag.write(...a) });
+  }
   // 5.12 «يتأكد بعينه»: after opening a program or typing, Khalfoun looks that it really happened
   const APP_LABEL = { notepad: 'المفكرة', calculator: 'الحاسبة', paint: 'الرسام', word: 'الوورد', excel: 'الإكسل', powerpoint: 'البوربوينت', explorer: 'الملفات', settings: 'الإعدادات' };
   // The page's text reader is built now, while Khalfoun starts, never in the middle of typing: until
@@ -2649,7 +2665,7 @@ async function start() {
     }, 350);
   };
   mind = createClaudeMind({
-    ...(process.platform === 'win32' && !SMOKE ? { pilot: () => pilot, front: () => frontNow() } : {}),
+    ...(process.platform === 'win32' && !SMOKE ? { pilot: () => pilot, front: () => frontNow(), stamp: async () => (settings.liveEye !== false && handsHost?.ready ? parseFront((await handsHost.call('front', {}, 1500).catch(() => null))?.data).stamp || '' : '') } : {}),
     userData: app.getPath('userData'),
     motions: motionLib,
     electron: { screen, desktopCapturer, nativeImage },

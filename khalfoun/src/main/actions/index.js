@@ -75,7 +75,7 @@ export function validateAction(action) {
       return typeof p.path === 'string' && p.path.length <= 600 && isAbsolute(p.path) && OPENABLE.has(extname(p.path).toLowerCase()) ? null : 'bad_file';
     case 'window_list': return null;
     case 'ui_list':
-      if (p.quick !== undefined && typeof p.quick !== 'boolean') return 'bad_window';
+      if ((p.quick !== undefined && typeof p.quick !== 'boolean') || (p.fresh !== undefined && typeof p.fresh !== 'boolean')) return 'bad_window';
       if (p.budget !== undefined && !(Number.isInteger(p.budget) && p.budget >= 200 && p.budget <= 2500)) return 'bad_window';
       return p.hwnd === undefined || (typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd)) ? null : 'bad_window';
     case 'ui_do':
@@ -295,7 +295,7 @@ export function createExecutor(deps) {
         }
         case 'window_list': return await hands('win_list', {});
         // the window's own buttons and boxes (UI Automation); a button with no other way is clicked
-        case 'ui_list': return await hands('ui_list', { ...(p.hwnd ? { hwnd: p.hwnd } : {}), ...(p.budget ? { budget: p.budget } : {}), ...(p.quick ? { quick: true } : {}) });
+        case 'ui_list': return await hands('ui_list', { ...(p.hwnd ? { hwnd: p.hwnd } : {}), ...(p.budget ? { budget: p.budget } : {}), ...(p.quick ? { quick: true } : {}), ...(p.fresh ? { fresh: true } : {}) });
         case 'ui_do': {
           const res = await hands('ui_do', { index: p.index, op: p.op, ...(p.op === 'set' ? { text: p.text } : {}), ...(Number.isInteger(p.gen) ? { gen: p.gen } : {}) });
           if (res?.ok && p.op === 'set' && res.data === 'paste') {

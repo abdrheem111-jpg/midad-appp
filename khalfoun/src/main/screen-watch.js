@@ -54,7 +54,7 @@ export function createScreenWatch(d) {
     if (!d.hands) return null;
     // 5.3: the hands refuse to read Khalfoun's own window (his pids), should it be the one in front
     const skip = (d.ownPids?.() || []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 64);
-    const r = await d.hands.call('ui_text', { skip }, 3000).catch(() => null);
+    const r = await d.hands.call('ui_text', { skip, side: true }, 3000).catch(() => null);
     if (!r?.ok) return null;
     const u = parseUiText(r.data);
     if (u.own) { log('the window in front is Khalfoun\'s own: not read'); return null; }

@@ -730,6 +730,9 @@ export function ownedElsewhere(text) {
   return Boolean(r && r.confidence >= 0.85 && !GENERIC.has(r.intent));
 }
 
+/** 5.15: «الزر الأزرق»، «اللي فوق»: found by looking at it, not by a name. */
+export const saysByLook = (text) => BY_LOOK.test(normalize(String(text || '')));
+
 /** Whether this sentence is about working the computer at all (then the window's buttons go with it to the mind). */
 export function soundsLikeControl(text) {
   const all = trimPolite(wordsOf(text));

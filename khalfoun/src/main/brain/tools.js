@@ -165,7 +165,7 @@ export function khalfounTools(ctx) {
   const keepList = (data) => { lastUi = parseUiLines(data); lastGen = listGen(data); return lastUi; };
   /** 5.11: the window's items, read for look_screen at the same time as the picture. */
   function uiGlance() {
-    return ctx.run({ type: 'ui_list', params: { budget: GLANCE_BUDGET_MS } }).then((res) => {
+    return ctx.run({ type: 'ui_list', params: { quick: true, fresh: true, budget: GLANCE_BUDGET_MS } }).then((res) => {
       if (!res?.ok) return null;
       glanced = { list: parseUiLines(res.data), gen: listGen(res.data) };
       return glanced.list;
@@ -190,7 +190,7 @@ export function khalfounTools(ctx) {
    * or cell names), and nothing at all from a chat, a mail or a call.
    */
   async function windowNow(budget = 900, own = false) {
-    const [f, l] = await Promise.all([ctx.front?.().catch(() => null), ctx.run({ type: 'ui_list', params: { quick: true, budget } }).catch(() => null)]);
+    const [f, l] = await Promise.all([ctx.front?.().catch(() => null), ctx.run({ type: 'ui_list', params: { quick: true, ...(own ? {} : { fresh: true }), budget } }).catch(() => null)]);
     if (!f?.win || f.win.own) return '';
     if (own && talksInIt({ program: f.win.process, title: f.win.title })) return '';
     const list = (l?.ok ? parseUiLines(l.data) : []).filter((e) => !own || /^(?:Button|SplitButton|MenuItem|TabItem|ComboBox|CheckBox|RadioButton|Edit)$/.test(e.type));
@@ -555,7 +555,7 @@ export function khalfounTools(ctx) {
       handler: async ({ target, window_id: hwnd }) => {
         const want = parseTarget(target);
         if (!want) return fail('قول اسم الزر أو ترتيبه، مثل «زر حفظ» أو «الملف الثاني».');
-        const list = await ctx.run({ type: 'ui_list', params: hwnd ? { hwnd } : {} });
+        const list = await ctx.run({ type: 'ui_list', params: { quick: true, ...(hwnd ? { hwnd } : {}) } });
         if (!list.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(list)}`);
         keepList(list.data);
         if (!lastUi.length) return fail('ما لقيت عناصر مقروءة في هالنافذة (بعض البرامج ترسم نفسها): استعمل look_screen و click.');

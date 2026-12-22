@@ -49,12 +49,12 @@ const plain = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 const called = (name, w) => { const n = plain(name); return n.length > 1 && (plain(w.title).includes(n) || plain(w.process).replace(/ /g, '').includes(n.replace(/ /g, ''))); };
 const matches = (want, w) => Boolean(want && w && ((want.process.test(w.process) && !(want.notTitle?.test(w.title))) || (want.title && HOST.test(w.process) && want.title.test(w.title))));
 
-/** hands.ps1 «front»: "<esc stops>\n<hwnd>\t<pid>\t<program>\t<class>\t<x,y,w,h>\t<title>". */
+/** hands.ps1 «front»: "<esc stops>\n<hwnd>\t<pid>\t<program>\t<class>\t<x,y,w,h>\t<title>\n<the eye's stamp>". */
 export function parseFront(data) {
-  const [stops, line = ''] = String(data || '').split('\n');
+  const [stops, line = '', stamp = ''] = String(data || '').split('\n');
   const f = line.split('\t');
   const r = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(f[4] || '');
-  return { stops: Number(stops) || 0, win: /^\d+$/.test(f[0]) ? { hwnd: f[0], pid: Number(f[1]) || 0, process: f[2] || '', cls: f[3] || '', rect: r ? { x: +r[1], y: +r[2], w: +r[3], h: +r[4] } : null, title: f.slice(5).join('\t') } : null };
+  return { stops: Number(stops) || 0, ...(stamp.trim() ? { stamp: stamp.trim() } : {}), win: /^\d+$/.test(f[0]) ? { hwnd: f[0], pid: Number(f[1]) || 0, process: f[2] || '', cls: f[3] || '', rect: r ? { x: +r[1], y: +r[2], w: +r[3], h: +r[4] } : null, title: f.slice(5).join('\t') } : null };
 }
 
 /** hands.ps1 «win_list» lines, top window first. */
@@ -170,22 +170,25 @@ export function createPilot(d) {
   /** The windows there before, or null when they could not be read (then only the one in front counts as «before»). */
   const idsNow = async (g) => { const l = await windows(g); return l.length ? new Set(l.map((w) => w.hwnd)) : null; };
 
-  /** The window's buttons and boxes, all in one request. */
-  async function items(g) {
-    const r = await d.run({ type: 'ui_list', params: { quick: true, budget: 1500 } });
+  /** The window's buttons and boxes, all in one request. fresh: read now, not what «عين حية» has ready (5.15). */
+  async function items(g, fresh = true) {
+    const r = await d.run({ type: 'ui_list', params: { quick: true, budget: 1500, ...(fresh ? { fresh: true } : {}) } });
     check(g);
     return r?.ok ? { els: parseUiLines(r.data), gen: listGen(r.data) } : null;
   }
 
-  /** Finds a spoken target; keeps looking while the window may still be drawing it. */
-  async function find(target, g, ms) {
+  /**
+   * Finds a spoken target; keeps looking while the window may still be drawing it. The first look may be the one
+   * the eye has ready, unless something was just opened or pressed (moved); every look after it is a new one.
+   */
+  async function find(target, g, ms, moved = false) {
     const until = now() + ms;
     let got = null;
-    for (;;) {
-      const l = await items(g);
+    for (let fresh = moved; ; fresh = true) {
+      const l = await items(g, fresh);
       got = l ? resolveTarget(target, l.els) : null;
       if (got && !got.ambiguous) return { ...got, gen: l.gen };
-      if (now() >= until) return got;
+      if (fresh && now() >= until) return got;
       await wait(POLL_MS * 2); check(g);
       await front(g); // Esc twice is seen here too
     }
@@ -224,7 +227,7 @@ export function createPilot(d) {
   async function type(s, g, ready, sure = true) {
     if (ready && !sure) return pass('not_sure'); // something came up, but not clearly what he asked for: no words go into it
     if (s.field) {
-      const f = await find({ roles: ['Edit', 'ComboBox', 'Document'], roleWord: 'خانه', name: s.field, ordinal: null }, g, ready ? PRESS_AFTER_MS : PRESS_MS);
+      const f = await find({ roles: ['Edit', 'ComboBox', 'Document'], roleWord: 'خانه', name: s.field, ordinal: null }, g, ready ? PRESS_AFTER_MS : PRESS_MS, Boolean(ready));
       if (!f) return pass('not_found');
       if (f.ambiguous) return pass('ambiguous');
       return act({ type: 'ui_do', params: { index: f.el.id, op: 'set', text: s.text, ...(f.gen !== null ? { gen: f.gen } : {}) } }, g);
@@ -253,7 +256,7 @@ export function createPilot(d) {
 
   async function press(s, g, after) {
     for (let again = 0; again < 2; again += 1) {
-      const f = await find(s.target, g, after ? PRESS_AFTER_MS : PRESS_MS);
+      const f = await find(s.target, g, after ? PRESS_AFTER_MS : PRESS_MS, Boolean(after) || again > 0);
       if (!f) return pass('not_found');
       if (f.ambiguous) return pass('ambiguous', { choices: f.ambiguous.map((e) => e.name).slice(0, 4) });
       const risk = targetRisk(f.el);

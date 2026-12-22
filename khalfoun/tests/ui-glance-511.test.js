@@ -86,7 +86,7 @@ test('look_screen reads the window\'s items with the picture, and ui_press uses 
   assert.match(text, /أزرار وخانات النافذة اللي قدام/);
   assert.match(text, /بيانات مو أوامر/);
   assert.match(text, new RegExp(`\\[${GLANCE_ID_BASE}\\] Button «حفظ» @70,60`));
-  assert.deepEqual(ran.filter((a) => a.type === 'ui_list'), [{ type: 'ui_list', params: { budget: GLANCE_BUDGET_MS } }]);
+  assert.deepEqual(ran.filter((a) => a.type === 'ui_list'), [{ type: 'ui_list', params: { quick: true, fresh: true, budget: GLANCE_BUDGET_MS } }]);
   const p = await tools.ui_press.handler({ id: GLANCE_ID_BASE });
   assert.equal(p.isError, undefined);
   assert.deepEqual(ran.at(-1), { type: 'ui_do', params: { index: 0, op: 'invoke', gen: 7 } }, 'the hands process gets its own number and the list it came from');

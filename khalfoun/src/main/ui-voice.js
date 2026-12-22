@@ -20,7 +20,7 @@ export function createVoicePress(deps) {
   async function press(sentence) {
     const want = parsePressCommand(sentence);
     if (!want) return { ok: false, handOff: true, why: 'not_a_press' };
-    const list = await deps.run({ type: 'ui_list', params: {} });
+    const list = await deps.run({ type: 'ui_list', params: { quick: true } });
     if (!list?.ok) return { ok: false, handOff: true, why: list?.error || 'no_list' };
     const els = parseUiLines(list.data);
     const got = resolveTarget(want, els);
