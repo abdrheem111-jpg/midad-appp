@@ -64,16 +64,16 @@ const LEX = [
   ['angle', /^(زاويه|الزاويه|زوايا|قايمه|قائمه|القايمه|القائمه|عمودي|عموديه|متعامد|متعامدين)$/],
   ['tri', /^(مثلث|المثلث|هرم|الهرم|مثلثات)$/],
   ['frame', /^(مربع|المربع|مستطيل|المستطيل|اطار|شاشه|صفحه|جدول|الجدول)$/],
-  ['circle', /^(دايره|الدايره|دائره|الدائره|دوره|الدوره|يدور|تدور|حول|محيط|كره|الكره|عجله|دوران)$/],
+  ['circle', /^(دايره|الدايره|دائره|الدائره|دوره|الدوره|يدور|تدور|ندور|نلف|دوران|الدوران|حول|محيط|كره|الكره|عجله|دوران)$/],
   ['line', /^(مستقيم|المستقيم|خط|الخط|افقي|افقيه|السطر)$/],
-  ['up', /^(يطلع|تطلع|يرتفع|ترتفع|ارتفاع|الارتفاع|فوق|اعلي|الاعلي|يصعد|تصعد|يتبخر|تتبخر|موجب|يزيد|تزيد|زاد|زادت|يكبر|طول)$/],
+  ['up', /^(يرتفع|ترتفع|ارتفاع|الارتفاع|فوق|اعلي|الاعلي|يصعد|تصعد|يتبخر|تتبخر|موجب|يزيد|تزيد|زاد|زادت|يكبر|تكبر|القمه)$/],
   ['down', /^(ينزل|تنزل|تحت|اسفل|ينخفض|تنخفض|يهبط|يسقط|تسقط|يطيح|العمق|عميق|سالب|السالب|يقل|تقل|نزل)$/],
   ['big', /^(كبير|كبيره|اكبر|الاكبر|ضخم|عظيم|وايد|كثير|اكثر|الاكثر|واسع)$/],
   ['small', /^(صغير|صغيره|اصغر|الاصغر|قليل|اقل|الاقل|دقيق|شوي|ضيق)$/],
   ['long', /^(طويل|طويله|اطول|المسافه|مسافه|بعيد|بعيده|الطول|امتداد|العرض)$/],
   ['fast', /^(سريع|سريعه|بسرعه|السرعه|اسرع|ينطلق|يركض)$/],
   ['heavy', /^(ثقيل|ثقيله|الوزن|وزن|كتله|الكتله|اثقل)$/],
-  ['hot', /^(حار|حاره|حراره|الحراره|الشمس|يسخن|تسخن|نار)$/],
+  ['hot', /^(حار|حاره|حراره|الحراره|يسخن|تسخن|تسخين|نار)$/],
   ['cold', /^(بارد|بارده|يبرد|تبرد|ثلج|الثلج|برد|يتجمد|تتكثف|تتكاثف)$/],
   ['water', /^(ماء|الماء|ماي|الماي|بحر|البحر|مطر|المطر|امواج|نهر|فلج|الفلج|سائل|السائل)$/],
   ['hear', /^(اسمعوا|اسمعو|نسمع|صوت|الصوت)$/],
@@ -83,13 +83,14 @@ const LEX = [
 ];
 const BIG = /^(الاف|الف|مليون|ملايين|ميه|مئه|مايه|عشر|عشره|كيلو|متر|امتار|سم|درجه|درجات|ريال|بالميه|الي|لين|زايد|ناقص|في|علي|و?.{2,}(ين|ون))$/;
 const NUMS = { واحد: 1, وحده: 1, اول: 1, اولا: 1, الاول: 1, الاولي: 1, اثنين: 2, ثنتين: 2, ثاني: 2, ثانيا: 2, الثاني: 2, الثانيه: 2, ثلاثه: 3, ثلاث: 3, ثالثا: 3, الثالث: 3, الثالثه: 3, اربعه: 4, اربع: 4, الرابع: 4, خمسه: 5, خمس: 5, الخامس: 5 };
+const WEIGHT = { parallel: 3, angle: 3, equal: 3, tri: 3, circle: 3, take: 3, gather: 3, times: 3, cut: 2.6, up: 2.4, down: 2.4, no: 2.6, big: 2, small: 2, watch: 2, count: 1.8, next: 1, idea: 0.8, line: 1.6 };
 /** The gestures a sentence offers: [{at: 0..1 of the sentence, g, n?}] in order. */
 export function cuesOf(say) {
   const words = String(say || '').split(/\s+/).filter(Boolean); const total = words.reduce((m, w) => m + w.length + 1, 0) || 1; let c = 0; const out = [];
   for (const [i, raw] of words.entries()) {
     const at = c / total; c += raw.length + 1; const w0 = norm(raw); if (!w0) continue; let hit = null;
     for (const w of [w0, w0.replace(/^[وف](?=.{3})/, ''), w0.replace(/^[وف]?[بلك](?=.{3})/, '')]) {
-      if (NUMS[w]) { const nx = norm(words[i + 1] || ''); const pv = norm(words[i - 1] || ''); if (!BIG.test(nx) && !/^(ميه|مئه|و?مية|سنه|الف)$/.test(pv) && !NUMS[pv.replace(/^و/, '')]) hit = { g: 'count', n: NUMS[w], weak: !/^(اول|ثاني|ثالث|الاول|الثاني|الثالث|الرابع|الخامس)/.test(w) }; break; } const d = w.replace(/[٠-٩]/g, (q) => '٠١٢٣٤٥٦٧٨٩'.indexOf(q)); if (/^[1-5]$/.test(d) && !/[+\-−×÷=/^]/.test(`${words[i - 1] || ''}${words[i + 1] || ''}`)) { hit = { g: 'count', n: Number(d), weak: true }; break; }
+      if (NUMS[w]) { const nx = norm(words[i + 1] || ''); const pv = norm(words[i - 1] || ''); if (!BIG.test(nx) && !/^(ميه|مئه|و?مية|سنه|الف)$/.test(pv) && !NUMS[pv.replace(/^و/, '')]) hit = { g: 'count', n: NUMS[w], weak: /^(س|ص|زايد|ناقص|x|y)$/.test(nx) || !/^(اول|ثاني|ثالث|الاول|الثاني|الثالث|الرابع|الخامس)/.test(w) }; break; } const d = w.replace(/[٠-٩]/g, (q) => '٠١٢٣٤٥٦٧٨٩'.indexOf(q)); if (/^[1-5]$/.test(d) && !/[+\-−×÷=/^]/.test(`${words[i - 1] || ''}${words[i + 1] || ''}`)) { hit = { g: 'count', n: Number(d), weak: true }; break; }
       const f = LEX.find(([, re]) => re.test(w)); if (f) { if (f[0] === 'times' && w === 'في' && !/[0-9٠-٩]/.test(`${words[i - 1] || ''} ${words[i + 1] || ''}`)) continue; hit = { g: f[0] }; break; }
     }
     if (hit) out.push({ at, w: raw, ...hit });
@@ -111,11 +112,11 @@ const WANT = { // how well an entrance suits a kind of thing
 };
 /** Can fly by itself: a thing alone on the board, or an item whose picture is only its own box. */
 const movable = (q) => !q.in || ['step', 'item', 'point', 'row', 'card'].includes(q.type);
-const FOR = { pin: { dart: 5, stick_call: 3 }, event: { stick_call: 3.4, dart: 3 }, dot: { dart: 3.6, stick_call: 3 }, node: { seed: 4 }, bar: { lift_up: 4.4 }, layer: { lift_up: 3, clap_in: 3 }, step: { toss_up: 3.4, seed: 2.6 }, row: { snap: 3 } }; // what suits which item
+const FOR = { part: { stick_call: 3.6, seed: 2.4, dart: 1.4, clap_in: 1.6, whistle: 1.6 }, point: { snap: 2.6, toss_up: 2.6 }, pin: { dart: 5, stick_call: 3 }, event: { stick_call: 3.4, dart: 3 }, dot: { dart: 3.6, stick_call: 3 }, node: { seed: 4 }, bar: { lift_up: 4.4 }, layer: { lift_up: 3, clap_in: 3 }, step: { toss_up: 3.4, seed: 2.6 }, row: { snap: 3 } }; // what suits which item
 const hash = (a, b) => { let h = 2166136261; for (const c of `${a}|${b}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000; };
 
-function choose(list, score, mem, seed) {
-  let best = null; let top = -1e9;
+function choose(list, score0, mem, seed, slow = null) {
+  const score = slow ? (a) => score0(a) - slow(a) : score0; let best = null; let top = -1e9;
   for (const a of list) {
     const last = mem.used.get(a.id); const ago = last === undefined ? 99 : mem.i - last; const n = mem.count.get(a.id) || 0;
     const v = score(a) - (ago < 2 ? 4 : ago < 4 ? 2 : 0) - n * 0.8 + hash(`${seed}|${mem.i}`, a.id) * 1.4; if (v > top) { top = v; best = a; }
@@ -123,7 +124,7 @@ function choose(list, score, mem, seed) {
   return best;
 }
 const spend = (mem, a) => { mem.used.set(a.id, mem.i); mem.count.set(a.id, (mem.count.get(a.id) || 0) + 1); if (a.energy >= 3) mem.lastBig = mem.i; mem.heat = mem.heat * 0.5 + a.energy; mem.log.push(a.id); };
-export const newMemory = () => ({ i: -1, used: new Map(), count: new Map(), lastBig: -9, heat: 0, log: [], said: [], picks: [] });
+export const newMemory = () => ({  i: -1, used: new Map(), count: new Map(), lastBig: -9, heat: 0, log: [], said: [], picks: [] });
 
 // ------------------------------------------------------------------ the place
 /** The context every action gets. */
@@ -135,13 +136,19 @@ function context(s, B) {
     D: s.D, side, W, H, items, home: side * lim, focus: null, stick: null, live: B.live || ((id) => { const q = items.get(id); return q ? [q.x, q.y] : null; }), calmless: B.level >= 2, over,
     ghost: (it) => s.ghost(it.id, it), mark: (it) => s.ghost(`mark:${it.id}`, it, { k: 0 }),
     /** Where to stand to work on point p: near enough, off what is read, not far to walk. */
-    stand(_, p, { min = 60, max = 330 } = {}) { let best = s.x; let top = 1e9; for (let x = -lim; x <= lim; x += 24) { const d = Math.abs(p[0] - x); if (d > max || d < min) continue; const v = over(x) / 260 + Math.abs(x - s.x) * 0.16 + ((x - p[0]) * side > 0 ? 0 : 26); if (v < top) { top = v; best = x; } } return top === 1e9 ? clamp(p[0] + side * clamp(200, min, max), -lim, lim) : best; },
+    stand(_, p, { min = 60, max = 330 } = {}) { let best = s.x; let top = 1e9; for (let x = -lim; x <= lim; x += 24) { const d = Math.abs(p[0] - x); if (d > max || d < min) continue; const v = over(x) / 260 + Math.abs(x - s.x) * 0.26 + ((x - p[0]) * side > 0 ? 0 : 26); if (v < top) { top = v; best = x; } } return top === 1e9 ? clamp(p[0] + side * clamp(200, min, max), -lim, lim) : best; },
     /** Nothing else stands between his side and the thing's place at the height he works at. */
     pathFree(it) { const a = Math.min(side * lim, it.x); const b = Math.max(side * lim, it.x); return !boxes().some((q) => q.id !== it.id && q.in !== it.id && q.y - q.h / 2 < 250 && q.x + q.w / 2 > a && q.x - q.w / 2 < b); },
     /** Its row is free on the far side, where it slides in from. */
     edgeFree(it) { return !boxes().some((q) => q.id !== it.id && q.in !== it.id && (q.x - it.x) * side < 0 && Math.abs(q.y - it.y) < (q.h + it.h) / 2 - 6); },
   };
   return T;
+}
+
+/** A new step cuts into the one before: its tools go away and his hands come down, whatever was still planned. */
+export function freshStep(s, t) {
+  s.trim(t); for (const [id, q] of s.objs) { if (q.kind === 'ghost' || q.kind === 'none') { s.objs.delete(id); continue; } if (q.show.at(t)) s.hide(q, 0.14); }
+  for (const k of ['R', 'L']) if (s.busy(k)) s.reach(k, 'rest', { d: 0.28, async: true, arc: 2 }); s.effort(0, 0.2); if (Math.abs(s.at('hip')) > 1 || Math.abs(s.at('lean')) > 0.02 || Math.abs(s.at('bow')) > 0.02) s.straight(0.25, { async: true });
 }
 
 // ------------------------------------------------------------------ one step
@@ -154,7 +161,7 @@ function context(s, B) {
 export function planBeat(s, B, mem) {
   mem.i += 1; const { beat, items } = B; const level = B.level ?? 2; const t0 = s.t; const T = context(s, B); const did = []; const n0 = mem.log.length; const D = sayTime(beat.say); const lead = B.beats === undefined ? 0 : mem.i / Math.max(1, B.beats - 1);
   if (level <= 0) return { did, end: t0, enterEnd: t0, why: 'off' };
-  const it = (id) => items.get(id); T.focus = beat.point ? it(beat.point) : null; const onBoard = [...items.values()].filter((q) => !q.in && q.type !== 'arrow').length; const dense = items.size > 14 || onBoard > 6;
+  const it = (id) => items.get(id); T.focus = beat.point ? it(beat.point) : null; T.dense = items.size > 26; T.far = D < 3.4 ? 460 : 340; const onBoard = [...items.values()].filter((q) => !q.in && q.type !== 'arrow').length; const dense = items.size > 14 || onBoard > 6;
   const cap = level === 1 ? 1 : dense ? 1 : mem.i - mem.lastBig >= 3 && (D > 2 || mem.i === 0) && mem.heat < 4 ? 3 : mem.heat > 3.4 ? 1 : 2;
   const start = () => { s.look('class'); if (mem.i === 0 && Math.abs(s.x) > Math.abs(T.home) + 4) s.walk(T.home, { v: 'scurry', face: -T.side * 0.2 }); };
   if (!(beat.removed || []).length) start();
@@ -168,7 +175,7 @@ export function planBeat(s, B, mem) {
   const added = (beat.added || []).map(it).filter(Boolean); const arriving = new Set((beat.moves || []).filter((m) => ['enter', 'drop'].includes(m.verb)).map((m) => m.id));
   const tops = added.filter((q) => !q.in && q.type !== 'arrow' && !arriving.has(q.id)); const kids = added.filter((q) => q.in && !arriving.has(q.id)); const arrows = added.filter((q) => q.type === 'arrow');
   for (const q of [...kids, ...arrows]) T.ghost(q).c.k.v0 = 0; for (const q of tops) { const g = T.ghost(q); g.c.k.v0 = 0; g.waits = true; }
-  const enter = (q, max) => { const list = ENTER.filter((a) => a.energy <= max && a.fits(q, T)); const w = WANT[q.type] || WANT.card; const a = choose(list.length ? list : [ENTER.find((x) => x.id === 'conduct')], (x) => (w[x.id] ?? 0) + (x.energy === 3 ? 1.2 : 0), mem, q.type); if (did.length || mem.i) until(q, 0.7); fresh(q); a.run(s, T, q); spend(mem, a); did.push(a.id); };
+  const enter = (q, max) => { const list = ENTER.filter((a) => a.energy <= max && a.fits(q, T)); const w = WANT[q.type] || WANT.card; const a = choose(list.length ? list : [ENTER.find((x) => x.id === 'conduct')], (x) => (w[x.id] ?? 0) + (x.energy === 3 ? 1.2 : 0), mem, q.type, (x) => Math.max(0, (x.cost ? x.cost(q, s, T) : 1.2) + s.t - t0 + (beat.marked || []).length * 2 + kids.length * 0.4 - Math.max(D, 2) - 1.1) * 2.2); if (did.length || mem.i) until(q, 0.7); fresh(q); a.run(s, T, q); spend(mem, a); did.push(a.id); };
   const fresh = (q) => { const g = s.objs.get(q.id); if (g?.waits) { s.objs.delete(q.id); const h = T.ghost(q); h.t0 = Math.min(h.t0, t0); if (s.t > t0) { h.show.v0 = false; h.show.k = [{ t: s.t, v: true }]; } h.born = s.t; } };
   if (tops.length) {
     const title = tops.find((q) => q.type === 'title'); const rest = tops.filter((q) => q !== title); if (title) enter(title, rest.length ? Math.min(cap, 2) : cap);
@@ -176,7 +183,7 @@ export function planBeat(s, B, mem) {
     for (const [i, q] of rest.filter((x) => !deal.includes(x)).entries()) enter(q, i || title ? Math.min(cap, title && !i ? cap : 1 + (i < 2 ? 1 : 0)) : cap);
     if (deal.length) many(deal);
   }
-  function many(L) { const list = MANY.filter((a) => a.energy <= Math.max(1, cap) && a.fits(L, T) && (a.id !== 'deal' || L.every(movable))); const a = choose(list, (x) => (x.id === 'stomp_all' ? 4 : x.id === 'deal' ? (L[0].in ? 1.5 : 4) : 2), mem, L[0].type); for (const q of L) { fresh(q); q.at = sayAt(q); } const byTime = L.every((q) => q.at) ? [...L].sort((x, y) => x.at - y.at) : L; if (!L.every((q) => q.at)) for (const q of L) q.at = 0; a.run(s, T, byTime); spend(mem, a); did.push(a.id); }
+  function many(L) { const list = MANY.filter((a) => a.energy <= Math.max(1, cap) && a.fits(L, T) && (a.id !== 'deal' || L.every(movable))); const a = choose(list, (x) => ({ stomp_all: 4, deal: L[0].in ? 1.5 : 4, conduct_all: 2.6, tap_all: L[0].type === 'part' || L[0].type === 'pin' ? 3.4 : 2.2, clap_all: L[0].type === 'part' ? 1.6 : 2.4 }[x.id] ?? 2), mem, L[0].type); for (const q of L) { fresh(q); q.at = sayAt(q); } const byTime = L.every((q) => q.at) ? [...L].sort((x, y) => x.at - y.at) : L; if (!L.every((q) => q.at)) for (const q of L) q.at = 0; a.run(s, T, byTime); spend(mem, a); did.push(a.id); }
   if (kids.length) { if (kids.length === 1 && !tops.length) { const q = kids[0]; const list = [...ENTER.filter((a) => ['conduct', 'snap', 'toss_up'].includes(a.id)), ...CALL].filter((a) => a.energy <= cap && a.fits(q, T) && (a.id !== 'toss_up' || movable(q)) && (a.id !== 'stick_call' || Math.abs(T.stand(s, [q.x, q.y], { max: 330 }) - s.x) < 230)); const a = choose(list, (x) => FOR[q.type]?.[x.id] ?? ({ toss_up: 3 }[x.id] || 2.2), mem, q.type); until(q, a.energy > 1 ? 1 : 0.5); a.run(s, T, q); spend(mem, a); did.push(a.id); } else many(kids.slice(0, 8)); for (const q of kids.slice(8)) T.ghost(q).c.k.to(s.t, 1, 0.5); }
   for (const [i, q] of arrows.entries()) { const g = T.ghost(q); g.c.k.to(s.t + i * 0.2, 1, 0.6, 'soft'); } if (arrows.length) { const a = arrows[0]; if (!did.length) { POINT[1].run(s, T, a); did.push('open_palm'); } else s.wait(0.3); }
   const enterEnd = s.t;
@@ -189,7 +196,7 @@ export function planBeat(s, B, mem) {
 
   // 5. nothing came, was marked or moved: talk about the thing the step points at
   const upd = (beat.updated || []).map(it).filter(Boolean); const cues = cuesOf(beat.say);
-  if (!did.length || (upd.length && !tops.length && !kids.length && !(beat.marked || []).length)) {
+  if (!did.length || (upd.length && !tops.length && !kids.length && !(beat.marked || []).length && !did.includes('follow'))) {
     const q = upd[0] || T.focus; const say = cues.find((c) => !c.weak);
     if (q && (upd.length || !say || D > 3.4)) { const list = POINT.filter((a) => a.energy <= Math.max(1, cap) && a.fits(q, T)); const a = choose(list, (x) => ({ stick_tap: 3, open_palm: 2.4, step_and_look: 2, knock: 2.6, magnify: 2.2 }[x.id] || 1), mem, 'point'); a.run(s, T, q); spend(mem, a); did.push(a.id); }
   }
@@ -213,8 +220,9 @@ export function mention(say, text) {
 function speak(s, T, beat, mem, { t0, D, level, did, cues = cuesOf(beat.say) }) {
   let done = 0; const most = level === 1 ? 1 : D > 4 ? 2 : 1; const free = near(s, T); const tEnd = t0 + D;
   const plan = []; const from = s.t;
-  for (const c of cues) {
-    if (done >= most) break; const want = t0 + 0.15 + c.at * D - 0.22; if (want < from - 0.7 || want > tEnd) continue; if (c.weak && (done || mem.said.includes('count'))) continue; if (mem.said.slice(-3).includes(c.g) && cues.length > 1) continue; if (plan.some((q) => Math.abs(q.at - want) < 1.5)) continue;
+  const w = (c) => (WEIGHT[c.g] ?? 1.5) - (c.weak ? 1 : 0); const strong = cues.filter((c) => !cues.some((o) => o !== c && Math.abs(o.at - c.at) * D < 1.7 && (w(o) > w(c) || (w(o) === w(c) && o.at < c.at)))).sort((a, b) => w(b) - w(a)).slice(0, most + 1).sort((a, b) => a.at - b.at);
+  for (const c of strong) {
+    if (done >= most) break; const want = t0 + 0.15 + c.at * D - 0.22; if (want < from - 0.7 || want > tEnd) continue; if (c.weak && (done || mem.said.includes('count'))) continue; if (mem.said.slice(-2).includes(c.g)) continue; if ((c.g === 'idea' || c.g === 'next') && mem.said.slice(-6).includes(c.g)) continue; if (plan.some((q) => Math.abs(q.at - want) < 1.5)) continue;
     plan.push({ at: want, g: c.g, n: c.n }); mem.said.push(c.g); mem.said = mem.said.slice(-6); done += 1;
   }
   if (level > 1) for (const q of clauses(beat.say)) { const want = t0 + 0.1 + q * D; if (want < from + 0.15 || want > tEnd - 0.7 || plan.some((x) => Math.abs(x.at - want) < 1.7)) continue; plan.push({ at: want, g: null }); }
@@ -223,12 +231,13 @@ function speak(s, T, beat, mem, { t0, D, level, did, cues = cuesOf(beat.say) }) 
 }
 const near = (s, T) => (T.side < 0 ? 'L' : 'R');
 /** Off the things the class reads: he steps to the nearest clear place, his own side first. */
-function clearWay(s, T) { s.straight(0.3, { async: true }); if (T.over(s.x) < 900) { s.face(-T.side * 0.18, 0.3); return; } let best = T.home; let top = 1e9; const lim = Math.abs(T.home); for (let x = -lim; x <= lim; x += 20) { const v = T.over(x) / 60 + Math.abs(x - s.x) * 0.3 + Math.abs(x - T.home) * 0.05; if (v < top) { top = v; best = x; } } s.walk(best, { v: Math.abs(best - s.x) > 220 ? 'scurry' : 'go', face: -T.side * 0.18 }); }
+function clearWay(s, T) { s.straight(0.3, { async: true }); if (T.over(s.x) < 160) { s.face(-T.side * 0.18, 0.3); return; } let best = T.home; let top = 1e9; const lim = Math.abs(T.home); for (let x = -lim; x <= lim; x += 20) { const v = T.over(x) / 14 + Math.abs(x - s.x) * 0.3 + Math.abs(x - T.home) * 0.05; if (v < top) { top = v; best = x; } } s.walk(best, { v: Math.abs(best - s.x) > 220 ? 'scurry' : 'go', face: -T.side * 0.18 }); }
 
 /** The class is being asked: he asks and really waits (seconds: how long they have). */
 export function planAsk(s, B, mem, seconds = 7) {
   if (B.stay) s.straight(0.3, { async: true });
-  const T = context(s, B); T.focus = B.beat?.point ? B.items.get(B.beat.point) : null; if ((B.level ?? 2) <= 0) return { did: [] }; const list = ASK; mem.askI = (mem.askI ?? -1) + 1; const a = list[(mem.askI + (B.seed || 0)) % list.length]; if (!B.stay) clearWay(s, T); s.wait(0.05); a.run(s, T); mem.log.push(a.id); mem.picks.push({ i: mem.i + 1, did: [a.id], ask: true }); void seconds; return { did: [a.id], end: s.t };
+  const T = context(s, B); T.focus = B.beat?.point ? B.items.get(B.beat.point) : null; if ((B.level ?? 2) <= 0) return { did: [] }; const list = ASK; mem.askI = (mem.askI ?? -1) + 1; const a = list[(mem.askI + (B.seed || 0)) % list.length]; if (!B.stay && Math.abs(s.x - T.home) > 40) s.walk(T.home, { v: Math.abs(s.x - T.home) > 170 ? 'scurry' : 'go', face: 0 }); // the question stands in the middle: he waits at his own place
+  s.wait(0.05); a.run(s, T); mem.log.push(a.id); mem.picks.push({ i: mem.i + 1, did: [a.id], ask: true }); void seconds; return { did: [a.id], end: s.t };
 }
 
 // ------------------------------------------------------------------ the card's other scenes (bread, dates, the scale, the number line…)

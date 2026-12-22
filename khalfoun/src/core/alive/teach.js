@@ -58,7 +58,7 @@ export const ENTER = [
     },
   },
   {
-    id: 'pull_rope', ar: 'يسحبها بالحبل', energy: 3, fits: (it, T) => it.w > 150 && it.h > 60 && T.edgeFree(it),
+    id: 'pull_rope', ar: 'يسحبها بالحبل', energy: 3, cost: () => 2.4, fits: (it, T) => it.w > 150 && it.h > 60 && T.edgeFree(it),
     run(s, T, it) {
       const g = T.ghost(it); const D = T.D; const off = -D * (T.W / 2 + it.w / 2 + 40); g.pos.r0 = [off, it.y, 0]; g.c.k.v0 = 1;
       const y = clamp(it.y - it.h * 0.3, 70, 190); goNear(s, T, [T.side * T.W * 0.5, y, 0], { min: 0, max: 400, home: true }); const inn = -T.side; // he stands on his own side and pulls toward himself
@@ -82,7 +82,7 @@ export const ENTER = [
     },
   },
   {
-    id: 'push_in', ar: 'يدفّها لين توصل مكانها', energy: 3, fits: (it, T) => it.y - it.h / 2 < 150 && it.y + it.h / 2 > 90 && it.w < 420 && T.pathFree(it),
+    id: 'push_in', ar: 'يدفّها لين توصل مكانها', energy: 3, cost: (it, s, T) => 1.8 + Math.abs(it.x - T.home) / 300, fits: (it, T) => it.y - it.h / 2 < 150 && it.y + it.h / 2 > 90 && it.w < 420 && T.pathFree(it),
     run(s, T, it) {
       const g = T.ghost(it); const H = T.side; const inn = -H; const edge = (x) => x + H * it.w * 0.5; const y = clamp(it.y, 96, 176); g.c.k.v0 = 1; const x0 = T.home - inn * 40 + inn * (it.w / 2 + 70); g.pos.r0 = [x0, it.y, 0]; g.c.s.v0 = 0; g.c.s.to(s.t, 1, 0.3, 'back'); s.sfx('pop');
       if (Math.abs(s.x - (edge(x0) + H * 62)) > 6) s.walk(edge(x0) + H * 62, { v: 'go', face: inn * 0.9 }); s.look(g); const hold = (dz) => ({ obj: g.id, off: [H * (it.w * 0.5 + 4), y - it.y + dz, 34] });
@@ -92,7 +92,7 @@ export const ENTER = [
     },
   },
   {
-    id: 'carry_in', ar: 'يشيلها فوق راسه ويحطها', energy: 3, fits: (it, T) => it.w < 270 && it.h < 170 && it.y < 300 && T.pathFree(it),
+    id: 'carry_in', ar: 'يشيلها فوق راسه ويحطها', energy: 3, cost: (it, s) => 1.6 + Math.abs(it.x - s.x) / 95, fits: (it, T) => it.w < 270 && it.h < 170 && it.y < 300 && T.pathFree(it),
     run(s, T, it) {
       const g = T.ghost(it); const H = T.side; const inn = -H; g.c.k.v0 = 1; g.pos.r0 = { hands: [0, it.h * 0.42 + 6, -6] }; g.c.s.v0 = 0.2; g.c.s.to(s.t, 1, 0.24, 'back'); s.sfx('pop');
       s.hand.R.stretch.to(s.t, 1.5); s.hand.L.stretch.to(s.t, 1.5); const up = (k) => ({ chest: [SIDE[k] * 32, 116, 10] }); s.reach('B', { R: up('R'), L: up('L') }, { d: 0.24, shape: 'flat', palm: [0, 1, 0] }); s.mood('effort'); s.effort(0.5); const x = it.x + H * (it.w / 2 + 70);
@@ -100,7 +100,7 @@ export const ENTER = [
     },
   },
   {
-    id: 'write_it', ar: 'يكتبها بقلمه', energy: 2, fits: (it) => written(it) && it.y < 292 && it.h < 130 && it.w < 560 && (it.text || '').length < 34,
+    id: 'write_it', ar: 'يكتبها بقلمه', energy: 2, cost: (it, s) => 1.4 + Math.abs(it.x - s.x) / 300 + clamp(it.w / 300, 0.6, 2), fits: (it) => written(it) && it.y < 292 && it.h < 130 && it.w < 560 && (it.text || '').length < 34,
     run(s, T, it) {
       const g = T.ghost(it); const D = it.ltr ? 1 : -1; g.c.k.v0 = 0; const x0 = it.x - (D * it.w) / 2; const x1 = it.x + (D * it.w) / 2; const y = it.y - Math.min(it.h * 0.16, 14); const ahead = (x) => x + D * 98; // he walks ahead of the pen, so what is written stays in view
       s.walk(ahead(x0), { v: Math.abs(ahead(x0) - s.x) > 170 ? 'scurry' : 'go', face: -D * 0.6 }); const k = near(s, x0); const pen = s.obj('tool', { tool: 'marker', color: it.ink || '#FFF7E3', w: 10, h: 60 }, { hand: k }, { rot: D < 0 ? -0.5 : 0.5 }); s.show(pen, 0.14); s.mood('focus'); s.hand[k].stretch.to(s.t, 1.7); s.hand[k].steady.to(s.t, true);
@@ -139,7 +139,7 @@ export const ENTER = [
     },
   },
   {
-    id: 'crank_up', ar: 'يدوّر الرافعة وتطلع', energy: 3, fits: (it) => (wide(it) || it.h > 200) && !written(it),
+    id: 'crank_up', ar: 'يدوّر الرافعة وتطلع', energy: 3, cost: () => 2.2, fits: (it) => (wide(it) || it.h > 200) && !written(it),
     run(s, T, it) {
       const g = T.ghost(it); g.c.k.v0 = 1; g.pos.r0 = [it.x, -it.h, 0]; const inn = -T.side; const k = near(s, it.x); const cx = s.x + inn * 78; const cy = 112; const R = 24;
       const post = s.prop('post', [cx, 0, 64], { h: cy, show: false }); const wheel = s.prop('x', [cx, cy, 74], { parts: [{ t: 'torus', s: [R, 4], c: '#E3B341' }, { t: 'round', s: [R * 2, 6, 2, 5], c: '#7A4A28' }], w: R * 2, h: R * 2, show: false }); s.show([post, wheel], 0.18); s.face(inn * 0.7, 0.2); s.look(wheel).mood('focus');
@@ -195,6 +195,14 @@ export const MANY = [
     },
   },
   {
+    id: 'tap_all', ar: 'يدق مكان كل واحد بعصاه', energy: 1, fits: (L, T) => L.length < 6 && !T.dense,
+    run(s, T, L) { for (const it of L) { const g = T.ghost(it); g.c.k.v0 = 0; const late = (it.at || 0) - 0.5 - s.t; if (late > 0.1) s.wait(late); const sg = Math.sign(it.x - s.x) || 1; const q = stick(s, T, [it.x, it.y], { d: 0.3 }); q.tip.pos.to(s.t, [it.x - sg * 14, it.y + 8, 34], 0.08).to(s.t + 0.09, [it.x, it.y, 34], 0.06, 'in'); s.wait(0.14); s.sfx('tap'); g.c.k.to(s.t, 1, 0.42, 'soft'); s.wait(0.16); } dropStick(s, T); s.mood('happy'); s.wait(0.2); },
+  },
+  {
+    id: 'clap_all', ar: 'كل صفقة يطلع واحد', energy: 1, fits: (L) => L.length < 6,
+    run(s, T, L) { s.look('class').mood('sly'); s.reach('B', { R: { chest: [-26, 20, 56] }, L: { chest: [26, 20, 56] } }, { d: 0.22, shape: 'flat' }); for (const it of L) { const g = T.ghost(it); g.c.k.v0 = 0; const late = (it.at || 0) - 0.2 - s.t; if (late > 0.1) s.wait(late); s.look(mid(it)); s.hand.R.p.to(s.t, { chest: [-6, 22, 60] }, 0.08, 'in').to(s.t + 0.1, { chest: [-26, 20, 56] }, 0.14); s.hand.L.p.to(s.t, { chest: [6, 22, 60] }, 0.08, 'in').to(s.t + 0.1, { chest: [26, 20, 56] }, 0.14); s.sfx('crack', 0.08); g.c.k.to(s.t + 0.08, 1, 0.4, 'back'); s.c.hip.bump(s.t, 0.2, 3); s.wait(0.42); } s.rest('B', 0.36); s.mood('happy'); s.wait(0.12); },
+  },
+  {
     id: 'stomp_all', ar: 'كل دوسة يطلع واحد', energy: 2, fits: (L, T) => L.length < 7 && ['bar', 'dot', 'layer'].includes(L[0].type) && T.calmless,
     run(s, T, L) {
       s.mood('sly'); s.c.hip.to(s.t, 4, 0.14); L.forEach((it, i) => { const g = T.ghost(it); g.c.k.v0 = 0; const k = i % 2 ? 'L' : 'R'; s.look(mid(it)); s.feet[k].to(s.t, { root: [SIDE[k] * 15, 22, 12] }, 0.13, 'out').to(s.t + 0.13, { root: [SIDE[k] * 15, 0, 4] }, 0.06, 'in'); s.c.lean.to(s.t, -SIDE[k] * 0.09, 0.13).to(s.t + 0.15, 0, 0.12); s.wait(0.19); s.sfx('thud'); s.c.hip.bump(s.t, 0.16, 7); g.c.k.to(s.t, 1, 0.5, 'out'); s.wait(0.22); }); s.c.hip.to(s.t, 0, 0.2); s.feetHome(); s.mood('proud'); s.wait(0.2);
@@ -206,10 +214,10 @@ export const MANY = [
 
 export const MARK = {
   /** He draws round it with a pen at the end of his stick. */
-  circle(s, T, it) { const m = T.mark(it); goNear(s, T, edgeNear(s, it), { max: 320 }); const rx = it.w / 2 + 14; const ry = it.h / 2 + 12; const a0 = Math.PI * 0.12; const p = (a) => [it.x + Math.cos(a) * rx, it.y + Math.sin(a) * ry, 34]; const q = stick(s, T, p(a0), { d: 0.28 }); s.mood('focus'); const T1 = clamp((rx + ry) / 300, 0.55, 1.1); q.tip.pos.to(s.t, p(a0 + Math.PI * 2), T1, 'soft', 0, (u) => p(a0 + u * Math.PI * 2)); m.c.k.to(s.t, 1, T1, 'soft'); s.sfx('scratch'); s.wait(T1); dropStick(s, T); s.mood('happy'); },
-  underline(s, T, it) { const m = T.mark(it); goNear(s, T, edgeNear(s, it), { max: 320 }); const D = it.ltr ? 1 : -1; const y = it.y - it.h / 2 - 8; const q = stick(s, T, [it.x - (D * it.w) / 2, y], { d: 0.28 }); const T1 = clamp(it.w / 420, 0.4, 0.95); q.tip.pos.to(s.t, [it.x + (D * it.w) / 2, y, 34], T1, 'soft'); m.c.k.to(s.t, 1, T1, 'soft'); s.sfx('scratch'); s.wait(T1); dropStick(s, T); },
+  circle(s, T, it) { const m = T.mark(it); goNear(s, T, edgeNear(s, it), { max: T.far || 320 }); const rx = it.w / 2 + 14; const ry = it.h / 2 + 12; const a0 = Math.PI * 0.12; const p = (a) => [it.x + Math.cos(a) * rx, it.y + Math.sin(a) * ry, 34]; const q = stick(s, T, p(a0), { d: 0.28 }); s.mood('focus'); const T1 = clamp((rx + ry) / 300, 0.55, 1.1); q.tip.pos.to(s.t, p(a0 + Math.PI * 2), T1, 'soft', 0, (u) => p(a0 + u * Math.PI * 2)); m.c.k.to(s.t, 1, T1, 'soft'); s.sfx('scratch'); s.wait(T1); dropStick(s, T); s.mood('happy'); },
+  underline(s, T, it) { const m = T.mark(it); goNear(s, T, edgeNear(s, it), { max: T.far || 320 }); const D = it.ltr ? 1 : -1; const y = it.y - it.h / 2 - 8; const q = stick(s, T, [it.x - (D * it.w) / 2, y], { d: 0.28 }); const T1 = clamp(it.w / 420, 0.4, 0.95); q.tip.pos.to(s.t, [it.x + (D * it.w) / 2, y, 34], T1, 'soft'); m.c.k.to(s.t, 1, T1, 'soft'); s.sfx('scratch'); s.wait(T1); dropStick(s, T); },
   /** A paint roller on a long handle. */
-  highlight(s, T, it) { const m = T.mark(it); goNear(s, T, edgeNear(s, it), { max: 320 }); const D = it.ltr ? 1 : -1; const q = stick(s, T, [it.x - (D * it.w) / 2, it.y], { d: 0.3, color: '#7A4A28', head: { parts: [{ t: 'cyl', s: [8, 8, clamp(it.h * 0.8, 26, 60)], c: '#FFC93C' }, { t: 'cyl', s: [3, 3, clamp(it.h * 0.8, 26, 60) + 8], c: '#C9D1D6' }] } }); const T1 = clamp(it.w / 420, 0.45, 1); q.tip.pos.to(s.t, [it.x + (D * it.w) / 2, it.y, 34], T1, 'soft'); m.c.k.to(s.t, 1, T1, 'soft'); s.sfx('slide'); s.wait(T1); dropStick(s, T); s.mood('happy'); },
+  highlight(s, T, it) { const m = T.mark(it); goNear(s, T, edgeNear(s, it), { max: T.far || 320 }); const D = it.ltr ? 1 : -1; const q = stick(s, T, [it.x - (D * it.w) / 2, it.y], { d: 0.3, color: '#7A4A28', head: { parts: [{ t: 'cyl', s: [8, 8, clamp(it.h * 0.8, 26, 60)], c: '#FFC93C' }, { t: 'cyl', s: [3, 3, clamp(it.h * 0.8, 26, 60) + 8], c: '#C9D1D6' }] } }); const T1 = clamp(it.w / 420, 0.45, 1); q.tip.pos.to(s.t, [it.x + (D * it.w) / 2, it.y, 34], T1, 'soft'); m.c.k.to(s.t, 1, T1, 'soft'); s.sfx('slide'); s.wait(T1); dropStick(s, T); s.mood('happy'); },
   glow(s, T, it) { const m = T.mark(it); const g = T.ghost(it); s.look(mid(it)).mood('happy'); s.reach('B', { R: { chest: [-30, 24, 56] }, L: { chest: [30, 24, 56] } }, { d: 0.22, shape: 'flat' }); s.reach('B', { R: { chest: [-6, 26, 60] }, L: { chest: [6, 26, 60] } }, { d: 0.07, shape: 'flat', e: 'in' }); s.sfx('crack'); m.c.k.to(s.t, 1, 0.5); s.pop(g, 0.08, 0.4); s.wait(0.12); s.rest('B', 0.36); s.wait(0.2); },
   check(s, T, it) { const m = T.mark(it); const g = T.ghost(it); const k = near(s, it.x); s.look(mid(it)).mood('proud'); s.c.hip.to(s.t, 9, 0.16); s.wait(0.14); s.c.hip.to(s.t, 0, 0.12); s.reach(k, { chest: [SIDE[k] * 50, 58, 40] }, { d: 0.18, shape: 'thumb', fingers: [0, 0.2, 1], palm: [-SIDE[k], 0, 0] }); m.c.k.to(s.t - 0.06, 1, 0.34, 'soft'); s.pop(g, 0.08, 0.3); s.sfx('ding'); s.nod(1); s.glance({ hold: 0.5 }); s.wait(0.5); s.rest(k, 0.34); s.mood('happy'); },
   cross(s, T, it) { const m = T.mark(it); s.look(mid(it)).mood('oops'); s.reach('B', { R: { chest: [22, 34, 58] }, L: { chest: [-22, 30, 50] } }, { d: 0.26, shape: 'flat', fingers: [0, 1, 0.1] }); m.c.k.to(s.t - 0.08, 1, 0.34, 'soft'); s.sfx('knock'); s.shakeHead(2); s.glance({ hold: 0.5 }); s.wait(0.5); s.rest('B', 0.34); s.mood('happy'); },
@@ -222,7 +230,7 @@ export const POINT = [
   { id: 'open_palm', ar: 'يأشّر عليها بكفه', energy: 1, fits: () => true, run(s, T, it) { const k = near(s, it.x); const sg = SIDE[k]; s.look(mid(it)); s.face(clamp(it.x - s.x, -1, 1) * 0.35, 0.25); const d = norm([it.x - s.x, it.y - chestY, 60]); s.hand[k].stretch.to(s.t, 1.45); s.reach(k, { chest: [d[0] * 78, d[1] * 70 + 8, 44] }, { d: 0.3, wind: 0.1, shape: 'open', palm: [0, 0.5, 1], e: 'back' }); s.c.lean.to(s.t, sg * 0.07, 0.25); s.glance({ hold: 0.6 }); s.wait(0.8); s.rest(k, 0.4); } },
   { id: 'step_and_look', ar: 'يقرّب ويطالعها', energy: 1, fits: (it) => it.y < 330, run(s, T, it) { const e = edgeNear(s, it); goNear(s, T, e, { min: 70, max: 190 }); const sg = Math.sign(e[0] - s.x) || 1; s.look(mid(it)).mood('think'); s.pose({ lean: sg * 0.2, bow: 0.1 }, 0.3); s.reach(near(s, -sg * 1e4 + s.x), { head: [-sg * 14, -26, 46] }, { d: 0.26, shape: 'one', async: true }); s.wait(0.6); s.glance({ hold: 0.4, mood: 'happy' }); s.wait(0.35); s.straight(0.3, { async: true }); s.rest('B', 0.34); } },
   { id: 'knock', ar: 'يدق عليها بيده', energy: 1, fits: (it) => it.y - it.h / 2 < 220 && it.y + it.h / 2 > 80 && it.w > 70, run(s, T, it) { const e = edgeNear(s, it); goNear(s, T, e, { min: 60, max: 110 }); const k = near(s, e[0]); const sg = Math.sign(e[0] - s.x) || 1; const y = clamp(it.y, 90, 210); const at = (dx) => [e[0] + sg * 4 - sg * dx, y, 36]; s.look(e); s.reach(k, at(22), { d: 0.24, shape: 'fist', stretch: 1.6 }); for (let i = 0; i < 2; i += 1) { s.hand[k].p.to(s.t, at(2), 0.07, 'in').to(s.t + 0.08, at(20), 0.1); s.sfx('knock', 0.06); s.wait(0.2); } answer(s, T, it, 0.05); s.glance({ hold: 0.45 }); s.wait(0.4); s.rest(k, 0.34); } },
-  { id: 'magnify', ar: 'يكبّرها بالعدسة', energy: 2, fits: (it) => it.y < 330 && it.w < 420, run(s, T, it) { const e = edgeNear(s, it); goNear(s, T, e, { min: 76, max: 160 }); const k = near(s, e[0]); const sg = Math.sign(e[0] - s.x) || 1; const y = clamp(it.y, 120, 268); const lens = s.prop('magnifier', { hand: k, off: [0, 58, 0] }, { w: 60, h: 60, show: false, ch: { s: 0.72 } }); s.show(lens, 0.18); s.hand[k].stretch.to(s.t, 1.7); const q = (dx) => [e[0] + sg * dx, y - 58, 60]; s.look([e[0] + sg * 30, y, 20]).mood('focus'); s.reach(k, q(6), { d: 0.3, shape: 'grip' }); s.pose({ lean: sg * 0.12, bow: 0.08 }, 0.2, { async: true }); s.hand[k].p.to(s.t, q(Math.min(70, it.w * 0.5)), 0.6, 'soft'); s.wait(0.62); answer(s, T, it, 0.06); s.mood('surprise'); s.glance({ hold: 0.4 }); s.wait(0.4); s.mood('happy'); s.hide(lens, 0.16, { how: 'shrink' }); s.straight(0.28, { async: true }); s.rest(k, 0.34); } },
+  { id: 'magnify', ar: 'يكبّرها بالعدسة', energy: 2, fits: (it) => it.y < 330 && it.w < 420, run(s, T, it) { const e = edgeNear(s, it); goNear(s, T, e, { min: 76, max: 160 }); const k = near(s, e[0]); const sg = Math.sign(e[0] - s.x) || 1; const y = clamp(it.y, 120, 252); const lens = s.prop('magnifier', { hand: k, off: [0, 58, 0] }, { w: 60, h: 60, show: false, ch: { s: 0.72 } }); s.show(lens, 0.18); s.hand[k].stretch.to(s.t, 2.1); const q = (dx) => [e[0] + sg * dx, y - 58, 60]; s.look([e[0] + sg * 30, y, 20]).mood('focus'); s.reach(k, q(6), { d: 0.3, shape: 'grip' }); s.pose({ lean: sg * 0.12, bow: 0.08 }, 0.2, { async: true }); s.hand[k].p.to(s.t, q(Math.min(44, it.w * 0.4)), 0.6, 'soft'); s.wait(0.62); answer(s, T, it, 0.06); s.mood('surprise'); s.glance({ hold: 0.4 }); s.wait(0.4); s.mood('happy'); s.hide(lens, 0.16, { how: 'shrink' }); s.straight(0.28, { async: true }); s.rest(k, 0.34); } },
 ];
 
 /** His hand leads the thing while the stage moves it (a term joins another, an electron moves over). */
@@ -234,6 +242,9 @@ export const ASK = [
   { id: 'ear', ar: 'يحط يده ورا أذنه ويسمع', run(s, T) { const k = T.side < 0 ? 'L' : 'R'; const sg = SIDE[k]; s.look('class').mood('ask'); s.face(0, 0.25); s.wait(0.9); s.reach(k, { head: [sg * 46, -4, 16] }, { d: 0.34, shape: 'cup', palm: [-sg * 0.3, 0, 1], fingers: [0, 1, 0.2] }); s.pose({ lean: sg * 0.16, roll: sg * 0.1 }, 0.3); s.wait(2.6); s.nod(1, 0.08); s.wait(1.6); s.rest(k, 0.4); s.straight(0.3); } },
   { id: 'open_arms', ar: 'يفتح يدينه: إيش رايكم؟', run(s) { s.look('class').mood('ask'); s.face(0, 0.25); s.reach('B', { R: { chest: [-66, 0, 46] }, L: { chest: [66, 0, 46] } }, { d: 0.34, shape: 'open', palm: [0, 1, 0.3], e: 'back' }); s.c.roll.to(s.t, 0.08, 0.3); s.wait(1.3); s.rest('B', 0.45); s.wait(0.6); s.reach('L', { head: [10, -40, 50] }, { d: 0.4, shape: 'one' }); s.reach('R', { chest: [18, -22, 50] }, { d: 0.3, shape: 'fist', async: true }); s.wait(2.4); s.rest('B', 0.4); s.c.roll.to(s.t, 0, 0.3); } },
   { id: 'think_with_you', ar: 'يفكر معهم', run(s, T) { const it = T.focus; s.look(it ? mid(it) : 'up').mood('think'); s.reach('L', { head: [14, -36, 50] }, { d: 0.36, shape: 'one' }); s.reach('R', { chest: [16, -20, 50] }, { d: 0.3, shape: 'fist', async: true }); s.pose({ roll: 0.1, lean: 0.04 }, 0.3); s.wait(1.4); s.look('class').mood('ask'); s.wait(1.8); s.look(it ? mid(it) : 'up'); s.wait(0.9); s.look('class'); s.wait(0.8); s.rest('B', 0.4); s.straight(0.3); } },
+  { id: 'hand_up', ar: 'يرفع يده: مين يعرف؟', run(s, T) { const k = T.side < 0 ? 'L' : 'R'; const sg = SIDE[k]; s.look('class').mood('ask'); s.face(0, 0.25); s.reach(k, { chest: [sg * 40, 112, 20] }, { d: 0.34, shape: 'open', palm: [0, 0, 1], e: 'back', stretch: 1.5 }); s.c.y.bump(s.t, 0.3, 6); s.wait(0.9); s.hand[k].p.to(s.t, { chest: [sg * 46, 108, 26] }, 0.2).to(s.t + 0.22, { chest: [sg * 36, 112, 20] }, 0.2); s.wait(1.2); s.rest(k, 0.45); s.reach('B', { R: { chest: [-14, -30, 46] }, L: { chest: [14, -30, 46] } }, { d: 0.4, shape: 'relaxed' }); s.c.roll.to(s.t, 0.07, 0.4); s.wait(1.8); s.c.roll.to(s.t, 0, 0.3); s.rest('B', 0.4); } },
+  { id: 'pace_think', ar: 'يتمشى ويفكر', run(s, T) { const x0 = s.x; const free = T.over ? [90, 60].find((d) => T.over(x0 - T.side * d) < 1200) : 0; s.mood('think'); s.reach('B', { R: { chest: [-16, -66, -34] }, L: { chest: [16, -66, -34] } }, { d: 0.4, shape: 'relaxed', async: true }); s.look('down'); if (free) s.walk(x0 - T.side * free, { v: 'stroll', face: 0 }); else s.wait(0.9); s.look('class').mood('ask'); s.wait(1.2); if (free) s.walk(x0, { v: 'stroll', face: 0 }); s.look('class'); s.wait(0.8); s.rest('B', 0.4); } },
+  { id: 'lean_whisper', ar: 'يميل ويهمس: ها؟', run(s, T) { const k = T.side < 0 ? 'L' : 'R'; const sg = SIDE[k]; s.look('class').mood('sly'); s.pose({ bow: 0.16, lean: sg * 0.08 }, 0.35); s.reach(k, { head: [sg * 26, -26, 40] }, { d: 0.3, shape: 'flat', palm: [-sg, 0, 0], fingers: [0, 1, 0.1] }); s.wait(1.6); s.mood('ask'); s.straight(0.35, { async: true }); s.rest(k, 0.4); s.wait(1.4); s.nod(1, 0.08); s.wait(0.8); } },
   { id: 'hands_behind', ar: 'يحط يدينه ورا ظهره وينتظر', run(s) { s.look('class').mood('ask'); s.face(0, 0.25); s.reach('B', { R: { chest: [-16, -66, -34] }, L: { chest: [16, -66, -34] } }, { d: 0.45, shape: 'relaxed' }); s.wait(0.8); s.c.y.to(s.t, 5, 0.3).to(s.t + 0.6, 0, 0.3); s.wait(1.6); s.c.lean.to(s.t, 0.08, 0.5); s.wait(1.2); s.c.lean.to(s.t, -0.08, 0.6); s.wait(1.2); s.c.lean.to(s.t, 0, 0.4); s.rest('B', 0.4); } },
 ];
 

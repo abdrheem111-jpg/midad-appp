@@ -17,8 +17,7 @@ import { StagePainter } from './stage.js';
 // 5.13 «خلفون حي»: his living body acts the explanation out inside the card
 import { Teacher } from './alive/teacher.js';
 import { equationScene, bodyScene, galleryLiving } from '../core/alive/solve.js';
-import { checkMove } from '../core/alive/check.js';
-import { byId } from '../core/alive/moves/index.js';
+import { resolveAct } from '../core/alive/brief.js';
 // 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
 import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
 import { installTeachPainters, TEACH_PAINTERS } from './teach-painters.js';
@@ -239,8 +238,9 @@ export class LiveExplain {
   }
   /** The living maths move a step asks for (stage: act {id, …numbers}), when its numbers really work. */
   actOf(b) {
-    if (!b.act) return null; if (b.act.own || b.act.c) return b.act; const { id, ...c } = b.act; if (!byId.has(id)) return null; b.actOk ??= (() => { try { return !checkMove(id, { box: (src, o) => mathBox(src, o).box, dir: this.dir, digits: this.digits(), c, maxSeconds: 16 }).problems.length; } catch { return false; } })();
-    if (!b.actOk) { this.d.note?.(`living move refused: ${id} ${JSON.stringify(c).slice(0, 120)}`); return null; } return { id, c };
+    if (!b.act) return null; if (b.act.own || b.act.c) return b.act;
+    if (b.actMove === undefined) { const a = resolveAct(b.act, { box: (src, o) => mathBox(src, o).box, dir: this.dir, digits: this.digits() }); b.actMove = a.move; if (a.note) this.d.note?.(`living move refused: ${a.note.slice(0, 160)}`); }
+    return b.actMove;
   }
   /** 5.13 «خلفون حي»: his living body stands in the card and acts the explanation out (renderer/alive/teacher.js). */
   enterTeacher() {
@@ -539,7 +539,7 @@ export class LiveExplain {
     this.caption.textContent = '';
     const words = this.capTrack.words;
     this.capSpans = words.map((w, i) => {
-      const sp = el('span', 'cw', w.text);
+      const sp = el('span', 'cw', this.digits() === 'arabic' && /[\u0600-\u06ff]/.test(line) ? w.text.replace(/[0-9]/g, (d) => AR[d]) : w.text);
       this.caption.append(sp);
       if (i < words.length - 1) this.caption.append(document.createTextNode(' '));
       return sp;

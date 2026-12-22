@@ -3,17 +3,19 @@
 // off what it holds, standing on what the class reads, a thing that never arrived, too much moving.
 // Used by tools/alive-teach.mjs and tests/alive-stage-513.test.js.
 import { Act, createPlayer } from './act.js';
-import { planBeat, planAsk, newMemory, placeOn, boxesOf, sayTime } from './director.js';
+import { planBeat, planAsk, freshStep, newMemory, placeOn, boxesOf, sayTime } from './director.js';
 import { buildStageScene } from '../stage-script.js';
 import { layoutStage } from '../stage-layout.js';
+import { checkMove } from './check.js';
+import { resolveAct } from './brief.js';
 
 const EMPTY = Object.freeze({ order: [], marks: {}, objs: {} });
 /** @returns {{ok, steps: [{i, ask, say, did, end, still, added, problems}], problems, memory}} */
-export function rehearse(script, { cw = 1174, ch = 560, rtl = true, level = 2, box, measure, digits = 'arabic', seed = 5 } = {}) {
-  const scene = buildStageScene(script, { calm: false }); if (!scene.ok) return { ok: false, error: scene.error, steps: [], problems: ['the script was refused'] };
+export function rehearse(script, { cw = 1174, ch = 560, rtl = true, level = 2, box, measure, digits = 'arabic', seed: seed0 = null } = {}) {
+  const scene = buildStageScene(script, { calm: false }); const seed = seed0 ?? (scene.beats?.length || 0) + String(scene.title || '').length; if (!scene.ok) return { ok: false, error: scene.error, steps: [], problems: ['the script was refused'] };
   const P = placeOn(cw, ch, rtl); const s = new Act({ box, dir: rtl ? 'rtl' : 'ltr', digits, seed, x: P.side * (P.W / 2 + 60) }); s.o.bound = P.W / 2 - 62; const M = newMemory(); const pl = createPlayer(s); const steps = [];
   const lay = new Map(); const layout = (st) => { if (!lay.has(st)) lay.set(st, layoutStage(st.objs, st.order, { W: P.field.w, H: P.field.h, ...(measure ? { measure } : {}) }).rects); return lay.get(st); }; const dt = 1 / 30;
-  const clear = () => { s.trim(pl.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); };
+  const clear = () => freshStep(s, pl.t);
   const run = (step, sec, items) => {
     let bad = 0; let prev = null; let moving = 0; const say = (p) => { if (!step.problems.includes(p)) step.problems.push(p); }; let last = null;
     for (let t = 0; t < sec; t += dt) {
@@ -28,6 +30,7 @@ export function rehearse(script, { cw = 1174, ch = 560, rtl = true, level = 2, b
   scene.beats.forEach((b, i) => {
     const prev = i ? scene.beats[i - 1].state : EMPTY; const before = boxesOf(prev, layout(prev), P); const items = boxesOf(b.state, layout(b.state), P);
     if (b.ask) { clear(); const step = { i, ask: true, say: b.ask, did: [], problems: [] }; try { const p = planAsk(s, { beat: b, items: before, W: P.W, H: P.H, side: P.side, level, seed }, M, 7); step.did = p.did; step.end = p.end - pl.t; } catch (e) { step.problems.push(`crash: ${e.stack.split('\n').slice(0, 3).join(' ')}`); } run(step, 7, before); steps.push(step); }
+    if (b.act) { const a = resolveAct(b.act, { box, dir: rtl ? 'rtl' : 'ltr', digits }); if (a.move) { const r = a.move.id ? checkMove(a.move.id, { box, c: a.move.c, dir: rtl ? 'rtl' : 'ltr', digits, maxSeconds: 16 }) : { end: 6, problems: [] }; steps.push({ i, say: b.say || '', did: [`act:${a.move.id || `own ${a.move.own} (${b.act.id})`}`], end: r.end, talk: sayTime(b.say), still: 0, problems: r.problems, added: [] }); return; } steps.push({ i, refused: true, say: '', did: [], problems: [], note: a.note }); }
     clear(); const t0 = pl.t; const step = { i, say: b.say || '', did: [], problems: [], added: (b.added || []).map((id) => b.state.objs[id]?.type) }; const mf = b.moves?.length ? b.motionFrom ?? 1 : 1;
     try { const p = planBeat(s, { beat: b, items, before, W: P.W, H: P.H, side: P.side, level, beats: scene.beats.length, seed, moveTime: (e) => [e + 0.12, e + 0.12 + Math.max(0.9, ((1 - mf) * b.ms) / 1000)] }, M); step.did = p.did; step.end = p.end - t0; } catch (e) { step.problems.push(`crash: ${e.stack.split('\n').slice(0, 3).join(' ')}`); clear(); }
     step.talk = sayTime(b.say); run(step, Math.max(step.end || 0, step.talk) + 0.4, items); if (step.end > Math.max(step.talk, 2) + 4.5) step.problems.push(`acts ${step.end.toFixed(1)}s for ${step.talk.toFixed(1)}s of talk`); steps.push(step);

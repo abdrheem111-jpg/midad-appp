@@ -65,8 +65,11 @@ export class StagePainter {
   }
 
   font(px, weight = 800) { return `${weight} ${Math.round(px)}px ${FONT_FACE}`; }
+  /** Arabic words with the teacher's digits: «12 سنة» is shown «١٢ سنة»; an English line stays as it is (5.13). */
+  show(text) { const t = String(text ?? ''); return this.le.digits() === 'latin' || !/[0-9]/.test(t) || dirOf(t) !== 'rtl' ? t : t.replace(/[0-9]/g, (d) => AR[d]).replace(/([٠-٩])\.([٠-٩])/g, '$1٫$2'); }
   /** Text width (cached) with the real fonts. */
   measure(text, px, weight = 800) {
+    text = this.show(text);
     const key = `${weight}|${Math.round(px)}|${text}`;
     let w = this.widths.get(key);
     if (w === undefined) {
@@ -255,7 +258,7 @@ export class StagePainter {
   /** One line of text, its direction from its letters. align: 'center' | 'start' | 'end' (start = right in Arabic). */
   text(ctx, str, x, y, px, { color = '#173257', weight = 800, align = 'center', reveal = 1, halo = false, maxW } = {}) {
     if (!str) return;
-    const dir = dirOf(str);
+    str = this.show(str); const dir = dirOf(str);
     ctx.save();
     ctx.font = this.font(px, weight); ctx.direction = dir; ctx.textBaseline = 'middle';
     let w = ctx.measureText(str).width;

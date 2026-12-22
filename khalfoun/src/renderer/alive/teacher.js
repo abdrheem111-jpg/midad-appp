@@ -10,7 +10,7 @@
 import { AliveStage } from './stage.js';
 import { Act, createPlayer, frameOf } from '../../core/alive/act.js';
 import { perform } from '../../core/alive/solve.js';
-import { planBeat, planScene, planAsk, newMemory, placeOn, boxesOf, LEVELS } from '../../core/alive/director.js';
+import { planBeat, planScene, planAsk, freshStep, newMemory, placeOn, boxesOf, LEVELS } from '../../core/alive/director.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -44,17 +44,17 @@ export class Teacher {
 
   /** A step begins: the director plans it from where he is right now. */
   beat(b, { painter, prev, cur, beats = 1, index = 0 }) {
-    if (!this.on) return; this.lesson(); this.index = index; const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id);
+    if (!this.on) return; this.lesson(); this.index = index; const s = this.act; freshStep(s, this.main.t);
     const P = painter.layout(prev); const C = painter.layout(cur); const items = boxesOf(cur, C.rects, this.P); const before = boxesOf(prev, P.rects, this.P); const mf = b.moves?.length ? b.motionFrom ?? 1 : 1; this.t0 = this.main.t;
     this.mw = null; const B = { beat: b, items, before, W: this.W, H: this.H, side: this.side, level: this.level(), beats, seed: this.seed, live: (id) => this.live(id), moveTime: (e) => { const d = Math.max(0.9, ((1 - mf) * b.ms) / 1000); this.mw = [this.t0 + e + 0.12, this.t0 + e + 0.12 + d]; return [e + 0.12, e + 0.12 + d]; } };
     this.painter = painter; try { this.plan = planBeat(s, B, this.memory); } catch (err) { this.fail(err); }
     this.added = new Set(b.added || []); this.removed = new Set(b.removed || []); this.read();
   }
   /** The class is asked something: what is new waits for the answer, he waits too. */
-  ask(b, { painter, prev }) { if (!this.on) return; this.lesson(); const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); this.painter = painter; this.added = new Set(); this.removed = new Set(); this.mw = null; try { this.plan = planAsk(s, { beat: b, items: boxesOf(prev, painter.layout(prev).rects, this.P), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } this.read(); }
+  ask(b, { painter, prev }) { if (!this.on) return; this.lesson(); const s = this.act; freshStep(s, this.main.t); this.painter = painter; this.added = new Set(); this.removed = new Set(); this.mw = null; try { this.plan = planAsk(s, { beat: b, items: boxesOf(prev, painter.layout(prev).rects, this.P), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } this.read(); }
   /** The next picture of another kind of scene (bread, dates, the number line…): it draws itself, he presents it. */
-  scene(b, { index = 0, beats = 1 } = {}) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; s.trim(this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); this.beatNow = b; this.focusUnits = null; try { this.plan = planScene(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), beats, index, seed: this.seed, live: () => this.focusUnits || [-this.side * this.W * 0.16, this.H * 0.45] }, this.memory); } catch (err) { this.fail(err); } }
-  askScene(b) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; s.trim(this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); try { this.plan = planAsk(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } }
+  scene(b, { index = 0, beats = 1 } = {}) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; freshStep(s, this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); this.beatNow = b; this.focusUnits = null; try { this.plan = planScene(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), beats, index, seed: this.seed, live: () => this.focusUnits || [-this.side * this.W * 0.16, this.H * 0.45] }, this.memory); } catch (err) { this.fail(err); } }
+  askScene(b) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; freshStep(s, this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); try { this.plan = planAsk(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } }
   /** The card tells him where its picture is busy now (pixels). */
   busyAt(f) { this.focusUnits = f ? [this.ux(f.x), this.uy(f.y)] : null; }
 

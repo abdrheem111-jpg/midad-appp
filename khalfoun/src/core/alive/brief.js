@@ -15,9 +15,23 @@ export const FIGURE_GUIDE = `figure {shape, title, color, at, near} → part {in
 /** The living maths moves a beat may name, by what they are for, each with the numbers it takes. */
 export const ACT_GUIDE = `act (maths only, optional): a whole beat done by his body with YOUR numbers on the big board: act: {id, …its fields}. The beat has say (and ask), no add. Use it when the step is exactly that operation; fields and formats as in these samples (plain maths, x y, digits 0-9; pieces of a line may be cut with |, a blank is □): ${Object.keys(MOMENTS).filter((k) => MOVES.some((m) => m.moment === k)).map((k) => `${EN[k]}: ${MOVES.filter((m) => m.moment === k).map((m) => `${m.id} ${short(m.demo)}`).join(' · ')}`).join(' | ')}. Wrong numbers are refused and the beat plays as an ordinary one.`;
 
-const box = (src, o) => layout(parseDisplay(src).tree, o);
-/** Is this move real, and do its numbers work? → '' or what is wrong, in words for the mind. */
-export function actProblem(act) {
-  if (!act) return ''; const { id, ...c } = act; const m = MOVES.find((q) => q.id === id); if (!m) return `act ${id}: no such move`;
-  try { const r = checkMove(id, { box, c, maxSeconds: 16 }); return r.problems.length ? `act ${id}: takes ${m.takes}, like ${short(m.demo)}` : ''; } catch { return `act ${id}: takes ${m.takes}, like ${short(m.demo)}`; }
+const roughBox = (src, o) => layout(parseDisplay(src).tree, o);
+/**
+ * The move a beat names, made playable: {id, c} when its numbers work, the nearest thing his own hands
+ * can do with the same line when they do not ({own, c}), or null. note says what was changed, for the mind.
+ */
+export function resolveAct(act, { box = roughBox, dir = 'rtl', digits = 'arabic' } = {}) {
+  if (!act) return { move: null, note: '' }; const { id, ...c } = act; const m = MOVES.find((q) => q.id === id); if (!m) return { move: null, note: `act ${id}: no such move` };
+  const ok = (cc) => { try { return !checkMove(id, { box, dir, digits, c: cc, maxSeconds: 16 }).problems.length; } catch { return false; } };
+  const right = Object.keys(m.demo).some((k) => k in c) || !Object.keys(m.demo).length; if (right && ok(c)) return { move: { id, c }, note: '' };
+  if (id === 'slip_add_the_bottoms' && ok({ a: c.b, b: c.a })) return { move: { id, c: { a: c.b, b: c.a } }, note: '' };
+  if (id === 'slip_add_the_bottoms' && [c.a, c.b].every((q) => Array.isArray(q) && q.length === 2)) return { move: { own: 'write', c: { line: `${c.a.join('/')}+${c.b.join('/')}≠${c.a[0] + c.b[0]}/${c.a[1] + c.b[1]}` } }, note: '' };
+  const line = typeof c.line === 'string' ? c.line : ''; const eq = (x) => typeof x === 'string' && x.includes('='); let own = null;
+  if (line && id === 'op_take_from_both' && eq(c.result)) own = { own: 'same_on_both', c: { line, by: `−${c.n}`, next: c.result } };
+  else if (line && id === 'op_add_same_to_both' && c.result) own = { own: 'same_on_both', c: { line, by: `+${c.n}`, next: eq(c.result) ? c.result : `${line.split(/[−-]/)[0]}=${c.result}` } };
+  else if (line && id === 'op_share_into_trays' && c.each) own = { own: 'same_on_both', c: { line, by: `÷${c.k}`, next: `${c.x || 'x'}=${c.each}` } };
+  else if (line && !line.includes('□')) own = { own: 'write', c: { line } };
+  return { move: own, note: own ? '' : `act ${id}: takes ${m.takes}, like ${short(m.demo)}` };
 }
+/** Is this move real, and do its numbers work? → '' or what is wrong, in words for the mind. */
+export const actProblem = (act) => resolveAct(act).note;
