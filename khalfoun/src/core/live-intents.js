@@ -50,6 +50,8 @@ export function parseLiveRequest(text) {
     return null;
   }
   if (!ASK.test(t)) return null;
+  // 5.13: «اشرح لي حل ٢س + ٣ = ١١»: he solves it with his own hands on the big board
+  if (/=|يساوي|تساوي/.test(t) && !Object.values(MARKS).some((re) => re.test(t))) { const { maths } = mathsOf(t, MARKS.balance); if (maths && maths.split('=').length === 2 && /[xyسص]/.test(maths) && !/[<>^²³]|x.*y|y.*x/.test(maths)) return { kind: 'equation', equation: maths }; }
   if (MARKS.story.test(t)) {
     const s = story(text);
     if (s) return { kind: 'story', data: s };

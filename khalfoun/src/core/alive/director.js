@@ -195,16 +195,8 @@ export function planBeat(s, B, mem) {
   }
   if (T.stick) dropStick(s, T);
 
-  // 6. his hands say the words: a meaning where a word has one, small open hands at the turns of the sentence
-  clearWay(s, T); let done = 0; const most = level === 1 ? 1 : D > 4 ? 2 : 1; const free = near(s, T); const tEnd = t0 + D;
-  const plan = []; const from = s.t;
-  for (const c of cues) {
-    if (done >= most) break; const want = t0 + 0.15 + c.at * D - 0.22; if (want < from - 0.7 || want > tEnd) continue; if (c.weak && (done || mem.said.includes('count'))) continue; if (mem.said.slice(-3).includes(c.g) && cues.length > 1) continue; if (plan.some((q) => Math.abs(q.at - want) < 1.5)) continue;
-    plan.push({ at: want, g: c.g, n: c.n }); mem.said.push(c.g); mem.said = mem.said.slice(-6); done += 1;
-  }
-  if (level > 1) for (const q of clauses(beat.say)) { const want = t0 + 0.1 + q * D; if (want < from + 0.15 || want > tEnd - 0.7 || plan.some((x) => Math.abs(x.at - want) < 1.7)) continue; plan.push({ at: want, g: null }); }
-  plan.sort((a, b) => a.at - b.at);
-  for (const q of plan) { if (q.at > s.t) s.wait(q.at - s.t); else if (s.t - q.at > 1.1) continue; if (q.g) { SAY[q.g](s, free, q.n); did.push(`say_${q.g}`); mem.log.push(`say_${q.g}`); s.wait(0.25); } else { mem.talkI = (mem.talkI ?? 0) + 1; TALK[mem.talkI % TALK.length](s, free, T); } }
+  // 6. his hands say the words
+  clearWay(s, T); speak(s, T, beat, mem, { t0, D, level, did, cues });
   // 7. still: he looks at the thing, then at the class, and lets them read
   s.look(T.focus ? [T.focus.x, T.focus.y, 20] : 'class', { dt: 0.1 }); s.look('class', { dt: 1.1 }); s.mood(lead >= 1 ? 'proud' : 'happy');
   mem.heat *= 0.8; mem.picks.push({ i: mem.i, did: [...did], cap }); void n0;
@@ -217,11 +209,43 @@ export function mention(say, text) {
   const words = String(say || '').split(/\s+/).filter(Boolean); const total = words.reduce((m, w) => m + w.length + 1, 0) || 1; let c = 0; const at = []; for (const raw of words) { const w = norm(raw); at.push([c / total, w, w.replace(/^[وفبلك]*(ال)?/, '')]); c += raw.length + 1; }
   for (const q of want) for (const [f, w, bare] of at) if (w === q || bare === q || (q.length > 3 && bare.startsWith(q))) return f; return null;
 }
+/** A meaning where a word has one, small open hands at the turns of the sentence; on time or not at all. */
+function speak(s, T, beat, mem, { t0, D, level, did, cues = cuesOf(beat.say) }) {
+  let done = 0; const most = level === 1 ? 1 : D > 4 ? 2 : 1; const free = near(s, T); const tEnd = t0 + D;
+  const plan = []; const from = s.t;
+  for (const c of cues) {
+    if (done >= most) break; const want = t0 + 0.15 + c.at * D - 0.22; if (want < from - 0.7 || want > tEnd) continue; if (c.weak && (done || mem.said.includes('count'))) continue; if (mem.said.slice(-3).includes(c.g) && cues.length > 1) continue; if (plan.some((q) => Math.abs(q.at - want) < 1.5)) continue;
+    plan.push({ at: want, g: c.g, n: c.n }); mem.said.push(c.g); mem.said = mem.said.slice(-6); done += 1;
+  }
+  if (level > 1) for (const q of clauses(beat.say)) { const want = t0 + 0.1 + q * D; if (want < from + 0.15 || want > tEnd - 0.7 || plan.some((x) => Math.abs(x.at - want) < 1.7)) continue; plan.push({ at: want, g: null }); }
+  plan.sort((a, b) => a.at - b.at);
+  for (const q of plan) { if (q.at > s.t) s.wait(q.at - s.t); else if (s.t - q.at > 1.1) continue; if (q.g) { SAY[q.g](s, free, q.n); did.push(`say_${q.g}`); mem.log.push(`say_${q.g}`); s.wait(0.25); } else { mem.talkI = (mem.talkI ?? 0) + 1; TALK[mem.talkI % TALK.length](s, free, T); } }
+}
 const near = (s, T) => (T.side < 0 ? 'L' : 'R');
 /** Off the things the class reads: he steps to the nearest clear place, his own side first. */
 function clearWay(s, T) { s.straight(0.3, { async: true }); if (T.over(s.x) < 900) { s.face(-T.side * 0.18, 0.3); return; } let best = T.home; let top = 1e9; const lim = Math.abs(T.home); for (let x = -lim; x <= lim; x += 20) { const v = T.over(x) / 60 + Math.abs(x - s.x) * 0.3 + Math.abs(x - T.home) * 0.05; if (v < top) { top = v; best = x; } } s.walk(best, { v: Math.abs(best - s.x) > 220 ? 'scurry' : 'go', face: -T.side * 0.18 }); }
 
 /** The class is being asked: he asks and really waits (seconds: how long they have). */
 export function planAsk(s, B, mem, seconds = 7) {
-  const T = context(s, B); T.focus = B.beat?.point ? B.items.get(B.beat.point) : null; if ((B.level ?? 2) <= 0) return { did: [] }; const list = ASK; mem.askI = (mem.askI ?? -1) + 1; const a = list[(mem.askI + (B.seed || 0)) % list.length]; clearWay(s, T); s.wait(0.05); a.run(s, T); mem.log.push(a.id); mem.picks.push({ i: mem.i + 1, did: [a.id], ask: true }); void seconds; return { did: [a.id], end: s.t };
+  if (B.stay) s.straight(0.3, { async: true });
+  const T = context(s, B); T.focus = B.beat?.point ? B.items.get(B.beat.point) : null; if ((B.level ?? 2) <= 0) return { did: [] }; const list = ASK; mem.askI = (mem.askI ?? -1) + 1; const a = list[(mem.askI + (B.seed || 0)) % list.length]; if (!B.stay) clearWay(s, T); s.wait(0.05); a.run(s, T); mem.log.push(a.id); mem.picks.push({ i: mem.i + 1, did: [a.id], ask: true }); void seconds; return { did: [a.id], end: s.t };
 }
+
+// ------------------------------------------------------------------ the card's other scenes (bread, dates, the scale, the number line…)
+/** The picture moves by itself there: he presents it, points at the busy place, says it with his hands, cheers at the end. */
+export function planScene(s, B, mem) {
+  mem.i += 1; const { beat } = B; const level = B.level ?? 2; const t0 = s.t; const T = context(s, B); const D = sayTime(beat.say); const did = []; if (level <= 0) return { did, end: t0 }; s.look('class'); if (mem.i === 0 && Math.abs(s.x) > Math.abs(T.home) + 4) s.walk(T.home, { v: 'scurry', face: -T.side * 0.2 });
+  const p = T.live(); const it = { id: 'busy', type: 'card', x: p[0], y: p[1], w: 90, h: 70, text: '', solid: false }; T.items.set('busy', it); T.focus = it; const end = B.index >= B.beats - 1 && B.beats > 1; const anim = String(beat.anim || '');
+  if (end || /celebrate|clap|dance|cheer/.test(anim)) { const a = CHEER[(mem.cheer = (mem.cheer ?? (B.seed || 0)) + 1) % CHEER.length]; a.run(s, T); did.push(a.id); mem.log.push(a.id); }
+  else if (/think/.test(anim)) { SAY.think(s, near(s, T)); did.push('say_think'); s.wait(0.2); }
+  else { const list = [SCENE_LEAD, ...POINT.filter((a) => ['open_palm', 'stick_tap'].includes(a.id))]; const a = choose(list, (x) => ({ lead: 3, open_palm: 2.6, stick_tap: mem.i % 3 === 2 ? 4 : 1.4 }[x.id]), mem, 'scene'); T.stand = () => T.home; a.run(s, T, it); spend(mem, a); did.push(a.id); if (T.stick) dropStick(s, T); }
+  speak(s, T, beat, mem, { t0, D, level, did }); s.look([p[0], p[1], 20], { dt: 0.1 }); s.look('class', { dt: 1 }); mem.picks.push({ i: mem.i, did: [...did] }); return { did, end: s.t };
+}
+/** His open hand goes along with the picture while it moves. */
+const SCENE_LEAD = { id: 'lead', ar: 'يمشّي يده مع الحركة', energy: 1, fits: () => true, run(s, T, it) { follow(s, T, it.id, 1.6); } };
+export const CHEER = [
+  { id: 'cheer_jump', ar: 'ينط ويرفع يدينه', run(s) { s.look('class').mood('laugh'); s.jump({ h: 44 }); s.mood('proud'); s.rest('B', 0.4); } },
+  { id: 'cheer_clap', ar: 'يصفق للصف', run(s) { s.look('class').mood('laugh'); s.reach('B', { R: { chest: [-26, 24, 56] }, L: { chest: [26, 24, 56] } }, { d: 0.22, shape: 'flat' }); for (let i = 0; i < 4; i += 1) { s.hand.R.p.to(s.t, { chest: [-6, 26, 60] }, 0.08, 'in').to(s.t + 0.09, { chest: [-24, 24, 56] }, 0.1); s.hand.L.p.to(s.t, { chest: [6, 26, 60] }, 0.08, 'in').to(s.t + 0.09, { chest: [24, 24, 56] }, 0.1); s.sfx('crack', 0.08); s.c.hip.bump(s.t, 0.18, 3); s.wait(0.2); } s.mood('proud'); s.rest('B', 0.4); s.wait(0.2); } },
+  { id: 'cheer_thumbs', ar: 'يرفع إبهامينه', run(s) { s.look('class').mood('proud'); s.c.hip.to(s.t, 8, 0.14).to(s.t + 0.15, 0, 0.16, 'back'); s.wait(0.12); s.reach('B', { R: { chest: [-52, 40, 48] }, L: { chest: [52, 40, 48] } }, { d: 0.2, shape: 'thumb', fingers: [0, 0.2, 1], e: 'back' }); s.nod(2); s.wait(0.8); s.rest('B', 0.4); } },
+  { id: 'cheer_bow', ar: 'ينحني ويده على صدره', run(s) { s.look('class').mood('happy'); s.reach('R', { chest: [8, 6, 40] }, { d: 0.26, shape: 'flat' }); s.pose({ bow: 0.36 }, 0.36); s.wait(0.25); s.pose({ bow: 0 }, 0.36); s.rest('B', 0.36); } },
+];

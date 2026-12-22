@@ -16,6 +16,9 @@ import { lessonScript } from '../core/stage-lessons.js';
 import { StagePainter } from './stage.js';
 // 5.13 «خلفون حي»: his living body acts the explanation out inside the card
 import { Teacher } from './alive/teacher.js';
+import { equationScene, bodyScene, galleryLiving } from '../core/alive/solve.js';
+import { checkMove } from '../core/alive/check.js';
+import { byId } from '../core/alive/moves/index.js';
 // 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
 import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
 import { installTeachPainters, TEACH_PAINTERS } from './teach-painters.js';
@@ -170,6 +173,10 @@ export class LiveExplain {
    */
   explain(p = {}) {
     if (p.kind === 'stage') return this.stage(p.script || lessonScript(p.lesson), p);
+    if (p.kind === 'gallery') return this.canLive() ? this.show(galleryLiving(), p) : { ok: false };
+    if (p.kind === 'body') { const sc = this.canLive() ? bodyScene(p.spec, { digits: this.digits(), dir: this.dir, box: (src, o) => mathBox(src, o).box }) : null; return sc ? this.show(sc, p) : { ok: false }; }
+    // 5.13: an equation is solved by his own hands on the big board, on its own numbers; «بالميزان» keeps the scale
+    if (p.kind === 'equation') { const eq = this.canLive() ? equationScene({ equation: p.equation, steps: p.steps }, { digits: this.digits(), dir: this.dir, box: (src, o) => mathBox(src, o).box }) : { ok: false }; if (eq.ok) return this.show(eq, p); p = { ...p, kind: 'balance' }; }
     const data = p.kind === 'balance' ? { steps: p.steps, equation: p.equation } : (p.data || {});
     const scene = buildScene(p.kind, data, { digits: this.digits(), calm: this.calm() });
     if (!scene.ok) return scene;
@@ -222,10 +229,23 @@ export class LiveExplain {
     return { ok: true, beats: scene.beats.length, title: scene.title };
   }
 
+  canLive() { return Boolean(this.d.living) && !this.calm() && Boolean(this.d.level?.() ?? 2); }
+  /** What he does when a step begins: the lesson's things, a move on the big board, or presenting a scene that draws itself. */
+  teach(b) {
+    const T = this.teacher; if (!T) return; const act = this.actOf(b);
+    if (act) { T.board(act, { go: this.scene.kind === 'living' && !b.fresh && this.i > 0 && this.actI === this.i - 1 }); this.actI = this.i; return; }
+    if (this.scene.kind === 'stage') T.beat(b, { painter: this.painter, prev: this.from || NOTHING, cur: b.state, beats: this.scene.beats.length, index: this.i });
+    else { this.sceneWait = true; }
+  }
+  /** The living maths move a step asks for (stage: act {id, …numbers}), when its numbers really work. */
+  actOf(b) {
+    if (!b.act) return null; if (b.act.own || b.act.c) return b.act; const { id, ...c } = b.act; if (!byId.has(id)) return null; b.actOk ??= (() => { try { return !checkMove(id, { box: (src, o) => mathBox(src, o).box, dir: this.dir, digits: this.digits(), c, maxSeconds: 16 }).problems.length; } catch { return false; } })();
+    if (!b.actOk) { this.d.note?.(`living move refused: ${id} ${JSON.stringify(c).slice(0, 120)}`); return null; } return { id, c };
+  }
   /** 5.13 «خلفون حي»: his living body stands in the card and acts the explanation out (renderer/alive/teacher.js). */
   enterTeacher() {
     this.teacher = null; const level = this.d.level?.() ?? 2;
-    if (this.scene.kind !== 'stage' || this.calm() || !level || !this.d.living) return;
+    if (this.calm() || !level || !this.d.living) return;
     const T = new Teacher({ box: (src, o) => mathBox(src, o).box, digits: () => this.digits(), dir: () => this.dir, level: () => this.d.level?.() ?? 2, sound: (n) => this.d.sound?.(n, { alive: true }), talking: () => Boolean(this.d.talking?.()), note: this.d.note, keep: this.d.keepPixels });
     if (T.mount(this.root, { before: this.caption })) { this.teacher = T; this.root.classList.add('living'); this.d.living(true); }
   }
@@ -365,6 +385,8 @@ export class LiveExplain {
     return { ok: b.beats.length > before, beats: b.beats.length, added: b.beats.length - before };
   }
 
+  /** The big board: his own scene covers the card (renderer/alive/teacher.js); nothing to draw under it. */
+  drawBoard() { this.focus = null; }
   get painter() { this.stagePainter ||= new StagePainter(this); return this.stagePainter; }
   drawStage(ctx, u) {
     this.painter.draw(ctx, u);
@@ -386,7 +408,7 @@ export class LiveExplain {
       this.asked.add(this.i);
       this.phase = 'ask'; this.phaseAt = this.now();
       this.d.say?.(b.ask, 'calm'); this.d.play?.('think');
-      this.teacher?.ask(b, { painter: this.painter, prev: this.from || NOTHING });
+      if (this.teacher) { if (this.scene.kind === 'living' || (this.actOf(b) && this.teacher.onBoard)) this.teacher.boardAsk(b); else if (this.scene.kind === 'stage') this.teacher.ask(b, { painter: this.painter, prev: this.from || NOTHING }); else this.teacher.askScene(b); }
       this.setCaption(b.ask, true);
     } else this.startPlay();
     // 3.23: the next beats' voice is fetched while this one plays, so they start without a wait
@@ -416,7 +438,7 @@ export class LiveExplain {
       }, () => {});
     }
     if (b.anim) this.d.play?.(b.anim);
-    this.teacher?.beat(b, { painter: this.painter, prev: this.from || NOTHING, cur: b.state, beats: this.scene.beats.length, index: this.i });
+    this.teach(b);
     this.setCaption(b.say || '', false);
     this.needPoint = true;
     this.kick(true);
@@ -601,6 +623,7 @@ export class LiveExplain {
     const u = this.phase === 'ask' ? 0 : this.phase === 'play' ? clamp01(this.clock / b.ms) : 1;
     if (this.teacher) this.teacher.tick((dt / 1000) * (this.phase === 'play' || this.phase === 'hold' ? this.speed : 1), { hold: this.paused || Boolean(this.voiceGate) });
     this.draw(u);
+    if (this.teacher && this.scene.kind !== 'stage') { this.teacher.busyAt(this.focus); if (this.sceneWait && this.phase !== 'ask') { this.sceneWait = false; this.teacher.scene(b, { index: this.i, beats: this.scene.beats.length }); } }
     this.captionTick(now);
     if (this.needPoint && this.focus && (this.scene.kind === 'stage' || !b.anim || /point/.test(b.anim))) {
       this.needPoint = false;
@@ -635,7 +658,7 @@ export class LiveExplain {
     ctx.fillStyle = 'rgba(60,40,15,0.16)'; ctx.fillRect(x, y - 3, w, 3); ctx.fillStyle = g; ctx.fillRect(x, y, w, this.fullH - y); ctx.fillStyle = 'rgba(255,248,228,0.7)'; ctx.fillRect(x, y, w, 2);
   }
 
-  painterOf(kind) { return { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage', ...MATHS_PAINTERS, ...TEACH_PAINTERS }[kind]; }
+  painterOf(kind) { return { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage', living: 'drawBoard', ...MATHS_PAINTERS, ...TEACH_PAINTERS }[kind]; }
 
   // ------------------------------------------------------------------ drawing helpers
 

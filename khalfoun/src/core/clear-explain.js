@@ -20,7 +20,7 @@ export const BEAT_GESTURES = Object.freeze(['explain_hands', 'point', 'present',
 const COUSINS = { bounce: 'jump', jump: 'bounce', shake: 'shiver', shiver: 'wiggle', wiggle: 'wobble', wobble: 'nod', pulse: 'heartbeat', heartbeat: 'pulse', spin: 'flip', flip: 'spin', nod: 'blink', blink: 'nod', float: 'grow', zoom: 'tada', tada: 'zoom', grow: 'pulse', shrink: 'pulse' };
 
 const words = (s) => String(s || '').trim().split(/\s+/).filter(Boolean);
-const visual = (b) => (Array.isArray(b.add) && b.add.length) || (Array.isArray(b.do) && b.do.length) || (Array.isArray(b.mark) && b.mark.length) || (Array.isArray(b.remove) && b.remove.length) || b.clear;
+const visual = (b) => (Array.isArray(b.add) && b.add.length) || (Array.isArray(b.do) && b.do.length) || (Array.isArray(b.mark) && b.mark.length) || (Array.isArray(b.remove) && b.remove.length) || b.clear || Boolean(b.act);
 const firstVerb = (b) => (Array.isArray(b.do) && b.do[0] && typeof b.do[0] === 'object' ? b.do[0].verb : null);
 
 /** Splits a long sentence near its middle, at a sentence end or a comma when there is one. */

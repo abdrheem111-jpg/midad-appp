@@ -880,6 +880,7 @@ body:has(.ink-bar:not([hidden])):has(.timer:not([hidden])) .qboard-q { margin-to
 /* 5.13 «خلفون حي»: he lives in the card, so his words are its caption */
 .live-teacher { position: absolute; pointer-events: none; display: block; }
 .live-card.living .live-caption { display: block; }
+body.living-card .stage { visibility: hidden; }
 .live-card.kind-stage .live-title { background: linear-gradient(135deg, #2563c9, #4f8ef0); box-shadow: 0 4px 12px rgba(37,99,201,.3); }
 .live-card.subject-arabic { border-color: rgba(208,52,58,.28); } .live-card.subject-arabic .live-title { background: linear-gradient(135deg, #b8242b, #e0565b); }
 .live-card.subject-islamic, .live-card.subject-geography { border-color: rgba(31,143,85,.28); } .live-card.subject-islamic .live-title, .live-card.subject-geography .live-title { background: linear-gradient(135deg, #1a7a49, #34b072); }

@@ -4,11 +4,11 @@ export const SEAL = [
     id: 'seal_jump_stamp', ar: 'ينط ويختم الجواب', moment: 'seal', takes: 'the answer line', demo: { line: 'x=5' },
     run(s, { line }) {
       const l = s.have(line, { y: 118, size: 130, x: 0 }); const b = s.boundsOf(l); const side = s.x > b.x ? 1 : -1; const card = s.card(' ', [b.x, b.y - 4, -12], { cw: b.w + 90, ch: 170, show: false, bg: '#F7E9C8' }); s.show(card, 0.3); s.color(l, '#153f47'); s.sfx('place');
-      s.enter(b.x + side * (b.w / 2 + 130), { face: -side * 0.7 }); s.look(l).mood('proud'); s.wait(0.2); s.nod(2); s.wait(0.45);
+      s.enter(b.x + side * (b.w / 2 + 160), { face: -side * 0.7 }); s.look(l).mood('proud'); s.wait(0.2); s.nod(2); s.wait(0.45);
       const k = side > 0 ? 'R' : 'L'; const st = s.prop('stamp', [s.x, 60, 90], { w: 70, h: 80, show: false }); s.show(st, 0.22); s.sfx('pop'); st.pos.to(s.t, { hands: [0, -44, 14] }, 0.1); s.reach('B', { R: { chest: [-16, -8, 52] }, L: { chest: [16, -8, 52] } }, { d: 0.24, shape: 'fist' }); s.look([b.x, b.y, 0]).mood('sly'); s.wait(0.25);
-      const tx = b.x + side * (b.w / 2 + 4); s.hand.R.p.to(s.t, { chest: [-16, 100, 40] }, 0.26); s.hand.L.p.to(s.t, { chest: [16, 100, 40] }, 0.26); s.jump({ to: tx + side * 26, h: 96, arms: false, land: 0 }); void k;
+      const tx = b.x + side * (b.w / 2 + 40); s.hand.R.p.to(s.t, { chest: [-16, 100, 40] }, 0.26); s.hand.L.p.to(s.t, { chest: [16, 100, 40] }, 0.26); s.jump({ to: tx + side * 26, h: 96, arms: false, land: 0 }); void k;
       s.hand.R.p.to(s.t - 0.36, [tx - 16, 96, 60], 0.13, 'in'); s.hand.L.p.to(s.t - 0.36, [tx + 16, 96, 60], 0.13, 'in'); s.sfx('slam', -0.22); const at = [tx - side * 6, 62, 4]; const mark = s.obj('ink', { pts: [[-26, 4], [-8, -16], [30, 26]], width: 13, color: '#D9583F' }, at, { k: 1 }); mark.t0 = s.t - 0.23; mark.show.k[0].t = s.t - 0.23; const ring = s.obj('ink', { pts: Array.from({ length: 41 }, (_, i) => [Math.cos((i / 40) * 6.283) * 48, Math.sin((i / 40) * 6.283) * 48]), width: 7, color: '#D9583F' }, at, { k: 1 }); ring.t0 = s.t - 0.23; ring.show.k[0].t = s.t - 0.23; for (const q of [mark, ring]) q.c.rot.v0 = 0.2;
-      s.aside(-0.22, () => { s.wobble(card, 0.05, 0.4); s.burst([at[0], at[1]], { r: 74, color: '#D9583F' }); }); s.mood('laugh'); s.wait(0.2); s.hide(st, 0.2, { how: 'shrink' }); s.rest('B', 0.3); s.walk(b.x + side * (b.w / 2 + 130), { back: true, face: -side * 0.3, keepLook: true }); s.look('class'); s.home({ mood: 'proud' });
+      s.aside(-0.22, () => { s.wobble(card, 0.05, 0.4); s.burst([at[0], at[1]], { r: 74, color: '#D9583F' }); }); s.mood('laugh'); s.wait(0.2); s.hide(st, 0.2, { how: 'shrink' }); s.rest('B', 0.3); s.walk(b.x + side * (b.w / 2 + 172), { back: true, face: -side * 0.3, keepLook: true }); s.look('class'); s.home({ mood: 'proud' });
     },
   },
   {

@@ -41,7 +41,8 @@ import { coord as planeCoord, num as planeNum } from '../core/transform2d.js';
 import { parseSolid } from '../core/solid-intents.js';
 import { LiveExplain } from './live-explain.js';
 import { BodyMathCard } from './body-math-card.js';
-import { parseMovesRequest } from '../core/body-math.js';
+import { parseMovesRequest, cleanMove } from '../core/body-math.js';
+import { sfxPlan } from '../core/alive/sfx.js'; // 5.13 the little sounds of the living teacher
 import { parseLiveRequest, liveControl } from '../core/live-intents.js';
 // 3.23 «اللقطة»: «عرض خلفون», his short show for the class
 import { isShowcaseAsk } from '../core/showcase.js';
@@ -793,12 +794,12 @@ async function smartUndo() {
 async function startLiveExplain(lr, said) {
   bridge.note?.(`heard «${said}» → live explain ${lr.kind}`);
   let p = { kind: lr.kind, data: lr.data };
-  if (lr.kind === 'balance') {
+  if (lr.kind === 'balance' || lr.kind === 'equation') {
     if (/\^|²|³/.test(lr.equation)) { showBubble('الميزان للمعادلات من الدرجة الأولى. قول «حل …» وأحلها لك خطوة خطوة.', 'calm', true); return; }
     setStatus('thinking');
     const r = await bridge.math?.solve?.('solve', lr.equation).catch(() => null);
     setStatus('idle');
-    p = { kind: 'balance', equation: lr.equation, steps: r?.ok ? r.steps : undefined };
+    p = { kind: lr.kind, equation: lr.equation, steps: r?.ok ? r.steps : undefined };
   }
   const out = liveExplain.explain(p);
   if (!out.ok) { showBubble(out.error || 'ما قدرت أشرحها كذا.', 'sorry', true); return; }
@@ -958,13 +959,16 @@ function stagePoint(x, y, o = {}) {
 const liveExplain = new LiveExplain({
   parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   // 3.23: the beat's motion waits for his voice to start (the promise), so they move together
-  say: (text, mood) => { showBubble(text, mood || 'happy', true); return voiceOut.enabled && voiceOut.speak(text) ? voiceOut.started() : null; },
+  say: (text, mood) => { if (!liveExplain.teacher) showBubble(text, mood || 'happy', true); return voiceOut.enabled && voiceOut.speak(text) ? voiceOut.started() : null; },
   prefetch: (lines) => { if (voiceOut.enabled) voiceOut.prefetch(lines); },
   play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
   pointAt: (x, y, o = {}) => stagePoint(x, y, o),
-  sound: (n) => sounds.now?.(n),
+  sound: (n, o = {}) => (o.alive ? sounds.playPlan?.(sfxPlan(n)) : sounds.now?.(n)),
   talking: () => Boolean(voiceOut.enabled && voiceOut.speaking),
   note: (t) => bridge.note?.(t),
+  // 5.13 «خلفون حي»: while a card is open he is inside it, explaining with his whole body; «الحركة: خفيفة» keeps him calm
+  level: () => (character.motionLevel === 'light' ? 1 : 2),
+  living: (on) => document.body.classList.toggle('living-card', on),
 });
 // 5.6 «خلفون يشتغل بيده»: a small Khalfoun's body does the maths on a card (renderer/body-math-card.js)
 const bodyMath = new BodyMathCard({
@@ -973,6 +977,11 @@ const bodyMath = new BodyMathCard({
   play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
   note: (t) => bridge.note?.(t),
 });
+/** 5.13: the same maths moves by his living body (core/alive); false when only the older card has the move. */
+function livingBody(p = {}) {
+  const op = p.op || 'show'; if (op === 'gallery') return liveExplain.explain({ kind: 'gallery' }).ok; if (op !== 'show' || !liveExplain.canLive()) return false;
+  const c = cleanMove(p); return c.ok && liveExplain.explain({ kind: 'body', spec: c.spec }).ok;
+}
 // 3.23: the big captions light up with each piece of his voice
 voiceOut.onWindow = (w) => {
   try { liveExplain.voiceWindow(w); } catch { /* the card is closed */ }
@@ -1639,7 +1648,7 @@ function hearNow(text, opts = {}) {
   const bm = parseMovesRequest(t);
   if (bm) {
     bridge.note?.(`heard «${t}» → body-math ${bm.op}`);
-    bodyMath.command(bm);
+    if (!livingBody(bm)) bodyMath.command(bm);
     if (bm.op === 'gallery') showBubble('هذي حركاتي وأنا أشتغل بيدي 💪', 'happy');
     return;
   }
@@ -3655,7 +3664,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, handsSteps: (p) => safety.steps(p), screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, handsSteps: (p) => safety.steps(p), screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, livingBody, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a

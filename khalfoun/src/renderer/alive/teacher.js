@@ -8,8 +8,9 @@
 // the teacher said «بدون حركات», the card works exactly as before.
 
 import { AliveStage } from './stage.js';
-import { Act, createPlayer } from '../../core/alive/act.js';
-import { planBeat, planAsk, newMemory, placeOn, boxesOf, LEVELS } from '../../core/alive/director.js';
+import { Act, createPlayer, frameOf } from '../../core/alive/act.js';
+import { perform } from '../../core/alive/solve.js';
+import { planBeat, planScene, planAsk, newMemory, placeOn, boxesOf, LEVELS } from '../../core/alive/director.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -43,15 +44,38 @@ export class Teacher {
 
   /** A step begins: the director plans it from where he is right now. */
   beat(b, { painter, prev, cur, beats = 1, index = 0 }) {
-    if (!this.on) return; this.index = index; const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id);
+    if (!this.on) return; this.lesson(); this.index = index; const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id);
     const P = painter.layout(prev); const C = painter.layout(cur); const items = boxesOf(cur, C.rects, this.P); const before = boxesOf(prev, P.rects, this.P); const mf = b.moves?.length ? b.motionFrom ?? 1 : 1; this.t0 = this.main.t;
     this.mw = null; const B = { beat: b, items, before, W: this.W, H: this.H, side: this.side, level: this.level(), beats, seed: this.seed, live: (id) => this.live(id), moveTime: (e) => { const d = Math.max(0.9, ((1 - mf) * b.ms) / 1000); this.mw = [this.t0 + e + 0.12, this.t0 + e + 0.12 + d]; return [e + 0.12, e + 0.12 + d]; } };
     this.painter = painter; try { this.plan = planBeat(s, B, this.memory); } catch (err) { this.fail(err); }
     this.added = new Set(b.added || []); this.removed = new Set(b.removed || []); this.read();
   }
   /** The class is asked something: what is new waits for the answer, he waits too. */
-  ask(b, { painter, prev }) { if (!this.on) return; const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); this.painter = painter; this.added = new Set(); this.removed = new Set(); this.mw = null; try { this.plan = planAsk(s, { beat: b, items: boxesOf(prev, painter.layout(prev).rects, this.P), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } this.read(); }
-  fail(err) { this.o.note?.(`living teacher step failed: ${err?.message || err}`); const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); s.home(); this.plan = { did: [], end: s.t }; this.failed = (this.failed || 0) + 1; }
+  ask(b, { painter, prev }) { if (!this.on) return; this.lesson(); const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); this.painter = painter; this.added = new Set(); this.removed = new Set(); this.mw = null; try { this.plan = planAsk(s, { beat: b, items: boxesOf(prev, painter.layout(prev).rects, this.P), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } this.read(); }
+  /** The next picture of another kind of scene (bread, dates, the number line…): it draws itself, he presents it. */
+  scene(b, { index = 0, beats = 1 } = {}) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; s.trim(this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); this.beatNow = b; this.focusUnits = null; try { this.plan = planScene(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), beats, index, seed: this.seed, live: () => this.focusUnits || [-this.side * this.W * 0.16, this.H * 0.45] }, this.memory); } catch (err) { this.fail(err); } }
+  askScene(b) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; s.trim(this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); try { this.plan = planAsk(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } }
+  /** The card tells him where its picture is busy now (pixels). */
+  busyAt(f) { this.focusUnits = f ? [this.ux(f.x), this.uy(f.y)] : null; }
+
+  // ------------------------------------------------------------------ the big board: a living move with real numbers takes the whole card
+  /** m: {id|own, c} from core/alive/solve.js. go: the move follows the one before it on the same board. */
+  board(m, { go = false } = {}) {
+    if (!this.on) return; let s = this.boardAct; if (!go || !s || !this.settled || this.stage.act !== s) { const old = s; s = this.boardAct = new Act({ box: this.o.box, dir: this.rtl ? 'rtl' : 'ltr', digits: this.o.digits?.() || 'arabic', seed: this.seed || 5 }); s.talk = this.act?.talk || null; this.boardPlayer = createPlayer(s); this.stage.use(s, this.boardPlayer); if (old) this.stage.drop(old); }
+    this.t0 = this.boardPlayer.t; s.trim(this.t0); this.mw = null; this.added = new Set(); this.removed = new Set(); let id = null; try { id = perform(s, m); } catch (err) { this.fail(err); return; }
+    this.plan = { did: [id], end: s.end }; this.stage.room(true); this.stage.focus(this.boardView(s, m, go));
+  }
+  /** What the camera shows: the whole board, or just the part the move uses. */
+  boardView(s, m, go) { const full = { x: 0, y: 275, w: 1120, h: 640 }; if (go) return full; try { const t = new Act({ box: this.o.box, dir: this.rtl ? 'rtl' : 'ltr', digits: this.o.digits?.() || 'arabic', seed: this.seed || 5 }); perform(t, m); const f = frameOf(t, { minW: 860, minH: 500 }); return f.w > 1160 || f.h > 680 ? full : f; } catch { return full; } }
+  /** Back from the big board to the lesson. */
+  lesson() { if (!this.on || this.stage.act === this.act) return; this.stage.use(this.act, this.main); this.stage.room(false); this.stage.focus(this.P.view); }
+  get onBoard() { return Boolean(this.on && this.boardAct && this.stage.act === this.boardAct); }
+  /** He asks the class from the big board: a big question mark, and he waits. */
+  boardAsk(b, m) {
+    if (!this.on) return; if (!this.onBoard) this.board(m || { own: 'blank', c: {} }); const s = this.boardAct; const P = this.boardPlayer; if (!this.settled) return; this.t0 = P.t; s.trim(P.t); const q = s.text('؟', { head: (s.now?.y || 0) > 280 ? [-s.D * 78, 34, 0] : [0, 92, 0] }, { size: 110, color: 'sun', show: false, flat: true }); s.show(q, 0.3); s.sfx('pop'); s.wobble(q, 0.1, 0.7);
+    this.mw = null; this.added = new Set(); this.removed = new Set(); try { this.plan = planAsk(s, { beat: b, items: new Map(), W: 1120, H: 630, side: s.x < 0 ? -1 : 1, level: this.level(), seed: this.seed, stay: true }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } s.hide(q, 0.2, { how: 'shrink' });
+  }
+  fail(err) { this.o.note?.(`living teacher step failed: ${err?.message || err}`); const s = this.stage.act; s.trim(this.stage.player.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); s.home(); this.plan = { did: [], end: s.t }; this.failed = (this.failed || 0) + 1; }
   level() { return clamp(Number(this.o.level?.() ?? LEVELS.normal), 0, 2); }
 
   /** Moves him on by dt seconds and draws him. hold: the step stands still (paused, or waiting for his voice). */
@@ -60,9 +84,9 @@ export class Teacher {
   }
   read() { this.last.clear(); const things = this.stage.last?.things || []; for (const th of things) if (th.kind === 'ghost') this.last.set(th.id, th); }
   /** Seconds since the step began. */
-  get since() { return this.main ? this.main.t - this.t0 : 0; }
+  get since() { return this.stage?.player ? this.stage.player.t - this.t0 : 0; }
   /** The step's acting is over (the card may go on). */
-  get settled() { return !this.on || !this.plan || this.main.t >= this.plan.end - 0.05; }
+  get settled() { return !this.on || !this.plan || this.stage.player.t >= this.plan.end - 0.05; }
 
   // ------------------------------------------------------------------ what the painter asks
   g(id) { return this.act.objs.get(id); }

@@ -64,7 +64,12 @@ test('every request builds a scene that works', () => {
 });
 
 test('not ours: ordinary maths and other commands go on as before', () => {
-  for (const t of ['حل ٢س + ٣ = ١١', 'اشرح لي حل ٢س + ٣ = ١١', 'افتح الحاسبة', 'اشرح الدرس', 'ارسم مكعب طوله ٣', 'كمل', 'خبز']) assert.equal(R(t), null, t);
+  for (const t of ['حل ٢س + ٣ = ١١', 'اشرح لي حل س² = ٩', 'افتح الحاسبة', 'اشرح الدرس', 'ارسم مكعب طوله ٣', 'كمل', 'خبز']) assert.equal(R(t), null, t);
+});
+
+test('5.13: explaining an equation is his own hands on the big board; «بالميزان» keeps the scale', () => {
+  assert.deepEqual(R('اشرح لي حل ٢س + ٣ = ١١'), { kind: 'equation', equation: '2س + 3 = 11' });
+  assert.equal(R('اشرح لي حل ٢س + ٣ = ١١ بالميزان').kind, 'balance');
 });
 
 test('controls while a scene plays (normalized like the rest of the brain)', () => {

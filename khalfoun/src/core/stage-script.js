@@ -165,6 +165,12 @@ export function niceStep(span) {
   return 10 * p;
 }
 
+/** act: {id: 'op_take_from_both', line: '3x+5=20', …}: only short plain values pass. */
+export function cleanAct(a) {
+  if (!a || typeof a !== 'object' || Array.isArray(a) || a.verb || typeof a.id !== 'string' || !/^[a-z][a-z0-9_]{3,40}$/.test(a.id)) return null;
+  const val = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? v.slice(0, 60) : typeof v === 'boolean' ? v : Array.isArray(v) && d < 3 ? v.slice(0, 12).map((x) => val(x, d + 1)).filter((x) => x !== undefined) : undefined);
+  const out = { id: a.id }; for (const [k, v] of Object.entries(a).slice(0, 12)) if (k !== 'id' && /^[a-zA-Z][a-zA-Z0-9]{0,15}$/.test(k)) { const x = val(v, 0); if (x !== undefined) out[k] = x; } return out;
+}
 // ------------------------------------------------------------------ the builder (beat by beat)
 
 /**
@@ -339,7 +345,8 @@ export function createStageBuilder(o = {}) {
     }
     for (const id of [].concat(raw.unmark || []).map(cleanId)) if (marks[id]) { marks = { ...marks }; delete marks[id]; }
     // 3.27 verbs: things act out the idea (and some change the stage: swap, move, merge, exit)
-    const moves = acts(raw.do ?? raw.act, added.map((e) => e.id), removed);
+    const live = cleanAct(raw.act); // 5.13: one of his living maths moves with its numbers (checked where it is played)
+    const moves = acts(raw.do ?? (live ? null : raw.act), added.map((e) => e.id), removed);
     const say = cleanText(raw.say, LIMITS.say);
     let point = cleanId(raw.point);
     if (point && !order.includes(point)) point = '';
@@ -352,7 +359,7 @@ export function createStageBuilder(o = {}) {
     const wait = num(typeof askRaw === 'object' && askRaw ? askRaw.wait : raw.wait, 2, 20);
     const g = raw.gesture ?? raw.anim;
     const anim = typeof g === 'string' && gestures.has(g) ? g : (added.length || point ? 'present' : undefined);
-    if (!say && !added.length && !updated.length && !mk.length && !removed.length && !ask && !moves.length) return null;
+    if (!say && !added.length && !updated.length && !mk.length && !removed.length && !ask && !moves.length && !live) return null;
     const hold = num(raw.hold, 0, 8);
     const plainGone = removed.filter((id) => !moves.some((m) => leaves(m) && m.id === id));
     const base = moves.length && !added.length && !updated.length && !mk.length && !plainGone.length ? 250 : beatMs(added, mk, plainGone, updated);
@@ -366,6 +373,7 @@ export function createStageBuilder(o = {}) {
       ...(ask ? { ask, ...(wait ? { askMs: wait * 1000 } : {}) } : {}),
       ...(hold ? { holdMs: hold * 1000 } : {}),
       ...(point ? { point } : {}),
+      ...(live ? { act: live } : {}),
       added: added.map((e) => e.id),
       updated,
       removed,

@@ -58,6 +58,15 @@ export class AliveStage {
     for (const v of this.views.values()) { this.scene.remove(v.obj); v.dispose?.(); } this.views.clear();
     this.act = act; this.player = createPlayer(act, o); this.first = true; this.events = []; return this;
   }
+  /** Goes on with a script that is already playing (the card changes between the lesson and the big board). */
+  use(act, player) {
+    if (this.act === act) return this; this.sets ||= new Map(); this.sets.set(this.act, this.views); for (const v of this.views.values()) v.obj.visible = false; this.views = this.sets.get(act) || new Map(); this.sets.delete(act); this.act = act; this.player = player; return this;
+  }
+  /** Lets go of a script's things. */
+  drop(act) { const V = this.act === act ? null : this.sets?.get(act); if (!V) return; for (const v of V.values()) { this.scene.remove(v.obj); v.dispose?.(); } this.sets.delete(act); }
+  /** The board room behind him (wall, floor, light) fades in or out over a transparent card. */
+  room(on) { if (on && !this.wall) { this.makeRoom(); this.wall.material.transparent = true; this.wall.material.opacity = 0; this.roomK = 0; } this.roomOn = Boolean(on); }
+
   /** Moves the script by dt seconds and draws. hold: he waits (breathing) while the script stands still. */
   render(dt, { hold = false, draw = true } = {}) {
     if (!this.player) return []; let ev = []; let left = Math.min(Math.max(dt, 0), 2); let r = null;
@@ -68,11 +77,12 @@ export class AliveStage {
     this.body.draw(r.frame, k); const seen = new Set();
     for (const th of r.things) { if (th.kind === 'ghost' || th.kind === 'none') continue; seen.add(th.id); let v = this.views.get(th.id); if (!v) { v = makeThing(th); this.views.set(th.id, v); this.scene.add(v.obj); } v.obj.visible = true; v.set(th); }
     for (const [id, v] of this.views) if (!seen.has(id)) v.obj.visible = false;
+    if (this.roomK !== undefined) { this.roomK += ((this.roomOn ? 1 : 0) - this.roomK) * (this.o.cut ? 1 : Math.min(1, k * 0.35)); if (this.roomK > 0.985 && this.roomOn) this.roomK = 1; if (this.roomK < 0.02 && !this.roomOn) this.roomK = 0; this.wall.material.opacity = this.roomK; this.wall.visible = this.roomK > 0; this.spot.visible = this.roomK > 0.5; }
     if (this.spot) this.spot.position.set(r.frame.root[0], 170 + r.frame.root[1] * 0.6, -120);
     this.aim(this.first ? 1 : 0.08); this.renderer.render(this.scene, this.camera);
   }
   /** Where a stage point is on the canvas, 0..1 (for a speech bubble). */
   place(p) { const v = new THREE.Vector3(...p).project(this.camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; }
   get done() { return !this.player || this.player.t >= this.act.end; }
-  dispose() { for (const v of this.views.values()) v.dispose?.(); this.body.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss?.(); }
+  dispose() { for (const V of [this.views, ...(this.sets?.values() || [])]) for (const v of V.values()) v.dispose?.(); this.body.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss?.(); }
 }
