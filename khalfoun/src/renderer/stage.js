@@ -1050,15 +1050,27 @@ export class StagePainter {
     ctx.restore();
   }
 
-  /** The question to the class, big at the bottom of the stage, with the thinking-time ring. */
+  /** Where the question covers least of what the class must look at to answer it; the bottom, in the middle, when it is free. */
+  askSpot(w, h) {
+    const F = this.F; const { W, H } = this; const holds = new Set(Object.values(this.objs).map((o) => o.in).filter(Boolean));
+    const things = Object.keys(this.objs).map((id) => ({ r: this.rect(id), k: holds.has(id) ? 0.25 : 1 })).filter((q) => q.r?.w);
+    const low = H - h - F * 0.6; const mid = (W - w) / 2; let best = [mid, low]; let least = Infinity;
+    for (const x of [mid, W - w - F, F]) for (let k = 0; k <= 8; k += 1) {
+      const y = low - (k / 8) * (low - F * 0.6); let c = w * h * (0.012 * k + (x === mid ? 0 : 0.03));
+      for (const { r, k: heavy } of things) c += heavy * Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x)) * Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y));
+      if (c < least) { least = c; best = [x, y]; }
+    }
+    return best;
+  }
+  /** The question to the class, big on the stage, with the thinking-time ring. */
   askBanner(ctx, q) {
     const le = this.le; const F = this.F;
     const fs = F * 1.15;
     const w = Math.min(this.W - F * 2, this.measure(q, fs, 900) + F * 6);
-    const h = F * 2.9; const x = (this.W - w) / 2; const y = this.H - h - F * 0.6;
+    const h = F * 2.9; const [x, y] = this.askSpot(w, h);
     const pulse = le.calm() ? 1 : 1 + Math.sin(this.t * 4) * 0.015;
     ctx.save();
-    ctx.translate(this.W / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-this.W / 2, -(y + h / 2));
+    ctx.translate(x + w / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-(x + w / 2), -(y + h / 2));
     ctx.fillStyle = 'rgba(120,70,0,0.18)'; this.rr(ctx, x + 3, y + 6, w, h, h / 2); ctx.fill();
     const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#fff7d6'); g.addColorStop(1, '#ffe7a3');
     ctx.fillStyle = g; this.rr(ctx, x, y, w, h, h / 2); ctx.fill();
