@@ -26,6 +26,14 @@ jobs:
       - run: node tools/pilot-check.mjs
   real-use:
     # The app itself, used from the real keyboard: here a failed step fails the job (in khalfoun.yml it does not).
+    # «released» is the control: 5.10.0 as it was released, on the same kind of machine.
+    name: real-use (${{ matrix.what }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: this, ref: '' }
+          - { what: released, ref: 1edebd3f9798ebaa06a76e6b7692700ed303e38a }
     runs-on: windows-latest
     timeout-minutes: 12
     defaults:
@@ -33,6 +41,8 @@ jobs:
         working-directory: khalfoun
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
