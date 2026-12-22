@@ -47,7 +47,7 @@ app.whenReady().then(async () => {
     const sentence = async (talk) => {
       blinks = 0; const t0 = Date.now(); if (eyeOn) { eye.soon().catch(() => {}); eyes.ahead('start').catch(() => {}); }
       await sleep(talk); const end = Date.now(); eyes.ahead('end', { own: body }).catch(() => {});
-      await sleep(450); const r = await eyes.look(); if (!r.ok) throw new Error(JSON.stringify(r));
+      await sleep(450); const r = await eyes.look({ said: true }); if (!r.ok) throw new Error(JSON.stringify(r));
       if (!/Question/.test(r.layout || '')) throw new Error(`the picture's text: ${String(r.layout).slice(0, 200)}`);
       return { wait: Date.now() - end, blinks, all: Date.now() - t0 };
     };
@@ -66,7 +66,7 @@ app.whenReady().then(async () => {
     // the page changes by itself while he talks (nobody clicks): the picture must show what is there at the end
     eyeOn = true; await eye.apply(); const opened = Date.now(); await show('#turn'); await sleep(Math.max(0, 8300 - (Date.now() - opened)));
     eyes.ahead('start').catch(() => {}); await sleep(3600);
-    eyes.ahead('end', { own: body }).catch(() => {}); await sleep(450); const r = await eyes.look();
+    eyes.ahead('end', { own: body }).catch(() => {}); await sleep(450); const r = await eyes.look({ said: true });
     const right = /Triangle/i.test(r.layout || '') && !/Question/.test(r.layout || '');
     say(`${right ? 'ok' : 'not ok'} - the page changed by itself while he talked: the picture that goes is of the new page${right ? '' : `\n     ${String(r.layout).slice(0, 300)}`}`);
     hands.stop();
