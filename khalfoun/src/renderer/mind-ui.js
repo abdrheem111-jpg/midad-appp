@@ -432,7 +432,7 @@ export class MindClient {
         case 'solid': return reply(this.solid(p));
         case 'plane': return reply(this.plane(p));
         case 'live': return reply(this.d.liveExplain ? this.d.liveExplain.command(p) : { ok: false });
-        case 'body_math': return reply(this.d.bodyMath ? this.d.bodyMath.command(p) : { ok: false }); // 5.6 his body does the maths
+        case 'body_math': return reply(this.d.livingBody?.(p) ? { ok: true } : this.d.bodyMath ? this.d.bodyMath.command(p) : { ok: false }); // 5.6 his body does the maths
         case 'lesson': return reply(this.d.lessons ? this.d.lessons.command(p) : { ok: false }); // 3.18 the maths lesson library
         case 'onscreen': return reply(this.d.onScreen ? await this.d.onScreen(p) : { ok: false }); // 3.20 explaining on the page itself
         default: return reply({ ok: false });

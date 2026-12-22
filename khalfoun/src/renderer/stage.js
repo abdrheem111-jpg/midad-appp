@@ -12,6 +12,7 @@
 // word is drawn left to right. The card only draws while something moves (≤30 fps, idle when still).
 
 import { layoutStage, wrapLines } from '../core/stage-layout.js';
+import { hitBox } from '../core/alive/director.js';
 import { CONTAINERS, dirOf } from '../core/stage-script.js';
 import { REGIONS, projection } from '../core/stage-maps.js';
 import { mathBox, drawCanvas } from './math-render.js';
@@ -64,8 +65,11 @@ export class StagePainter {
   }
 
   font(px, weight = 800) { return `${weight} ${Math.round(px)}px ${FONT_FACE}`; }
+  /** Arabic words with the teacher's digits: «12 سنة» is shown «١٢ سنة»; an English line stays as it is (5.13). */
+  show(text) { const t = this.le.line?.(text) ?? String(text ?? ''); return this.le.digits() === 'latin' || !/[0-9]/.test(t) || dirOf(t) !== 'rtl' ? t : t.replace(/[0-9]/g, (d) => AR[d]).replace(/([٠-٩])\.([٠-٩])/g, '$1٫$2'); }
   /** Text width (cached) with the real fonts. */
   measure(text, px, weight = 800) {
+    text = this.show(text);
     const key = `${weight}|${Math.round(px)}|${text}`;
     let w = this.widths.get(key);
     if (w === undefined) {
@@ -77,11 +81,13 @@ export class StagePainter {
     return w;
   }
 
+  /** Where a thing is right now (his hand leads it). */
+  liveRect(id) { return this.rect ? this.rect(id) : null; }
   layout(state) {
-    const key = `${Math.round(this.le.cw)}|${Math.round(this.le.ch)}`;
+    const w = this.le.cw; const h = this.le.ch; const key = `${Math.round(w)}|${Math.round(h)}`;
     const hit = this.cache.get(state);
     if (hit?.key === key) return hit.L;
-    const L = layoutStage(state.objs, state.order, { W: this.le.cw, H: this.le.ch, measure: (t, px) => this.measure(t, px) });
+    const L = layoutStage(state.objs, state.order, { W: w, H: h, measure: (t, px) => this.measure(t, px) });
     this.cache.set(state, { key, L });
     return L;
   }
@@ -102,7 +108,8 @@ export class StagePainter {
    * Draws the current beat at progress u. Sets le.focus (the point Khalfoun talks about) and le.hits.
    */
   draw(ctx, u) {
-    const le = this.le;
+    const le = this.le; const W = le.cw; const H = le.ch; this.W = W; this.H = H; this.background(ctx);
+    const T = le.teacher?.on && le.phase !== 'ask' ? le.teacher : null; // 5.13: his hands bring, move and mark the things
     const beat = le.beat;
     if (!beat) return;
     const prev = le.i > 0 ? le.scene.beats[le.i - 1].state : EMPTY_STATE;
@@ -116,8 +123,7 @@ export class StagePainter {
     // 3.27: a beat with verbs first shows what it brings (base), then acts (motion)
     const mf = playing && beat.moves?.length ? (beat.motionFrom ?? 1) : 1;
     const uu = mf < 1 ? sub(uAll, 0, mf) : uAll;
-    const um = mf < 1 ? sub(uAll, mf, 1) : (playing ? uAll : 0);
-    this.background(ctx);
+    const um = T && mf < 1 ? T.motion() : mf < 1 ? sub(uAll, mf, 1) : (playing ? uAll : 0);
 
     // appear / move / leave progress of every id
     const addedNow = playing ? beat.added || [] : [];
@@ -126,7 +132,7 @@ export class StagePainter {
     const span = n <= 1 ? 0.8 : Math.min(0.55, 1.6 / n);
     const step = n <= 1 ? 0 : (0.92 - span) / (n - 1);
     this.appear = new Map(); this.updating = new Map();
-    addedNow.forEach((id, k) => this.appear.set(id, le.calm() ? 1 : sub(uu, k * step, k * step + span)));
+    addedNow.forEach((id, k) => this.appear.set(id, le.calm() ? 1 : T?.appear(id) ?? sub(uu, k * step, k * step + span)));
     upNow.forEach((id, k) => this.updating.set(id, sub(uu, (addedNow.length + k) * step, (addedNow.length + k) * step + span)));
     const moves = playing ? beat.moves || [] : [];
     const byId = new Map();
@@ -149,7 +155,7 @@ export class StagePainter {
         if (leaves(m)) continue;
         const t = ARRIVE.includes(m.verb) ? (this.appear.get(id) ?? 1) : sub(um, m.t0, m.t1);
         if (t <= 0 && !ARRIVE.includes(m.verb)) continue;
-        const g = { r: rest, F: this.F, W: le.cw, H: le.ch };
+        const g = { r: rest, F: this.F, W, H };
         if (m.to) g.to = baseRect(m.to);
         if (changesPlace(m)) { const a = P.rects.get(id); const b = C.rects.get(id); g.dist = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; }
         f = combine(f, frameOf(m, t, g));
@@ -158,6 +164,7 @@ export class StagePainter {
     };
     this.rect = (id) => {
       const r = baseRect(id);
+      const v = T && r && st.objs[id]?.in ? T.view(id) : null; if (v) return { ...r, x: r.x + v.dx, y: r.y + v.dy };
       const f = this.frame(id, r);
       if (!f) return r;
       // a thing in a container moves with its rect; a top-level one also turns and fades (element())
@@ -172,27 +179,29 @@ export class StagePainter {
     const fade = 1 - sub(uu, 0, 0.35);
     // leaving things fade out where they were (3.27: or fly into a thing / off the stage)
     const leaving = new Map(moves.filter(leaves).map((m) => [m.id, m]));
-    const plain = gone.filter((g) => !leaving.has(g.id) && !leaving.has(g.in));
-    if (plain.length && fade > 0) {
-      ctx.save(); ctx.globalAlpha = fade;
+    const plain = gone.filter((g) => !leaving.has(g.id) && !leaving.has(g.in)); this.held = null;
+    if (plain.length && (fade > 0 || (T && !T.settled))) {
+      ctx.save(); if (T) this.held = (id) => (T.g(id) ? T.view(id) : { dx: 0, dy: 0, r: 0, s: 1, sx: 1, sy: 1, a: fade }); else ctx.globalAlpha = fade;
       const keep = { rect: this.rect, objs: this.objs, L: this.L, appear: this.appear };
       this.rect = (id) => P.rects.get(id); this.objs = prev.objs; this.L = P; this.appear = new Map();
       for (const e of plain.filter((g) => !g.in)) this.element(ctx, e, plain.filter((g) => g.in === e.id));
       Object.assign(this, keep);
       ctx.restore();
     }
+    this.held = T ? (id) => T.view(id) : null;
     const flyers = [];
     for (const [id, m] of leaving) {
       const e = prev.objs[id]; const r0 = P.rects.get(id);
       const t = sub(um, m.t0, m.t1);
       if (!e || !r0 || t >= 1) continue;
-      const f = this.le.calm() ? { dx: 0, dy: 0, s: 1, sx: 1, r: 0, a: 1 - t } : frameOf(m, t, { r: r0, to: m.to ? this.rect(m.to) : null, F: this.F, W: le.cw, H: le.ch });
+      const f = this.le.calm() ? { dx: 0, dy: 0, s: 1, sx: 1, r: 0, a: 1 - t } : frameOf(m, t, { r: r0, to: m.to ? this.rect(m.to) : null, F: this.F, W, H });
       flyers.push({ e, r0, f });
     }
 
     const tops = vis.filter((e) => !e.in && e.type !== 'arrow');
     for (const e of tops) this.element(ctx, e, vis.filter((x) => x.in === e.id));
     for (const e of vis.filter((x) => x.type === 'arrow')) this.arrowEl(ctx, e);
+    this.held = null;
     // what flies away is drawn last, over the stage
     for (const { e, r0, f } of flyers) {
       if (f.a <= 0) continue;
@@ -207,10 +216,11 @@ export class StagePainter {
       Object.assign(this, keep);
     }
     // marks
-    const markedNow = new Map((playing ? beat.marked || [] : []).map((m, k) => [m.id, sub(uu, 0.15 + k * 0.12, 0.65 + k * 0.12)]));
+    const markedNow = new Map((playing ? beat.marked || [] : []).map((m, k) => [m.id, T ? T.mark(m.id) : sub(uu, 0.15 + k * 0.12, 0.65 + k * 0.12)]));
     for (const [id, style] of Object.entries(st.marks || {})) {
-      const r = this.rect(id);
-      if (r) this.mark(ctx, style, r, markedNow.has(id) ? markedNow.get(id) : 1, st.objs[id]);
+      const part = st.objs[id]?.type === 'part'; const r = part ? this.focusRect(id) : this.rect(id);
+      if (r && part && (style === 'highlight' || style === 'glow')) this.lightPart(ctx, id, markedNow.has(id) ? markedNow.get(id) : 1, style);
+      else if (r) this.mark(ctx, style, r, markedNow.has(id) ? markedNow.get(id) : 1, st.objs[id]);
     }
     // the thing being talked about
     const focusId = playing ? beat.point : null;
@@ -218,36 +228,29 @@ export class StagePainter {
     if (focusId) {
       const r = this.focusRect(focusId);
       if (r) {
-        const pa = this.appear.get(focusId) ?? this.updating.get(focusId) ?? 1;
-        if (pa > 0.6) this.halo(ctx, r, sub(pa, 0.6, 1));
+        const pa = T?.view(focusId) ? 0 : this.appear.get(focusId) ?? this.updating.get(focusId) ?? 1;
+        if (pa > 0.6) { if (this.objs[focusId]?.type === 'part') { if (!['highlight', 'glow'].includes(st.marks?.[focusId])) this.lightPart(ctx, focusId, sub(pa, 0.6, 1), 'halo'); } else this.halo(ctx, r, sub(pa, 0.6, 1)); }
         le.focus = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
       }
     }
     if (le.phase === 'ask') this.askBanner(ctx, beat.ask);
     if (le.phase === 'wait' && le.streamOpen && le.i === le.last) this.dots(ctx);
-    if (le.i === le.last && playing && !le.streamOpen && uu > 0.5) le.sparkles(ctx, le.cw / 2, this.F * 2.2, sub(uu, 0.5, 1), 10, this.F * 3);
+    if (le.i === le.last && playing && !le.streamOpen && uu > 0.5) le.sparkles(ctx, W / 2, this.F * 2.2, sub(uu, 0.5, 1), 10, this.F * 3);
   }
 
   /** The hit box of a thing (for the halo and Khalfoun's point). */
-  focusRect(id) {
-    const e = this.objs[id];
-    const r = this.rect(id);
-    if (!r) return null;
-    if (e?.type === 'pin' && r.label) return { x: Math.min(r.x, r.label.x), y: Math.min(r.y, r.label.y), w: Math.max(r.x + r.w, r.label.x + r.label.w) - Math.min(r.x, r.label.x), h: Math.max(r.y + r.h, r.label.y + r.label.h) - Math.min(r.y, r.label.y) };
-    if (e?.type === 'word' && r.tagBox) return { x: r.x, y: r.y, w: r.w, h: r.tagBox.y + Math.min(r.tagBox.h, this.F * 2) - r.y };
-    if (e?.type === 'event' && r.dot) return { x: r.x, y: Math.min(r.y, r.dot[1] - 6), w: r.w, h: Math.max(r.y + r.h, r.dot[1] + 6) - Math.min(r.y, r.dot[1] - 6) };
-    return r;
-  }
+  focusRect(id) { return this.hitBox(this.objs[id], this.rect(id)); }
+  hitBox(e, r) { return hitBox(e, r); }
 
   background(ctx) {
-    const le = this.le; const [a, b] = this.theme.bg;
-    const g = ctx.createLinearGradient(0, 0, 0, le.ch);
+    const le = this.le; const [a, b] = this.theme.bg; const ox = le.ox || 0; const w = le.fullW || le.cw; const h = le.fullH || le.ch;
+    const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, a); g.addColorStop(1, b);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, le.cw, le.ch);
+    ctx.fillStyle = g; ctx.fillRect(-ox, 0, w, h);
     // a faint dotted grid, like a teacher's board paper
     const s = Math.max(18, this.F * 1.4);
     ctx.fillStyle = 'rgba(30,60,110,0.07)';
-    for (let y = s / 2; y < le.ch; y += s) for (let x = s / 2; x < le.cw; x += s) ctx.fillRect(x, y, 1.6, 1.6);
+    for (let y = s / 2; y < h; y += s) for (let x = s / 2 - ox; x < w - ox; x += s) ctx.fillRect(x, y, 1.6, 1.6);
   }
 
   // ------------------------------------------------------------------ text
@@ -255,13 +258,13 @@ export class StagePainter {
   /** One line of text, its direction from its letters. align: 'center' | 'start' | 'end' (start = right in Arabic). */
   text(ctx, str, x, y, px, { color = '#173257', weight = 800, align = 'center', reveal = 1, halo = false, maxW } = {}) {
     if (!str) return;
-    const dir = dirOf(str);
+    str = this.show(str); const dir = dirOf(str);
     ctx.save();
     ctx.font = this.font(px, weight); ctx.direction = dir; ctx.textBaseline = 'middle';
     let w = ctx.measureText(str).width;
     let size = px;
     if (maxW && w > maxW) { size = px * maxW / w; ctx.font = this.font(size, weight); w = maxW; }
-    const a = align === 'center' ? 'center' : (align === 'start') === (dir === 'rtl') ? 'right' : 'left';
+    const a = ['center', 'right', 'left'].includes(align) ? align : (align === 'start') === (dir === 'rtl') ? 'right' : 'left';
     ctx.textAlign = a;
     if (reveal < 1) {
       const x0 = a === 'center' ? x - w / 2 : a === 'right' ? x - w : x;
@@ -350,6 +353,12 @@ export class StagePainter {
     this.le.hits.push({ ...r, stageId: e.id });
     const f = this[`draw_${e.type}`];
     if (!f) return;
+    const v = !e.in && this.held?.(e.id);
+    if (v) { // he holds it, throws it or slides it in
+      if (v.a <= 0.01) return;
+      const cx = r.x + r.w / 2; const cy = r.y + r.h / 2; ctx.save(); ctx.globalAlpha *= v.a; ctx.translate(cx + v.dx, cy + v.dy); ctx.rotate(v.r); ctx.scale(v.s * v.sx, v.s * v.sy); ctx.translate(-cx, -cy);
+      f.call(this, ctx, e, r, p, items); ctx.restore(); return;
+    }
     const fr = this.frame?.(e.id, r);
     if (fr && (fr.r || fr.a !== 1 || (fr.sx ?? 1) !== 1)) this.transformed(ctx, r, fr, () => f.call(this, ctx, e, r, p, items));
     else f.call(this, ctx, e, r, p, items);
@@ -367,10 +376,11 @@ export class StagePainter {
 
   /** A simple card for an item flying out of its container (merge / exit): its icon and text. */
   ghost(ctx, e, r, fr) {
+    if (e.type === 'part' && r.ink) { this.transformed(ctx, r, fr, () => { const c = this.partColour(e); if (r.base) onto(ctx, r.base, r); this.partFills(ctx, r.ink, 1, c); this.partLines(ctx, r.ink, 1, c); this.partWords(ctx, r.ink, 1, c); if (r.label) this.partLabel(ctx, e, r.label, 1, c); }); return; } // a side of a triangle leaves as itself
     const F = this.F; const col = this.colorOf(e);
     this.transformed(ctx, r, fr, () => {
       this.box(ctx, r, col, { strip: false, fill: col[1], line: 3 });
-      const label = e.text || e.when || e.place || (e.cells || []).filter(Boolean).join(' · ');
+      const label = e.text || e.when || e.place || (e.type === 'part' && e.value) || (e.cells || []).filter(Boolean).join(' · ');
       const hasIcon = Boolean(e.icon);
       if (hasIcon) this.emoji(ctx, e.icon, r.x + r.w - F * 1.0, r.y + r.h / 2, Math.min(F * 1.5, r.h * 0.7));
       if (label) this.text(ctx, label, hasIcon ? r.x + (r.w - F * 1.8) / 2 : r.x + r.w / 2, r.y + r.h / 2, Math.min(F * 0.95, r.h * 0.5), { color: col[0], weight: 900, maxW: r.w - F * (hasIcon ? 2.4 : 0.8) });
@@ -423,7 +433,7 @@ export class StagePainter {
     this.pop(ctx, r, Math.min(1, p * 2), () => {
       this.box(ctx, r, this.colorOf(e, 'blue'), { strip: false });
       const box = mathBox(e.text, { size: Math.round(F * 1.25) }).box;
-      const k = Math.min(1, (r.w - F) / box.w);
+      const k = Math.min(1, (r.w - F) / box.w, (r.h - F * 0.5) / (box.asc + box.desc));
       ctx.save(); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(k, k);
       drawCanvas(ctx, box, -box.w / 2, (box.asc - box.desc) / 2, { color: '#173257', halo: false, reveal: sub(p, 0.2, 1) });
       ctx.restore();
@@ -468,7 +478,7 @@ export class StagePainter {
   /** A container's small heading. */
   head(ctx, e, r, p) {
     if (!e.title) return;
-    this.text(ctx, e.title, r.x + r.w - this.F * 0.3, r.y + this.F * 0.75, this.F * 0.95, { color: this.colorOf(e, this.theme.accent)[0], weight: 900, align: 'start', reveal: sub(p, 0, 0.6) });
+    this.text(ctx, e.title, r.x + r.w - this.F * 0.3, r.y + this.F * 0.75, this.F * 0.95, { color: this.colorOf(e, this.theme.accent)[0], weight: 900, align: 'right', reveal: sub(p, 0, 0.6) });
   }
 
   draw_list(ctx, e, r, p, items) {
@@ -483,7 +493,7 @@ export class StagePainter {
       const cy = ir.y + ir.h / 2;
       if (it.icon) this.emoji(ctx, it.icon, ir.x + ir.w - F * 0.8, cy, F * 1.2, q);
       else { ctx.fillStyle = col[0]; ctx.beginPath(); ctx.arc(ir.x + ir.w - F * 0.6, cy, F * 0.42, 0, TAU); ctx.fill(); this.text(ctx, this.num(i + 1), ir.x + ir.w - F * 0.6, cy + 1, F * 0.55, { color: '#fff', weight: 900 }); }
-      this.text(ctx, it.text, ir.x + ir.w - F * 1.7, cy, F * 0.95, { color: '#173257', align: 'start', reveal: sub(q, 0.2, 1), maxW: ir.w - F * 2 });
+      this.text(ctx, it.text, ir.x + ir.w - F * 1.7, cy, F * 0.95, { color: '#173257', align: 'right', reveal: sub(q, 0.2, 1), maxW: ir.w - F * 2 });
       ctx.restore();
     });
   }
@@ -627,7 +637,7 @@ export class StagePainter {
       const col = it.color ? PALETTE[it.color] : d === 0 ? PALETTE[this.theme.accent] : this.colorOf(it);
       this.pop(ctx, ir, q, () => {
         if (d === 0) { ctx.save(); ctx.fillStyle = col[0]; this.rr(ctx, ir.x, ir.y, ir.w, ir.h, ir.h / 2); ctx.fill(); ctx.restore(); } else this.box(ctx, ir, col, { strip: false, fill: col[1], radius: F * 0.55, line: 2.5 });
-        const ty = it.sub ? ir.y + ir.h * (this.measure(it.sub, F * 0.66, 700) > tw * 1.05 ? 0.3 : 0.36) : ir.y + ir.h / 2;
+        const ty = it.sub ? ir.y + ir.h * (this.measure(it.sub, F * 0.66, 700) > ir.w - F * 0.6 ? 0.3 : 0.36) : ir.y + ir.h / 2;
         this.text(ctx, it.text, ir.x + ir.w / 2, ty, F * 1.05, { color: d === 0 ? '#fff' : col[0], weight: 900, maxW: ir.w - F * 0.6 });
         if (it.sub) this.text(ctx, it.sub, ir.x + ir.w / 2, ir.y + ir.h * 0.72, F * 0.72, { color: d === 0 ? '#ffffffdd' : '#2c405f', weight: 700, maxW: ir.w - F * 0.6 });
       });
@@ -642,7 +652,7 @@ export class StagePainter {
     const col = this.colorOf(e, this.theme.accent);
     const n = e.cols.length; const cw = hd.w / n;
     ctx.save(); ctx.globalAlpha = clamp01((p || 1) * 2);
-    ctx.fillStyle = col[0]; this.rr(ctx, hd.x, hd.y, hd.w, hd.h, F * 0.45); ctx.fill();
+    if (!e.grid) { ctx.fillStyle = col[0]; this.rr(ctx, hd.x, hd.y, hd.w, hd.h, F * 0.45); ctx.fill(); }
     e.cols.forEach((c, j) => this.text(ctx, c, hd.x + hd.w - (j + 0.5) * cw, hd.y + hd.h / 2, F * 0.9, { color: '#fff', weight: 900, maxW: cw - F * 0.4 }));
     ctx.restore();
     items.forEach((it, i) => {
@@ -650,8 +660,8 @@ export class StagePainter {
       const q = this.appear.get(it.id) ?? 1; if (q <= 0) return;
       this.le.hits.push({ ...ir, stageId: it.id });
       ctx.save(); ctx.globalAlpha = clamp01(q * 2);
-      ctx.fillStyle = i % 2 ? '#ffffff' : col[1]; ctx.fillRect(ir.x, ir.y, ir.w, ir.h);
-      ctx.strokeStyle = `${col[0]}33`; ctx.lineWidth = 1; ctx.strokeRect(ir.x, ir.y, ir.w, ir.h);
+      if (e.grid) it.cells.forEach((c, j) => { if (!c) return; ctx.fillStyle = col[1]; ctx.strokeStyle = col[0]; ctx.lineWidth = 2; const x = ir.x + ir.w - (j + 1) * cw; ctx.fillRect(x, ir.y, cw, ir.h); ctx.strokeRect(x, ir.y, cw, ir.h); });
+      else { ctx.fillStyle = i % 2 ? '#ffffff' : col[1]; ctx.fillRect(ir.x, ir.y, ir.w, ir.h); ctx.strokeStyle = `${col[0]}33`; ctx.lineWidth = 1; ctx.strokeRect(ir.x, ir.y, ir.w, ir.h); }
       it.cells.forEach((c, j) => this.text(ctx, c, ir.x + ir.w - (j + 0.5) * cw, ir.y + ir.h / 2, F * 0.85, { color: j === 0 ? col[0] : '#1f3355', weight: j === 0 ? 900 : 700, maxW: cw - F * 0.4, reveal: sub(q, j / n * 0.6, j / n * 0.6 + 0.5) }));
       ctx.restore();
     });
@@ -680,7 +690,7 @@ export class StagePainter {
       ctx.save(); ctx.globalAlpha = clamp01(qq * 2); ctx.translate(0, (1 - easeOut(qq)) * F);
       ctx.fillStyle = c[1]; this.rr(ctx, ir.x, ir.y, ir.w, ir.h, F * 0.45); ctx.fill();
       ctx.fillStyle = c[0]; ctx.beginPath(); ctx.arc(ir.x + ir.w - F * 0.65, ir.y + ir.h / 2, F * 0.22, 0, TAU); ctx.fill();
-      this.text(ctx, it.text, ir.x + ir.w - F * 1.15, ir.y + ir.h / 2, F * 0.85, { color: '#1f3355', weight: 700, align: 'start', maxW: ir.w - F * 1.5, reveal: sub(qq, 0.2, 1) });
+      this.text(ctx, it.text, ir.x + ir.w - F * 1.15, ir.y + ir.h / 2, F * 0.85, { color: '#1f3355', weight: 700, align: 'right', maxW: ir.w - F * 1.5, reveal: sub(qq, 0.2, 1) });
       ctx.restore();
     });
   }
@@ -827,8 +837,8 @@ export class StagePainter {
         ctx.save(); ctx.globalAlpha = clamp01(q * 2);
         ctx.fillStyle = c[1]; ctx.fillRect(ir.x + ir.w * (1 - easeOut(q)), ir.y, ir.w * easeOut(q), ir.h);
         ctx.fillStyle = c[0]; ctx.fillRect(ir.x + ir.w - F * 0.35, ir.y, F * 0.35, ir.h);
-        this.text(ctx, it.text, ir.x + ir.w - F * 0.8, ir.y + ir.h * (it.sub ? 0.36 : 0.5), F * 0.95, { color: c[0], weight: 900, align: 'start' });
-        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.8, ir.y + ir.h * 0.72, F * 0.7, { color: '#2c405f', weight: 700, align: 'start', maxW: ir.w - F * 1.4 });
+        this.text(ctx, it.text, ir.x + ir.w - F * 0.8, ir.y + ir.h * (it.sub ? 0.36 : 0.5), F * 0.95, { color: c[0], weight: 900, align: 'right' });
+        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.8, ir.y + ir.h * 0.72, F * 0.7, { color: '#2c405f', weight: 700, align: 'right', maxW: ir.w - F * 1.4 });
         ctx.restore();
       });
       return;
@@ -867,8 +877,8 @@ export class StagePainter {
       if (ql > 0.9) { ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = c[0]; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(ax, ay, F * 0.2, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); }
       this.pop(ctx, ir, ql, () => {
         this.box(ctx, ir, c, { radius: F * 0.5 });
-        this.text(ctx, it.text, ir.x + ir.w - F * 0.75, ir.y + ir.h * (it.sub ? 0.34 : 0.5), F * 0.98, { color: c[0], weight: 900, align: 'start', maxW: ir.w - F * 1.1 });
-        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.75, ir.y + ir.h * 0.7, F * 0.68, { color: '#2c405f', weight: 700, align: 'start', maxW: ir.w - F * 1.1 });
+        this.text(ctx, it.text, ir.x + ir.w - F * 0.75, ir.y + ir.h * (it.sub ? 0.34 : 0.5), F * 0.98, { color: c[0], weight: 900, align: 'right', maxW: ir.w - F * 1.1 });
+        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.75, ir.y + ir.h * 0.7, F * 0.68, { color: '#2c405f', weight: 700, align: 'right', maxW: ir.w - F * 1.1 });
       });
     });
   }
@@ -906,6 +916,81 @@ export class StagePainter {
         }
       }
     });
+  }
+
+  /** A figure (5.13): its outline draws itself, then its parts come one by one (core/stage-figures.js has all the geometry). */
+  draw_figure(ctx, e, r, p, items) {
+    const G = this.L.rects.get(`${e.id}:geo`); const L0 = this.L.rects.get(e.id);
+    if (!G || !L0 || p <= 0) return;
+    this.head(ctx, e, r, p);
+    const F = this.F; const q = easeOut(clamp01(p)); const main = e.color ? PALETTE[e.color] : PALETTE[this.theme.accent]; const seq = (k) => PALETTE[this.theme.seq[k % this.theme.seq.length]]; const pen = Math.max(3, F * 0.17);
+    const ink = (c) => ({ ink: '#2c405f', soft: '#8b99ae', grid: '#cbd5e3', seq1: seq(1)[0], seq2: seq(2)[0] }[c] || main[0]);
+    ctx.save();
+    if (r.base) onto(ctx, r.base, r);
+    const glide = (f) => { ctx.save(); if (r.shape) onto(ctx, L0.shape, r.shape); f(); ctx.restore(); }; // the stage re-arranged itself
+    const seen = items.map((it) => ({ it, ir: this.rect(it.id), g: this.L.rects.get(it.id)?.ink, q: this.appear.get(it.id) ?? 1, up: this.updating.has(it.id) ? this.updating.get(it.id) : 1 })).filter((x) => x.ir && x.g && x.q > 0);
+    /** Draws in a part's own frame (a verb moves it, his hand carries it). */
+    const own = ({ it, ir }, f, still = false) => { ctx.save(); const fr = this.frame?.(it.id, ir); if (fr) { const cx = ir.x + ir.w / 2; const cy = ir.y + ir.h / 2; ctx.globalAlpha *= clamp01(fr.a ?? 1); ctx.translate(cx, cy); if (fr.r) ctx.rotate(fr.r); ctx.scale(fr.sx ?? 1, 1); ctx.translate(-cx, -cy); } if (ir.base) onto(ctx, ir.base, ir); if (still) f(); else glide(f); ctx.restore(); };
+    glide(() => {
+      for (const f of G.fills) {
+        const a = sub(q, ...f.t); if (a <= 0) continue;
+        ctx.save(); ctx.globalAlpha *= a * (f.a ?? { shade: 0.2, solid: 0.85 }[f.c] ?? 1); ctx.fillStyle = f.c === 'white' || f.c === 'paper' ? '#fff' : f.c === 'solid' || f.c === 'shade' ? main[0] : f.c === 'shade1' ? seq(1)[0] : main[1]; fillPaths(ctx, f.paths); ctx.restore();
+      }
+    });
+    for (const x of seen) own(x, () => this.partFills(ctx, x.g, x.q, this.partColour(x.it)));
+    glide(() => {
+      for (const l of G.lines) this.penLine(ctx, l, sub(q, ...l.t), ink(l.c), pen * (l.w ?? 1));
+      for (const [x, y] of G.dots) { ctx.save(); ctx.globalAlpha *= sub(q, 0.7, 0.9); ctx.fillStyle = '#2c405f'; ctx.beginPath(); ctx.arc(x, y, F * 0.17, 0, TAU); ctx.fill(); ctx.restore(); }
+      for (const t of G.texts) this.figText(ctx, t, t.x, t.y, ink(t.c), sub(q, ...t.t));
+    });
+    for (const x of seen) own(x, () => this.partLines(ctx, x.g, x.q, this.partColour(x.it)));
+    for (const x of seen) {
+      this.le.hits.push({ ...this.focusRect(x.it.id), stageId: x.it.id });
+      const col = this.partColour(x.it); own(x, () => this.partWords(ctx, x.g, x.q, col));
+      // a new number in place of the old one lands with a little push
+      if (x.ir.label) own(x, () => this.partLabel(ctx, x.it, x.ir.label, Math.min(sub(x.q, 0.5, 1), x.up), col), true);
+    }
+    ctx.restore();
+  }
+  partFills(ctx, g, q, col) { for (const f of g.fills) { ctx.save(); ctx.globalAlpha *= sub(q, 0.1, 0.8) * (f.a ?? 0.4); ctx.fillStyle = col; fillPaths(ctx, f.paths); ctx.restore(); } }
+  partLines(ctx, g, q, col) { const w = Math.max(3, this.F * 0.17) * 1.55; const k = easeOut(sub(q, 0, 0.7)); const n = g.lines.length; g.lines.forEach((l, i) => this.penLine(ctx, l, sub(k, i / (n + 0.6), (i + 1.6) / (n + 0.6)), col, w * (l.w ?? 1))); }
+  partWords(ctx, g, q, col) {
+    const F = this.F; const k = sub(q, 0.45, 0.9); if (k <= 0) return;
+    for (const [x, y] of g.dots) { ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(2, F * 0.1); ctx.beginPath(); ctx.arc(x, y, F * 0.33 * (k >= 1 ? 1 : backOut(k)), 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); }
+    for (const t of g.texts) this.figText(ctx, t, t.x, t.y, col, k);
+  }
+  partLabel(ctx, it, b, land, col) {
+    if (land <= 0) return; const s = land >= 1 ? 1 : 0.6 + 0.4 * backOut(land);
+    ctx.save(); ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.scale(s, s); for (const row of b.rows) this.figText(ctx, row, 0, row.dy, b.white ? '#fff' : b.ink && !it.color ? '#173257' : col, land, !b.white); ctx.restore();
+  }
+  /** A part's colour when it has none: the theme's colours in turn, never the figure's own. */
+  partColour(it) { if (PALETTE[it.color]) return PALETTE[it.color][0]; const s = this.theme.seq.filter((c) => c !== this.theme.accent && c !== this.objs[it.in]?.color); return PALETTE[s[(it.n || 0) % s.length]][0]; }
+  /** One line of a figure up to progress q, like a pen: a dashed one, one with an arrow at its end (or at both). */
+  penLine(ctx, l, q, color, width) {
+    if (q <= 0) return;
+    ctx.save(); if (l.dash) ctx.setLineDash([width * 2.2, width * 2]);
+    if (l.arrow === 'both') { const [a, b] = l.pts; const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; this.polyArrow(ctx, [m, a], q, color, width, q >= 1); this.polyArrow(ctx, [m, b], q, color, width, q >= 1); } else this.polyArrow(ctx, l.pts, q, color, width, Boolean(l.arrow) && q >= 1);
+    ctx.restore();
+  }
+  /** One row of a figure's writing, centred: typeset maths, or words. */
+  figText(ctx, t, x, y, color, a, halo = true) {
+    if (a <= 0) return;
+    ctx.save(); ctx.globalAlpha *= clamp01(a); if (t.k === 'm') this.le.maths(ctx, t.s, x, y, t.fs, color, { halo }); else this.text(ctx, this.le.digits() === 'latin' ? t.s : t.s.replace(/(\d)\.(\d)/g, '$1٫$2').replace(/[0-9]/g, (d) => AR[d]), x, y, t.fs, { color, weight: 900, halo }); ctx.restore();
+  }
+  /** The part itself lights up (its line, its angle, its region) and a soft light goes under its label. */
+  lightPart(ctx, id, p, style) {
+    const ir = this.rect(id); const g = this.L.rects.get(id)?.ink; const it = this.objs[id]; const fr = this.rect(it?.in); const L0 = this.L.rects.get(it?.in);
+    if (!ir || !g || p <= 0) return;
+    const F = this.F; const pulse = this.le.calm() ? 0.5 : (Math.sin(this.t * 4) + 1) * 0.5; const strong = style === 'halo' ? 0.3 + 0.22 * pulse : style === 'glow' ? 0.5 : 0.62;
+    ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; if (ir.base) onto(ctx, ir.base, ir);
+    const b = ir.label; if (b && !g.fills.length) { ctx.globalAlpha = p * strong * 0.8; ctx.fillStyle = '#ffd84a'; this.rr(ctx, b.x - F * 0.25, b.y - F * 0.12, b.w + F * 0.5, b.h + F * 0.24, F * 0.4); ctx.fill(); }
+    if (fr?.shape) onto(ctx, L0.shape, fr.shape);
+    ctx.globalAlpha = p * strong; ctx.strokeStyle = '#ffcf2e'; ctx.fillStyle = '#ffcf2e'; ctx.lineWidth = F * (0.75 + 0.2 * pulse);
+    // a region glows round its edge, so what is written in it stays clear; thin helpers (guides, small marks) do not glow
+    const edge = g.fills.length ? g.fills.flatMap((f) => f.paths.slice(0, 1).map((P) => [...P, P[0]])) : g.lines.filter((l) => (l.w ?? 1) >= 0.9).map((l) => l.pts);
+    for (const P of edge) { ctx.beginPath(); P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+    for (const [x, y] of g.dots) { ctx.beginPath(); ctx.arc(x, y, F * 0.85, 0, TAU); ctx.fill(); }
+    ctx.restore();
   }
 
   // ------------------------------------------------------------------ marks and focus
@@ -965,27 +1050,42 @@ export class StagePainter {
     ctx.restore();
   }
 
-  /** The question to the class, big at the bottom of the stage, with the thinking-time ring. */
+  /** Where the question covers least of what the class must look at to answer it: [x, y, how much it hides]; the bottom, in the middle, when it is free. */
+  askSpot(w, h) {
+    const F = this.F; const { W, H } = this; const holds = new Set(Object.values(this.objs).map((o) => o.in).filter(Boolean));
+    const things = Object.keys(this.objs).map((id) => ({ r: this.rect(id), k: holds.has(id) ? 0.25 : 1 })).filter((q) => q.r?.w);
+    const low = H - h - F * 0.6; const mid = (W - w) / 2; let best = [mid, low, 0]; let least = Infinity;
+    for (const x of [mid, W - w - F, F]) for (let k = 0; k <= 8; k += 1) {
+      const y = low - (k / 8) * (low - F * 0.6); let c = w * h * (0.012 * k + (x === mid ? 0 : 0.03));
+      let hidden = 0; for (const { r, k: heavy } of things) hidden += heavy * Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x)) * Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y));
+      c += hidden; if (c < least) { least = c; best = [x, y, hidden]; }
+    }
+    return best;
+  }
+  /** The question to the class, big on the stage, with the thinking-time ring. */
   askBanner(ctx, q) {
     const le = this.le; const F = this.F;
     const fs = F * 1.15;
-    const w = Math.min(le.cw - F * 2, this.measure(q, fs, 900) + F * 6);
-    const h = F * 2.9; const x = (le.cw - w) / 2; const y = le.ch - h - F * 0.6;
+    let w = Math.min(this.W - F * 2, this.measure(q, fs, 900) + F * 6);
+    // a long question goes on two lines when that covers less of the picture
+    const two = wrapLines(this.show(q), fs, this.measure(q, fs, 900) * 0.56, (t, p) => this.measure(t, p, 900), 2); const w2 = Math.max(...two.map((t) => this.measure(t, fs, 900))) + F * 6;
+    const one = this.askSpot(w, F * 2.9); const alt = two.length === 2 && one[2] > F * F ? this.askSpot(Math.min(w, w2), F * 4.2) : null; const both = alt && alt[2] < one[2] * 0.6;
+    const [x, y] = both ? alt : one; const h = F * (both ? 4.2 : 2.9); if (both) w = Math.min(w, w2);
     const pulse = le.calm() ? 1 : 1 + Math.sin(this.t * 4) * 0.015;
     ctx.save();
-    ctx.translate(le.cw / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-le.cw / 2, -(y + h / 2));
+    ctx.translate(x + w / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-(x + w / 2), -(y + h / 2));
     ctx.fillStyle = 'rgba(120,70,0,0.18)'; this.rr(ctx, x + 3, y + 6, w, h, h / 2); ctx.fill();
     const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#fff7d6'); g.addColorStop(1, '#ffe7a3');
     ctx.fillStyle = g; this.rr(ctx, x, y, w, h, h / 2); ctx.fill();
     ctx.strokeStyle = '#f0b429'; ctx.lineWidth = 3; ctx.stroke();
     ctx.restore();
-    this.text(ctx, q, x + w / 2 - F * 1.5, y + h / 2 + 1, fs, { color: '#6b3d00', weight: 900, maxW: w - F * 5.5 });
+    (both ? two : [q]).forEach((t, i, L) => this.text(ctx, t, x + w / 2 - F * 1.5, y + h / 2 + 1 + (i - (L.length - 1) / 2) * fs * 1.35, fs, { color: '#6b3d00', weight: 900, maxW: w - F * 5 }));
     le.askBadge(ctx, x + w - h / 2 - F * 0.2, y + h / 2);
   }
 
   /** «…» while Claude is still writing the next beats. */
   dots(ctx) {
-    const F = this.F; const x = this.le.cw / 2; const y = this.le.ch - F * 1.2;
+    const F = this.F; const x = this.W / 2; const y = this.H - F * 1.2;
     ctx.save();
     ctx.fillStyle = 'rgba(255,255,255,0.9)'; this.rr(ctx, x - F * 2.2, y - F * 0.75, F * 4.4, F * 1.5, F * 0.75); ctx.fill();
     for (let k = 0; k < 3; k += 1) {
@@ -1002,10 +1102,20 @@ function tweenRect(a, b, t) {
   for (const k of ['dot', 'tip', 'anchor']) if (a[k] && b[k]) out[k] = [lerp(a[k][0], b[k][0], t), lerp(a[k][1], b[k][1], t)];
   if (a.label && b.label) out.label = tweenRect(a.label, b.label, t);
   if (a.tagBox && b.tagBox) out.tagBox = tweenRect(a.tagBox, b.tagBox, t);
+  for (const k of ['base', 'shape', 'hit']) if (a[k] && b[k]) out[k] = typeof b[k] === 'number' ? lerp(a[k], b[k], t) : tweenRect(a[k], b[k], t); // a figure and its parts (5.13); a bar's base is a height
   if (a.r0 !== undefined && b.r0 !== undefined) { out.r0 = lerp(a.r0, b.r0, t); out.r1 = lerp(a.r1, b.r1, t); }
   if (a.fs && b.fs) out.fs = lerp(a.fs, b.fs, t);
   return out;
 }
+
+/** Moves the drawing from box a onto box b (their middles together, one scale both ways). */
+function onto(ctx, a, b) {
+  if (!a || !b) return; const k = Math.max(b.w, b.h) / (Math.max(a.w, a.h) || 1); const dx = b.x + b.w / 2 - a.x - a.w / 2; const dy = b.y + b.h / 2 - a.y - a.h / 2;
+  if (Math.abs(dx) + Math.abs(dy) < 0.01 && Math.abs(k - 1) < 1e-4) return;
+  ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.scale(k, k); ctx.translate(-a.x - a.w / 2, -a.y - a.h / 2);
+}
+/** Fills closed outlines; one inside another is a hole. */
+function fillPaths(ctx, paths) { ctx.beginPath(); for (const P of paths) { P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); } ctx.fill('evenodd'); }
 
 /** A colour between two hex colours. */
 function mix(a, b, t) {

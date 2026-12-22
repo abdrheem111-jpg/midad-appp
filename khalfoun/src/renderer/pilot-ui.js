@@ -34,15 +34,17 @@ const QUIET = new Set(['teacher_mouse', 'loop', 'cancelled']);
  * @param {{pilot: {step: Function, begin: Function, stop: Function, done: Function}, gate: object,
  *   steps: (p: object|null) => void, show: (text: string, mood: string, long?: boolean) => void,
  *   local: (text: string) => void, toMind: (text: string, opts: object) => void, mindOn: () => boolean,
- *   ready?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
+ *   ready?: () => void, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
  *   onDone?: (kind: 'first'|'all', opts: object) => void, now?: () => number, setTimer?: Function, clearTimer?: Function}} d
- *   ready: the page lets the mouse and the keyboard go to his program; early: live words may start steps
+ *   ready: the page lets the mouse and the keyboard go to his program; away: the order takes him to another
+ *   program, or writes in one; early: live words may start steps
  */
 export function createPilotUi(d) {
   const now = d.now || (() => Date.now());
   const note = d.note || (() => {});
   const setTimer = d.setTimer || setTimeout; const clearTimer = d.clearTimer || clearTimeout;
   let last = { at: -1e9, op: null };
+  let cameUp = -1e9; // when a program was last brought up here, and not closed since
   let run = 0; // the order being done: a stop or a newer order moves it on
   const ctx = (named) => { const recent = now() - last.at < RECENT_MS; return { named, recent, perched: Boolean(d.perched?.()), lastOp: recent ? last.op : null }; };
   const live = new LiveOrder({ read: (t, named) => parseOrder(t, ctx(named)) });
@@ -59,6 +61,7 @@ export function createPilotUi(d) {
   function forget() { clearTimer(timer); timer = null; live.reset(); ahead = []; }
 
   function startEarly(steps) {
+    if (steps.length) d.away?.();
     for (const s of steps) {
       if (!ahead.length) { d.ready?.(); d.pilot.begin(); }
       note(`pilot: «${stepText(s)}» started while he is still talking`);
@@ -122,6 +125,7 @@ export function createPilotUi(d) {
     const items = steps.map(stepText);
     const many = steps.length > 1;
     const did = [...already];
+    if (steps.some((s) => OPENS.has(s.op) || s.op === 'type')) d.away?.();
     if (!waiting.length) { d.ready?.(); d.pilot.begin(); }
     if (!many) d.show(`${items[0]}…`, 'happy');
     for (let i = 0; i < steps.length; i += 1) {
@@ -134,6 +138,7 @@ export function createPilotUi(d) {
       if (!on()) return;
       if (r?.ok) {
         did.push(items[i]); last = { at: now(), op: s.op };
+        if (OPENS.has(s.op)) cameUp = now(); else if (asks(s)) cameUp = -1e9;
         if (i === 0) d.onDone?.('first', opts);
         if (many) d.steps({ items, at: i, state: 'done' });
         continue;
@@ -165,5 +170,5 @@ export function createPilotUi(d) {
     return Boolean(o && !o.rest && o.steps.length === 1 && ['scroll', 'combo'].includes(o.steps[0].op));
   }
 
-  return { words, take, stop, letGo, again, /** For the checks: what has started from live words. */ get ahead() { return live.started; } };
+  return { words, take, stop, letGo, again, /** For «سكرها»: the program is what came up last, or one of his cards. */ get cameUp() { return cameUp; }, /** For the checks: what has started from live words. */ get ahead() { return live.started; } };
 }

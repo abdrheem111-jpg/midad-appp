@@ -270,3 +270,18 @@ test('a little further down is not the end of the page; the places inside Settin
   assert.equal(one('ممكن تفتح واتساب ويب')[0].url, 'https://web.whatsapp.com');
   assert.equal(parseOrder('روح على البلوتوث', { named: true }), null); // (alone it could be anything)
 });
+
+test('what he wants written keeps its signs: maths, fractions, brackets, commas inside', () => {
+  const typed = (x) => parseOrder(x, { named: true })?.steps.find((s) => s.op === 'type')?.text;
+  assert.equal(typed('افتح الوورد واكتب ٢س + ٣ = ١١'), '٢س + ٣ = ١١');
+  assert.equal(typed('افتح المفكرة واكتب س² - ٩ = ٠'), 'س² - ٩ = ٠');
+  assert.equal(typed('افتح المفكرة واكتب (س + ٢)(س - ٢)'), '(س + ٢)(س - ٢)');
+  assert.equal(typed('افتح المفكرة واكتب ٣/٤'), '٣/٤');
+  assert.equal(typed('افتح المفكرة واكتب ٣.١٤'), '٣.١٤');
+  assert.equal(typed('اكتب س+١=٥ في الوورد'), 'س+١=٥');
+  assert.equal(typed('افتح المفكرة واكتب ٥٠ % وبعدين احفظ'), '٥٠ %');
+  assert.equal(typed('افتح المفكرة، واكتب ٧ - ٣ = ٤، واحفظ'), '٧ - ٣ = ٤');
+  assert.equal(typed('افتح المفكرة واكتب العنوان: الدرس الأول، الوحدة الثانية.'), 'العنوان: الدرس الأول، الوحدة الثانية');
+  assert.equal(typed('افتح المفكرة - واكتب مرحبا'), 'مرحبا');
+  assert.equal(parseOrder('ابحث في قوقل عن حل ٢س + ٣ = ١١', { named: true }).steps[0].query, 'حل ٢س + ٣ = ١١');
+});

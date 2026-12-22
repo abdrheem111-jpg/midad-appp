@@ -12,18 +12,19 @@
 
 import { findPlace, inRegion } from './stage-maps.js';
 import { cleanDo, movesMs, changesPlace, leaves } from './motion-verbs.js';
+import { cleanFigure, cleanPart, partOn, mergeOver } from './stage-figures.js';
 
 /** Standalone things. */
 export const SOLO = ['title', 'label', 'card', 'icon', 'math', 'note', 'arrow'];
 /** Containers → the item type they hold. */
 export const CONTAINERS = {
   list: 'item', flow: 'step', cycle: 'step', timeline: 'event', tree: 'node', table: 'row', compare: 'point',
-  bars: 'bar', numberline: 'dot', map: 'pin', layers: 'layer', sentence: 'word',
+  bars: 'bar', numberline: 'dot', map: 'pin', layers: 'layer', sentence: 'word', figure: 'part',
 };
 export const ITEMS = [...new Set(Object.values(CONTAINERS))];
 export const TYPES = [...SOLO, ...Object.keys(CONTAINERS), ...ITEMS];
 /** The container a lone item creates when it comes without one. */
-const ITEM_HOME = { item: 'list', step: 'flow', event: 'timeline', node: 'tree', row: 'table', point: 'compare', bar: 'bars', dot: 'numberline', pin: 'map', layer: 'layers', word: 'sentence' };
+const ITEM_HOME = { item: 'list', step: 'flow', event: 'timeline', node: 'tree', row: 'table', point: 'compare', bar: 'bars', dot: 'numberline', pin: 'map', layer: 'layers', word: 'sentence', part: 'figure' };
 
 export const SLOTS = ['auto', 'top', 'center', 'right', 'left', 'bottom', 'top-right', 'top-left', 'bottom-right', 'bottom-left'];
 export const COLORS = ['blue', 'red', 'green', 'orange', 'purple', 'teal', 'pink', 'gold', 'gray', 'brown'];
@@ -73,15 +74,15 @@ const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n
 const pick = (v, list, dflt) => (list.includes(v) ? v : dflt);
 /** The text's direction: «ltr» when it starts with a Latin letter (an English word), else «rtl». */
 export function dirOf(text) {
-  const m = /[A-Za-zÀ-ɏ]|[֐-ࣿיִ-﷿ﹰ-﻿]/.exec(String(text || ''));
-  return m && /[A-Za-zÀ-ɏ]/.test(m[0]) ? 'ltr' : 'rtl';
+  const m = /[A-Za-zÀ-ÖØ-öø-ɏ]|[֐-ࣿיִ-﷿ﹰ-﻿]/.exec(String(text || ''));
+  return m && /[A-Za-zÀ-ÖØ-öø-ɏ]/.test(m[0]) ? 'ltr' : 'rtl'; // (× and ÷ are not letters)
 }
 
 // ------------------------------------------------------------------ one element
 
 /**
  * The fields of an element of a type, cleaned (unknown fields dropped). Null when it cannot be shown.
- * `ctx` knows the elements so far (ids → elements) for links (arrow, parent, in).
+ * `ctx` knows the elements so far (ids → elements) for links (arrow, parent, in); note(why) keeps what was left out.
  */
 function fieldsOf(type, raw, ctx) {
   const T = (k, max) => cleanText(raw[k], max);
@@ -102,7 +103,7 @@ function fieldsOf(type, raw, ctx) {
     case 'table': {
       e.title = T('title', 40);
       e.cols = (Array.isArray(raw.cols) ? raw.cols : []).slice(0, 5).map((c) => cleanText(c, 24));
-      if (!e.cols.length || e.cols.some((c) => !c)) return null;
+      if (!e.cols.length) return null; if (e.cols.every((c) => !c)) e.grid = true; // 5.13: no names on top = a plain grid (a net of squares, a times table)
       break;
     }
     case 'compare': e.title = T('title', 40); e.a = T('a', 30); e.b = T('b', 30); if (!e.a || !e.b) return null; break;
@@ -143,6 +144,9 @@ function fieldsOf(type, raw, ctx) {
       if (!e.text) return null;
       break;
     }
+    // 5.13: a drawn maths figure and its named parts (core/stage-figures.js knows the shapes)
+    case 'figure': { const f = cleanFigure(raw, (k, max, v) => cleanText(v === undefined ? raw[k] : v, max), ctx.note); if (!f) return null; Object.assign(e, f); break; }
+    case 'part': Object.assign(e, cleanPart(raw, T)); break;
     default: return null;
   }
   // how many items the container will hold (so its first items take their final places)
@@ -161,6 +165,12 @@ export function niceStep(span) {
   return 10 * p;
 }
 
+/** act: {id: 'op_take_from_both', line: '3x+5=20', …}: only short plain values pass. */
+export function cleanAct(a) {
+  if (!a || typeof a !== 'object' || Array.isArray(a) || a.verb || typeof a.id !== 'string' || !/^[a-z][a-z0-9_]{3,40}$/.test(a.id)) return null;
+  const val = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? v.slice(0, 60) : typeof v === 'boolean' ? v : Array.isArray(v) && d < 3 ? v.slice(0, 12).map((x) => val(x, d + 1)).filter((x) => x !== undefined) : undefined);
+  const out = { id: a.id }; for (const [k, v] of Object.entries(a).slice(0, 12)) if (k !== 'id' && /^[a-zA-Z][a-zA-Z0-9]{0,15}$/.test(k)) { const x = val(v, 0); if (x !== undefined) out[k] = x; } return out;
+}
 // ------------------------------------------------------------------ the builder (beat by beat)
 
 /**
@@ -175,7 +185,7 @@ export function createStageBuilder(o = {}) {
   const beats = [];
   const dropped = [];
   const gestures = new Set(o.anims ? [...o.anims] : GESTURES);
-  const ctx = { has: (id) => els.has(id) && order.includes(id) };
+  const ctx = { has: (id) => els.has(id) && order.includes(id), note: (why) => dropped.push(why) };
   let updatedNow = new Set();
   const newId = (type) => { let id; do { made += 1; id = `${type}${made}`; } while (els.has(id)); return id; };
   const lastHolding = (itemType) => { for (let i = order.length - 1; i >= 0; i -= 1) { const e = els.get(order[i]); if (CONTAINERS[e.type] === itemType) return e; } return null; };
@@ -191,9 +201,11 @@ export function createStageBuilder(o = {}) {
     if (id && els.has(id)) {
       const old = els.get(id);
       if (old.type !== type) { dropped.push(`id ${id} reused`); return null; }
-      const f = fieldsOf(type, { ...old, ...raw }, ctx);
+      const drawn = type === 'figure' || type === 'part';
+      const f = fieldsOf(type, drawn ? mergeOver(old, raw) : { ...old, ...raw }, ctx);
       if (!f) return null;
-      const upd = { ...old, ...f };
+      if (type === 'part') { const on = partOn(els.get(old.in), f, ctx.note); if (!on) return null; f.on = on; }
+      const upd = drawn ? { ...Object.fromEntries(['id', 'type', 'n', 'in', 'at', 'near'].filter((k) => old[k] !== undefined).map((k) => [k, old[k]])), ...f } : { ...old, ...f };
       els.set(id, upd);
       if (!order.includes(id)) { order.push(id); return upd; }
       updatedNow.add(id);
@@ -225,6 +237,7 @@ export function createStageBuilder(o = {}) {
       e.in = home;
       const c = els.get(home);
       if (type === 'node' && e.parent && !(els.has(e.parent) && els.get(e.parent).in === home)) delete e.parent;
+      if (type === 'part') { const on = partOn(c, e, ctx.note); if (!on) return null; e.on = on; }
       if (type === 'row' && c.cols) e.cells = e.cells.slice(0, c.cols.length);
       if (type === 'pin') {
         if (e.lon === undefined) { const at = findPlace(c.region, e.place); if (at) [e.lon, e.lat] = at; }
@@ -332,7 +345,8 @@ export function createStageBuilder(o = {}) {
     }
     for (const id of [].concat(raw.unmark || []).map(cleanId)) if (marks[id]) { marks = { ...marks }; delete marks[id]; }
     // 3.27 verbs: things act out the idea (and some change the stage: swap, move, merge, exit)
-    const moves = acts(raw.do ?? raw.act, added.map((e) => e.id), removed);
+    const live = cleanAct(raw.act); // 5.13: one of his living maths moves with its numbers (checked where it is played)
+    const moves = acts(raw.do ?? (live ? null : raw.act), added.map((e) => e.id), removed);
     const say = cleanText(raw.say, LIMITS.say);
     let point = cleanId(raw.point);
     if (point && !order.includes(point)) point = '';
@@ -345,7 +359,7 @@ export function createStageBuilder(o = {}) {
     const wait = num(typeof askRaw === 'object' && askRaw ? askRaw.wait : raw.wait, 2, 20);
     const g = raw.gesture ?? raw.anim;
     const anim = typeof g === 'string' && gestures.has(g) ? g : (added.length || point ? 'present' : undefined);
-    if (!say && !added.length && !updated.length && !mk.length && !removed.length && !ask && !moves.length) return null;
+    if (!say && !added.length && !updated.length && !mk.length && !removed.length && !ask && !moves.length && !live) return null;
     const hold = num(raw.hold, 0, 8);
     const plainGone = removed.filter((id) => !moves.some((m) => leaves(m) && m.id === id));
     const base = moves.length && !added.length && !updated.length && !mk.length && !plainGone.length ? 250 : beatMs(added, mk, plainGone, updated);
@@ -359,6 +373,7 @@ export function createStageBuilder(o = {}) {
       ...(ask ? { ask, ...(wait ? { askMs: wait * 1000 } : {}) } : {}),
       ...(hold ? { holdMs: hold * 1000 } : {}),
       ...(point ? { point } : {}),
+      ...(live ? { act: live } : {}),
       added: added.map((e) => e.id),
       updated,
       removed,

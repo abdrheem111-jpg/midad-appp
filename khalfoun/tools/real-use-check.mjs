@@ -27,7 +27,7 @@ async function until(fn, ms) {
 
 const exe = process.env.KHALFOUN_APP_EXE;
 const electron = createRequire(import.meta.url)('electron');
-const env = { ...process.env, KHALFOUN_USER_DATA: userData };
+const env = { ...process.env, KHALFOUN_USER_DATA: userData, KHALFOUN_SOFTGL: '1' }; // (no graphics chip here: 5.14 draws his living body all the same)
 delete env.NODE_OPTIONS;
 delete env.KHALFOUN_SMOKE;
 const app = spawn(exe || electron, exe ? [] : [root], { env, stdio: 'ignore' });
@@ -62,6 +62,13 @@ Start-Sleep -Milliseconds 300
 `;
 const psFile = join(userData, 'keys.ps1');
 await writeFile(psFile, `﻿${PS}`, 'utf8');
+// Keys straight to the window in front, as the teacher types in his own program: no shortcut, no box.
+const rawFile = join(userData, 'raw.ps1');
+const copyFile = join(userData, 'copy.ps1');
+const head = PS.slice(0, PS.indexOf('[Keys]::Combo(@(0x11, 0x10'));
+await writeFile(rawFile, `\uFEFF${head}foreach ($c in $Text.ToCharArray()) { [Keys]::Type([string]$c); Start-Sleep -Milliseconds 110 }\n`, 'utf8');
+await writeFile(copyFile, `\uFEFF${head}[Keys]::Combo(@(0x11, 0x41)); Start-Sleep -Milliseconds 300; [Keys]::Combo(@(0x11, 0x43)); Start-Sleep -Milliseconds 400\n[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw\n`, 'utf8');
+const ps = (file, text) => { try { return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, '-Text', text], { encoding: 'utf8' }); } catch { return ''; } };
 // Only what the log says after this command counts as its answer: an earlier «key_combo … → ok» does not.
 let mark = 0;
 const said = async () => (await readLog()).slice(mark);
@@ -180,6 +187,46 @@ try {
   // …but never a command line (security: a hidden instruction must not reach one)
   typeCommand('افتح باورشيل');
   step('«افتح باورشيل» is refused for safety', await until(async () => /action open_installed .*→ failed: blocked_program/.test(await said()), 15000));
+
+  // 5.14: he explains with his living body, and the teacher works on the same PC meanwhile
+  try { execFileSync('taskkill', ['/IM', 'notepad.exe', '/F'], { stdio: 'ignore' }); } catch { /* none */ }
+  await sleep(1000);
+  const none = Number(notepadCount());
+  typeCommand('افتح المفكرة');
+  await until(async () => Number(notepadCount()) > none, 10000);
+  await sleep(2500);
+  typeCommand('اشرح دورة الماء');
+  step('«اشرح دورة الماء»: his living body explains in the card', await until(async () => /living: his body is in the card/.test(await said()), 15000), (await said()).split('\n').slice(-6).join('\n  '));
+  await sleep(2500); // (longer than the second and a half after which the taskbar once took the focus)
+  const frontsBefore = fronts.length;
+  const mine = 'he moves and I write 12345 and no key is lost';
+  ps(rawFile, mine);
+  const moved = fronts.slice(frontsBefore).trim();
+  const got = ps(copyFile, '-');
+  step('what the teacher types in Notepad while he moves arrives whole', got.trim() === mine, `Notepad: ${JSON.stringify(got.slice(0, 120))}`);
+  step('…the window in front never changed meanwhile', moved === '', moved);
+  step('…and he was explaining all that time', !/left the card|the explanation waits/.test(await said()), (await said()).split('\n').slice(-6).join('\n  '));
+
+  const one = Number(notepadCount());
+  typeCommand('افتح المفكرة');
+  step('an order while he explains is done: Notepad opens, the explanation waits', await until(async () => Number(notepadCount()) > one && /the explanation waits/.test(await said()), 12000), `notepad processes: ${notepadCount()}`);
+  await sleep(2000);
+  typeCommand('سكرها');
+  step('«سكرها» closes that program, not the card', await until(async () => Number(notepadCount()) <= one, 10000) && !/closes his card/.test(await said()), `notepad processes: ${notepadCount()}`);
+  await sleep(1000);
+  typeCommand('سكرها');
+  step('…and said again it closes the card, not his other program', await until(async () => /closes his card/.test(await said()), 8000) && Number(notepadCount()) === one, `notepad processes: ${notepadCount()}`);
+  await sleep(800);
+  typeCommand('افتح المفكرة واكتب ٢س + ٣ = ١١');
+  const orderLog = mark;
+  typeCommand('اشرح دورة الماء');
+  const both = async () => (await readLog()).slice(orderLog);
+  step('an explanation right after an order: the words are written with their signs, and he explains', await until(async () => /action type_text \{"text":"٢س \+ ٣ = ١١"[^\n]*→ ok/.test(await both()) && /living: his body is in the card/.test(await said()), 25000), (await both()).split('\n').filter((l) => /pilot|type_text|living/.test(l)).slice(-8).join('\n  '));
+  await sleep(1500);
+  const sum = ps(copyFile, '-');
+  step('…and they are really in Notepad', sum.trim() === '٢س + ٣ = ١١', `Notepad: ${JSON.stringify(sum.slice(0, 120))}`);
+  typeCommand('سكر الشرح');
+  step('«سكر الشرح» closes the card', await until(async () => /living: his body left the card/.test(await said()), 8000));
 
 } finally {
   console.log('\n----- khalfoun-log.txt -----');

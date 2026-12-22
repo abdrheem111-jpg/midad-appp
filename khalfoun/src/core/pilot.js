@@ -257,6 +257,7 @@ function parseClause(w, raw, env) {
   const { prev, ctx, it } = env;
   const v = w[0]; const said = w.join(' ');
   const r = strip(w.slice(1), FOR_ME); const rawRest = r.length ? raw.slice(-r.length) : [];
+  const sayRest = r.length ? (env.says || raw).slice(w.length - r.length, w.length) : []; // the same words with their signs
   const rest = r.join(' ');
   if (SECRET.test(said)) return null;
 
@@ -297,7 +298,7 @@ function parseClause(w, raw, env) {
     if (!prev && (TO_THE_CLASS.test(rest) || (!ctx.named && !ctx.recent))) return null;
     // «اكتب في خانة البحث مثلث»
     const f = /^(?:في|ب) ?(?:خانه|مربع|حقل) (\S+) (.+)$/.exec(rest);
-    if (f) return [{ op: 'type', field: f[1], text: rawRest.slice(-f[2].split(' ').length).join(' ') }];
+    if (f) return [{ op: 'type', field: f[1], text: written(sayRest.slice(-f[2].split(' ').length)) }];
     let from = 0;
     if (/^(?:فيه|فيها|هنا|هني)$/.test(r[0])) from = 1;
     const what = r.slice(from).join(' ');
@@ -305,8 +306,8 @@ function parseClause(w, raw, env) {
     if (TO_SOMEONE.test(what)) return null;
     if (!what || /^في(?:\s|$)/.test(what) || NOT_THE_WORDS.test(what) || COMPOSE.test(what)) return null;
     const p = placeAtEnd(r.slice(from));
-    if (p && p.words > 0) return [focusOf(p.place), { op: 'type', text: rawRest.slice(from, from + p.words).join(' ') }];
-    return [{ op: 'type', text: rawRest.slice(from).join(' ').replace(/[،,]$/, '') }];
+    if (p && p.words > 0) return [focusOf(p.place), { op: 'type', text: written(sayRest.slice(from, from + p.words)) }];
+    return [{ op: 'type', text: written(sayRest.slice(from)) }];
   }
 
   // ---- pressing
@@ -332,7 +333,7 @@ function parseClause(w, raw, env) {
   }
 
   // ---- searching
-  const se = searchStep(v, r, rawRest, prev);
+  const se = searchStep(v, r, sayRest, prev);
   if (se !== undefined) return se;
 
   // ---- windows
@@ -491,12 +492,12 @@ const engineOf = (x) => { const m = ENGINE.exec(x || ''); return m ? (/^يوت/.
 const PAGE_WORD = /^(?:ال|ه|هال)?(?:صفحه|ملف|مستند)$/;
 
 /** undefined: not a search; null: a search it can't be sure of. */
-function searchStep(v, r, rawRest, prev) {
+function searchStep(v, r, says, prev) {
   const site = prev?.op === 'url' ? prev.app : null;
   if (!SEARCH.has(v)) {
     const video = OPEN.has(v) || PUT.has(v) ? /^(?:فيديو|مقطع|شرح)(?: (?:عن|علي|حق))? (.+)$/.exec(r.join(' ')) : null;
     if (!video || site !== 'youtube') return undefined;
-    return [{ op: 'search', engine: 'youtube', query: rawRest.slice(-video[1].split(' ').length).join(' ') }];
+    return [{ op: 'search', engine: 'youtube', query: written(says.slice(-video[1].split(' ').length)) }];
   }
   let a = 0; let b = r.length; let engine = null; let inPage = false;
   // «في يوتيوب عن X», «في الصفحة على كلمة X»
@@ -510,7 +511,7 @@ function searchStep(v, r, rawRest, prev) {
   if (a < b && r[a] !== 'و' && /^و/.test(r[a]) && headOf(r[a])?.and) return null; // «ابحث في النت وقول لي…»
   while (a < b && /^(?:عن|علي|كلمه|لي)$/.test(r[a])) { if (r[a] === 'كلمه') inPage = inPage || (!engine && !site); a += 1; }
   if (a >= b || b - a > 14) return null;
-  const query = rawRest.slice(a, b).join(' ').replace(/[،,؟?]$/, '');
+  const query = written(says.slice(a, b)).replace(/[؟?!]+$/, '');
   if (/^(?:شي|حاجه|افضل|احسن|انسب)(?: |$)/.test(r.slice(a, b).join(' '))) return null; // choosing is the mind's
   if (inPage) return [{ op: 'find', text: query }];
   if (!engine && ['youtube', 'google'].includes(site)) engine = site;
@@ -545,17 +546,40 @@ const typed = (steps) => steps?.some((s) => s.op === 'type');
 /** Steps that may start from live words, before he has finished: opening and going somewhere. */
 export const EARLY_OPS = new Set(['open', 'program', 'folder', 'settings', 'focus', 'url']);
 
-/** The sentence as words: {n: normalized, raw: as said, stop: a comma or a full stop after it}. */
+/** A sign of maths standing alone («٢س + ٣ = ١١»): part of what is written, not the end of a part. */
+const SIGN = /^[=+×÷*/^<>≤≥≠≈±√∞%٪()|\-−–]+$/;
+const A_NUMBER = /[\d٠-٩²³()|=]|^\p{L}$/u;
+
+/**
+ * The sentence as words: {n: normalized, raw: as said, stop: a comma or a full stop after it, say: as it
+ * is written on a page, with its signs and commas («(س + ٢)» is one word to read and one to write)}.
+ */
 function wordsOf(text) {
-  const out = [];
-  for (const word of String(text || '').trim().split(/\s+/).filter(Boolean)) {
+  const out = []; let sign = '';
+  const all = String(text || '').trim().split(/\s+/).filter(Boolean);
+  all.forEach((word, at) => {
     const n = normalize(word);
-    if (!n) { if (out.length) out[out.length - 1].stop = true; continue; }
+    if (!n) {
+      const last = out[out.length - 1];
+      // (a lone «-» between words is a pause, between numbers it is minus)
+      const maths = SIGN.test(word) && (!/^[-−–]$/.test(word) || (last && A_NUMBER.test(all[at - 1]) && A_NUMBER.test(all[at + 1] || '')));
+      if (maths && at < all.length - 1 && !/^[%٪)]+$/.test(word)) { sign += `${word} `; return; }
+      if (last) { if (maths) last.say += ` ${word}`; else last.stop = true; }
+      return;
+    }
     const parts = n.split(' ');
-    parts.forEach((part, i) => out.push({ n: part, raw: parts.length > 1 ? part : word.replace(/[.،,؛;:!؟?]+$/, ''), stop: i === parts.length - 1 && /[.،,؛;]$/.test(word) }));
-  }
+    // «احفظ،وسكره» are two words to write too; «٣/٤», «(س+٢)», «١.٥» stay one
+    const pieces = parts.length > 1 ? word.split(/(?<=[،,؛;:.!؟?])(?=\p{L})/u) : [word];
+    parts.forEach((part, i) => out.push({
+      n: part, raw: parts.length > 1 ? part : word.replace(/[.،,؛;:!؟?]+$/, ''), stop: i === parts.length - 1 && /[.،,؛;]$/.test(word),
+      say: (i === 0 ? sign : '') + (pieces.length === parts.length ? pieces[i] : i === 0 ? word : ''),
+    }));
+    sign = '';
+  });
   return out;
 }
+/** Words as he wants them on the page; the comma or full stop that only ended the sentence goes. */
+const written = (says) => says.filter(Boolean).join(' ').replace(/[.،,؛;]+$/, '');
 
 /** Without «يا خلفون», «لو سمحت», «ممكن…»; the polite «تفتح» becomes «افتح». */
 function trimPolite(all) {
@@ -569,8 +593,8 @@ function trimPolite(all) {
   }
   let list = all.slice(i);
   // «باغي صفحة الواي فاي», «ابغى المفكرة»
-  if (all.slice(0, i).some((x) => WANT.has(x.n)) && list.length && !headOf(list[0].n) && (A_THING.test(list[0].n) || findPlace(list.map((x) => x.n).join(' ')))) list = [{ n: 'افتح', raw: 'افتح' }, ...list];
-  if (asked) list = list.map((x) => (YOU[x.n] ? { ...x, n: YOU[x.n], raw: YOU[x.n] } : YOU[x.n.slice(1)] && x.n[0] === 'و' ? { ...x, n: `و${YOU[x.n.slice(1)]}`, raw: `و${YOU[x.n.slice(1)]}` } : x));
+  if (all.slice(0, i).some((x) => WANT.has(x.n)) && list.length && !headOf(list[0].n) && (A_THING.test(list[0].n) || findPlace(list.map((x) => x.n).join(' ')))) list = [{ n: 'افتح', raw: 'افتح', say: 'افتح' }, ...list];
+  if (asked) list = list.map((x) => (YOU[x.n] ? { ...x, n: YOU[x.n], raw: YOU[x.n], say: YOU[x.n] } : YOU[x.n.slice(1)] && x.n[0] === 'و' ? { ...x, n: `و${YOU[x.n.slice(1)]}`, raw: `و${YOU[x.n.slice(1)]}`, say: `و${YOU[x.n.slice(1)]}` } : x));
   // the reason after a complete order goes, but never out of words he wants written or looked for
   const why = list.findIndex((x, i) => i >= 2 && (BECAUSE.test(x.n) && (x.n !== 'قبل' || /^(?:لا|ما)$/.test(list[i + 1]?.n || '')) && (x.n !== 'عن' || /^[يت]/.test(list[i + 1]?.n || ''))));
   if (why > 0 && !list.slice(0, why).some((x) => { const h = headOf(x.n); return h && (TYPE.has(h.v) || SEARCH.has(h.v) || h.mind); })) list = list.slice(0, why);
@@ -593,9 +617,9 @@ export function parseOrder(text, ctx = {}) {
   // «في التيمز اضغط الانضمام», «في خانة البحث اكتب…»: the place first
   const FIELD = /^(?:خانه|مربع|حقل)$/;
   if (all[0].n === 'في' && all.length > 3) {
-    if (FIELD.test(all[1].n) && TYPE.has(headOf(all[3].n)?.v)) return parseOrder([all[3], all[0], all[1], all[2], ...all.slice(4)].map((x) => x.raw).join(' '), ctx);
+    if (FIELD.test(all[1].n) && TYPE.has(headOf(all[3].n)?.v)) return parseOrder([all[3], all[0], all[1], all[2], ...all.slice(4)].map((x) => x.say).join(' '), ctx);
     const p = headOf(all[2].n) ? findPlace(all[1].n) : null;
-    if (p && p.op !== 'folder') { const o = parseOrder(all.slice(2).map((x) => x.raw).join(' '), { ...ctx, recent: true }); return o ? { steps: [focusOf(p), ...o.steps], rest: o.rest } : null; }
+    if (p && p.op !== 'folder') { const o = parseOrder(all.slice(2).map((x) => x.say).join(' '), { ...ctx, recent: true }); return o ? { steps: [focusOf(p), ...o.steps], rest: o.rest } : null; }
   }
   // «اضغط على يساوي يا طلال»: somebody else is called (inside words to write it is only words)
   const call = all.findIndex((x, i) => x.n === 'يا' && all[i + 1] && !/^خلف[وا]ن$/.test(all[i + 1].n));
@@ -629,6 +653,7 @@ function readOrder(all, ctx, before, depth) {
   const env = { ctx, prev: before, it: Boolean(h?.it) };
   const words = (to) => all.slice(0, to).map((x, i) => (i === 0 && h ? h.v : x.n));
   const raws = (to) => all.slice(0, to).map((x, i) => (i === 0 && h ? h.v : x.raw));
+  env.says = all.map((x) => x.say);
   const known = (to) => {
     if (h?.mind) return h.it ? null : madeStep(words(to));
     if (h && VERBS.has(h.v)) return parseClause(words(to), raws(to), env);

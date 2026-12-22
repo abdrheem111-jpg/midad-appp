@@ -2,7 +2,7 @@
 // the way the teacher says them in class (and how speech recognition writes them).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLiveRequest, liveControl } from '../src/core/live-intents.js';
+import { parseLiveRequest, liveControl, cardOrder, closesIt } from '../src/core/live-intents.js';
 import { normalize } from '../src/core/arabic.js';
 import { buildScene } from '../src/core/live-scenes.js';
 
@@ -64,7 +64,12 @@ test('every request builds a scene that works', () => {
 });
 
 test('not ours: ordinary maths and other commands go on as before', () => {
-  for (const t of ['حل ٢س + ٣ = ١١', 'اشرح لي حل ٢س + ٣ = ١١', 'افتح الحاسبة', 'اشرح الدرس', 'ارسم مكعب طوله ٣', 'كمل', 'خبز']) assert.equal(R(t), null, t);
+  for (const t of ['حل ٢س + ٣ = ١١', 'اشرح لي حل س² = ٩', 'افتح الحاسبة', 'اشرح الدرس', 'ارسم مكعب طوله ٣', 'كمل', 'خبز']) assert.equal(R(t), null, t);
+});
+
+test('5.13: explaining an equation is his own hands on the big board; «بالميزان» keeps the scale', () => {
+  assert.deepEqual(R('اشرح لي حل ٢س + ٣ = ١١'), { kind: 'equation', equation: '2س + 3 = 11' });
+  assert.equal(R('اشرح لي حل ٢س + ٣ = ١١ بالميزان').kind, 'balance');
 });
 
 test('controls while a scene plays (normalized like the rest of the brain)', () => {
@@ -78,4 +83,19 @@ test('controls while a scene plays (normalized like the rest of the brain)', () 
   for (const t of ['وقف', 'لحظه', 'استنى', 'وقف شوي']) assert.equal(C(t), 'pause', t);
   for (const t of ['سكر الشرح', 'خلاص الشرح', 'سكر الميزان', 'اقفل الشرح']) assert.equal(C(t), 'close', t);
   for (const t of ['افتح الحاسبة', 'حل ٢س + ٣ = ١١', 'وقف الدوران']) assert.equal(C(t), null, t);
+});
+
+test('5.14: one sentence for the open card and the computer: each part goes where it belongs', () => {
+  const P = (t, c = { playing: true, it: true }) => cardOrder(t, c)?.map((p) => p.op || p.text) ?? null;
+  assert.deepEqual(P('سكر الشرح وافتح الوورد'), ['close', 'افتح الوورد']);
+  assert.deepEqual(P('وقف الشرح وافتح الباوربوينت'), ['pause', 'افتح الباوربوينت']);
+  assert.deepEqual(P('رجع خطوة وعيدها'), ['back', 'replay']); // (to the program behind it «رجع خطوة» is Ctrl+Z)
+  assert.deepEqual(P('افتح الوورد وكمل الشرح'), ['افتح الوورد', 'next']);
+  assert.deepEqual(P('خلاص الشرح ثم اكتب ٢س + ٣ = ١١'), ['close', 'اكتب ٢س + ٣ = ١١']);
+  assert.deepEqual(P('سكرها وافتح الوورد'), ['close', 'افتح الوورد']);
+  assert.equal(P('سكرها وافتح الوورد', { playing: true, it: false }), null); // a program came up last: the pilot's
+  // words he wants written, a whole order, a lone card word and other sentences are not cut
+  for (const t of ['افتح المفكرة واكتب مرحبا وكمل', 'افتح المفكرة واكتب مرحبا', 'كمل', 'كمل وخلصنا', 'اشرح دورة الماء', 'اكتب ٢ + ٣ وارجع']) assert.equal(P(t), null, t);
+  for (const t of ['سكرها', 'سكره', 'اقفلها', 'يا خلفون سكرها']) assert.ok(closesIt(normalize(t)), t);
+  for (const t of ['سكر الوورد', 'سكر النافذة', 'شيلها', 'طفيها']) assert.ok(!closesIt(normalize(t)), t);
 });

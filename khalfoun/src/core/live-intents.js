@@ -4,6 +4,7 @@
 // Pure. The maths words go through spokenToMath (numbers said in words, «زائد», «سالب»…).
 
 import { light, spokenToMath } from './spoken-math.js';
+import { normalize } from './arabic.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 const digits = (s) => String(s || '').replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/٫/g, '.');
@@ -50,6 +51,8 @@ export function parseLiveRequest(text) {
     return null;
   }
   if (!ASK.test(t)) return null;
+  // 5.13: «اشرح لي حل ٢س + ٣ = ١١»: he solves it with his own hands on the big board
+  if (/=|يساوي|تساوي/.test(t) && !Object.values(MARKS).some((re) => re.test(t))) { const { maths } = mathsOf(t, MARKS.balance); if (maths && maths.split('=').length === 2 && /[xyسص]/.test(maths) && !/[<>^²³]|x.*y|y.*x/.test(maths)) return { kind: 'equation', equation: maths }; }
   if (MARKS.story.test(t)) {
     const s = story(text);
     if (s) return { kind: 'story', data: s };
@@ -131,7 +134,51 @@ export function liveControl(normalized) {
   if (/^(?:عيد|عيدها|عيده|اعد|مره ثانيه|عيد الحركه|عيد الخطوه|كررها|كرر)$/.test(t)) return 'replay';
   if (/^(?:اسرع|اسرع شوي|بسرعه|سرع|سرعها|اسرع شوي بعد)$/.test(t)) return 'faster';
   if (/^(?:ابطا|ابطي|ابطا شوي|شوي شوي|علي مهلك|بشويش|بطي|بطء|على مهلك)$/.test(t)) return 'slower';
-  if (/^(?:وقف|لحظه|استني|وقف شوي|اصبر|انتظر|استنا)$/.test(t)) return 'pause';
-  if (/^(?:سكر|اقفل|خلاص|شيل|بس|طفي) (?:ال)?(?:شرح|ميزان|عرض)$/.test(t)) return 'close';
+  if (/^(?:وقف|لحظه|استني|وقف شوي|اصبر|انتظر|استنا|(?:وقف|اوقف) (?:ال)?شرح)$/.test(t)) return 'pause';
+  if (/^(?:سكر|اقفل|خلاص|شيل|بس|طفي) (?:ال)?(?:شرح|ميزان|عرض|بطاقه|كرت)$/.test(t)) return 'close';
+  return null;
+}
+
+/** «سكرها»، «اقفله»: whatever came up last, one of his cards or a program (the page knows which). Normalized text. */
+export const closesIt = (normalized) => /^(?:يا خلفون )?(?:سكر|اقفل|قفل|اغلق)(?:ه|ها)(?: (?:خلاص|الحين|يا خلفون|لو سمحت))*$/.test(String(normalized || '').trim());
+
+const THEN = /^(?:و?ثم|و?بعدين|و?بعدها|و?بعده|و?عقب|و?عقبها)$/;
+const WORK = /^(?:افتح|سكر|اقفل|قفل|شغل|روح|اكتب|اضغط|ابحث|دور|صغر|كبر|نزل|انزل|اطلع|احفظ|انسخ|الصق|حط|خذ|بدل|حول|وريني|اشرح|حل|ارسم|اعرب|فهمهم|وضح)(?:لي|ه|ها)?$/;
+
+/**
+ * 5.14: one sentence that is partly for the open card: «سكر الشرح وافتح الوورد»، «رجع خطوة وعيدها»،
+ * «افتح الوورد وكمل الشرح». Its words for the card must never reach the program behind it («رجع خطوة»
+ * there is Ctrl+Z in his document).
+ * @param {string} text as said  @param {{playing?: boolean, it?: boolean}} c playing: an explanation is open;
+ *   it: «سكرها» means a card of his, not a program
+ * @returns {null | ({op: string} | {text: string})[]} in the order said; null: the sentence is not split
+ */
+export function cardOrder(text, { playing = false, it = false } = {}) {
+  const raw = []; // («+» and «=» standing alone stay with the word before them)
+  for (const w of String(text || '').trim().split(/\s+/)) { if (normalize(w)) raw.push(w); else if (raw.length) raw[raw.length - 1] += ` ${w}`; }
+  const n = raw.map((w) => normalize(w));
+  const from = /^يا$/.test(n[0] || '') && /^خلف[وا]ن$/.test(n[1] || '') ? 2 : 0;
+  const card = (a, b) => { const x = n.slice(a, b).join(' ').replace(/^و(?=..)/, a > from ? '' : 'و'); return (playing && liveControl(x)) || (it && closesIt(x) ? 'close' : null); };
+  const out = []; let at = from;
+  for (;;) { // the card's words first, as many as there are
+    let k = at + 1;
+    for (; k <= n.length; k += 1) {
+      if (k < n.length && !THEN.test(n[k]) && !/^و../.test(n[k]) && !/[،,.]$/.test(raw[k - 1])) continue;
+      if (card(at, k)) break;
+    }
+    if (k > n.length) break;
+    out.push({ op: card(at, k) });
+    at = k; while (at < n.length && THEN.test(n[at])) at += 1;
+    if (at >= n.length) return out.length > 1 ? out : null;
+  }
+  const words = (a, b) => raw.slice(a, b).join(' ').replace(/^و(?=..)/, a > from ? '' : 'و').replace(/[،,]$/, '');
+  if (out.length) return WORK.test(words(at, at + 1) && normalize(words(at, at + 1))) ? [...out, { text: words(at, n.length) }] : null;
+  // «افتح الوورد وكمل الشرح»: only when he names the explanation (words he wants written stay whole)
+  if (playing && WORK.test(n[from])) for (let k = n.length - 1; k > from; k -= 1) {
+    if (!/^و../.test(n[k]) && !THEN.test(n[k])) continue;
+    const a = THEN.test(n[k]) ? k + 1 : k; const x = n.slice(a).join(' ').replace(/^و(?=..)/, '');
+    const op = /(?:شرح|خطوه)$/.test(x) ? liveControl(x) : null;
+    if (op) return [{ text: words(from, k) }, { op }];
+  }
   return null;
 }

@@ -11,7 +11,12 @@
 // one beat's layout to the next, so a stage that re-arranges itself moves smoothly.
 
 import { CONTAINERS, dirOf } from './stage-script.js';
+import { layout as mathLayout, parseDisplay } from './math-layout.js';
+
+/** How big a line of maths really is once typeset (a fraction is twice as tall), or null when it is not maths. */
+function mathSize(text, size) { try { const p = parseDisplay(text); if (!p.ok) return null; const b = mathLayout(p.tree, { size: 100, dir: 'rtl', digits: 'arabic' }); const k = size / 100; return { w: b.w * k, h: (b.asc + b.desc) * k }; } catch { return null; } }
 import { projection } from './stage-maps.js';
+import { figureSize, figureGeo } from './stage-figures.js';
 
 /** A rough text width when no canvas is at hand (tests): Arabic and Latin letters ≈ 0.52 em. */
 export const roughMeasure = (text, px) => Array.from(String(text || '')).length * px * 0.52;
@@ -52,7 +57,7 @@ function sizeOf(e, items, F, field, m) {
       return { w, h: (e.icon ? 2.2 * F : 0) + title * 1.4 * F + sub * 1.1 * F + 1.1 * F };
     }
     case 'icon': return { w: Math.max(3.4 * F, (e.text ? m(e.text, 0.85 * F) : 0) + F), h: 3 * F + (e.text ? 1.3 * F : 0) };
-    case 'math': return { w: Math.max(5 * F, m(e.text, 1.25 * F) * 1.15 + 1.6 * F), h: 2.8 * F };
+    case 'math': { const b = mathSize(e.text, 1.25 * F); return b ? { w: Math.max(5 * F, b.w + 1.8 * F), h: Math.max(2.8 * F, b.h + 1.1 * F) } : { w: Math.max(5 * F, m(e.text, 1.25 * F) * 1.15 + 1.6 * F), h: 2.8 * F }; }
     case 'note': {
       const lines = wrapLines(e.text, 0.9 * F, Math.min(fw * 0.26, 12 * F), m, 4);
       return { w: Math.min(fw * 0.26, 12 * F) + 1.4 * F, h: lines.length * 1.3 * F + 1.6 * F };
@@ -92,6 +97,7 @@ function sizeOf(e, items, F, field, m) {
       const cols = sentenceCols(items, F, m);
       return { w: clamp(cols.reduce((n, c) => n + c, 0) + 2 * F, fw * 0.45, fw * 0.96), h: head + 6.6 * F };
     }
+    case 'figure': { const z = figureSize(e, F, field, head); return { w: Math.min(Math.max(z.w, e.title ? m(e.title, 0.95 * F) + 0.8 * F : 0), Math.max(z.w, fw * 0.5)), h: z.h }; }
     default: return { w: 6 * F, h: 3 * F };
   }
 }
@@ -308,9 +314,9 @@ function inner(e, r, items, F, m, rects) {
       break;
     }
     case 'table': {
-      const rowH = Math.min(2 * F, H / (items.length + 1));
-      rects.set(`${e.id}:head`, { x: r.x, y: top, w: r.w, h: rowH, cols: e.cols.length });
-      items.forEach((it, i) => set(it, { x: r.x, y: top + (i + 1) * rowH, w: r.w, h: rowH, cols: e.cols.length }));
+      const hr = e.grid ? 0 : 1; const rowH = Math.min((e.grid ? 2.6 : 2) * F, H / (items.length + hr));
+      rects.set(`${e.id}:head`, { x: r.x, y: top, w: r.w, h: rowH * hr, cols: e.cols.length });
+      items.forEach((it, i) => set(it, { x: r.x, y: top + (i + hr) * rowH, w: r.w, h: rowH, cols: e.cols.length }));
       break;
     }
     case 'compare': {
@@ -413,6 +419,13 @@ function inner(e, r, items, F, m, rects) {
         const w = cols[i]; x -= w;
         set(it, { x, y: top + 0.4 * F, w, h: 2.6 * F, fs, tagBox: { x: x + 0.15 * F, y: top + 3.6 * F, w: w - 0.3 * F, h: H - 3.8 * F } });
       });
+      break;
+    }
+    case 'figure': {
+      const { geo, parts } = figureGeo(e, items, { x: r.x, y: top, w: r.w, h: H }, F, m);
+      rects.set(`${e.id}:geo`, geo);
+      rects.set(e.id, { ...r, base: { ...r }, shape: geo.shape }); // the painter glides from one shape box to the next
+      for (const it of items) set(it, parts.get(it.id));
       break;
     }
     default: break;

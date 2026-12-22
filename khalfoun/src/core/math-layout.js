@@ -625,11 +625,11 @@ export function layout(tree, o = {}) {
   const box = L(tree, size0, 0);
   box.asc = Math.max(box.asc, size0 * 0.74); box.desc = Math.max(box.desc, size0 * 0.24);
   if (rtl) {
-    const W = box.w;
+    const W = box.w; const lone = tree?.t === 'text' && /^\s*[<>≤≥]\s*$/.test(String(tree.v)); // 5.13: a sign that stands alone opens towards the same side as in its line
     for (const it of box.items) {
       if (it.k === 'p') it.pts = it.pts.map(([x, y]) => [W - x, y]);
       else it.x = W - it.x - it.w;
-      if (it.k === 't' && (it.role === 'rel' || it.role === 'op') && MIRROR[it.s]) it.s = MIRROR[it.s];
+      if (it.k === 't' && (lone || it.role === 'rel' || it.role === 'op') && MIRROR[it.s]) it.s = MIRROR[it.s];
     }
     for (const h of box.hls) h.x = W - h.x - h.w;
     if (box.anchor !== null) box.anchor = W - box.anchor;
@@ -656,6 +656,15 @@ export function anchorColumn(texts, { size = 40, dir = 'rtl', digits = 'arabic',
   const lefts = alignSteps(boxes, centerX);
   const i = boxes.findIndex((b) => b.anchor !== null);
   return i >= 0 ? lefts[i] + boxes[i].anchor : centerX;
+}
+
+/**
+ * x and y inside Arabic words, or alone in a table's cell, the way the class writes them: «نقسم 6x» → «نقسم 6س»
+ * (the digits are turned by whoever draws). An English phrase, and a letter inside a word, stay.
+ */
+export function arabicTerms(text) {
+  const t = String(text ?? '').replace(/([0-9٠-٩])\s*x\s*(?=[0-9٠-٩])/g, '$1 × ').replace(/(^|[^A-Za-z])(sin|cos|tan)(?=\s*[xyسص(\d])/g, (m, p, f) => p + { sin: 'جا', cos: 'جتا', tan: 'ظا' }[f]); if (!/[xy]/.test(t) || (/[A-Za-z]{2,}/.test(t) && !/[\u0600-\u06ff]/.test(t))) return t;
+  return t.replace(/(^|[^A-Za-z])([xy])(?![A-Za-z])/g, (m, p, v) => p + (v === 'x' ? 'س' : 'ص'));
 }
 
 /**
