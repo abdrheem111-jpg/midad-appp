@@ -3,7 +3,7 @@
 // and gives the mind only what is left. The first steps may have started from the live words
 // (core/pilot-live.js). Kept out of overlay.js so it can be tested in Node with stand-ins.
 
-import { parseOrder, stepText } from '../core/pilot.js';
+import { parseOrder, stepText, ownedElsewhere } from '../core/pilot.js';
 import { LiveOrder } from '../core/pilot-live.js';
 import { checkRequest } from '../core/request-guard.js';
 import { keysNeedConsent } from '../core/claude-persona.js';
@@ -100,6 +100,7 @@ export function createPilotUi(d) {
     if (!d.pilot) return false;
     // what is refused before the mind is refused here too, and «اسأل قبل» keeps asking: both go the usual way
     let order = checkRequest(t).verdict === 'ok' ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
+    if (order && order.steps.length === 1 && !order.rest && ownedElsewhere(t)) order = null;
     if (order && d.askFirst?.() && order.steps.some(asks)) order = null;
     if (!order) { if (!o.many) letGo(); return false; }
     if (o.many && order.steps.length < 2 && !order.rest) return false;

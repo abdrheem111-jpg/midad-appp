@@ -77,6 +77,10 @@ const SECRET = /كلمه\s*(?:ال)?(?:سر|مرور)|باسوورد|باسور�
 const COMPOSE = /^(?:\S+ )?(?:ورقه|اوراق|ملخص|قصه|رساله|خطه|دعوه|مقال|مقاله|فقره|تقرير|اسيله|سوال|سوالين|تمرين|تمارين|شرح|ايميل|بريد|اعلان|تحضير|اختبار|مسايل|مساله|مثال|امثله|تعريف|خاتمه|مقدمه|شهاده|بطاقه|كلمتين|سطرين|جدول|كود|كلام|شي|نص|قايمه|رد|تعليق|نقاط)(?:\s|$)/;
 /** What to write is somewhere else («اكتب الجواب»): the mind finds it. */
 const NOT_THE_WORDS = /^(?:الجواب|الحل|الشرح|الملخص|الاسيله|الاسئله|هذا|هذي|اللي|عليه|عليها)(?:\s|$)/;
+/** A place that is not the program in front: the notebook, a PDF, the board, a cell («اكتب … في البي دي اف»). */
+const ELSEWHERE = /^(?:علي|في|ب) (?:ال)?\S+(?:\s|$)|(?:^|\s)(?:في|علي) (?:ال|ه|هال)?(?:ملف|بي دي اف|pdf|دفتر|سبوره|لوح|ورقه|صفحه|شاشه|شريحه|جدول|خليه|خانه|مربع|نوته)(?:\s|$)/;
+/** «اكتب اسمك», «خطك ما يبان»: said to a pupil, or for the mind to judge. */
+const TO_SOMEONE = /(?:^|\s)(?:ال)?(?:اسم|خط|كتاب|دفتر|ورقت|قلم|ايد|يد|صوت|مكان|حل|جواب|واجب|شنطت|زميل|جنب|عند|ناتج|رسمت|كرسي|راس|دور|فكرت|طاولت|جوال|موبايل)(?:ك|كم|كن)(?:\s|$)/;
 /** Something only eyes can find («الشي الأزرق اللي فوق»). */
 const BY_LOOK = /(?:^|\s)(?:ال)?(?:شي|لون|احمر|ازرق|اخضر|اصفر|حمرا|زرقا|خضرا|صفرا|كبير|كبيره|صغير|صغيره)(?:\s|$)|(?:^|\s)اللي(?:\s|$)|^(?:عليه|عليها|هذا|هذي|هني|هنا|هناك)$/;
 /** A verb with «it» on it: «سكره», «خلها», «كبرها». */
@@ -274,6 +278,8 @@ function parseClause(w, raw, env) {
     let from = 0;
     if (/^(?:فيه|فيها|هنا|هني)$/.test(r[0])) from = 1;
     const what = r.slice(from).join(' ');
+    if (!from && ELSEWHERE.test(what) && !placeAtEnd(r)) return null;
+    if (TO_SOMEONE.test(what)) return null;
     if (!what || /^في(?:\s|$)/.test(what) || NOT_THE_WORDS.test(what) || COMPOSE.test(what)) return null;
     const p = placeAtEnd(r.slice(from));
     if (p && p.words > 0) return [focusOf(p.place), { op: 'type', text: rawRest.slice(from, from + p.words).join(' ') }];
@@ -281,6 +287,7 @@ function parseClause(w, raw, env) {
   }
 
   // ---- pressing
+  if ((PRESS.has(v) || CHOOSE.has(v)) && TO_SOMEONE.test(rest)) return null;
   if (PRESS.has(v)) {
     let button; let clicks;
     let t = r;
@@ -644,6 +651,14 @@ function tidy(steps) {
     out.push(s);
   }
   return out.slice(0, MAX_STEPS);
+}
+
+/** What Khalfoun already did with a sentence like this (core/intents.js) and the pilot does the same or better. */
+const GENERIC = new Set(['open', 'open_unknown', 'search', 'type_text', 'key', 'close', 'office_format', 'volume', 'thanks', 'unknown']);
+/** «اكتب … في ملف البي دي اف», «رتب التنزيلات»: a sentence that one of his own features knows for sure stays with it. */
+export function ownedElsewhere(text) {
+  const r = recognize(String(text || ''));
+  return Boolean(r && r.confidence >= 0.85 && !GENERIC.has(r.intent));
 }
 
 /** Whether this sentence is about working the computer at all (then the window's buttons go with it to the mind). */

@@ -231,3 +231,15 @@ test('more ways to say it (learned from sentences written without seeing this co
   }
   assert.equal(short(parseOrder('اكتب مرحبا يا صف', named)), 'type:مرحبا يا صف');
 });
+
+test('his own features keep their sentences: a PDF, the notebook, the board, a cell are not «the window in front»', async () => {
+  const { ownedElsewhere } = await import('../src/core/pilot.js');
+  for (const s of ['اكتب السلام عليكم ورحمة الله في ملف البي دي اف', 'اكتب مرحبا في الدفتر', 'اكتب على السبورة مرحبا', 'اكتب الناتج في الخلية بي اربعة', 'اكتب على الشاشة مرحبا']) assert.equal(parseOrder(s, named), null, s);
+  assert.equal(ownedElsewhere('اكتب السلام عليكم ورحمة الله في ملف البي دي اف'), true);
+  assert.equal(ownedElsewhere('افتح المفكرة'), false);
+  assert.equal(short(parseOrder('اكتب مرحبا في الوورد', named)), 'focus:word | type:مرحبا');
+});
+
+test('words to a pupil: his name, his pen, his handwriting', () => {
+  for (const s of ['اكتب اسمك على الورقه قبل لا تسلمها', 'اضغط على القلم زين خطك ما يبان', 'اكتب حلك', 'اضغط على رقم جوالك']) assert.equal(parseOrder(s, { named: false, recent: true }), null, s);
+});
