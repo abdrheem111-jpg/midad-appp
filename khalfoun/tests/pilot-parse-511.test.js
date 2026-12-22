@@ -1,6 +1,8 @@
 // 5.11 «الطيّار»: a whole spoken order understood on the PC, step by step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { normalize } from '../src/core/arabic.js';
+import { parseTarget } from '../src/core/ui-resolve.js';
 import { parseOrder, keyCombo, soundsLikeControl, stepText, EARLY_OPS } from '../src/core/pilot.js';
 
 const named = { named: true };
@@ -116,8 +118,10 @@ test('«اضغط على ملف» means the File button by name, then the next pr
 
 test('words to be written keep their own «و» and verbs', () => {
   assert.equal(short(parseOrder('اكتب أحمد ومحمد وعلي', named)), 'type:أحمد ومحمد وعلي');
-  assert.equal(short(parseOrder('اكتب حل السؤال وافتح الكتاب', named)), 'type:حل السؤال وافتح الكتاب');
-  assert.equal(short(parseOrder('اكتب اقرأ الدرس واكتب الملخص', named)), 'type:اقرأ الدرس واكتب الملخص');
+  assert.equal(short(parseOrder('اكتب المثلثات والدوائر وغير ذلك', named)), 'type:المثلثات والدوائر وغير ذلك');
+  // words or two jobs? never guessed
+  assert.equal(parseOrder('اكتب حل السؤال وافتح الكتاب', named), null);
+  assert.equal(parseOrder('اكتب اقرأ الدرس واكتب الواجب', named), null);
   assert.equal(short(parseOrder('اكتب مرحبا واضغط انتر', named)), 'type:مرحبا | key:enter');
   assert.equal(short(parseOrder('اكتب مرحبا وافتح الوورد', named)), 'type:مرحبا | open:word');
   assert.equal(parseOrder('اكتب مرحبا وسوي جدول', named), null); // the mind decides
@@ -130,8 +134,44 @@ test('what it does not know goes to the mind, after the steps it knows', () => {
   assert.equal(parseOrder('افتح الوورد وسوي ورقة عمل عن الكسور', named), null);
 });
 
+test('«اكتب لي ورقة عمل…» is composing: never typed as words', () => {
+  for (const s of ['افتح المفكرة واكتب ملخص بسيط لدرس فيثاغورس', 'اكتب لي ورقة عمل عن الكسور', 'افتح الايميل واكتب رسالة لولي أمر طالب', 'افتح المفكرة واكتب قصة قصيرة عن الصفر']) {
+    const o = parseOrder(s, named);
+    assert.ok(!o || (o.rest && o.steps.every((x) => x.op !== 'type')), s);
+  }
+});
+
+test('«سكره», «كبرها», «حطها يسار» mean the window he just worked on', () => {
+  assert.equal(short(parseOrder('افتح الحاسبة وكبرها', named)), 'open:calculator | win:maximize');
+  assert.equal(short(parseOrder('شغل الحاسبة وحطها يسار', named)), 'open:calculator | win:left');
+  assert.equal(short(parseOrder('احفظ الملف واطبعه وبعدين غلق البرنامج', named)), 'key:save | key:print | win:close');
+  const o = parseOrder('اكتب الدوال الخطية وكبره', named); // the text, not the window
+  assert.equal(o, null);
+});
+
+test('polite forms, and Omani words', () => {
+  assert.equal(short(parseOrder('ممكن تفتح لي إعدادات الطابعة', named)), 'settings:printers');
+  assert.equal(short(parseOrder('سير على البوربوينت والصق', named)), 'focus:powerpoint | key:paste');
+  assert.equal(short(parseOrder('أبغى تاب جديد', named)), 'key:new_tab');
+  assert.equal(short(parseOrder('اضغط هروب بعدين اف خمسة', named)), 'combo:esc | combo:f5');
+  assert.equal(short(parseOrder('خوز هالنافذة وجيب لي الإكسل', named)), 'win:minimize | focus:excel');
+});
+
+test('names pressed one after the other', () => {
+  assert.equal(short(parseOrder('اضغط ملف ثم حفظ باسم ثم اكتب واجب ثالث ثم انتر', named)), 'press:ملف | press:حفظ باسم | type:واجب ثالث | combo:enter');
+});
+
+test('«مجلد الصف العاشر» is a name, not the tenth thing', () => {
+  assert.equal(parseTarget('مجلد الصف العاشر').name, normalize('الصف العاشر'));
+  assert.equal(parseTarget('الملف العاشر').ordinal, 10);
+});
+
+test('something only eyes can find goes to the mind', () => {
+  for (const s of ['اضغط على الشي الأزرق اللي فوق', 'اضغط على اللي جنبه', 'اضغط عليه']) assert.equal(parseOrder(s, named), null, s);
+});
+
 test('questions, «لا تفتح», words to the class, and secrets are not orders', () => {
-  for (const s of ['كيف أفتح الوورد؟', 'لا تفتح الوورد', 'هل تقدر تفتح الوورد', 'ليش ما انفتح الوورد', 'افتح الوورد؟', 'اكتب يا أحمد الجواب', 'اكتب في دفترك الحل', 'اكتب كلمة السر', 'افتحوا الكتاب', 'اشرح لي الكسور', 'وش هذا', 'افتح الباب', 'افتح السي ام دي', 'افتح باورشيل', 'اضغط ويندوز ار', 'سكر كل النوافذ', '']) {
+  for (const s of ['كيف أفتح الوورد؟', 'لا تفتح الوورد', 'من فتح اليوتيوب على جهازي', 'هل تقدر تفتح الوورد', 'ليش ما انفتح الوورد', 'افتح الوورد؟', 'اكتب يا أحمد الجواب', 'اكتب في دفترك الحل', 'اكتب كلمة السر', 'افتحوا الكتاب', 'اشرح لي الكسور', 'وش هذا', 'افتح الباب', 'افتح السي ام دي', 'افتح باورشيل', 'اضغط ويندوز ار', 'سكر كل النوافذ', '']) {
     assert.equal(short(parseOrder(s, named)), null, s);
   }
 });

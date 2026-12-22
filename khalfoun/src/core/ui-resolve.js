@@ -97,6 +97,8 @@ export function parseTarget(text) {
     const x = w[i];
     const role = !roleWord ? ROLES.find(([re]) => re.test(x)) : null;
     if (role) { roleWord = x; roles = role[1]; roleAt = i; continue; }
+    // 5.11: «مجلد الصف العاشر», «الدرس الثاني»: the ordinal is part of the name itself
+    if (ORD[x] != null && /^(?:ال)?(?:صف|وحده|فصل|درس|جزء|باب|اسبوع)$/.test(w[i - 1] || '')) { words.push(x); continue; }
     if (ORD[x] != null && ordinal == null) { ordinal = ORD[x]; ordAt = i; continue; }
     if (LAST.test(x) && ordinal == null) { ordinal = -1; ordAt = i; continue; }
     if (x === 'اخر' && ordinal == null) { ordinal = -1; ordAt = i; continue; }
