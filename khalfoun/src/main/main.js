@@ -815,13 +815,14 @@ async function findOnScreenWords(text) {
 }
 
 /**
- * 5.13: the hands take 8 to 9 s to start the first time (Windows compiles them) and 0.7 s after that, and
+ * 5.13: the hands take 4 to 9 s to start the first time (Windows compiles them) and 0.5 to 0.7 s after that, and
  * their first reading of a window 0.9 s more (measured on CI, 22 Dec). So they stay open through the school
  * day, and are started, with that first reading done, as soon as he begins to speak or opens the box.
  * Resolves when they answer; the first reading goes on behind it (its result is thrown away).
  */
-let handsFailed = 0; let handsWarm = null;
-async function handsReady() {
+let handsFailed = 0; let handsWarm = null; let handsUp = null;
+function handsReady() { handsUp ??= startHands().finally(() => { handsUp = null; }); return handsUp; }
+async function startHands() {
   if (process.platform !== 'win32' || SMOKE || !handsHost || Date.now() - handsFailed < 60000) return;
   if (!handsHost.ready) {
     const t0 = Date.now();
