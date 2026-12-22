@@ -74,6 +74,7 @@ await check('hands.ps1 starts, and says which window is in front', async () => {
 await check('«افتح المفكرة واكتب مرحبا يا صف»: opened, awaited and written', async () => {
   kill('notepad.exe'); await sleep(400);
   const f = await fly('افتح المفكرة واكتب مرحبا يا صف');
+  const how = lines.filter((l) => /ready/.test(l)).join('; ');
   await sleep(600);
   const got = await textOf();
   assert(got.includes('مرحبا يا صف'), `Notepad holds ${JSON.stringify(got)}`);
@@ -82,7 +83,7 @@ await check('«افتح المفكرة واكتب مرحبا يا صف»: opened
   const t0 = Date.now();
   await executor.run({ type: 'open_app', params: { app: 'notepad' } }); await sleep(1200);
   const r = await executor.run({ type: 'type_text', params: { text: 'مرحبا يا صف', here: true } });
-  return `pilot ${f.ms} ms (${f.each}); 5.10's own steps ${Date.now() - t0} ms${r.ok ? '' : ` (its typing: ${r.error})`}, plus the mind's answers in between`;
+  return `pilot ${f.ms} ms (${f.each}; ${how}); 5.10's own steps ${Date.now() - t0} ms${r.ok ? '' : ` (its typing: ${r.error})`}, plus the mind's answers in between`;
 });
 
 await check('the button list: one request beside the old walk, on three real windows', async () => {
