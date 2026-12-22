@@ -1,0 +1,311 @@
+// 5.11 «الطيّار»: does one step of an order (core/pilot.js) and gets the next one ready, without the
+// fixed sleeps the hands had before. After «افتح المفكرة», the next step does not wait 1.2 seconds: it
+// waits until Notepad is really in front (asked every 60 ms), and a press waits until its button is
+// really there. So an order runs as fast as the programs themselves do, on a fast PC and a slow one.
+//
+// Everything still goes through the executor (permission level, password boxes, buttons that send or
+// delete, shell windows, his own mouse). What the pilot is not sure of comes back as `handOff`: the
+// page gives the rest of the sentence to the mind. A step that may have happened is never repeated.
+// Esc twice, «وقف», or taking the mouse stops it before the next step.
+
+import { resolveTarget, parseUiLines, listGen, opFor } from '../../core/ui-resolve.js';
+import { targetRisk } from '../../core/target-risk.js';
+import { cleanStep } from '../../core/pilot.js';
+
+export const POLL_MS = 60;
+/** How long a program may take to come to the front, and a button to show up. */
+export const OPEN_MS = 15000;
+export const PRESS_MS = 1500;
+export const PRESS_AFTER_MS = 6000;
+export const READY_MS = 6000;
+
+/** The windows each known program shows: its process, and for a Store app (all in one host) its title. */
+const HOST = /^applicationframehost$/i;
+export const PROGRAM = {
+  word: { process: /^winword$/i }, excel: { process: /^excel$/i }, powerpoint: { process: /^powerpnt$/i },
+  notepad: { process: /^notepad$/i }, paint: { process: /^mspaint$/i }, explorer: { process: /^explorer$/i, notTitle: /^Program Manager$/ },
+  browser: { process: /^(?:msedge|chrome|firefox|brave|opera)$/i },
+  calculator: { process: /^(?:calculatorapp|calc|win32calc)$/i, title: /calculator|الحاسبة/i },
+  settings: { process: /^systemsettings$/i, title: /^(?:settings|الإعدادات)$/i },
+};
+const BROWSER = PROGRAM.browser.process;
+/** Word and Excel start on a page of templates: this is the empty one. */
+const BLANK = /^(?:blank document|blank workbook|مستند فارغ|مصنف فارغ)$/i;
+
+/** Shortcuts by the key's id (core/keys.js); the rest (slides, the desktop) keep their own way. */
+const COMBO = {
+  enter: 'enter', tab: 'tab', escape: 'esc', space: 'space', backspace: 'backspace', delete_word: 'ctrl+backspace',
+  copy: 'ctrl+c', paste: 'ctrl+v', cut: 'ctrl+x', select_all: 'ctrl+a', save: 'ctrl+s', print: 'ctrl+p', undo: 'ctrl+z', redo: 'ctrl+y', find: 'ctrl+f',
+  new_file: 'ctrl+n', new_tab: 'ctrl+t', close_tab: 'ctrl+w', next_tab: 'ctrl+tab', prev_tab: 'ctrl+shift+tab', reopen_tab: 'ctrl+shift+t',
+  page_down: 'pagedown', page_up: 'pageup', top: 'ctrl+home', bottom: 'ctrl+end', zoom_in: 'ctrl+plus', zoom_out: 'ctrl+minus', zoom_reset: 'ctrl+0',
+  switch_window: 'alt+tab', fullscreen: 'f11', refresh: 'f5',
+};
+const USES_CLIPBOARD = new Set(['copy', 'paste', 'cut']);
+
+const matches = (want, w) => Boolean(want && w && ((want.process.test(w.process) && !(want.notTitle?.test(w.title))) || (want.title && HOST.test(w.process) && want.title.test(w.title))));
+
+/** hands.ps1 «front»: "<esc stops>\n<hwnd>\t<pid>\t<program>\t<class>\t<x,y,w,h>\t<title>". */
+export function parseFront(data) {
+  const [stops, line = ''] = String(data || '').split('\n');
+  const f = line.split('\t');
+  const r = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(f[4] || '');
+  return { stops: Number(stops) || 0, win: /^\d+$/.test(f[0]) ? { hwnd: f[0], pid: Number(f[1]) || 0, process: f[2] || '', cls: f[3] || '', rect: r ? { x: +r[1], y: +r[2], w: +r[3], h: +r[4] } : null, title: f.slice(5).join('\t') } : null };
+}
+
+/** hands.ps1 «win_list» lines, top window first. */
+const parseWins = (data) => String(data || '').split('\n').map((l) => l.split('\t')).filter((f) => /^\d+$/.test(f[0])).map((f) => ({ hwnd: f[0], process: f[1] || '', state: f[2] || '', title: f.slice(4).join('\t') }));
+
+const centre = (rect) => { const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(String(rect || '')); return m ? { x: Math.round(+m[1] + m[3] / 2), y: Math.round(+m[2] + m[4] / 2) } : null; };
+
+/**
+ * @param {{run: (action: object) => Promise<{ok: boolean, data?: any, error?: string}>,
+ *   hands: (op: string, args?: object, timeoutMs?: number) => Promise<{ok: boolean, data?: any, error?: string}>,
+ *   ownPids?: () => number[], wait?: (ms: number) => Promise<void>, now?: () => number,
+ *   log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
+ */
+export function createPilot(d) {
+  const wait = d.wait || ((ms) => new Promise((r) => { setTimeout(r, ms); }));
+  const now = d.now || Date.now;
+  const log = d.log || (() => {});
+  const platform = d.platform || process.platform;
+  let gen = 0; // goes up on every stop: a step still waiting ends quietly
+  let stopsAt = null; // Esc-twice count when the order began
+  /** What the last step set off that the next one must see first: {want, was, at, app}. */
+  let pending = null;
+  let lastWindow = null; // the window he last minimised or moved («رجع النافذة»)
+  let clipboard = Promise.resolve(); // his own clipboard being put back after a paste
+
+  class Stopped extends Error {}
+  const check = (g) => { if (g !== gen) throw new Stopped('stopped'); };
+
+  /** The window in front (never Khalfoun's own), and whether Esc was pressed twice. */
+  async function front(g) {
+    const r = await d.hands('front', { arm: 15000 }, 3000);
+    check(g);
+    if (!r?.ok) return null;
+    const f = parseFront(r.data);
+    if (stopsAt === null) stopsAt = f.stops;
+    if (f.stops > stopsAt) { stopsAt = f.stops; gen += 1; throw new Stopped('esc'); }
+    if (!f.win) return null;
+    return (d.ownPids?.() || []).includes(f.win.pid) ? { ...f.win, own: true } : f.win;
+  }
+
+  /** Waits for what the last step opened. @returns {Promise<{ok: true, win: object|null}|{ok: false, why: string}>} */
+  async function settle(g) {
+    if (!pending) return { ok: true, win: null };
+    const p = pending;
+    const until = p.at + OPEN_MS;
+    let seen = null; let since = 0;
+    while (now() < until) {
+      const w = await front(g);
+      const changed = w && !w.own && (!p.was || w.hwnd !== p.was.hwnd || w.title !== p.was.title);
+      // the program itself in front: a new window of it, or (it was already open) the same one after a moment
+      const there = w && !w.own && (p.want ? matches(p.want, w) && (changed || now() - p.at > 1500) : changed && now() - p.at > 250);
+      if (there) {
+        if (seen === w.hwnd) { if (now() - since >= POLL_MS) { pending = null; log('pilot: ready', w.process, `${now() - p.at} ms after it was asked for`); return { ok: true, win: w }; } } else { seen = w.hwnd; since = now(); }
+      } else seen = null;
+      await wait(POLL_MS); check(g);
+    }
+    pending = null;
+    return { ok: false, why: 'not_opened' };
+  }
+
+  const opened = (want, was, app = null) => { pending = { want: want || null, was, at: now(), app }; };
+
+  /** The window's buttons and boxes, all in one request. */
+  async function items(g) {
+    const r = await d.run({ type: 'ui_list', params: { quick: true, budget: 1500 } });
+    check(g);
+    return r?.ok ? { els: parseUiLines(r.data), gen: listGen(r.data) } : null;
+  }
+
+  /** Finds a spoken target; keeps looking while the window may still be drawing it. */
+  async function find(target, g, ms) {
+    const until = now() + ms;
+    let got = null;
+    for (;;) {
+      const l = await items(g);
+      got = l ? resolveTarget(target, l.els) : null;
+      if (got && !got.ambiguous) return { ...got, gen: l.gen };
+      if (now() >= until) return got;
+      await wait(POLL_MS * 2); check(g);
+      await front(g); // Esc twice is seen here too
+    }
+  }
+
+  const done = (extra = {}) => ({ ok: true, ...extra });
+  const pass = (why, extra = {}) => ({ ok: false, handOff: true, why, ...extra }); // the mind takes it from here
+  const act = async (action, g) => {
+    const r = await d.run(action);
+    check(g);
+    if (r?.ok) return done({ data: r.data });
+    // a button that sends or deletes: the mind asks him first, as before; the rest are plain refusals
+    return ['needs_yes', 'stale', 'not_installed', 'app_not_found', 'no_window', 'unsupported', 'no_office'].includes(r?.error) ? pass(r.error) : { ok: false, why: r?.error || 'failed' };
+  };
+
+  /** His program's window by name, top one first. */
+  async function windowOf(s, g) {
+    const r = await d.hands('win_list', {}, 4000);
+    check(g);
+    if (!r?.ok) return null;
+    const want = s.app ? PROGRAM[s.app] : { process: new RegExp(`^${String(s.name).replace(/[^\p{L}\p{N}]+/gu, '.*')}`, 'iu'), title: null };
+    return parseWins(r.data).find((w) => matches(want, w) || (s.name && w.title.toLowerCase().includes(String(s.name).toLowerCase()))) || null;
+  }
+
+  async function open(s, g) {
+    const was = await front(g);
+    const ACT = {
+      open: () => ({ type: 'open_app', params: { app: s.app } }), program: () => ({ type: 'open_installed', params: { name: s.name } }),
+      url: () => ({ type: 'open_url', params: { url: s.url } }), folder: () => ({ type: 'open_folder', params: { folder: s.folder } }),
+      settings: () => ({ type: 'open_settings', params: { page: s.page } }), search: () => ({ type: 'search', params: { query: s.query, engine: s.engine } }),
+    };
+    const r = await act(ACT[s.op](), g);
+    if (r.ok) opened(s.op === 'open' ? PROGRAM[s.app] : s.op === 'folder' ? PROGRAM.explorer : s.op === 'settings' ? PROGRAM.settings : s.op === 'program' ? null : PROGRAM.browser, was, s.app || null);
+    return r;
+  }
+
+  async function type(s, g, ready) {
+    if (s.field) {
+      const f = await find({ roles: ['Edit', 'ComboBox', 'Document'], roleWord: 'خانه', name: s.field, ordinal: null }, g, ready ? PRESS_AFTER_MS : PRESS_MS);
+      if (!f) return pass('not_found');
+      if (f.ambiguous) return pass('ambiguous');
+      return act({ type: 'ui_do', params: { index: f.el.id, op: 'set', text: s.text, ...(f.gen !== null ? { gen: f.gen } : {}) } }, g);
+    }
+    // just opened: wait for the place he will write in (Word and Excel first show their templates)
+    if (ready) {
+      const until = now() + READY_MS; let blankDone = false;
+      if (matches(PROGRAM.powerpoint, ready)) return pass('office'); // which box on the slide? the mind's Office tools
+      for (;;) {
+        const l = await items(g);
+        const blank = !blankDone && l?.els.find((e) => BLANK.test(e.name));
+        if (blank) { const p = centre(blank.rect); blankDone = true; if (p) await act({ type: 'mouse_click', params: p }, g); } else if (l?.els.some((e) => /(^|\s)v(\s|$)|v/.test(e.flags) && ['Document', 'Edit'].includes(e.type))) break;
+        if (now() >= until) { if (matches(PROGRAM.word, ready) || matches(PROGRAM.excel, ready)) return pass('not_ready'); break; }
+        await wait(POLL_MS * 2); check(g);
+      }
+    }
+    await clipboard;
+    const r = await act({ type: 'type_text', params: { text: s.text, here: true, quick: true } }, g);
+    if (r.data?.restored) clipboard = Promise.resolve(r.data.restored).catch(() => {});
+    return r.ok ? done() : r;
+  }
+
+  async function press(s, g, after) {
+    for (let again = 0; again < 2; again += 1) {
+      const f = await find(s.target, g, after ? PRESS_AFTER_MS : PRESS_MS);
+      if (!f) return pass('not_found');
+      if (f.ambiguous) return pass('ambiguous', { choices: f.ambiguous.map((e) => e.name).slice(0, 4) });
+      const risk = targetRisk(f.el);
+      if (risk?.kind === 'secure') return { ok: false, why: 'secure' };
+      if (risk && s.button !== 'right') return pass('risky', { name: f.el.name });
+      if (s.button || s.clicks) {
+        const p = centre(f.el.rect);
+        return p ? act({ type: 'mouse_click', params: { ...p, ...(s.button ? { button: s.button } : {}), ...(s.clicks ? { clicks: s.clicks } : {}) } }, g) : pass('no_place');
+      }
+      const r = await act({ type: 'ui_do', params: { index: f.el.id, op: opFor(f.el), ...(f.gen !== null ? { gen: f.gen } : {}) } }, g);
+      if (r.ok || r.why !== 'stale') return { ...r, name: f.el.name };
+    }
+    return pass('stale');
+  }
+
+  /** The window a «كبر / صغر / سكر» step is about. */
+  async function windowStep(s, g) {
+    let hwnd = null;
+    if (s.app || s.name) { const w = await windowOf(s, g); if (!w) return s.do === 'close' ? { ok: false, why: 'not_running' } : pass('no_window'); hwnd = w.hwnd; } else if (s.do === 'restore' && lastWindow) hwnd = lastWindow;
+    else { const w = await front(g); if (!w || w.own || /^(?:Progman|WorkerW|Shell_TrayWnd)$/.test(w.cls)) return pass('no_window'); hwnd = w.hwnd; }
+    const r = await act({ type: 'window_op', params: { hwnd, op: s.do } }, g);
+    if (r.ok) lastWindow = s.do === 'close' ? null : hwnd;
+    return r;
+  }
+
+  async function perform(s, g) {
+    // opening, closing by name, and waiting need nothing from the step before
+    if (['open', 'program', 'url', 'folder', 'settings', 'search'].includes(s.op)) return open(s, g);
+    if (s.op === 'close') return act({ type: 'close_app', params: { app: s.app } }, g);
+    if (s.op === 'shot') return act({ type: 'screenshot', params: {} }, g);
+    if (s.op === 'wait') { const until = now() + s.ms; while (now() < until) { await wait(Math.min(200, until - now())); check(g); await front(g); } return done(); }
+    if (s.op === 'file') {
+      const was = await front(g);
+      const f = await d.run({ type: 'find_files', params: { query: s.query, ...(s.kind ? { kind: s.kind } : {}) } });
+      check(g);
+      const list = f?.ok && Array.isArray(f.data) ? f.data : [];
+      const [a, b] = list;
+      if (!a) return pass('no_file');
+      if (b && !(a.score >= 0.99 && b.score < a.score)) return pass('ambiguous');
+      const r = await act({ type: 'open_file', params: { path: a.path } }, g);
+      if (r.ok) opened(null, was);
+      return r;
+    }
+    if (s.op === 'focus') {
+      if (pending?.app && pending.app === s.app) return done();
+      const w = await windowOf(s, g);
+      if (!w) return open(s.app ? { op: 'open', app: s.app } : { op: 'program', name: s.name }, g);
+      pending = null;
+      const r = await act({ type: 'window_op', params: { hwnd: w.hwnd, op: 'focus' } }, g);
+      if (r.ok && r.data === false) opened(s.app ? PROGRAM[s.app] : null, null, s.app || null);
+      return r;
+    }
+    // everything else works on the window in front: first the one just opened must really be there
+    const st = await settle(g);
+    if (!st.ok) return pass(st.why);
+    const after = Boolean(st.win);
+    switch (s.op) {
+      case 'window': return windowStep(s, g);
+      case 'press': return press(s, g, after || pressedAt > now() - 3000);
+      case 'type': return type(s, g, st.win);
+      case 'key': {
+        if (USES_CLIPBOARD.has(s.key)) await clipboard;
+        return COMBO[s.key] ? act({ type: 'key_combo', params: { keys: COMBO[s.key] } }, g) : act({ type: 'press_key', params: { key: s.key } }, g);
+      }
+      case 'combo': return act({ type: 'key_combo', params: { keys: s.keys, ...(s.times > 1 ? { times: s.times } : {}) } }, g);
+      case 'scroll': {
+        const w = await front(g);
+        const c = await d.hands('cursor', {}, 2000); check(g);
+        const r = w?.rect; const at = c?.ok && c.data && r && c.data.x > r.x && c.data.x < r.x + r.w && c.data.y > r.y && c.data.y < r.y + r.h ? { x: c.data.x, y: c.data.y } : r ? { x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h / 2) } : null;
+        return at ? act({ type: 'mouse_scroll', params: { ...at, direction: s.dir, amount: s.amount } }, g) : pass('no_window');
+      }
+      case 'find': {
+        const k = await act({ type: 'key_combo', params: { keys: 'ctrl+f' } }, g);
+        if (!k.ok) return k;
+        await wait(250); check(g); await clipboard;
+        const t = await act({ type: 'type_text', params: { text: s.text, here: true } }, g);
+        return t.ok ? act({ type: 'key_combo', params: { keys: 'enter' } }, g) : t;
+      }
+      case 'format': return act({ type: 'office_format', params: { op: s.fmt, ...(s.value !== undefined ? { value: s.value } : {}) } }, g);
+      case 'slide': return act({ type: 'slide', params: { action: 'goto', n: s.n } }, g);
+      case 'back': { const w = await front(g); return BROWSER.test(w?.process || '') ? act({ type: 'key_combo', params: { keys: 'alt+left' } }, g) : act({ type: 'key_combo', params: { keys: 'pageup' } }, g); }
+      default: return pass('unknown');
+    }
+  }
+  let pressedAt = 0;
+
+  /**
+   * One step. Resolves {ok, ms} or {ok: false, why, handOff?}: handOff = nothing of this step was done
+   * and the mind should take the sentence from here.
+   */
+  async function step(raw) {
+    const s = cleanStep(raw);
+    if (!s) return { ok: false, handOff: true, why: 'bad_step', ms: 0 };
+    if (platform !== 'win32') return { ok: false, handOff: true, why: 'unsupported', ms: 0 };
+    const t0 = now(); const g = gen;
+    let r;
+    try { r = await perform(s, g); } catch (e) {
+      if (e instanceof Stopped) r = { ok: false, why: 'stopped', by: e.message };
+      else { log('pilot: step failed', s.op, String(e?.message || e).slice(0, 160)); r = { ok: false, handOff: true, why: 'failed' }; }
+    }
+    if (r.ok && (s.op === 'press' || s.op === 'key' || s.op === 'combo')) pressedAt = now();
+    const ms = now() - t0;
+    log('pilot:', s.op, JSON.stringify({ ...s, op: undefined }).slice(0, 120), '→', r.ok ? 'ok' : `${r.why}${r.handOff ? ' (to the mind)' : ''}`, `${ms} ms`);
+    const { data, ...rest } = r;
+    return { ...rest, ms };
+  }
+
+  return {
+    step,
+    /** A new order: his hands are free, and Esc is counted from here. */
+    begin() { stopsAt = null; }, // (what he just opened is still waited for: «افتح المفكرة» … «اكتب مرحبا»)
+    /** «وقف», a correction, the stop button. */
+    stop() { gen += 1; pending = null; },
+    /** Whether the step before opened something that is still coming up. */
+    get waiting() { return Boolean(pending); },
+  };
+}

@@ -25,6 +25,7 @@ Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Collections.Generic;
 public static class KWin {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -61,6 +62,71 @@ public static class KWin {
       return true;
     }, IntPtr.Zero);
     return o;
+  }
+  // 5.11 the pilot: the window in front, in one quick call: hwnd, process id, program, class, place, title
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  static Dictionary<uint, string> names = new Dictionary<uint, string>();
+  static string NameOf(uint pid) {
+    string n;
+    if (names.TryGetValue(pid, out n)) return n;
+    try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; }
+    if (names.Count > 200) names.Clear();
+    names[pid] = n;
+    return n;
+  }
+  public static string Front() {
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero) return "";
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    var t = new StringBuilder(512); GetWindowText(h, t, 512);
+    var c = new StringBuilder(200); GetClassName(h, c, 200);
+    RECT r; GetWindowRect(h, out r);
+    return ((long)h).ToString() + "	" + pid + "	" + NameOf(pid) + "	" + c.ToString().Replace("	", " ") + "	" + r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "	" + t.ToString().Replace("	", " ");
+  }
+  // half of the screen the window is on («حط الوورد يمين»), like Win+arrow but for any window
+  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
+  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int FrameOf(IntPtr h, int a, out RECT r, int s);
+  public static bool Half(IntPtr w, bool right) {
+    if (IsZoomed(w) || IsIconic(w)) ShowWindow(w, 9);
+    var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+    if (!GetMonitorInfo(MonitorFromWindow(w, 2), ref mi)) return false;
+    int half = (mi.rcWork.R - mi.rcWork.L) / 2; int x = right ? mi.rcWork.L + half : mi.rcWork.L;
+    int y = mi.rcWork.T; int hh = mi.rcWork.B - mi.rcWork.T;
+    // Windows counts an invisible border around a window: the part he sees fills the half
+    RECT o, f; int l = 0, t = 0, r = 0, b = 0;
+    if (GetWindowRect(w, out o) && FrameOf(w, 9, out f, 16) == 0) { l = f.L - o.L; t = f.T - o.T; r = o.R - f.R; b = o.B - f.B; }
+    return SetWindowPos(w, IntPtr.Zero, x - l, y - t, half + l + r, hh + t + b, 0x0014);
+  }
+  // Esc twice within a second stops Khalfoun's work. Only this one key is looked at, only while he
+  // works (Arm), and nothing is hooked: no keyboard hook for an antivirus to worry about.
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+  static long armedUntil = 0; static long ownUntil = 0; static int stops = 0; static Thread watcher = null;
+  static readonly object gate = new object();
+  static long Now() { return DateTime.UtcNow.Ticks / 10000; }
+  public static void OwnEsc() { Interlocked.Exchange(ref ownUntil, Now() + 400); }
+  public static int EscStops { get { return stops; } }
+  public static int Arm(int ms) {
+    lock (gate) {
+      Interlocked.Exchange(ref armedUntil, Now() + ms);
+      if (watcher == null || !watcher.IsAlive) { watcher = new Thread(Watch); watcher.IsBackground = true; watcher.Start(); }
+    }
+    return stops;
+  }
+  static void Watch() {
+    bool was = false; long first = 0;
+    while (true) {
+      long n = Now();
+      lock (gate) { if (n > Interlocked.Read(ref armedUntil)) { watcher = null; return; } }
+      bool down = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+      if (down && !was && n > Interlocked.Read(ref ownUntil)) {
+        if (n - first < 1000) { Interlocked.Increment(ref stops); first = 0; } else first = n;
+      }
+      was = down;
+      Thread.Sleep(20);
+    }
   }
   public static bool Focus(IntPtr w) {
     if (IsIconic(w)) ShowWindow(w, 9);
@@ -208,6 +274,71 @@ public static class KUia {
     }
     return o;
   }
+  // 5.11 the pilot: the same list, asked for in ONE request (Windows sends every name, place and state
+  // back together) instead of a question per button. The walk above stays for windows that refuse it.
+  static CacheRequest quickAsk = null; static Condition quickWant = null;
+  static void QuickSetup() {
+    if (quickAsk != null) return;
+    var types = new List<Condition>();
+    foreach (var t in Wanted) types.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, t));
+    quickWant = new AndCondition(new OrCondition(types.ToArray()), new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+    var c = new CacheRequest();
+    c.Add(AutomationElement.NameProperty); c.Add(AutomationElement.ControlTypeProperty); c.Add(AutomationElement.HelpTextProperty);
+    c.Add(AutomationElement.BoundingRectangleProperty); c.Add(AutomationElement.IsEnabledProperty); c.Add(AutomationElement.IsPasswordProperty);
+    c.Add(AutomationElement.IsKeyboardFocusableProperty);
+    c.Add(ValuePattern.Pattern); c.Add(ValuePattern.IsReadOnlyProperty); c.Add(TogglePattern.Pattern); c.Add(TogglePattern.ToggleStateProperty);
+    quickAsk = c;
+  }
+  public static List<string> Quick(IntPtr win, int max, int budgetMs) {
+    if (win == IntPtr.Zero) win = GetForegroundWindow();
+    if (win == IntPtr.Zero || !IsWindow(win)) throw new Exception("no_window");
+    QuickSetup();
+    var job = System.Threading.Tasks.Task.Run<AutomationElementCollection>(() => {
+      using (quickAsk.Activate()) { return AutomationElement.FromHandle(win).FindAll(TreeScope.Descendants, quickWant); }
+    });
+    bool came = false;
+    try { came = job.Wait(budgetMs); } catch { }
+    if (!came || job.IsFaulted) return null; // too slow, or refused: the caller walks instead
+    var found = job.Result;
+    var o = new List<string>();
+    cache.Clear(); cacheSig.Clear(); cacheRect.Clear(); cacheInfo.Clear();
+    gen++; cacheWin = win;
+    // is there a question open (a dialog)? only then is each button's own dialog looked up
+    var memo = new Dictionary<string, string>();
+    string whole = ""; var asks = new List<System.Windows.Rect>();
+    try {
+      var root = AutomationElement.FromHandle(win); object wp; var rc = root.Current;
+      if (rc.ClassName == "#32770" || (root.TryGetCurrentPattern(WindowPattern.Pattern, out wp) && ((WindowPattern)wp).Current.IsModal)) whole = DialogText(root, rc.Name);
+      foreach (AutomationElement w in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window))) { try { asks.Add(w.Current.BoundingRectangle); } catch { } }
+    } catch { }
+    foreach (AutomationElement el in found) {
+      if (cache.Count >= max) break;
+      try {
+        var c = el.Cached; var r = c.BoundingRectangle;
+        if (r.IsEmpty || r.Width < 2 || r.Height < 2) continue;
+        string name = Clean(c.Name, 80); if (name.Length == 0) name = Clean(c.HelpText, 80);
+        string flags = c.IsEnabled ? "" : "d"; object pat;
+        if (c.IsPassword) flags = (flags + " p").Trim();
+        else {
+          if (el.TryGetCachedPattern(ValuePattern.Pattern, out pat)) { if (!((ValuePattern)pat).Cached.IsReadOnly) flags += "v"; }
+          else if (c.IsEnabled && c.IsKeyboardFocusable && (c.ControlType == ControlType.Document || c.ControlType == ControlType.Edit)) flags += "v";
+          if (el.TryGetCachedPattern(TogglePattern.Pattern, out pat)) flags += ((TogglePattern)pat).Cached.ToggleState == ToggleState.On ? " on" : " off";
+          flags = flags.Trim();
+        }
+        if (name.Length == 0 && !flags.Contains("v") && !flags.Contains("p")) continue;
+        string dialog = "";
+        if (Pressable(c.ControlType)) {
+          dialog = whole;
+          if (dialog.Length == 0) foreach (var a in asks) if (a.Contains(r)) { dialog = DialogOf(el, memo); break; }
+        }
+        string type = c.ControlType.ProgrammaticName.Replace("ControlType.", "");
+        string info = type + "\t" + name + "\t" + (int)r.X + "," + (int)r.Y + "," + (int)r.Width + "," + (int)r.Height + "\t" + flags + "\t" + dialog;
+        o.Add(cache.Count + "\t" + info);
+        cache.Add(el); cacheSig.Add(Sig(c)); cacheRect.Add(r); cacheInfo.Add(info);
+      } catch { }
+    }
+    return o;
+  }
   static bool TextArea(AutomationElement.AutomationElementInformation c) {
     return c.IsEnabled && c.IsKeyboardFocusable && (c.ControlType == ControlType.Document || c.ControlType == ControlType.Edit);
   }
@@ -272,6 +403,11 @@ function Ui-List($a) {
   # 5.11: a shorter budget for the quick glance that comes with look_screen
   $b = 2500
   if ($null -ne $a.budget) { $b = [Math]::Max(200, [Math]::Min(2500, [int]$a.budget)) }
+  # 5.11: one request for the whole window first (quick); a window that refuses it, or is slow, is walked
+  if ($a.quick) {
+    try { $q = [KUia]::Quick($w, 400, $b) } catch { throw (Inner-Message $_) }
+    if ($null -ne $q -and $q.Count -gt 0) { return ("G`t" + [KUia]::Gen + "`n" + ($q -join "`n")) }
+  }
   try { $lines = [KUia]::List($w, 250, $b); return ("G`t" + [KUia]::Gen + "`n" + ($lines -join "`n")) } catch { throw (Inner-Message $_) }
 }
 # a .NET method's own message («stale», «no_window») rather than PowerShell's wrapper around it
@@ -417,6 +553,8 @@ function Win-Do($a) {
     'minimize' { [void][KWin]::ShowWindow($w, 6); return $true }
     'maximize' { [void][KWin]::ShowWindow($w, 3); [void][KWin]::Focus($w); return $true }
     'restore' { [void][KWin]::ShowWindow($w, 9); [void][KWin]::Focus($w); return $true }
+    'left' { $r = [KWin]::Half($w, $false); [void][KWin]::Focus($w); return $r }
+    'right' { $r = [KWin]::Half($w, $true); [void][KWin]::Focus($w); return $r }
     'close' { [void][KWin]::PostMessage($w, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); return $true }
     default { throw 'bad_op' }
   }
@@ -452,6 +590,7 @@ function Press([string]$combo, [int]$times) {
   $parts = @($combo.Split('+') | Where-Object { $_ -ne '' })
   if ($parts.Count -lt 1 -or $parts.Count -gt 4) { throw 'bad_key' }
   $vks = @($parts | ForEach-Object { Vk-Of $_ })
+  if ($vks -contains 0x1B) { [KWin]::OwnEsc() } # Khalfoun's own Esc is not the teacher's
   for ($n = 0; $n -lt [Math]::Max(1, [Math]::Min(50, $times)); $n++) {
     foreach ($v in $vks) { Key-Down $v; Start-Sleep -Milliseconds 12 }
     [array]::Reverse($vks)
@@ -597,6 +736,8 @@ while ($true) {
       'ocr' { $data = Ocr-Read ([string]$a.path) @($a.langs | Where-Object { $_ -match '^[a-z]{2}$' }) }
       'win_list' { $data = Win-List }
       'win_do' { $data = Win-Do $a }
+      # 5.11 the pilot: the window in front and how many times Esc was pressed twice (watched while he works)
+      'front' { $e = [KWin]::EscStops; if ($a.arm) { $e = [KWin]::Arm([Math]::Max(500, [Math]::Min(60000, [int]$a.arm))) }; $data = "$e`n" + [KWin]::Front() }
       'ocr_init' { $data = Ocr-Info }
       'ui_list' { $data = Ui-List $a }
       'ui_do' { $data = Ui-Do $a }

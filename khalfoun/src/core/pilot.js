@@ -630,3 +630,50 @@ export function targetText(t) {
 
 /** Two steps are the same step (a live word list that changed its mind gives different ones). */
 export const sameStep = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---------------------------------------------------------------- the check at the door
+
+const SITES = new Map(APPS.filter((a) => a.kind === 'url').map((a) => [a.id, a.url]));
+const APP_IDS = new Set(APPS.filter((a) => a.kind === 'app').map((a) => a.id));
+const FOLDER_IDS = new Set(APPS.filter((a) => a.kind === 'folder').map((a) => a.id));
+const text = (v, max) => (typeof v === 'string' && v.trim() && v.length <= max ? v : null);
+const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+
+/**
+ * A step as the main process will do it: only the known kinds, only their own fields, only values from
+ * the fixed lists. Anything else → null (the page is never trusted with more than this).
+ */
+export function cleanStep(s) {
+  if (!s || typeof s !== 'object') return null;
+  const prog = () => (APP_IDS.has(s.app) ? { app: s.app } : text(s.name, 60) && !BLOCKED_PROGRAM.test(s.name) ? { name: s.name } : null);
+  switch (s.op) {
+    case 'open': return APP_IDS.has(s.app) ? { op: 'open', app: s.app } : null;
+    case 'program': return text(s.name, 60) && !BLOCKED_PROGRAM.test(s.name) ? { op: 'program', name: s.name } : null;
+    case 'url': return SITES.has(s.app) ? { op: 'url', app: s.app, url: SITES.get(s.app) } : null;
+    case 'folder': return FOLDER_IDS.has(s.folder) ? { op: 'folder', folder: s.folder } : null;
+    case 'settings': return SETTINGS_PAGES[s.page] ? { op: 'settings', page: s.page } : null;
+    case 'file': return text(s.query, 60) ? { op: 'file', query: s.query, ...(['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video'].includes(s.kind) ? { kind: s.kind } : {}) } : null;
+    case 'focus': { const p = prog(); return p ? { op: 'focus', ...p } : null; }
+    case 'window': return ['minimize', 'maximize', 'restore', 'close', 'left', 'right'].includes(s.do) ? { op: 'window', do: s.do, ...(prog() || {}) } : null;
+    case 'close': return APP_IDS.has(s.app) || FOLDER_IDS.has(s.app) ? { op: 'close', app: s.app } : null;
+    case 'press': {
+      const t = s.target || {};
+      const name = typeof t.name === 'string' ? t.name.slice(0, 80) : '';
+      const ordinal = t.ordinal === -1 ? -1 : int(t.ordinal, 1, 99);
+      const roles = Array.isArray(t.roles) ? t.roles.filter((r) => typeof r === 'string' && /^[A-Za-z]{2,20}$/.test(r)).slice(0, 8) : null;
+      if (!name.trim() && ordinal === null) return null;
+      return { op: 'press', target: { roles, roleWord: String(t.roleWord || '').slice(0, 20), name, ordinal }, ...(s.button === 'right' ? { button: 'right' } : {}), ...(s.clicks === 2 ? { clicks: 2 } : {}) };
+    }
+    case 'type': return text(s.text, 2000) ? { op: 'type', text: s.text, ...(text(s.field, 40) ? { field: s.field } : {}) } : null;
+    case 'key': return Object.hasOwn(KEYS, s.key) ? { op: 'key', key: s.key } : null;
+    case 'combo': return typeof s.keys === 'string' && /^[a-z0-9]+(?:\+[a-z0-9]+){0,3}$/.test(s.keys) && !blockedKeys(s.keys) ? { op: 'combo', keys: s.keys, times: int(s.times, 1, 20) || 1 } : null;
+    case 'scroll': return ['up', 'down'].includes(s.dir) ? { op: 'scroll', dir: s.dir, amount: int(s.amount, 1, 30) || 5 } : null;
+    case 'search': return text(s.query, 300) && ['google', 'youtube'].includes(s.engine) ? { op: 'search', engine: s.engine, query: s.query } : null;
+    case 'find': return text(s.text, 100) ? { op: 'find', text: s.text } : null;
+    case 'format': return ['bold', 'italic', 'underline', 'center', 'grow', 'shrink'].includes(s.fmt) ? { op: 'format', fmt: s.fmt } : s.fmt === 'color' && COLORS[s.value] ? { op: 'format', fmt: 'color', value: s.value } : null;
+    case 'slide': return int(s.n, 1, 999) ? { op: 'slide', n: s.n } : null;
+    case 'shot': case 'back': return { op: s.op };
+    case 'wait': return { op: 'wait', ms: Math.max(100, Math.min(60000, Math.round(Number(s.ms) || 1000))) };
+    default: return null;
+  }
+}

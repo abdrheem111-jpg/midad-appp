@@ -94,6 +94,8 @@ import { openMemoryDb } from './memory-db.js';
 import { registerMemoryIpc } from './memory-ipc.js';
 import { createBookStore } from './books/book-store.js';
 import { createVoicePress } from './ui-voice.js';
+import { createPilot } from './actions/pilot.js';
+import { registerPilotIpc } from './pilot-ipc.js';
 import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
@@ -169,6 +171,7 @@ async function startWhisperServer() {
 let watcher = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
+let pilot = null; // 5.11: does the steps of a spoken order
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
@@ -1772,6 +1775,8 @@ function setupIpc(stores, executor) {
     return r;
   });
 
+  registerPilotIpc({ ipcMain, fromApp, pilot: () => pilot, begin: () => handsGuard.reset(), done: (lines) => mind?.noteDone?.(lines) });
+
   let sttBusy = false;
   let sttQueue = Promise.resolve();
   // Learned on this computer: when the accurate model is too slow, commands use the quick one.
@@ -2539,6 +2544,30 @@ async function start() {
     getWorkArea: () => screen.getPrimaryDisplay().workArea,
     selfPid: process.pid,
   });
+  // the mind's hands and the pilot's (5.11): the same checks, and the keys always reach his program
+  const handsRun = async (action) => {
+    // Keys and typing must reach the teacher's program, never Khalfoun's own window.
+    if (['type_text', 'key_combo', 'slide'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
+      await giveFocusBack();
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const r = await executor.run(action);
+    // Tell Claude which window the typing really went to, so it never claims a wrong result.
+    if (action?.type === 'type_text' && process.platform === 'win32') {
+      const fg = await foregroundInfo().catch(() => null);
+      const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
+      if (r?.ok && fg) r.data = { ...(r.data || {}), window: own.has(fg.pid) ? 'خلفون نفسه (ما وصلت لأي برنامج!)' : `${fg.title || ''} — ${fg.process || ''}` };
+    }
+    diag.write('action (claude)', action?.type, JSON.stringify(action?.params || {}).slice(0, 200), '→', r?.ok ? 'ok' : `failed: ${r?.error}`);
+    return r;
+  };
+  // 5.11 «الطيّار»: the steps of a spoken order, done here one after the other (main/actions/pilot.js)
+  pilot = createPilot({
+    run: handsRun,
+    hands: (op, args, ms) => handsHost.call(op, args, ms),
+    ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
+    log: (...x) => diag.write(...x),
+  });
   mind = createClaudeMind({
     userData: app.getPath('userData'),
     motions: motionLib,
@@ -2550,22 +2579,7 @@ async function start() {
       if (!r?.ok) throw new Error('win_list failed'); // not «nothing to cover»: the eyes refuse instead
       return sensitiveRects(parseWindows(r.data), { photos: !!settings.maskPhotos });
     },
-    run: async (action) => {
-      // Keys and typing must reach the teacher's program, never Khalfoun's own window.
-      if (['type_text', 'key_combo', 'slide'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
-        await giveFocusBack();
-        await new Promise((r) => setTimeout(r, 150));
-      }
-      const r = await executor.run(action);
-      // Tell Claude which window the typing really went to, so it never claims a wrong result.
-      if (action?.type === 'type_text' && process.platform === 'win32') {
-        const fg = await foregroundInfo().catch(() => null);
-        const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
-        if (r?.ok && fg) r.data = { ...(r.data || {}), window: own.has(fg.pid) ? 'خلفون نفسه (ما وصلت لأي برنامج!)' : `${fg.title || ''} — ${fg.process || ''}` };
-      }
-      diag.write('action (claude)', action?.type, JSON.stringify(action?.params || {}).slice(0, 200), '→', r?.ok ? 'ok' : `failed: ${r?.error}`);
-      return r;
-    },
+    run: handsRun,
     ocrImage,
     hands: handsHost,
     activeWindow,

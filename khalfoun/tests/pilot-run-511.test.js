@@ -1,0 +1,152 @@
+// 5.11 «الطيّار» (main/actions/pilot.js): an order runs as fast as the programs do, and never ahead of them.
+// A pretend PC: windows come to the front after a while, buttons show up after a while, and time is counted, not slept.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseTarget } from '../src/core/ui-resolve.js';
+import { createPilot, parseFront, POLL_MS } from '../src/main/actions/pilot.js';
+
+/** A PC with a clock. `opens`: action type/param → [ms, window]; `lists`: hwnd → items (with the time they appear). */
+function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', files = [] } = {}) {
+  let t = 1000; let win = front; const later = []; const did = []; let stops = 0;
+  const tick = (ms) => { t += ms; for (const l of later.filter((x) => !x.done && x.at <= t)) { l.done = true; l.go(); } };
+  const lineOf = (w) => (w ? `${w.hwnd}\t${w.pid || 7}\t${w.process}\t${w.cls || 'X'}\t0,0,1000,800\t${w.title || ''}` : '');
+  const run = async (a) => {
+    tick(5);
+    did.push({ ...a, t });
+    if (refuse[a.type]) { const e = refuse[a.type]; return { ok: false, error: typeof e === 'function' ? e(a) : e }; }
+    if (a.type === 'ui_list') {
+      const l = (lists[win?.hwnd] || []).filter((e) => (e.at || 0) <= t);
+      return { ok: true, data: `gen\t${lists.gen || 1}\n${l.map((e, i) => `${i}\t${e.type}\t${e.name}\t${e.rect || '10,10,80,20'}\t${e.flags || ''}`).join('\n')}` };
+    }
+    if (a.type === 'find_files') return { ok: true, data: files };
+    const key = a.params?.app || a.params?.name || a.params?.path || a.type;
+    if (opens[key]) { const [ms, w] = opens[key]; later.push({ at: t + ms, go: () => { win = w; } }); }
+    return { ok: true };
+  };
+  const hands = async (op) => {
+    tick(5);
+    if (op === 'front') return { ok: true, data: `${stops}\n${lineOf(win)}` };
+    if (op === 'win_list') return { ok: true, data: wins };
+    if (op === 'cursor') return { ok: true, data: { x: 5, y: 5 } };
+    return { ok: false, error: 'bad_op' };
+  };
+  const pilot = createPilot({ run, hands, platform: 'win32', now: () => t, wait: async (ms) => tick(ms), ownPids: () => [99] });
+  return { pilot, did, acts: () => did.filter((a) => !['ui_list', 'find_files'].includes(a.type)), esc: () => { stops += 1; }, time: () => t, at: (ms, go) => later.push({ at: t + ms, go }), show: (w) => { win = w; } };
+}
+const DESK = { hwnd: '1', process: 'explorer', cls: 'Progman', title: 'Program Manager' };
+const NOTE = { hwnd: '20', process: 'notepad', title: 'Untitled - Notepad' };
+const WORD = { hwnd: '30', process: 'WINWORD', title: 'Word' };
+
+test('the front window line is read, titles with tabs too', () => {
+  assert.deepEqual(parseFront('2\n77\t12\tnotepad\tNotepad\t-8,0,900,700\tA\tB').win, { hwnd: '77', pid: 12, process: 'notepad', cls: 'Notepad', rect: { x: -8, y: 0, w: 900, h: 700 }, title: 'A\tB' });
+  assert.equal(parseFront('0\n').win, null);
+});
+
+test('«افتح المفكرة واكتب مرحبا»: he types as soon as Notepad is in front, not before', async () => {
+  const p = pc({ front: DESK, opens: { notepad: [400, NOTE] }, lists: { 20: [{ type: 'Document', name: 'Text editor', flags: 'v' }] } });
+  assert.equal((await p.pilot.step({ op: 'open', app: 'notepad' })).ok, true);
+  const opened = p.did.find((a) => a.type === 'open_app').t;
+  assert.equal((await p.pilot.step({ op: 'type', text: 'مرحبا' })).ok, true);
+  const typed = p.did.find((a) => a.type === 'type_text').t;
+  assert.ok(typed >= opened + 400, 'not before the window');
+  assert.ok(typed - opened < 400 + 6 * POLL_MS, `soon after it (${typed - opened} ms)`);
+});
+
+test('a slow PC: he waits as long as the program needs', async () => {
+  const p = pc({ front: DESK, opens: { notepad: [9000, NOTE] }, lists: { 20: [{ type: 'Edit', name: '', flags: 'v' }] } });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  assert.equal((await p.pilot.step({ op: 'type', text: 'x' })).ok, true);
+  assert.ok(p.did.find((a) => a.type === 'type_text').t > 9000);
+});
+
+test('a program that never comes: nothing is typed anywhere else, the mind takes over', async () => {
+  const p = pc({ front: DESK });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  const r = await p.pilot.step({ op: 'type', text: 'سر' });
+  assert.deepEqual([r.ok, r.handOff, r.why], [false, true, 'not_opened']);
+  assert.equal(p.did.some((a) => a.type === 'type_text'), false);
+});
+
+test('another window that jumps up while Notepad is opening is not mistaken for it', async () => {
+  const p = pc({ front: DESK, opens: { notepad: [900, NOTE] }, lists: { 20: [{ type: 'Edit', name: '', flags: 'v' }] } });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  p.at(200, () => p.show({ hwnd: '66', process: 'teams', title: 'Meeting' }));
+  await p.pilot.step({ op: 'type', text: 'x' });
+  assert.ok(p.did.find((a) => a.type === 'type_text').t > 1900);
+});
+
+test('Word starts on its templates: the empty page is chosen, then he writes', async () => {
+  const lists = { 30: [{ type: 'ListItem', name: 'Blank document', rect: '100,100,50,50' }] };
+  const p = pc({ front: DESK, opens: { word: [300, WORD], mouse_click: [200, { ...WORD, hwnd: '31', title: 'Document1 - Word' }] }, lists: { ...lists, 31: [{ type: 'Document', name: 'Page 1', flags: 'v' }] } });
+  await p.pilot.step({ op: 'open', app: 'word' });
+  const r = await p.pilot.step({ op: 'type', text: 'عنوان الدرس' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(p.acts().map((a) => a.type), ['open_app', 'mouse_click', 'type_text']);
+  assert.deepEqual(p.acts()[1].params, { x: 125, y: 125 });
+});
+
+test('a press waits for its button, and presses once', async () => {
+  const p = pc({ front: NOTE, lists: { 20: [{ type: 'Button', name: 'Insert', at: 0 }, { type: 'Button', name: 'Table', at: 1700 }] } });
+  assert.equal((await p.pilot.step({ op: 'press', target: parseTarget('Insert') })).ok, true);
+  const r = await p.pilot.step({ op: 'press', target: parseTarget('Table') });
+  assert.equal(r.ok, true, r.why);
+  assert.equal(p.did.filter((a) => a.type === 'ui_do').length, 2);
+});
+
+test('a button that sends or deletes goes to the mind, which asks him', async () => {
+  const p = pc({ front: NOTE, lists: { 20: [{ type: 'Button', name: 'إرسال' }] } });
+  const r = await p.pilot.step({ op: 'press', target: parseTarget('إرسال') });
+  assert.deepEqual([r.ok, r.handOff, r.why], [false, true, 'risky']);
+  assert.equal(p.did.some((a) => a.type === 'ui_do'), false);
+});
+
+test('a password box is refused outright', async () => {
+  const p = pc({ front: NOTE, lists: { 20: [{ type: 'Edit', name: 'Password', flags: 'p' }] }, refuse: { ui_do: 'secure', type_text: 'secure' } });
+  const r = await p.pilot.step({ op: 'type', text: '1234' });
+  assert.deepEqual([r.ok, r.handOff, r.why], [false, undefined, 'secure']);
+});
+
+test('Esc twice while he waits stops the order before the next step', async () => {
+  const p = pc({ front: DESK, opens: { notepad: [3000, NOTE] } });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  p.at(500, () => p.esc());
+  const r = await p.pilot.step({ op: 'type', text: 'x' });
+  assert.deepEqual([r.ok, r.why, r.by], [false, 'stopped', 'esc']);
+  assert.equal(p.did.some((a) => a.type === 'type_text'), false);
+});
+
+test('«وقف» while he waits: the same, and a new order starts clean', async () => {
+  const p = pc({ front: DESK, opens: { notepad: [3000, NOTE] }, lists: { 20: [{ type: 'Edit', name: '', flags: 'v' }] } });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  p.at(300, () => p.pilot.stop());
+  assert.equal((await p.pilot.step({ op: 'type', text: 'x' })).why, 'stopped');
+  p.show(NOTE); p.pilot.begin();
+  assert.equal((await p.pilot.step({ op: 'type', text: 'y' })).ok, true);
+});
+
+test('two files that fit: he does not guess', async () => {
+  const p = pc({ front: DESK, files: [{ path: 'C:/a/unit1.pptx', score: 0.9 }, { path: 'C:/a/unit2.pptx', score: 0.9 }] });
+  const r = await p.pilot.step({ op: 'file', query: 'unit' });
+  assert.deepEqual([r.handOff, r.why], [true, 'ambiguous']);
+  assert.equal(p.did.some((a) => a.type === 'open_file'), false);
+});
+
+test('«صغر النافذة» then «رجعها»: the same window comes back', async () => {
+  const p = pc({ front: NOTE });
+  await p.pilot.step({ op: 'window', do: 'minimize' });
+  p.show(DESK);
+  await p.pilot.step({ op: 'window', do: 'restore' });
+  assert.deepEqual(p.acts().map((a) => [a.type, a.params.hwnd, a.params.op]), [['window_op', '20', 'minimize'], ['window_op', '20', 'restore']]);
+});
+
+test('the desktop itself is never closed or moved', async () => {
+  const p = pc({ front: DESK });
+  assert.equal((await p.pilot.step({ op: 'window', do: 'close' })).why, 'no_window');
+  assert.equal(p.acts().length, 0);
+});
+
+test('a step from outside the list is not done, on Windows or not', async () => {
+  const p = pc({ front: NOTE });
+  for (const bad of [{ op: 'shell', cmd: 'del' }, { op: 'combo', keys: 'win+r' }, { op: 'url', url: 'file:///c:/' }, null, 'open']) assert.equal((await p.pilot.step(bad)).ok, false);
+  assert.equal(p.acts().length, 0);
+});

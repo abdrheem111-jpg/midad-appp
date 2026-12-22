@@ -391,6 +391,9 @@ export function createClaudeMind(deps) {
   // Commands done at once from his habits, told to Claude in his next message (so it knows).
   let doneAlone = [];
   let lastAlone = null;
+  // 5.11: what the pilot did by itself (main/pilot-ipc.js), told to the mind with his next sentence
+  let flown = [];
+  const noteDone = (lines) => { const at = Date.now(); flown = [...flown, ...lines.map((line) => ({ line, at }))].slice(-12); };
 
   /** A command he gives often, done again exactly as Claude did it: no waiting for Claude. */
   async function fromHabit(text, image, stopped = () => false) {
@@ -501,6 +504,9 @@ export function createClaudeMind(deps) {
     const okLines = ['praise', 'encourage'].flatMap((k) => classes.phrases.approved[k] || []).slice(0, 6);
     if (okLines.length) turn = `[عبارات معتمدة من المعلم: ${okLines.join(' | ')}]\n${turn}`;
     if (doneAlone.length) { turn = `[سويتها لحالي من عاداته قبل شوي: ${doneAlone.join(' | ')}]\n${turn}`; doneAlone = []; }
+    const lately = flown.filter((f) => Date.now() - f.at < 10 * 60000).map((f) => f.line); // 5.11
+    flown = [];
+    if (lately.length) turn = `[سويتها بنفسي على الجهاز قبل شوي، لا تعيدها: ${gateText(lately.join('، '), gated())}]\n${turn}`;
     let pic = image;
     const ready = early && Date.now() - early.at < 15000 ? early : null;
     early = null;
@@ -605,7 +611,7 @@ export function createClaudeMind(deps) {
   }
 
   return {
-    status, install, signIn, signInCode, signOut, ask, prefetch, ui, uiReply, checkAuth, warm, summarize, oneShot,
+    status, install, signIn, signInCode, signOut, ask, noteDone, prefetch, ui, uiReply, checkAuth, warm, summarize, oneShot,
     learned: async () => { await notesReady; return notes.list(); },
     // 3.34: what the hands did (the phone's «ويش سويت» list)
     did: (n) => hands.recent(n || 15),
