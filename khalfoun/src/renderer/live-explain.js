@@ -25,6 +25,7 @@ import { crownAnswers, aboutOf } from '../core/alive/director.js';
 import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
 import { installTeachPainters, TEACH_PAINTERS } from './teach-painters.js';
 // 3.23 «اللقطة»: springs and squash for the balance, big captions that follow the voice
+import { arabicTerms } from '../core/math-layout.js';
 import { springStep, anticipate, landing, squash } from '../core/ease.js';
 import { captionTrack, wordIndexAt, spokenProgress } from '../core/caption-words.js';
 import { speakableText } from './voice-out.js';
@@ -156,6 +157,8 @@ export class LiveExplain {
   get open() { return Boolean(this.root); }
   now() { return this.d.now?.() ?? performance.now(); }
   digits() { return this.d.digits?.() === 'latin' ? 'latin' : 'arabic'; }
+  /** A line as this class writes and says it: in a maths lesson in Arabic, x and y are س and ص. */
+  line(t) { return this.digits() === 'arabic' && this.scene?.subject === 'math' ? arabicTerms(t) : String(t ?? ''); }
   calm() { return Boolean(this.d.calm?.()) || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches); }
   get dir() { return mathPrefs().dir === 'ltr' ? 'ltr' : 'rtl'; }
 
@@ -421,16 +424,16 @@ export class LiveExplain {
     if (b.ask && ask && !this.asked.has(this.i)) {
       this.asked.add(this.i);
       this.phase = 'ask'; this.phaseAt = this.now();
-      this.d.say?.(b.ask, 'calm'); this.d.play?.('think');
+      this.d.say?.(this.line(b.ask), 'calm'); this.d.play?.('think');
       if (this.teacher) { if (this.scene.kind === 'living' || (this.actOf(b) && this.teacher.onBoard)) this.teacher.boardAsk(b); else if (this.scene.kind === 'stage') this.teacher.ask(b, { painter: this.painter, prev: this.from || NOTHING, about: this.about }); else this.teacher.askScene(b); }
-      this.setCaption(b.ask, true);
+      this.setCaption(this.line(b.ask), true);
     } else this.startPlay();
     // 3.23: the next beats' voice is fetched while this one plays, so they start without a wait
     const ahead = [];
     for (let k = this.i + 1; k <= Math.min(this.last, this.i + 2); k += 1) {
       const nb = this.scene.beats[k];
-      if (nb.ask && !this.asked.has(k)) ahead.push(nb.ask);
-      if (nb.say) ahead.push(nb.say);
+      if (nb.ask && !this.asked.has(k)) ahead.push(this.line(nb.ask));
+      if (nb.say) ahead.push(this.line(nb.say));
     }
     if (ahead.length) this.d.prefetch?.(ahead);
     this.updateUi();
@@ -442,7 +445,7 @@ export class LiveExplain {
     const b = this.beat;
     this.phase = 'play'; this.clock = 0; this.phaseAt = this.now(); this.reacted = false; this.popped = false;
     this.voiceGate = 0;
-    const started = b.say ? this.d.say?.(b.say, b.emotion || 'happy') : null;
+    const started = b.say ? this.d.say?.(this.line(b.say), b.emotion || 'happy') : null;
     // 3.23: the motion starts with his voice (never later than VOICE_WAIT_MS)
     if (started && typeof started.then === 'function') {
       const gate = this.now() + VOICE_WAIT_MS; this.voiceGate = gate;
@@ -453,7 +456,7 @@ export class LiveExplain {
     }
     if (b.anim) this.d.play?.(b.anim);
     this.teach(b);
-    this.setCaption(b.say || '', false);
+    this.setCaption(this.line(b.say), false);
     this.needPoint = true;
     this.kick(true);
   }

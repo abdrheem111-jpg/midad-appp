@@ -659,6 +659,15 @@ export function anchorColumn(texts, { size = 40, dir = 'rtl', digits = 'arabic',
 }
 
 /**
+ * x and y inside Arabic words, or alone in a table's cell, the way the class writes them: «نقسم 6x» → «نقسم 6س»
+ * (the digits are turned by whoever draws). An English phrase, and a letter inside a word, stay.
+ */
+export function arabicTerms(text) {
+  const t = String(text ?? ''); if (!/[xy]/.test(t) || (/[A-Za-z]{2,}/.test(t) && !/[\u0600-\u06ff]/.test(t))) return t;
+  return t.replace(/(^|[^A-Za-z])([xy])(?![A-Za-z])/g, (m, p, v) => p + (v === 'x' ? 'س' : 'ص'));
+}
+
+/**
  * The line as plain text in reading order, for speech, a tooltip or Word: «٢س² + ٣ = ١١»,
  * fractions as «أ/ب» (with brackets when needed), powers as raised digits when possible.
  */

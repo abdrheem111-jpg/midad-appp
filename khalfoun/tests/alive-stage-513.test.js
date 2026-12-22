@@ -14,7 +14,7 @@ import { resolveAct, LIVING_RULES, ACT_GUIDE } from '../src/core/alive/brief.js'
 import { ENTER, SAY, TALK, touch } from '../src/core/alive/teach.js';
 import { buildStageScene } from '../src/core/stage-script.js';
 import { LESSONS, lessonScript } from '../src/core/stage-lessons.js';
-import { layout, parseDisplay } from '../src/core/math-layout.js';
+import { arabicTerms, layout, parseDisplay } from '../src/core/math-layout.js';
 
 const box = (src, o) => layout(parseDisplay(src).tree, o);
 const script = (beats, o = {}) => ({ title: 'درس', subject: 'math', beats, ...o });
@@ -105,4 +105,8 @@ test('living: his hands keep time with his voice, within what still looks natura
   const line = 'نجمعهم مع بعض، يطلعوا سبعة، وهذا هو الجواب.'; const ms = (sayTime(line) - 0.3) * 1000;
   assert.ok(Math.abs(voicePace(line, 1, ms) - 1) < 1e-9); assert.ok(Math.abs(voicePace(line, 0.5, ms / 2) - 1) < 1e-9); assert.ok(voicePace(line, 1, ms * 1.2) < 0.85); assert.ok(voicePace(line, 1, ms / 1.2) > 1.19);
   assert.equal(voicePace(line, 1, 1), 1.4); assert.equal(voicePace(line, 1, 60000), 0.72); assert.equal(voicePace('', 1, 500), 1); assert.equal(voicePace(line, 1, 0), 1);
+});
+
+test('living: x and y in Arabic words are the letters the class writes; English stays', () => {
+  for (const [a, b] of [['نقسم 6x نصين: 3x و3x', 'نقسم 6س نصين: 3س و3س'], ['3x', '3س'], ['x²', 'س²'], ['y = 2x', 'ص = 2س'], ['x', 'س'], ['max of six', 'max of six'], ['كلمة box فيها x', 'كلمة box فيها س'], ['٢س', '٢س'], ['', '']]) assert.equal(arabicTerms(a), b);
 });

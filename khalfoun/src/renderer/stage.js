@@ -66,7 +66,7 @@ export class StagePainter {
 
   font(px, weight = 800) { return `${weight} ${Math.round(px)}px ${FONT_FACE}`; }
   /** Arabic words with the teacher's digits: «12 سنة» is shown «١٢ سنة»; an English line stays as it is (5.13). */
-  show(text) { const t = String(text ?? ''); return this.le.digits() === 'latin' || !/[0-9]/.test(t) || dirOf(t) !== 'rtl' ? t : t.replace(/[0-9]/g, (d) => AR[d]).replace(/([٠-٩])\.([٠-٩])/g, '$1٫$2'); }
+  show(text) { const t = this.le.line?.(text) ?? String(text ?? ''); return this.le.digits() === 'latin' || !/[0-9]/.test(t) || dirOf(t) !== 'rtl' ? t : t.replace(/[0-9]/g, (d) => AR[d]).replace(/([٠-٩])\.([٠-٩])/g, '$1٫$2'); }
   /** Text width (cached) with the real fonts. */
   measure(text, px, weight = 800) {
     text = this.show(text);
@@ -1050,15 +1050,15 @@ export class StagePainter {
     ctx.restore();
   }
 
-  /** Where the question covers least of what the class must look at to answer it; the bottom, in the middle, when it is free. */
+  /** Where the question covers least of what the class must look at to answer it: [x, y, how much it hides]; the bottom, in the middle, when it is free. */
   askSpot(w, h) {
     const F = this.F; const { W, H } = this; const holds = new Set(Object.values(this.objs).map((o) => o.in).filter(Boolean));
     const things = Object.keys(this.objs).map((id) => ({ r: this.rect(id), k: holds.has(id) ? 0.25 : 1 })).filter((q) => q.r?.w);
-    const low = H - h - F * 0.6; const mid = (W - w) / 2; let best = [mid, low]; let least = Infinity;
+    const low = H - h - F * 0.6; const mid = (W - w) / 2; let best = [mid, low, 0]; let least = Infinity;
     for (const x of [mid, W - w - F, F]) for (let k = 0; k <= 8; k += 1) {
       const y = low - (k / 8) * (low - F * 0.6); let c = w * h * (0.012 * k + (x === mid ? 0 : 0.03));
-      for (const { r, k: heavy } of things) c += heavy * Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x)) * Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y));
-      if (c < least) { least = c; best = [x, y]; }
+      let hidden = 0; for (const { r, k: heavy } of things) hidden += heavy * Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x)) * Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y));
+      c += hidden; if (c < least) { least = c; best = [x, y, hidden]; }
     }
     return best;
   }
@@ -1066,8 +1066,11 @@ export class StagePainter {
   askBanner(ctx, q) {
     const le = this.le; const F = this.F;
     const fs = F * 1.15;
-    const w = Math.min(this.W - F * 2, this.measure(q, fs, 900) + F * 6);
-    const h = F * 2.9; const [x, y] = this.askSpot(w, h);
+    let w = Math.min(this.W - F * 2, this.measure(q, fs, 900) + F * 6);
+    // a long question goes on two lines when that covers less of the picture
+    const two = wrapLines(this.show(q), fs, this.measure(q, fs, 900) * 0.56, (t, p) => this.measure(t, p, 900), 2); const w2 = Math.max(...two.map((t) => this.measure(t, fs, 900))) + F * 6;
+    const one = this.askSpot(w, F * 2.9); const alt = two.length === 2 && one[2] > F * F ? this.askSpot(Math.min(w, w2), F * 4.2) : null; const both = alt && alt[2] < one[2] * 0.6;
+    const [x, y] = both ? alt : one; const h = F * (both ? 4.2 : 2.9); if (both) w = Math.min(w, w2);
     const pulse = le.calm() ? 1 : 1 + Math.sin(this.t * 4) * 0.015;
     ctx.save();
     ctx.translate(x + w / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-(x + w / 2), -(y + h / 2));
@@ -1076,7 +1079,7 @@ export class StagePainter {
     ctx.fillStyle = g; this.rr(ctx, x, y, w, h, h / 2); ctx.fill();
     ctx.strokeStyle = '#f0b429'; ctx.lineWidth = 3; ctx.stroke();
     ctx.restore();
-    this.text(ctx, q, x + w / 2 - F * 1.5, y + h / 2 + 1, fs, { color: '#6b3d00', weight: 900, maxW: w - F * 5.5 });
+    (both ? two : [q]).forEach((t, i, L) => this.text(ctx, t, x + w / 2 - F * 1.5, y + h / 2 + 1 + (i - (L.length - 1) / 2) * fs * 1.35, fs, { color: '#6b3d00', weight: 900, maxW: w - F * 5 }));
     le.askBadge(ctx, x + w - h / 2 - F * 0.2, y + h / 2);
   }
 
