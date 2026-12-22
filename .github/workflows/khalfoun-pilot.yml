@@ -1,0 +1,23 @@
+name: Khalfoun pilot (Windows, quick)
+# Only the pilot's own checks on a real Windows machine, a minute or two after a push to its branch.
+on:
+  push:
+    branches: ['claude/khalfoon-freefly']
+    paths:
+      - 'khalfoun/**'
+      - '.github/workflows/khalfoun-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/pilot-check.mjs

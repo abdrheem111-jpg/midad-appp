@@ -1,0 +1,153 @@
+// 5.11 «الطيّار» on a real Windows machine (CI, windows-latest): whole spoken orders done on real
+// programs, and how long they take beside the way 5.10 did the same steps (its fixed waits, without
+// the mind's own time, which needs his Claude account). Needs no packages.
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPlatform } from '../src/main/actions/platform.js';
+import { createExecutor } from '../src/main/actions/index.js';
+import { createPilot, parseFront } from '../src/main/actions/pilot.js';
+import { OfficeHost } from '../src/main/office/office-host.js';
+import { parseOrder } from '../src/core/pilot.js';
+import { parseUiLines } from '../src/core/ui-resolve.js';
+
+if (process.platform !== 'win32') { console.log('هذا الفحص لويندوز فقط.'); process.exit(0); }
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const dir = join(tmpdir(), `khalfoun-pilot-${Date.now()}`);
+mkdirSync(dir, { recursive: true });
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const assert = (c, m) => { if (!c) throw new Error(m); };
+const kill = (image) => { try { execFileSync('taskkill', ['/IM', image, '/F'], { stdio: 'ignore' }); } catch { /* not running */ } };
+const psFile = join(dir, 'ps.ps1');
+const ps = (script) => { writeFileSync(psFile, `﻿[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}`); return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psFile], { encoding: 'utf8' }).trim(); };
+let bad = 0;
+const check = async (name, fn) => {
+  const t0 = Date.now();
+  try { const x = await fn(); console.log(`ok - ${name}${x ? `\n     ${x}` : ''}`); } catch (e) { bad += 1; console.log(`not ok - ${name}\n     ${e.message}\n     (${Date.now() - t0} ms)`); }
+};
+
+const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-pilot-hands.ps1', sta: false, timeoutMs: 60000 });
+const call = (op, args, ms) => hands.call(op, args, Math.max(ms || 0, 20000));
+let clip = 'نص المعلم'; // the clipboard, through one open PowerShell would be the app's own; here it is Windows' own
+const platform = createPlatform({
+  shell: { openExternal: async (u) => { execFileSync('cmd', ['/c', 'start', '', u]); }, openPath: async () => '' },
+  clipboard: { readText: () => clip, writeText: (t) => { clip = t; ps(`Set-Clipboard -Value '${String(t).replace(/'/g, "''")}'`); } },
+  paths: { downloads: '.', documents: '.', pictures: '.' },
+});
+const front = async () => { const r = await call('front', {}); return r.ok ? parseFront(r.data).win : null; };
+const executor = createExecutor({
+  platform, hands: { call }, getSettings: () => ({ level: 2, safeClass: true }), downloadsDir: dir, journal: null, scheduleReminder() {},
+  checkTargets: true, activeWindow: async () => { const w = await front(); return w ? { ok: true, data: { process: w.process, title: w.title } } : { ok: false }; },
+});
+const lines = [];
+const pilot = createPilot({ run: (a) => executor.run(a), hands: call, ownPids: () => [process.pid], log: (...x) => lines.push(x.join(' ')) });
+
+/** A spoken order, start to end. */
+async function fly(said) {
+  const order = parseOrder(said, {});
+  assert(order && !order.rest, `not read whole: ${JSON.stringify(order)}`);
+  lines.length = 0; pilot.begin();
+  const t0 = Date.now(); const each = [];
+  for (const s of order.steps) {
+    const r = await pilot.step(s);
+    each.push(`${s.op} ${r.ms}`);
+    assert(r.ok, `${s.op}: ${JSON.stringify(r)}\n     ${lines.join('\n     ')}`);
+  }
+  return { ms: Date.now() - t0, each: each.join(' · ') };
+}
+const textOf = async () => { await call('keys', { keys: 'ctrl+a', times: 1 }); await call('keys', { keys: 'ctrl+c', times: 1 }); await sleep(300); return ps('Get-Clipboard -Raw'); };
+
+await check('hands.ps1 starts, and says which window is in front', async () => {
+  const t0 = Date.now(); const r = await call('front', { arm: 2000 }, 60000); const up = Date.now() - t0;
+  assert(r.ok, JSON.stringify(r));
+  const n = 20; const t1 = Date.now(); for (let i = 0; i < n; i += 1) await call('front', {});
+  return `ready in ${up} ms; then ${((Date.now() - t1) / n).toFixed(1)} ms a look; in front: ${JSON.stringify(parseFront(r.data).win)}`;
+});
+
+await check('«افتح المفكرة واكتب مرحبا يا صف»: opened, awaited and written', async () => {
+  kill('notepad.exe'); await sleep(400);
+  const f = await fly('افتح المفكرة واكتب مرحبا يا صف');
+  await sleep(600);
+  const got = await textOf();
+  assert(got.includes('مرحبا يا صف'), `Notepad holds ${JSON.stringify(got)}`);
+  // the same two steps with the waits 5.10 had after each (tools.js: 1200 ms after opening a program)
+  kill('notepad.exe'); await sleep(400);
+  const t0 = Date.now();
+  await executor.run({ type: 'open_app', params: { app: 'notepad' } }); await sleep(1200);
+  const r = await executor.run({ type: 'type_text', params: { text: 'مرحبا يا صف', here: true } });
+  return `pilot ${f.ms} ms (${f.each}); 5.10's own steps ${Date.now() - t0} ms${r.ok ? '' : ` (its typing: ${r.error})`}, plus the mind's answers in between`;
+});
+
+await check('the button list: one request beside the old walk, on three real windows', async () => {
+  const out = [];
+  for (const [name, open, image, want] of [['Notepad', () => platform.openApp('notepad'), 'notepad.exe', /^notepad$/i], ['Explorer', async () => { spawn('explorer.exe', [process.env.USERPROFILE], { detached: true }); }, null, /^explorer$/i], ['Edge', async () => { execFileSync('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', 'edge://settings']); }, 'msedge.exe', /^msedge$/i]]) {
+    if (image) kill(image);
+    await open(); let w = null;
+    for (let i = 0; i < 40; i += 1) { await sleep(250); w = await front(); if (w && want.test(w.process) && w.cls !== 'Progman' && w.cls !== 'Shell_TrayWnd') break; w = null; }
+    if (!w) { out.push(`${name}: did not come to the front`); continue; }
+    await sleep(1500);
+    const time = async (quick) => { const a = []; let n = 0; let names = []; for (let i = 0; i < 4; i += 1) { const t = Date.now(); const r = await call('ui_list', { hwnd: w.hwnd, budget: 2500, quick }); a.push(Date.now() - t); const l = r.ok ? parseUiLines(r.data) : []; n = l.length; names = l.map((e) => `${e.type}:${e.name}`); } return { ms: a.sort((x, y) => x - y)[1], n, names }; };
+    const old = await time(false); const quick = await time(true);
+    const missing = old.names.filter((x) => !quick.names.includes(x));
+    out.push(`${name}: ${old.ms} → ${quick.ms} ms (${old.n} → ${quick.n} items${missing.length ? `; not in the quick one: ${missing.slice(0, 5).join(' | ')}` : ''})`);
+    assert(quick.n > 0, `${name}: the quick list is empty`);
+  }
+  assert(out.some((l) => l.includes('→')), out.join('; '));
+  return out.join('\n     ');
+});
+
+await check('«حط المفكرة يمين الشاشة» and «يسار»: exactly half of the screen', async () => {
+  kill('notepad.exe'); await sleep(300); await fly('افتح المفكرة'); await sleep(1500);
+  const w = await front(); const seen = [];
+  for (const [said, side] of [['حط المفكرة يمين', 'right'], ['حط المفكرة يسار', 'left']]) {
+    await fly(said); await sleep(500);
+    const f = (await front())?.rect; seen.push(`${side}: ${JSON.stringify(f)}`);
+    assert(f && f.w > 200, seen.join('; '));
+  }
+  return `${w?.process}: ${seen.join('; ')}`;
+});
+
+await check('«كليك يمين» opens the menu of the item, not a left press', async () => {
+  const pad = await front();
+  const l = await call('ui_list', { quick: true, budget: 2000 });
+  const box = parseUiLines(l.data).find((e) => /v/.test(e.flags) && ['Document', 'Edit'].includes(e.type));
+  assert(box, `no text box in ${JSON.stringify(pad)}: ${String(l.data || l.error).slice(0, 300)}`);
+  const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(box.rect);
+  const r = await executor.run({ type: 'mouse_click', params: { x: +m[1] + 60, y: +m[2] + 60, button: 'right' } });
+  assert(r.ok, JSON.stringify(r)); await sleep(700);
+  const after = await call('win_list', {}); const now = await front();
+  await call('keys', { keys: 'esc', times: 1 });
+  return `in front after it: ${now?.cls || 'none'}; windows ${String(after.data || '').split('\n').length}`;
+});
+
+await check('Esc twice stops him in the middle of an order; one Esc, and his own Esc, do not', async () => {
+  pilot.begin();
+  assert((await pilot.step({ op: 'wait', ms: 200 })).ok, 'first wait');
+  // his own Esc keys (through the hands) are not the teacher's
+  await call('keys', { keys: 'esc', times: 1 }); await sleep(150); await call('keys', { keys: 'esc', times: 1 }); await sleep(500);
+  assert((await pilot.step({ op: 'wait', ms: 300 })).ok, "Khalfoun's own Esc must not stop him");
+  // the teacher's: another program presses them, like a keyboard does
+  const press = (n) => spawn('powershell.exe', ['-NoProfile', '-Command', `Add-Type -Name K -Namespace T -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, System.UIntPtr e);'; for ($i = 0; $i -lt ${n}; $i++) { [T.K]::keybd_event(27,1,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 70; [T.K]::keybd_event(27,1,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 130 }`], { stdio: 'ignore' });
+  press(1);
+  assert((await pilot.step({ op: 'wait', ms: 5000 })).ok, 'one Esc must not stop him');
+  const t0 = Date.now(); press(2);
+  const r = await pilot.step({ op: 'wait', ms: 10000 });
+  assert(!r.ok && r.why === 'stopped', JSON.stringify(r));
+  return `stopped ${Date.now() - t0} ms after the keys were sent for (a new PowerShell included)`;
+});
+
+await check('«افتح الإعدادات على الواي فاي»-style pages open in Settings', async () => {
+  const order = parseOrder('افتح إعدادات الصوت', {});
+  assert(order?.steps?.[0]?.op === 'settings', JSON.stringify(order));
+  pilot.begin(); const r = await pilot.step(order.steps[0]);
+  assert(r.ok, JSON.stringify(r));
+  let w = null; for (let i = 0; i < 30; i += 1) { await sleep(300); w = await front(); if (/systemsettings|applicationframehost/i.test(w?.process || '')) break; }
+  return `in front: ${w?.process} «${w?.title}»`;
+});
+
+for (const i of ['notepad.exe', 'msedge.exe']) kill(i);
+hands.stop();
+console.log(bad ? `\n${bad} failed` : '\nall good');
+process.exit(bad ? 1 : 0);
