@@ -12,6 +12,7 @@
 // word is drawn left to right. The card only draws while something moves (≤30 fps, idle when still).
 
 import { layoutStage, wrapLines } from '../core/stage-layout.js';
+import { hitBox } from '../core/alive/director.js';
 import { CONTAINERS, dirOf } from '../core/stage-script.js';
 import { REGIONS, projection } from '../core/stage-maps.js';
 import { mathBox, drawCanvas } from './math-render.js';
@@ -77,11 +78,13 @@ export class StagePainter {
     return w;
   }
 
+  /** Where a thing is right now (his hand leads it). */
+  liveRect(id) { return this.rect ? this.rect(id) : null; }
   layout(state) {
-    const key = `${Math.round(this.le.cw)}|${Math.round(this.le.ch)}`;
+    const w = this.le.cw; const h = this.le.ch; const key = `${Math.round(w)}|${Math.round(h)}`;
     const hit = this.cache.get(state);
     if (hit?.key === key) return hit.L;
-    const L = layoutStage(state.objs, state.order, { W: this.le.cw, H: this.le.ch, measure: (t, px) => this.measure(t, px) });
+    const L = layoutStage(state.objs, state.order, { W: w, H: h, measure: (t, px) => this.measure(t, px) });
     this.cache.set(state, { key, L });
     return L;
   }
@@ -102,7 +105,8 @@ export class StagePainter {
    * Draws the current beat at progress u. Sets le.focus (the point Khalfoun talks about) and le.hits.
    */
   draw(ctx, u) {
-    const le = this.le;
+    const le = this.le; const W = le.cw; const H = le.ch; this.W = W; this.H = H; this.background(ctx);
+    const T = le.teacher?.on && le.phase !== 'ask' ? le.teacher : null; // 5.13: his hands bring, move and mark the things
     const beat = le.beat;
     if (!beat) return;
     const prev = le.i > 0 ? le.scene.beats[le.i - 1].state : EMPTY_STATE;
@@ -116,8 +120,7 @@ export class StagePainter {
     // 3.27: a beat with verbs first shows what it brings (base), then acts (motion)
     const mf = playing && beat.moves?.length ? (beat.motionFrom ?? 1) : 1;
     const uu = mf < 1 ? sub(uAll, 0, mf) : uAll;
-    const um = mf < 1 ? sub(uAll, mf, 1) : (playing ? uAll : 0);
-    this.background(ctx);
+    const um = T && mf < 1 ? T.motion() : mf < 1 ? sub(uAll, mf, 1) : (playing ? uAll : 0);
 
     // appear / move / leave progress of every id
     const addedNow = playing ? beat.added || [] : [];
@@ -126,7 +129,7 @@ export class StagePainter {
     const span = n <= 1 ? 0.8 : Math.min(0.55, 1.6 / n);
     const step = n <= 1 ? 0 : (0.92 - span) / (n - 1);
     this.appear = new Map(); this.updating = new Map();
-    addedNow.forEach((id, k) => this.appear.set(id, le.calm() ? 1 : sub(uu, k * step, k * step + span)));
+    addedNow.forEach((id, k) => this.appear.set(id, le.calm() ? 1 : T?.appear(id) ?? sub(uu, k * step, k * step + span)));
     upNow.forEach((id, k) => this.updating.set(id, sub(uu, (addedNow.length + k) * step, (addedNow.length + k) * step + span)));
     const moves = playing ? beat.moves || [] : [];
     const byId = new Map();
@@ -149,7 +152,7 @@ export class StagePainter {
         if (leaves(m)) continue;
         const t = ARRIVE.includes(m.verb) ? (this.appear.get(id) ?? 1) : sub(um, m.t0, m.t1);
         if (t <= 0 && !ARRIVE.includes(m.verb)) continue;
-        const g = { r: rest, F: this.F, W: le.cw, H: le.ch };
+        const g = { r: rest, F: this.F, W, H };
         if (m.to) g.to = baseRect(m.to);
         if (changesPlace(m)) { const a = P.rects.get(id); const b = C.rects.get(id); g.dist = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; }
         f = combine(f, frameOf(m, t, g));
@@ -158,6 +161,7 @@ export class StagePainter {
     };
     this.rect = (id) => {
       const r = baseRect(id);
+      const v = T && r && st.objs[id]?.in ? T.view(id) : null; if (v) return { ...r, x: r.x + v.dx, y: r.y + v.dy };
       const f = this.frame(id, r);
       if (!f) return r;
       // a thing in a container moves with its rect; a top-level one also turns and fades (element())
@@ -172,27 +176,29 @@ export class StagePainter {
     const fade = 1 - sub(uu, 0, 0.35);
     // leaving things fade out where they were (3.27: or fly into a thing / off the stage)
     const leaving = new Map(moves.filter(leaves).map((m) => [m.id, m]));
-    const plain = gone.filter((g) => !leaving.has(g.id) && !leaving.has(g.in));
-    if (plain.length && fade > 0) {
-      ctx.save(); ctx.globalAlpha = fade;
+    const plain = gone.filter((g) => !leaving.has(g.id) && !leaving.has(g.in)); this.held = null;
+    if (plain.length && (fade > 0 || (T && !T.settled))) {
+      ctx.save(); if (T) this.held = (id) => (T.g(id) ? T.view(id) : { dx: 0, dy: 0, r: 0, s: 1, sx: 1, sy: 1, a: fade }); else ctx.globalAlpha = fade;
       const keep = { rect: this.rect, objs: this.objs, L: this.L, appear: this.appear };
       this.rect = (id) => P.rects.get(id); this.objs = prev.objs; this.L = P; this.appear = new Map();
       for (const e of plain.filter((g) => !g.in)) this.element(ctx, e, plain.filter((g) => g.in === e.id));
       Object.assign(this, keep);
       ctx.restore();
     }
+    this.held = T ? (id) => T.view(id) : null;
     const flyers = [];
     for (const [id, m] of leaving) {
       const e = prev.objs[id]; const r0 = P.rects.get(id);
       const t = sub(um, m.t0, m.t1);
       if (!e || !r0 || t >= 1) continue;
-      const f = this.le.calm() ? { dx: 0, dy: 0, s: 1, sx: 1, r: 0, a: 1 - t } : frameOf(m, t, { r: r0, to: m.to ? this.rect(m.to) : null, F: this.F, W: le.cw, H: le.ch });
+      const f = this.le.calm() ? { dx: 0, dy: 0, s: 1, sx: 1, r: 0, a: 1 - t } : frameOf(m, t, { r: r0, to: m.to ? this.rect(m.to) : null, F: this.F, W, H });
       flyers.push({ e, r0, f });
     }
 
     const tops = vis.filter((e) => !e.in && e.type !== 'arrow');
     for (const e of tops) this.element(ctx, e, vis.filter((x) => x.in === e.id));
     for (const e of vis.filter((x) => x.type === 'arrow')) this.arrowEl(ctx, e);
+    this.held = null;
     // what flies away is drawn last, over the stage
     for (const { e, r0, f } of flyers) {
       if (f.a <= 0) continue;
@@ -207,7 +213,7 @@ export class StagePainter {
       Object.assign(this, keep);
     }
     // marks
-    const markedNow = new Map((playing ? beat.marked || [] : []).map((m, k) => [m.id, sub(uu, 0.15 + k * 0.12, 0.65 + k * 0.12)]));
+    const markedNow = new Map((playing ? beat.marked || [] : []).map((m, k) => [m.id, T ? T.mark(m.id) : sub(uu, 0.15 + k * 0.12, 0.65 + k * 0.12)]));
     for (const [id, style] of Object.entries(st.marks || {})) {
       const r = this.rect(id);
       if (r) this.mark(ctx, style, r, markedNow.has(id) ? markedNow.get(id) : 1, st.objs[id]);
@@ -218,36 +224,29 @@ export class StagePainter {
     if (focusId) {
       const r = this.focusRect(focusId);
       if (r) {
-        const pa = this.appear.get(focusId) ?? this.updating.get(focusId) ?? 1;
+        const pa = T?.view(focusId) ? 0 : this.appear.get(focusId) ?? this.updating.get(focusId) ?? 1;
         if (pa > 0.6) this.halo(ctx, r, sub(pa, 0.6, 1));
         le.focus = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
       }
     }
     if (le.phase === 'ask') this.askBanner(ctx, beat.ask);
     if (le.phase === 'wait' && le.streamOpen && le.i === le.last) this.dots(ctx);
-    if (le.i === le.last && playing && !le.streamOpen && uu > 0.5) le.sparkles(ctx, le.cw / 2, this.F * 2.2, sub(uu, 0.5, 1), 10, this.F * 3);
+    if (le.i === le.last && playing && !le.streamOpen && uu > 0.5) le.sparkles(ctx, W / 2, this.F * 2.2, sub(uu, 0.5, 1), 10, this.F * 3);
   }
 
   /** The hit box of a thing (for the halo and Khalfoun's point). */
-  focusRect(id) {
-    const e = this.objs[id];
-    const r = this.rect(id);
-    if (!r) return null;
-    if (e?.type === 'pin' && r.label) return { x: Math.min(r.x, r.label.x), y: Math.min(r.y, r.label.y), w: Math.max(r.x + r.w, r.label.x + r.label.w) - Math.min(r.x, r.label.x), h: Math.max(r.y + r.h, r.label.y + r.label.h) - Math.min(r.y, r.label.y) };
-    if (e?.type === 'word' && r.tagBox) return { x: r.x, y: r.y, w: r.w, h: r.tagBox.y + Math.min(r.tagBox.h, this.F * 2) - r.y };
-    if (e?.type === 'event' && r.dot) return { x: r.x, y: Math.min(r.y, r.dot[1] - 6), w: r.w, h: Math.max(r.y + r.h, r.dot[1] + 6) - Math.min(r.y, r.dot[1] - 6) };
-    return r;
-  }
+  focusRect(id) { return this.hitBox(this.objs[id], this.rect(id)); }
+  hitBox(e, r) { return hitBox(e, r); }
 
   background(ctx) {
-    const le = this.le; const [a, b] = this.theme.bg;
-    const g = ctx.createLinearGradient(0, 0, 0, le.ch);
+    const le = this.le; const [a, b] = this.theme.bg; const ox = le.ox || 0; const w = le.fullW || le.cw; const h = le.fullH || le.ch;
+    const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, a); g.addColorStop(1, b);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, le.cw, le.ch);
+    ctx.fillStyle = g; ctx.fillRect(-ox, 0, w, h);
     // a faint dotted grid, like a teacher's board paper
     const s = Math.max(18, this.F * 1.4);
     ctx.fillStyle = 'rgba(30,60,110,0.07)';
-    for (let y = s / 2; y < le.ch; y += s) for (let x = s / 2; x < le.cw; x += s) ctx.fillRect(x, y, 1.6, 1.6);
+    for (let y = s / 2; y < h; y += s) for (let x = s / 2 - ox; x < w - ox; x += s) ctx.fillRect(x, y, 1.6, 1.6);
   }
 
   // ------------------------------------------------------------------ text
@@ -350,6 +349,12 @@ export class StagePainter {
     this.le.hits.push({ ...r, stageId: e.id });
     const f = this[`draw_${e.type}`];
     if (!f) return;
+    const v = !e.in && this.held?.(e.id);
+    if (v) { // he holds it, throws it or slides it in
+      if (v.a <= 0.01) return;
+      const cx = r.x + r.w / 2; const cy = r.y + r.h / 2; ctx.save(); ctx.globalAlpha *= v.a; ctx.translate(cx + v.dx, cy + v.dy); ctx.rotate(v.r); ctx.scale(v.s * v.sx, v.s * v.sy); ctx.translate(-cx, -cy);
+      f.call(this, ctx, e, r, p, items); ctx.restore(); return;
+    }
     const fr = this.frame?.(e.id, r);
     if (fr && (fr.r || fr.a !== 1 || (fr.sx ?? 1) !== 1)) this.transformed(ctx, r, fr, () => f.call(this, ctx, e, r, p, items));
     else f.call(this, ctx, e, r, p, items);
@@ -627,7 +632,7 @@ export class StagePainter {
       const col = it.color ? PALETTE[it.color] : d === 0 ? PALETTE[this.theme.accent] : this.colorOf(it);
       this.pop(ctx, ir, q, () => {
         if (d === 0) { ctx.save(); ctx.fillStyle = col[0]; this.rr(ctx, ir.x, ir.y, ir.w, ir.h, ir.h / 2); ctx.fill(); ctx.restore(); } else this.box(ctx, ir, col, { strip: false, fill: col[1], radius: F * 0.55, line: 2.5 });
-        const ty = it.sub ? ir.y + ir.h * (this.measure(it.sub, F * 0.66, 700) > tw * 1.05 ? 0.3 : 0.36) : ir.y + ir.h / 2;
+        const ty = it.sub ? ir.y + ir.h * (this.measure(it.sub, F * 0.66, 700) > ir.w - F * 0.6 ? 0.3 : 0.36) : ir.y + ir.h / 2;
         this.text(ctx, it.text, ir.x + ir.w / 2, ty, F * 1.05, { color: d === 0 ? '#fff' : col[0], weight: 900, maxW: ir.w - F * 0.6 });
         if (it.sub) this.text(ctx, it.sub, ir.x + ir.w / 2, ir.y + ir.h * 0.72, F * 0.72, { color: d === 0 ? '#ffffffdd' : '#2c405f', weight: 700, maxW: ir.w - F * 0.6 });
       });
@@ -969,11 +974,11 @@ export class StagePainter {
   askBanner(ctx, q) {
     const le = this.le; const F = this.F;
     const fs = F * 1.15;
-    const w = Math.min(le.cw - F * 2, this.measure(q, fs, 900) + F * 6);
-    const h = F * 2.9; const x = (le.cw - w) / 2; const y = le.ch - h - F * 0.6;
+    const w = Math.min(this.W - F * 2, this.measure(q, fs, 900) + F * 6);
+    const h = F * 2.9; const x = (this.W - w) / 2; const y = this.H - h - F * 0.6;
     const pulse = le.calm() ? 1 : 1 + Math.sin(this.t * 4) * 0.015;
     ctx.save();
-    ctx.translate(le.cw / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-le.cw / 2, -(y + h / 2));
+    ctx.translate(this.W / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-this.W / 2, -(y + h / 2));
     ctx.fillStyle = 'rgba(120,70,0,0.18)'; this.rr(ctx, x + 3, y + 6, w, h, h / 2); ctx.fill();
     const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#fff7d6'); g.addColorStop(1, '#ffe7a3');
     ctx.fillStyle = g; this.rr(ctx, x, y, w, h, h / 2); ctx.fill();
@@ -985,7 +990,7 @@ export class StagePainter {
 
   /** «…» while Claude is still writing the next beats. */
   dots(ctx) {
-    const F = this.F; const x = this.le.cw / 2; const y = this.le.ch - F * 1.2;
+    const F = this.F; const x = this.W / 2; const y = this.H - F * 1.2;
     ctx.save();
     ctx.fillStyle = 'rgba(255,255,255,0.9)'; this.rr(ctx, x - F * 2.2, y - F * 0.75, F * 4.4, F * 1.5, F * 0.75); ctx.fill();
     for (let k = 0; k < 3; k += 1) {

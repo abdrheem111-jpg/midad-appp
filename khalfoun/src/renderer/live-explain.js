@@ -14,6 +14,8 @@ import { mathBox, drawCanvas, mathPrefs } from './math-render.js';
 import { buildStageScene, createStageBuilder, createScriptStream, sceneOf, beatOfId, withTitle, SUBJECT_NAMES } from '../core/stage-script.js';
 import { lessonScript } from '../core/stage-lessons.js';
 import { StagePainter } from './stage.js';
+// 5.13 «خلفون حي»: his living body acts the explanation out inside the card
+import { Teacher } from './alive/teacher.js';
 // 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
 import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
 import { installTeachPainters, TEACH_PAINTERS } from './teach-painters.js';
@@ -127,6 +129,8 @@ export function drawHelper(ctx, x, y, h, o = {}) {
 
 // ------------------------------------------------------------------ the card
 
+const NOTHING = Object.freeze({ order: [], marks: {}, objs: {} });
+
 export class LiveExplain {
   /**
    * @param {{parent?: HTMLElement, digits?: () => string, calm?: () => boolean, now?: () => number,
@@ -210,18 +214,30 @@ export class LiveExplain {
     canvas.addEventListener('pointerdown', (e) => this.click(e));
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
+    this.enterTeacher();
     this.resize();
+    this.teacher?.start({ seed: scene.beats.length + String(scene.title || '').length });
     this.go(0);
     this.d.note?.(`live explain ${scene.kind}: ${scene.beats.length} beats`);
     return { ok: true, beats: scene.beats.length, title: scene.title };
+  }
+
+  /** 5.13 «خلفون حي»: his living body stands in the card and acts the explanation out (renderer/alive/teacher.js). */
+  enterTeacher() {
+    this.teacher = null; const level = this.d.level?.() ?? 2;
+    if (this.scene.kind !== 'stage' || this.calm() || !level || !this.d.living) return;
+    const T = new Teacher({ box: (src, o) => mathBox(src, o).box, digits: () => this.digits(), dir: () => this.dir, level: () => this.d.level?.() ?? 2, sound: (n) => this.d.sound?.(n, { alive: true }), talking: () => Boolean(this.d.talking?.()), note: this.d.note, keep: this.d.keepPixels });
+    if (T.mount(this.root, { before: this.caption })) { this.teacher = T; this.root.classList.add('living'); this.d.living(true); }
   }
 
   resize() {
     if (!this.canvas) return;
     const dpr = Math.min(2, devicePixelRatio || 1);
     const b = this.canvas.getBoundingClientRect();
-    this.cw = Math.max(120, b.width); this.ch = Math.max(120, b.height);
-    this.canvas.width = Math.round(this.cw * dpr); this.canvas.height = Math.round(this.ch * dpr);
+    this.fullW = Math.max(120, b.width); this.fullH = Math.max(120, b.height);
+    this.canvas.width = Math.round(this.fullW * dpr); this.canvas.height = Math.round(this.fullH * dpr);
+    // 5.13: the living teacher keeps a strip and a floor; the scenes draw in what is left
+    const T = this.teacher; if (T) { T.resize(this.fullW, this.fullH); T.place(this.canvas); } this.ox = T ? T.field.x : 0; this.cw = T ? T.field.w : this.fullW; this.ch = T ? T.field.h : this.fullH;
     this.ctx = this.canvas.getContext('2d');
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.layouts = new WeakMap();
@@ -239,6 +255,7 @@ export class LiveExplain {
     cancelAnimationFrame(this.raf); this.raf = 0;
     const was = Boolean(this.root);
     if (this.onResize) window.removeEventListener('resize', this.onResize);
+    if (this.teacher) { this.teacher.close(); this.teacher = null; this.d.living?.(false); }
     this.root?.remove();
     this.root = null; this.canvas = null; this.ctx = null;
     this.onDone = null; this.voiceGate = 0; this.capSpans = null; this.capWindows = [];
@@ -348,9 +365,9 @@ export class LiveExplain {
     return { ok: b.beats.length > before, beats: b.beats.length, added: b.beats.length - before };
   }
 
+  get painter() { this.stagePainter ||= new StagePainter(this); return this.stagePainter; }
   drawStage(ctx, u) {
-    if (!this.stagePainter) this.stagePainter = new StagePainter(this);
-    this.stagePainter.draw(ctx, u);
+    this.painter.draw(ctx, u);
   }
 
   // ------------------------------------------------------------------ playing
@@ -369,6 +386,7 @@ export class LiveExplain {
       this.asked.add(this.i);
       this.phase = 'ask'; this.phaseAt = this.now();
       this.d.say?.(b.ask, 'calm'); this.d.play?.('think');
+      this.teacher?.ask(b, { painter: this.painter, prev: this.from || NOTHING });
       this.setCaption(b.ask, true);
     } else this.startPlay();
     // 3.23: the next beats' voice is fetched while this one plays, so they start without a wait
@@ -398,6 +416,7 @@ export class LiveExplain {
       }, () => {});
     }
     if (b.anim) this.d.play?.(b.anim);
+    this.teacher?.beat(b, { painter: this.painter, prev: this.from || NOTHING, cur: b.state, beats: this.scene.beats.length, index: this.i });
     this.setCaption(b.say || '', false);
     this.needPoint = true;
     this.kick(true);
@@ -456,7 +475,7 @@ export class LiveExplain {
   click(e) {
     if (!this.scene || !this.canvas) return;
     const b = this.canvas.getBoundingClientRect();
-    const x = e.clientX - b.left; const y = e.clientY - b.top;
+    const x = e.clientX - b.left - (this.ox || 0); const y = e.clientY - b.top;
     if (this.scene.kind === 'stage') {
       // the smallest thing under the finger (an item before its container): its beat plays again
       const under = (this.hits || []).filter((h) => h.stageId && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h).sort((a, c) => a.w * a.h - c.w * c.h);
@@ -572,7 +591,7 @@ export class LiveExplain {
         if (b.react && !this.reacted && u >= b.react.at) { this.reacted = true; this.d.play?.(b.react.anim); }
         if (u >= 1) { this.phase = 'hold'; }
       } else if (this.phase === 'hold') {
-        if (now - this.phaseAt >= this.readMs(b.say) + (b.ms + (b.holdMs || 0)) / this.speed && !this.d.talking?.()) {
+        if (now - this.phaseAt >= this.readMs(b.say) + (b.ms + (b.holdMs || 0)) / this.speed && !this.d.talking?.() && (!this.teacher || this.teacher.settled)) {
           if ((this.autoplay || this.autoplayAfterClick) && this.i < this.last) { this.autoplayAfterClick = false; this.go(this.i + 1); return; }
           this.phase = 'wait';
           if (this.i >= this.last && !this.streamOpen) this.finished();
@@ -580,30 +599,40 @@ export class LiveExplain {
       }
     }
     const u = this.phase === 'ask' ? 0 : this.phase === 'play' ? clamp01(this.clock / b.ms) : 1;
+    if (this.teacher) this.teacher.tick((dt / 1000) * (this.phase === 'play' || this.phase === 'hold' ? this.speed : 1), { hold: this.paused || Boolean(this.voiceGate) });
     this.draw(u);
     this.captionTick(now);
     if (this.needPoint && this.focus && (this.scene.kind === 'stage' || !b.anim || /point/.test(b.anim))) {
       this.needPoint = false;
       const r = this.canvas.getBoundingClientRect();
-      this.d.pointAt?.(r.left + this.focus.x, r.top + this.focus.y, { gesture: b.anim });
+      this.d.pointAt?.(r.left + (this.ox || 0) + this.focus.x, r.top + this.focus.y, { gesture: b.anim });
     }
     // (the stage keeps a few frames going while Claude is still writing the next beats: the «…» moves)
     const moving = !this.paused && (this.phase !== 'wait' || (this.streamOpen && this.i === this.last));
-    if (moving || this.phase === 'hold') this.raf = requestAnimationFrame(() => this.frame());
+    if (moving || this.phase === 'hold' || this.teacher) this.raf = requestAnimationFrame(() => this.frame());
   }
 
   /** The whole picture for the current beat at progress u (0..1). Exposed for the speed check. */
   draw(u = 1) {
     const { ctx, cw, ch } = this;
     if (!ctx) return;
-    ctx.clearRect(0, 0, cw, ch);
+    ctx.clearRect(0, 0, this.fullW || cw, this.fullH || ch);
     this.hits = []; this.focus = null;
     this.k = Math.min(cw / 900, ch / 470);
     const lessonOp = LESSON_OPS[this.beat?.op];
     const painter = lessonOp || this.painterOf(this.scene.kind);
+    ctx.save(); if (this.ox) ctx.translate(this.ox, 0);
     try { this[painter](ctx, u); } catch (err) { this.d.note?.(`live draw failed: ${err?.message || err}`); }
+    if (this.teacher?.on) this.floor(ctx, this.teacher.floor);
     if (this.phase === 'ask' && this.scene.kind !== 'balance' && this.scene.kind !== 'stage' && !lessonOp) this.askBadge(ctx, cw / 2, 64 * this.k);
     else if (this.phase === 'ask' && this.beat?.op === 'worked') this.askBadge(ctx, cw * 0.88, 64 * this.k);
+    ctx.restore();
+  }
+  /** The wooden floor he stands on (5.13). */
+  floor(ctx, h) {
+    const w = this.fullW; const x = -(this.ox || 0); const y = this.fullH - h * 1.12; const g = ctx.createLinearGradient(0, y, 0, this.fullH);
+    g.addColorStop(0, '#E7C896'); g.addColorStop(0.2, '#D9B37C'); g.addColorStop(1, '#BC9158');
+    ctx.fillStyle = 'rgba(60,40,15,0.16)'; ctx.fillRect(x, y - 3, w, 3); ctx.fillStyle = g; ctx.fillRect(x, y, w, this.fullH - y); ctx.fillStyle = 'rgba(255,248,228,0.7)'; ctx.fillRect(x, y, w, 2);
   }
 
   painterOf(kind) { return { balance: 'drawBalance', fraction: 'drawFraction', array: 'drawArray', numberline: 'drawLine', place: 'drawPlace', percent: 'drawPercent', area: 'drawArea', story: 'drawStory', stage: 'drawStage', ...MATHS_PAINTERS, ...TEACH_PAINTERS }[kind]; }

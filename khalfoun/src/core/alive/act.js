@@ -194,7 +194,7 @@ export class Act {
    * v: 'stroll' | 'go' | 'scurry' | 'heavy' | 'tiptoe'. face: where he ends up looking (0 the class).
    */
   walk(x, { v = 'go', face = null, back = false, turn = true, keepLook = false } = {}) {
-    const x0 = this.x; const dx = clamp(x, -545, 545) - x0; const dir = Math.sign(dx) || 1; const dist = Math.abs(dx);
+    const x0 = this.x; const lim = this.o.bound || 545; const dx = clamp(x, -lim, lim) - x0; const dir = Math.sign(dx) || 1; const dist = Math.abs(dx);
     if (dist < 5) { if (face !== null) this.face(face, 0.25); return this; }
     const P = { stroll: [44, 0.36, 8, 0.8], go: [54, 0.27, 10, 1], scurry: [50, 0.18, 9, 0.7], heavy: [34, 0.36, 6, 0.35], tiptoe: [36, 0.34, 16, 0.2] }[v] || [54, 0.27, 10, 1];
     const n = Math.max(1, Math.round(dist / P[0])); const st = P[1]; const L = dx / n; const y = this.at('ground'); const z = this.at('z');
@@ -265,7 +265,7 @@ export class Act {
     this.c.hip.to(this.t, 17, 0.07, 'out').to(this.t + 0.09, 0, 0.32, 'back'); this.c.sq.to(this.t, 0.86, 0.07, 'out').to(this.t + 0.08, 1, 0.3, 'back'); this.c.bow.to(this.t, 0.2, 0.07).to(this.t + 0.1, 0, 0.3);
     this.puff(x1, g1); this.t += 0.22; return this;
   }
-  yPath(t, d, g0, g1, h) { this.air ??= []; this.air.push({ t, d, g0, g1, h: Math.max(h, g1 - g0 + 14, g0 - g1 + 10) }); }
+  yPath(t, d, g0, g1, h) { this.air ??= []; this.air.push({ t, d, g0, g1, h: Math.max(h, g1 - g0 + 14) }); }
   busy(k) { const s = [...this.hand[k].p.k].reverse().find((q) => q.t <= this.t); return Boolean(s && !s.r?.rest); }
 
   // ---------------------------------------------------------------- hands
@@ -274,7 +274,7 @@ export class Act {
     if (k === 'B') { this.reach('R', target.R || target, { d, shape, arc, e, dt, fingers, palm, off, async: true, wind, pole, steady, stretch }); this.reach('L', target.L || target, { d, shape, arc, e, dt: dt + 0.03, fingers, palm, off, async: true, wind, pole, steady, stretch }); if (!async) this.t += dt + d + wind; return this; }
     const h = this.hand[k]; const t = this.t + dt;
     let r = target === 'rest' ? { rest: k } : this.refOf(target, off); if (Array.isArray(r) && r.length === 2) r = [...r, 30];
-    if (wind) { const a = h.p; a.to(t, { fn: (tt, env) => add(a.at(t, env), [0, -9, 9]) }, wind); }
+    if (wind) { const a = new Vec(h.p.r0); a.k = h.p.k.filter((q) => q.t <= t); h.p.to(t, { fn: (tt, env) => add(a.at(t, env), [0, -9, 9]) }, wind); }
     h.p.to(t + wind, r, d, e, arc);
     if (shape) { h.shape.to(t + wind + d * 0.35, shape === 'grip' || shape === 'hold' ? 'open' : shape); h.shape.to(t + wind + d * 0.92, shape); }
     if (target === 'rest') { h.shape.to(t + wind + d * 0.3, 'relaxed'); h.fingers.to(t + wind + 0.05, null); h.palm.to(t + wind + 0.05, null); h.pole.to(t + wind + 0.05, null); h.stretch.to(t + wind + d, 1.32); h.steady.to(t, false); }
@@ -512,11 +512,24 @@ export class Act {
   /** He is back to himself: arms down, straight, looking at the class. */
   home({ x = null, mood = 'happy', d = 0.4 } = {}) { this.rest('B', d); this.straight(d, { async: true }); this.look('class', { dt: 0.05 }); this.mood(mood); if (x !== null) this.walk(x, { face: 0 }); else { this.face(0, 0.35); this.t += d; } return this; }
 
+  // ---------------------------------------------------------------- a scene that is still being written
+  /** Drops everything planned after time t and puts the cursor there: a new step starts from where he is. */
+  trim(t = this.t) {
+    const nums = (c) => { for (const n of Object.values(c)) { n.k = n.k.filter((q) => q.t <= t); n.b = n.b.filter((q) => q.t <= t && q.t + q.d > t - 0.5); if (n.k.length > 40) { n.v0 = n.base(n.k[n.k.length - 30].t); n.k = n.k.slice(-29); for (const q of n.k) q.a = undefined; } } };
+    const vec = (v) => { v.k = v.k.filter((q) => q.t <= t); if (v.k.length > 40) v.k = v.k.slice(-30); }; const step = (v) => { v.k = v.k.filter((q) => q.t <= t); if (v.k.length > 24) { v.v0 = v.k[v.k.length - 13].v; v.k = v.k.slice(-12); } };
+    nums(this.c); for (const k of ['R', 'L']) { const h = this.hand[k]; vec(h.p); vec(this.feet[k]); for (const q of ['shape', 'fingers', 'palm', 'pole', 'steady', 'stretch']) step(h[q]); }
+    vec(this.look_); step(this.mood_); step(this.focus_); this.events = this.events.filter((e) => e.t <= t); this.air = (this.air || []).filter((a) => a.t <= t && a.t + a.d > t);
+    for (const [id, o] of this.objs) { vec(o.pos); step(o.show); step(o.color); nums(o.c); o.attach = o.attach.filter((q) => q.t <= t); if (o.t0 > t || (!o.keep && !o.show.at(t))) this.objs.delete(id); }
+    this.t = t; return this;
+  }
+  /** A thing that somebody else draws (a card of the explanation stage): he can carry, pull or tap it all the same. */
+  ghost(id, b, ch = {}) { const old = this.objs.get(id); if (old) return old; const g = this.obj('ghost', { w: b.w, h: b.h }, [b.x, b.y, 0], ch); this.objs.delete(g.id); g.id = id; g.rest = b; this.objs.set(id, g); return g; }
+
   // ---------------------------------------------------------------- playing
   get end() { let m = this.t; for (const c of Object.values(this.c)) m = Math.max(m, c.end); return m; }
   /** The pose the solver should reach at time t. */
   goal(t, last) {
-    const c = this.c; const v = {}; for (const k of Object.keys(NUMS)) v[k] = c[k].at(t);
+    const c = this.c; const v = {}; for (const k of Object.keys(NUMS)) v[k] = c[k].at(t); if (this.talk) v.talk = this.talk(t);
     let air = 0; for (const a of this.air || []) if (t >= a.t && t < a.t + a.d) { const u = (t - a.t) / a.d; const top = a.g0 + a.h; const up = Math.sqrt(a.h); const dn = Math.sqrt(Math.max(1, top - a.g1)); const k = up / (up + dn); air = (u < k ? top - a.h * (1 - u / k) ** 2 : top - (top - a.g1) * ((u - k) / (1 - k)) ** 2); v.air = true; }
     v.y = v.air ? air : v.ground + v.y;
     const root = [v.x, v.y, v.z]; const env = { root, rest: () => [0, 0, 0], obj: (id) => this.lastPos(id, t, last), grip: (k) => last?.grip?.[k] || [v.x, 100, 90], head: last?.head?.c || [v.x, 190 + v.y, 60], chest: last?.env?.chest || [v.x, 122 + v.y, 60] };

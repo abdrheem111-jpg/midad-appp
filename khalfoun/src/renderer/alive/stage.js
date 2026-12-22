@@ -66,7 +66,7 @@ export class AliveStage {
   }
   paint(r, k = 1) {
     this.body.draw(r.frame, k); const seen = new Set();
-    for (const th of r.things) { seen.add(th.id); let v = this.views.get(th.id); if (!v) { v = makeThing(th); this.views.set(th.id, v); this.scene.add(v.obj); } v.obj.visible = true; v.set(th); }
+    for (const th of r.things) { if (th.kind === 'ghost' || th.kind === 'none') continue; seen.add(th.id); let v = this.views.get(th.id); if (!v) { v = makeThing(th); this.views.set(th.id, v); this.scene.add(v.obj); } v.obj.visible = true; v.set(th); }
     for (const [id, v] of this.views) if (!seen.has(id)) v.obj.visible = false;
     if (this.spot) this.spot.position.set(r.frame.root[0], 170 + r.frame.root[1] * 0.6, -120);
     this.aim(this.first ? 1 : 0.08); this.renderer.render(this.scene, this.camera);
@@ -74,5 +74,5 @@ export class AliveStage {
   /** Where a stage point is on the canvas, 0..1 (for a speech bubble). */
   place(p) { const v = new THREE.Vector3(...p).project(this.camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; }
   get done() { return !this.player || this.player.t >= this.act.end; }
-  dispose() { for (const v of this.views.values()) v.dispose?.(); this.body.dispose(); this.renderer.dispose(); }
+  dispose() { for (const v of this.views.values()) v.dispose?.(); this.body.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss?.(); }
 }

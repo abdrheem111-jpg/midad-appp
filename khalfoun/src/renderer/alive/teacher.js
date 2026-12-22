@@ -1,0 +1,85 @@
+// Khalfoun 5.13 «خلفون حي»: the teacher inside the explanation card. His living body stands on the
+// card's own floor, beside what is being explained, and does what core/alive/director.js decides:
+// throws a card up, pulls a table in by a rope, writes a word, circles a number, asks and waits.
+// The card's painter (renderer/stage.js) keeps drawing every thing; here is only the bridge: what
+// he does to a thing becomes how far it has appeared, where it is and how much of its mark is drawn.
+//
+// One transparent WebGL canvas over the card's canvas. When WebGL is missing, or calm mode is on, or
+// the teacher said «بدون حركات», the card works exactly as before.
+
+import { AliveStage } from './stage.js';
+import { Act, createPlayer } from '../../core/alive/act.js';
+import { planBeat, planAsk, newMemory, placeOn, boxesOf, LEVELS } from '../../core/alive/director.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export class Teacher {
+  /** o: {box(src, opts) → layout box, digits(), dir(), level() → 0..2, sound(name), talking(), pixels(w, h) canvas maker (tests)} */
+  constructor(o) { this.o = o; this.on = false; this.memory = newMemory(); this.last = new Map(); this.views = new Map(); }
+
+  /** Puts him in the card. Returns false when he cannot live here (no WebGL). */
+  mount(parent, { before = null } = {}) {
+    try {
+      const c = document.createElement('canvas'); c.className = 'live-teacher'; c.setAttribute('aria-hidden', 'true');
+      if (before) parent.insertBefore(c, before); else parent.append(c); this.canvas = c;
+      this.stage = new AliveStage(c, { clear: true, ratio: 1.5, keep: this.o.keep }); this.on = true; return true;
+    } catch (err) { this.canvas?.remove(); this.canvas = null; this.on = false; this.o.note?.(`living teacher off: ${err?.message || err}`); return false; }
+  }
+
+  /** The card's size: his size, the floor, and the field that is left for the content. */
+  resize(cw, ch) {
+    const P = this.P = placeOn(cw, ch, this.o.dir?.() !== 'ltr'); for (const k of ['cw', 'ch', 'sc', 'W', 'H', 'floor', 'field', 'rtl', 'side', 'ux', 'uy']) this[k] = P[k];
+    if (!this.on) return; this.stage.resize(cw, ch); this.stage.focus(P.view); this.stage.aim(1);
+  }
+  /** Exactly over the card's own canvas. */
+  place(canvas) { if (!this.canvas) return; Object.assign(this.canvas.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${this.cw}px`, height: `${this.ch}px` }); }
+
+  /** A new explanation: he walks on, or simply is there. */
+  start({ seed = 5 } = {}) {
+    if (!this.on) return; this.memory = newMemory(); this.act = new Act({ box: this.o.box, dir: this.rtl ? 'rtl' : 'ltr', digits: this.o.digits?.() || 'arabic', seed, x: this.side * (this.W / 2 + 60) });
+    this.act.o.bound = this.W / 2 - 62; this.act.talk = this.o.talking ? () => (this.o.talking() ? 0.55 + 0.45 * Math.sin((this.act.now_ || 0) * 19) * Math.sin((this.act.now_ || 0) * 7.3) : 0) : null;
+    this.stage.load(this.act); this.main = this.stage.player; this.seed = seed; this.plan = null; this.t = 0; const s = this.act; s.c.yaw.to(0, -this.side * 0.9, 0); s.mood('happy');
+  }
+
+  /** A step begins: the director plans it from where he is right now. */
+  beat(b, { painter, prev, cur, beats = 1, index = 0 }) {
+    if (!this.on) return; this.index = index; const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id);
+    const P = painter.layout(prev); const C = painter.layout(cur); const items = boxesOf(cur, C.rects, this.P); const before = boxesOf(prev, P.rects, this.P); const mf = b.moves?.length ? b.motionFrom ?? 1 : 1; this.t0 = this.main.t;
+    this.mw = null; const B = { beat: b, items, before, W: this.W, H: this.H, side: this.side, level: this.level(), beats, seed: this.seed, live: (id) => this.live(id), moveTime: (e) => { const d = Math.max(0.9, ((1 - mf) * b.ms) / 1000); this.mw = [this.t0 + e + 0.12, this.t0 + e + 0.12 + d]; return [e + 0.12, e + 0.12 + d]; } };
+    this.painter = painter; try { this.plan = planBeat(s, B, this.memory); } catch (err) { this.fail(err); }
+    this.added = new Set(b.added || []); this.removed = new Set(b.removed || []); this.read();
+  }
+  /** The class is asked something: what is new waits for the answer, he waits too. */
+  ask(b, { painter, prev }) { if (!this.on) return; const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); this.painter = painter; this.added = new Set(); this.removed = new Set(); this.mw = null; try { this.plan = planAsk(s, { beat: b, items: boxesOf(prev, painter.layout(prev).rects, this.P), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } this.read(); }
+  fail(err) { this.o.note?.(`living teacher step failed: ${err?.message || err}`); const s = this.act; s.trim(this.main.t); for (const [id, q] of s.objs) if (q.kind === 'ghost') s.objs.delete(id); s.home(); this.plan = { did: [], end: s.t }; this.failed = (this.failed || 0) + 1; }
+  level() { return clamp(Number(this.o.level?.() ?? LEVELS.normal), 0, 2); }
+
+  /** Moves him on by dt seconds and draws him. hold: the step stands still (paused, or waiting for his voice). */
+  tick(dt, { hold = false, draw = true } = {}) {
+    if (!this.on || !this.act) return; this.act.now_ = (this.act.now_ || 0) + dt; const ev = this.stage.render(dt, { hold, draw }); for (const e of ev) if (e.type === 'sfx') this.o.sound?.(e.name); this.read();
+  }
+  read() { this.last.clear(); const things = this.stage.last?.things || []; for (const th of things) if (th.kind === 'ghost') this.last.set(th.id, th); }
+  /** Seconds since the step began. */
+  get since() { return this.main ? this.main.t - this.t0 : 0; }
+  /** The step's acting is over (the card may go on). */
+  get settled() { return !this.on || !this.plan || this.main.t >= this.plan.end - 0.05; }
+
+  // ------------------------------------------------------------------ what the painter asks
+  g(id) { return this.act.objs.get(id); }
+  /** How far a thing that came in this step has appeared (0..1). */
+  appear(id) { const o = this.g(id); if (!o) return this.added.has(id) ? 1 : undefined; const q = this.last.get(id); return q ? clamp(q.k, 0, 1) * (q.op > 0.02 ? 1 : 0) : 0; }
+  /** How he is holding or throwing it: a transform about its middle in pixels, or null when it is at rest. */
+  view(id) {
+    const o = this.g(id); if (!o?.rest) return null; const q = this.last.get(id); if (!q) return this.added.has(id) ? { dx: 0, dy: 0, r: 0, s: 1, sx: 1, sy: 1, a: 0 } : null;
+    const v = { dx: (q.p[0] - o.rest.x) * this.sc, dy: -(q.p[1] - o.rest.y) * this.sc, r: -q.rot, s: q.s, sx: q.sx, sy: q.sy, a: clamp(q.op, 0, 1) }; return Math.abs(v.dx) < 0.4 && Math.abs(v.dy) < 0.4 && Math.abs(v.r) < 0.003 && Math.abs(v.s - 1) < 0.003 && Math.abs(v.sx - 1) < 0.003 && Math.abs(v.sy - 1) < 0.003 && v.a > 0.995 ? null : v;
+  }
+  /** How much of the mark on a thing is drawn. */
+  mark(id) { const o = this.g(`mark:${id}`); if (!o) return 1; const q = this.last.get(`mark:${id}`); return q ? clamp(q.k, 0, 1) : 0; }
+  /** Progress of the step's own acting (a term joins another…), 0..1. */
+  motion() { if (!this.mw) return this.plan ? 0 : 1; return clamp((this.main.t - this.mw[0]) / (this.mw[1] - this.mw[0]), 0, 1); }
+  /** Where a thing is now, in his units (his hand leads it). */
+  live(id) { const r = this.painter?.liveRect?.(id); return r ? [this.ux(r.x + r.w / 2), this.uy(r.y + r.h / 2)] : null; }
+
+  close() { if (!this.on) return; this.on = false; try { this.stage.dispose(); } catch { /* the context is gone already */ } this.canvas?.remove(); this.canvas = null; this.act = null; this.plan = null; }
+}
+export { createPlayer };
