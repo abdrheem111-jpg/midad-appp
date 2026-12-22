@@ -44,6 +44,9 @@ const COMBO = {
 };
 const USES_CLIPBOARD = new Set(['copy', 'paste', 'cut']);
 
+/** A window that carries this name, in its title or its program («zoom», «كشف الدرجات»). */
+const plain = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const called = (name, w) => { const n = plain(name); return n.length > 1 && (plain(w.title).includes(n) || plain(w.process).replace(/ /g, '').includes(n.replace(/ /g, ''))); };
 const matches = (want, w) => Boolean(want && w && ((want.process.test(w.process) && !(want.notTitle?.test(w.title))) || (want.title && HOST.test(w.process) && want.title.test(w.title))));
 
 /** hands.ps1 «front»: "<esc stops>\n<hwnd>\t<pid>\t<program>\t<class>\t<x,y,w,h>\t<title>". */
@@ -115,19 +118,26 @@ export function createPilot(d) {
     let seen = null; let since = 0; let lift = p.at + LIFT_MS; let lifted = null;
     while (now() < until && pending === p) {
       const w = await front(g);
-      const fresh = w && !w.own && (p.had ? !p.had.has(w.hwnd) : w.hwnd !== p.was?.hwnd);
-      const changed = fresh || (w && !w.own && (!p.was || w.hwnd !== p.was.hwnd || w.title !== p.was.title));
+      const fresh = w && !w.own && w.hwnd !== p.was?.hwnd && !p.had?.has(w.hwnd);
+      const other = w && !w.own && (!p.was || w.hwnd !== p.was.hwnd);
+      const retitled = w && !w.own && !other && w.title !== p.was.title;
+      // A file or a program known only by its name: its own name must be on the window (or its process).
+      // Another new window in front is taken only after a while, and then nothing is written in it.
+      const named = w && !w.own && p.name && called(p.name, w);
       // the program itself in front: a new window of it, or (it was already open) the same one after a moment
-      const there = w && !w.own && (p.want ? matches(p.want, w) && (changed || now() - p.at > 1500) : changed && now() - p.at > 250);
+      const there = w && !w.own && (p.want
+        ? matches(p.want, w) && (fresh || (p.want === PROGRAM.browser && (other || retitled)) || now() - p.at > 1500)
+        : (named && (other || retitled || now() - p.at > 1500)) || (fresh && now() - p.at > 1500));
       if (there) {
-        if (seen === w.hwnd) { if (now() - since >= POLL_MS) { log('pilot: ready', w.process, `${now() - p.at} ms after it was asked for${lifted === w.hwnd ? ' (brought forward)' : ''}`); return { ok: true, win: w }; } } else { seen = w.hwnd; since = now(); }
+        if (seen === w.hwnd) { if (now() - since >= POLL_MS) { log('pilot: ready', w.process, `${now() - p.at} ms after it was asked for${lifted === w.hwnd ? ' (brought forward)' : ''}`); return { ok: true, win: w, sure: Boolean(p.want || named) }; } } else { seen = w.hwnd; since = now(); }
       } else {
         seen = null;
         if (now() >= lift) {
           lift = now() + LIFT_MS;
-          const list = (await windows(g)).filter((x) => (p.want ? matches(p.want, x) : true));
+          const all = await windows(g); const list = all.filter((x) => (p.want ? matches(p.want, x) : p.name ? called(p.name, x) : false));
+          const born = !p.want && now() - p.at > 2500 && p.had ? all.filter((x) => !p.had.has(x.hwnd)) : []; // («لوحة التحكم» opens with a name of its own)
           // its new window; or, when it answers with one it already had (a browser's new tab), that one
-          const up = list.find((x) => p.had && !p.had.has(x.hwnd)) || (p.want && now() - p.at > 1200 ? list[0] : null);
+          const up = list.find((x) => p.had && !p.had.has(x.hwnd)) || (now() - p.at > 1200 ? list[0] : null) || (born.length === 1 ? born[0] : null);
           if (up && up.hwnd !== w?.hwnd) { await d.hands('win_do', { hwnd: up.hwnd, op: 'focus' }, 3000); check(g); lifted = up.hwnd; continue; }
         }
       }
@@ -136,8 +146,9 @@ export function createPilot(d) {
     return { ok: false, why: 'not_opened' };
   }
 
-  const opened = (want, was, had, app = null) => { pending = { want: want || null, was, had: had || null, at: now(), app }; };
-  const idsNow = async (g) => new Set((await windows(g)).map((w) => w.hwnd));
+  const opened = (want, was, had, app = null, name = '') => { pending = { want: want || null, was, had: had || null, at: now(), app, name }; };
+  /** The windows there before, or null when they could not be read (then only the one in front counts as «before»). */
+  const idsNow = async (g) => { const l = await windows(g); return l.length ? new Set(l.map((w) => w.hwnd)) : null; };
 
   /** The window's buttons and boxes, all in one request. */
   async function items(g) {
@@ -186,11 +197,12 @@ export function createPilot(d) {
       settings: () => ({ type: 'open_settings', params: { page: s.page } }), search: () => ({ type: 'search', params: { query: s.query, engine: s.engine } }),
     };
     const r = await act(ACT[s.op](), g);
-    if (r.ok) opened(s.op === 'open' ? PROGRAM[s.app] : s.op === 'folder' ? PROGRAM.explorer : s.op === 'settings' ? PROGRAM.settings : s.op === 'program' ? null : PROGRAM.browser, was, had, s.app || null);
+    if (r.ok) opened(s.op === 'open' ? PROGRAM[s.app] : s.op === 'folder' ? PROGRAM.explorer : s.op === 'settings' ? PROGRAM.settings : s.op === 'program' ? null : PROGRAM.browser, was, had, s.app || null, s.name || '');
     return r;
   }
 
-  async function type(s, g, ready) {
+  async function type(s, g, ready, sure = true) {
+    if (ready && !sure) return pass('not_sure'); // something came up, but not clearly what he asked for: no words go into it
     if (s.field) {
       const f = await find({ roles: ['Edit', 'ComboBox', 'Document'], roleWord: 'خانه', name: s.field, ordinal: null }, g, ready ? PRESS_AFTER_MS : PRESS_MS);
       if (!f) return pass('not_found');
@@ -210,6 +222,10 @@ export function createPilot(d) {
       }
     }
     await clipboard;
+    if (ready) { // another window jumped in front meanwhile: his words must not go into it
+      const w = await front(g);
+      if (w && !w.own && w.process !== ready.process) return pass('lost_window');
+    }
     const r = await act({ type: 'type_text', params: { text: s.text, here: true, quick: true } }, g);
     if (r.data?.restored) clipboard = Promise.resolve(r.data.restored).catch(() => {});
     return r.ok ? done() : r;
@@ -241,6 +257,8 @@ export function createPilot(d) {
       if (!w) return s.do === 'close' ? { ok: false, why: 'not_running' } : pass('no_window');
       // WhatsApp as a page in his browser: closing the window would close his other pages too
       if (s.do === 'close' && s.name && BROWSER.test(w.process)) return pass('in_browser');
+      // (his document about «zoom» is not Zoom: closing goes by the program, never by a title)
+      if (s.do === 'close' && s.name && !matches(want(s), w) && !(HOST.test(w.process) && called(s.name, w))) return pass('no_window');
       hwnd = w.hwnd;
     } else if (s.do === 'restore' && lastWindow) hwnd = lastWindow;
     else { const w = await front(g); if (!w || w.own || /^(?:Progman|WorkerW|Shell_TrayWnd)$/.test(w.cls)) return pass('no_window'); hwnd = w.hwnd; }
@@ -253,7 +271,7 @@ export function createPilot(d) {
     // opening, closing by name, and waiting need nothing from the step before
     if (['open', 'program', 'url', 'web', 'folder', 'settings', 'search'].includes(s.op)) return open(s, g);
     if (s.op === 'close') return act({ type: 'close_app', params: { app: s.app } }, g);
-    if (s.op === 'shot') { const r = await act({ type: 'screenshot', params: {} }, g); if (r.ok && r.data?.file) await d.copyImage?.(r.data.file); return r; } // («…والصقها في الوورد»)
+    if (s.op === 'shot') { const r = await act({ type: 'screenshot', params: {} }, g); if (r.ok && r.data?.file) { await clipboard; await d.copyImage?.(r.data.file); } return r; } // («…والصقها في الوورد»)
     if (s.op === 'wait') { const until = now() + s.ms; while (now() < until) { await wait(Math.min(200, until - now())); check(g); await front(g); } return done(); }
     if (s.op === 'file') {
       const was = await front(g); const had = await idsNow(g);
@@ -264,7 +282,7 @@ export function createPilot(d) {
       if (!a) return pass('no_file');
       if (b && !(a.score >= 0.99 && b.score < a.score)) return pass('ambiguous');
       const r = await act({ type: 'open_file', params: { path: a.path } }, g);
-      if (r.ok) opened(null, was, had);
+      if (r.ok) opened(null, was, had, null, String(a.path).split(/[\\/]/).pop().replace(/\.[^.]+$/, ''));
       return r;
     }
     if (s.op === 'focus') {
@@ -284,7 +302,7 @@ export function createPilot(d) {
     switch (s.op) {
       case 'window': return windowStep(s, g);
       case 'press': return press(s, g, after || pressedAt > now() - 3000);
-      case 'type': return type(s, g, st.win);
+      case 'type': return type(s, g, st.win, st.sure !== false);
       case 'key': {
         if (USES_CLIPBOARD.has(s.key)) await clipboard;
         return COMBO[s.key] ? act({ type: 'key_combo', params: { keys: COMBO[s.key] } }, g) : act({ type: 'press_key', params: { key: s.key } }, g);
@@ -292,6 +310,7 @@ export function createPilot(d) {
       case 'combo': {
         // deleting his files is asked about, never a quick key
         if (/(?:^|\+)delete$/.test(s.keys) && matches(PROGRAM.explorer, (await front(g)) || {})) return pass('risky', { name: 'حذف' });
+        if (/^ctrl\+[cvx]$/.test(s.keys)) await clipboard;
         return act({ type: 'key_combo', params: { keys: s.keys, ...(s.times > 1 ? { times: s.times } : {}) } }, g);
       }
       case 'scroll': {

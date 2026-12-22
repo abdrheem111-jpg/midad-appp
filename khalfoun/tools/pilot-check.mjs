@@ -130,6 +130,28 @@ await check('«كليك يمين» opens the menu of the item, not a left press'
   return `${pad?.process}: a menu came up (${menu.split(/\s+/)[0]})`;
 });
 
+await check('«اضغط على File» then «Exit»: real buttons found by name and pressed, the program really closes', async () => {
+  kill('notepad.exe'); await sleep(500);
+  const f = await fly('افتح المفكرة واضغط على File'); await sleep(300);
+  const e = await fly('اضغط على Exit');
+  let gone = false; for (let i = 0; i < 20 && !gone; i += 1) { await sleep(150); gone = !/notepad/i.test(execFileSync('tasklist', ['/FI', 'IMAGENAME eq notepad.exe', '/NH'], { encoding: 'utf8' })); }
+  assert(gone, `Notepad is still open\n     ${lines.join('\n     ')}`);
+  return `${f.each}; ${e.each}`;
+});
+
+await check('«افتح ملف …»: his own file by name, and the words go into it', async () => {
+  const file = join(dir, 'khalfoun lesson plan.txt'); writeFileSync(file, 'start ');
+  pilot.begin(); lines.length = 0;
+  // (the search in his folders is not part of this check: the file it found is given)
+  const real = executor.run; const run = (a) => (a.type === 'find_files' ? Promise.resolve({ ok: true, data: [{ path: file, score: 1 }] }) : a.type === 'open_file' ? (start('notepad.exe', [file]), Promise.resolve({ ok: true })) : real(a));
+  const p2 = createPilot({ run, hands: call, ownPids: () => [process.pid], log: (...x) => lines.push(x.join(' ')) });
+  const a = await p2.step({ op: 'file', query: 'lesson plan' }); const b = await p2.step({ op: 'type', text: 'مرحبا' });
+  assert(a.ok && b.ok, `${JSON.stringify([a, b])}\n     ${lines.join('\n     ')}`);
+  await sleep(700); const got = await textOf(); assert(got.includes('مرحبا') && got.includes('start'), JSON.stringify(got));
+  kill('notepad.exe');
+  return `open ${a.ms} · type ${b.ms} ms`;
+});
+
 await check('starting while he talks: the whole page side on real Windows, words arriving as in live hearing', async () => {
   // a word every 350 ms (a teacher's pace), the final text 650 ms after the last one (450 ms of silence
   // and the service's last words): both are assumptions, the rest is measured on this machine

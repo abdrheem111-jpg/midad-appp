@@ -153,6 +153,39 @@ test('two files that fit: he does not guess', async () => {
   assert.equal(p.did.some((a) => a.type === 'open_file'), false);
 });
 
+test('a file opens by its own name: a page whose title changes meanwhile is not it, and nothing is written there', async () => {
+  const tube = { hwnd: '40', process: 'chrome', title: 'درس - YouTube' };
+  const files = [{ path: 'C:/a/كشف الدرجات.xlsx', score: 1 }];
+  const p = pc({ front: tube, files, opens: { 'C:/a/كشف الدرجات.xlsx': [2000, { hwnd: '41', process: 'EXCEL', title: 'كشف الدرجات.xlsx - Excel' }] }, lists: { 41: [{ type: 'Edit', name: '', flags: 'v' }] } });
+  await p.pilot.step({ op: 'file', query: 'كشف الدرجات' });
+  p.at(300, () => p.show({ ...tube, title: '(1) درس - YouTube' }));
+  const r = await p.pilot.step({ op: 'type', text: 'أحمد' }); assert.equal(r.ok, true, JSON.stringify(r));
+  assert.ok(p.did.find((a) => a.type === 'type_text').t > 3000, 'only after Excel came');
+});
+
+test('a strange window that comes instead: he does not write in it', async () => {
+  const p = pc({ front: DESK, files: [{ path: 'C:/a/خطة.docx', score: 1 }], opens: { 'C:/a/خطة.docx': [400, { hwnd: '51', process: 'teams', title: 'Meeting now' }] } });
+  await p.pilot.step({ op: 'file', query: 'خطة' });
+  const r = await p.pilot.step({ op: 'type', text: 'سر' });
+  assert.deepEqual([r.ok, r.handOff, r.why], [false, true, 'not_sure']);
+  assert.equal(p.did.some((a) => a.type === 'type_text'), false);
+});
+
+test('a message that jumps in front while he waits for the page: the words do not go into it', async () => {
+  const p = pc({ front: DESK, opens: { notepad: [300, NOTE] }, lists: { 20: [{ type: 'Edit', name: '', flags: 'v', at: 2600 }], 60: [{ type: 'Edit', name: '', flags: 'v' }] } });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  p.at(900, () => p.show({ hwnd: '60', process: 'whatsapp', title: 'WhatsApp' }));
+  assert.equal((await p.pilot.step({ op: 'type', text: 'سر' })).why, 'lost_window');
+  assert.equal(p.did.some((a) => a.type === 'type_text'), false);
+});
+
+test('closing goes by the program: his document about zoom is not Zoom', async () => {
+  const p = pc({ front: WORD, wins: '30\tWINWORD\tmax\t0,0,9,9\tzoom lesson.docx - Word' });
+  assert.equal((await p.pilot.step({ op: 'window', do: 'close', name: 'zoom' })).why, 'no_window');
+  assert.equal(p.acts().length, 0);
+  assert.equal((await p.pilot.step({ op: 'window', do: 'close', name: 'powershell' })).why, 'bad_step', 'a refused name never means «the window in front»');
+});
+
 test('«صغر النافذة» then «رجعها»: the same window comes back', async () => {
   const p = pc({ front: NOTE });
   await p.pilot.step({ op: 'window', do: 'minimize' });

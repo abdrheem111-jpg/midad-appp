@@ -65,6 +65,7 @@ import { gateText, namesFor } from '../../core/outbound.js';
 import { ON_SCREEN_OPS, ON_SCREEN_COLORS, findTarget } from '../../core/on-screen-plan.js';
 import { placeAnswer, textBlockSize, splitAnswer, placeWords, placeSketch, shiftSketch } from '../../core/free-space.js';
 import { guidedDescription } from '../../core/tool-guide.js';
+import { talksInIt } from '../../core/privacy.js';
 import { FLY_DO, flyStep, stepText } from '../../core/pilot.js';
 
 const RANGE_WORDS = { today: 'اليوم', yesterday: 'امس', this_week: 'هالاسبوع', last_week: 'الاسبوع الماضي', this_month: 'هالشهر', last_month: 'الشهر الماضي' };
@@ -126,7 +127,7 @@ function why(res) {
 /** 5.13: why a step of «fly» was not done, in the pilot's own words. */
 const FLY_WHY = {
   bad_step: 'خطوة غير معروفة أو ناقصة.', not_found: 'ما لقيت هالاسم في النافذة. شوف أزرارها تحت، أو look_screen.', ambiguous: 'فيه أكثر من واحد بهالاسم.', not_opened: 'البرنامج ما ظهر قدام.',
-  no_window: 'ما فيه نافذة بهالاسم.', in_browser: 'هو صفحة في المتصفح، ما أسكّر المتصفح كله. استعمل keys ctrl+w بعد ما تروح له.', office: 'في البوربوينت اكتب بـ office_write.', not_ready: 'الصفحة ما جهزت للكتابة.',
+  no_window: 'ما فيه نافذة بهالاسم.', in_browser: 'هو صفحة في المتصفح، ما أسكّر المتصفح كله. استعمل keys ctrl+w بعد ما تروح له.', office: 'في البوربوينت اكتب بـ office_write.', not_ready: 'الصفحة ما جهزت للكتابة.', not_sure: 'طلعت نافذة بس مو أكيد إنها المطلوبة، فما كتبت فيها. شوف النافذة تحت.', lost_window: 'نافذة ثانية طلعت قدام، فما كتبت.',
   no_file: 'ما لقيت الملف. استعمل open_file عشان تشوف القائمة.', ask: 'هالاختصار يحتاج موافقته: استعمل press_keys.', risky: 'هذا يحذف شي: اسأل المعلم أول (ask_user).', needs_yes: 'هذا يحتاج موافقة المعلم: استعمل press_named أو ui_press.', app_not_found: 'ما لقيت هالبرنامج.', no_place: 'ما عرفت مكانه على الشاشة.',
 };
 
@@ -181,11 +182,16 @@ export function khalfounTools(ctx) {
     let timer;
     return Promise.race([p, new Promise((r) => { timer = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(timer));
   };
-  /** 5.13: the window in front and its items by number, without a picture (read in one request). */
-  async function windowNow(budget = 900) {
+  /**
+   * 5.13: the window in front and its items by number, without a picture (read in one request).
+   * own: sent by itself with his sentence, so only the program's own buttons and boxes go (no file, message
+   * or cell names), and nothing at all from a chat, a mail or a call.
+   */
+  async function windowNow(budget = 900, own = false) {
     const [f, l] = await Promise.all([ctx.front?.().catch(() => null), ctx.run({ type: 'ui_list', params: { quick: true, budget } }).catch(() => null)]);
     if (!f?.win || f.win.own) return '';
-    const list = l?.ok ? parseUiLines(l.data) : [];
+    if (own && talksInIt({ program: f.win.process, title: f.win.title })) return '';
+    const list = (l?.ok ? parseUiLines(l.data) : []).filter((e) => !own || /^(?:Button|SplitButton|MenuItem|TabItem|ComboBox|CheckBox|RadioButton|Edit)$/.test(e.type));
     if (list.length) glanced = { list, gen: listGen(l.data) };
     const rows = glanceLines(list, (x, y) => ({ x, y }), { width: 1e6, height: 1e6 }, { idBase: GLANCE_ID_BASE, max: 45 });
     return [`النافذة اللي قدام الحين: ${screenField(f.win.title)} (${f.win.process})`,

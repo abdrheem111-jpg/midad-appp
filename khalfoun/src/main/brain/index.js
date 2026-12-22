@@ -539,7 +539,7 @@ export function createClaudeMind(deps) {
     // 5.13: an order for the computer goes with the window's own buttons, so he can press at once
     if (!pic && windowNow && deps.front && soundsLikeControl(text)) {
       const t1 = Date.now();
-      const now = await Promise.race([windowNow(700).catch(() => ''), new Promise((r) => { setTimeout(() => r(''), 1200).unref?.(); })]);
+      const now = await Promise.race([windowNow(700, true).catch(() => ''), new Promise((r) => { setTimeout(() => r(''), 1200).unref?.(); })]);
       if (now) { turn += gateText(`\n\n[${now}]`, gated()); log('window items (with the sentence)', `${now.split('\n').length} lines`, `${Date.now() - t1} ms`); }
     }
     // 3.32 «تلقائي»: a command goes to Haiku, an explanation to Sonnet, preparing to Opus

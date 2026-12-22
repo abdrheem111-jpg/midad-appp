@@ -40,6 +40,11 @@ export function sensitiveRects(windows, opts = {}) {
   return out;
 }
 
+/** 5.13: chats, mail and calls: what is listed in them is other people's words, never sent by itself. */
+const TALK = /^(?:outlook|olk|hxoutlook|thunderbird|signal|messenger|instagram|slack|phoneexperiencehost)$/i;
+const TALK_TITLE = /gmail|outlook|whatsapp|telegram|messenger|واتساب|البريد|inbox|الوارد/i;
+export const talksInIt = (w) => sensitiveRects([{ ...w, state: '', rect: '0,0,100,100' }]).length > 0 || TALK.test(String(w?.program || '')) || TALK_TITLE.test(String(w?.title || ''));
+
 /**
  * Paints the rectangles over a BGRA/RGBA bitmap (in place) with a calm grey and a darker frame.
  * @param {Uint8Array|Buffer} buf  4 bytes per pixel

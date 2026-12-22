@@ -735,7 +735,7 @@ export function cleanStep(s) {
     case 'settings': return SETTINGS_PAGES[s.page] ? { op: 'settings', page: s.page } : null;
     case 'file': return text(s.query, 60) ? { op: 'file', query: s.query, ...(['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video'].includes(s.kind) ? { kind: s.kind } : {}) } : null;
     case 'focus': { const p = prog(); return p ? { op: 'focus', ...p } : null; }
-    case 'window': return ['minimize', 'maximize', 'restore', 'close', 'left', 'right'].includes(s.do) ? { op: 'window', do: s.do, ...(prog() || {}) } : null;
+    case 'window': if ((s.app || s.name) && !prog()) return null; return ['minimize', 'maximize', 'restore', 'close', 'left', 'right'].includes(s.do) ? { op: 'window', do: s.do, ...(prog() || {}) } : null;
     case 'close': return APP_IDS.has(s.app) || FOLDER_IDS.has(s.app) ? { op: 'close', app: s.app } : null;
     case 'press': {
       const t = s.target || {};

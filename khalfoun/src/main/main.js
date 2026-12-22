@@ -172,7 +172,7 @@ let watcher = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
 let pilot = null;
-let watchEsc = null; let escTimer = null; // 5.13: Esc twice, while the mind works // 5.13: does the steps of a spoken order
+let watchEsc = null; let escTimer = null; let escTurns = 0; // 5.13: Esc twice, while the mind works // 5.13: does the steps of a spoken order
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
@@ -2582,7 +2582,9 @@ async function start() {
     const f = parseFront(r.data);
     return { ...f, win: f.win ? { ...f.win, own: [process.pid, ...app.getAppMetrics().map((m) => m.pid)].includes(f.win.pid) } : null };
   };
-  watchEsc = (busy) => {
+  watchEsc = (busy) => { // (a turn that was replaced ends after the new one began: its end does not switch it off)
+    escTurns = Math.max(0, escTurns + (busy ? 1 : -1));
+    if (!busy && escTurns > 0) return;
     clearInterval(escTimer); escTimer = null;
     if (!busy || process.platform !== 'win32' || SMOKE) return;
     let was = null; let asking = false;

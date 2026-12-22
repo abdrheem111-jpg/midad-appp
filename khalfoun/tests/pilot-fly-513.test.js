@@ -6,7 +6,7 @@ import { khalfounTools } from '../src/main/brain/tools.js';
 import { flyStep, FLY_DO } from '../src/core/pilot.js';
 import { createStreamSession } from '../src/main/stream-stt.js';
 
-function hands({ steps = {}, ui = {}, askFirst = false, list = '' } = {}) {
+function hands({ steps = {}, ui = {}, askFirst = false, list = '', win = { hwnd: '5', process: 'WINWORD', title: 'درس ١ - Word', own: false } } = {}) {
   const did = []; const shown = [];
   let now = null;
   const ctx = {
@@ -14,12 +14,12 @@ function hands({ steps = {}, ui = {}, askFirst = false, list = '' } = {}) {
     look: async () => ({ ok: false }), find: async () => ({ ok: false }),
     screen: { toPhysical: (x, y) => ({ x, y }), toOverlay: (x, y) => ({ x, y }), size: () => ({ width: 10, height: 10 }) },
     ui: async (k, p) => { shown.push([k, p]); return ui[k] || { ok: true }; }, sleep: async () => {}, askFirst: () => askFirst,
-    front: async () => ({ stops: 0, win: { hwnd: '5', process: 'WINWORD', title: 'درس ١ - Word', own: false } }),
+    front: async () => ({ stops: 0, win }),
     onWindowNow: (f) => { now = f; },
     pilot: { begin() { did.push('begin'); }, step: async (s) => { did.push(s); const r = steps[s.op]; return typeof r === 'function' ? r(s) : r || { ok: true, ms: 1 }; } },
   };
   const tools = khalfounTools(ctx);
-  return { fly: (s) => tools.find((t) => t.name === 'fly').handler({ steps: s }), did, shown, now: () => now(), tools };
+  return { fly: (s) => tools.find((t) => t.name === 'fly').handler({ steps: s }), did, shown, window: (...a) => now(...a), tools };
 }
 const said = (r) => r.content.map((c) => c.text).join('\n');
 
@@ -72,6 +72,16 @@ test('«اسأل قبل» mode: a closing shortcut is not pressed by fly', async
   const h = hands({ askFirst: true });
   const r = await h.fly([{ do: 'keys', what: 'alt+f4' }]);
   assert.equal(r.isError, true); assert.equal(h.did.some((a) => a.op === 'combo'), false);
+});
+
+test('what goes with a sentence by itself: the program\'s buttons only, and nothing from a chat or a mail', async () => {
+  const list = '0\tButton\tحفظ\t10,10,40,20\t\n1\tListItem\tدرجات أحمد سالم.xlsx\t10,40,40,20\t';
+  const h = hands({ list });
+  const auto = await h.window(700, true);
+  assert.match(auto, /«حفظ»/); assert.doesNotMatch(auto, /أحمد/);
+  assert.match(await h.window(700), /أحمد/, 'after his own steps there the mind sees the files too');
+  const chat = hands({ list, win: { hwnd: '5', process: 'WhatsApp', title: 'WhatsApp', own: false } });
+  assert.equal(await chat.window(700, true), '');
 });
 
 // ------------------------------------------------ the live hearing ends as soon as its words are in
