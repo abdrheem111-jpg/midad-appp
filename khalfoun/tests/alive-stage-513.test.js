@@ -108,5 +108,5 @@ test('living: his hands keep time with his voice, within what still looks natura
 });
 
 test('living: x and y in Arabic words are the letters the class writes; English stays', () => {
-  for (const [a, b] of [['نقسم 6x نصين: 3x و3x', 'نقسم 6س نصين: 3س و3س'], ['3x', '3س'], ['x²', 'س²'], ['y = 2x', 'ص = 2س'], ['x', 'س'], ['max of six', 'max of six'], ['كلمة box فيها x', 'كلمة box فيها س'], ['٢س', '٢س'], ['', '']]) assert.equal(arabicTerms(a), b);
+  for (const [a, b] of [['نقسم 6x نصين: 3x و3x', 'نقسم 6س نصين: 3س و3س'], ['3x', '3س'], ['x²', 'س²'], ['y = 2x', 'ص = 2س'], ['x', 'س'], ['max of six', 'max of six'], ['كلمة box فيها x', 'كلمة box فيها س'], ['٢س', '٢س'], ['y = 2 sin x', 'ص = 2 جا س'], ['sin(30)', 'جا(30)'], ['basin x', 'basin x'], ['', '']]) assert.equal(arabicTerms(a), b);
 });
