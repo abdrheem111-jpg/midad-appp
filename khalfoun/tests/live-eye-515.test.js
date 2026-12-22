@@ -145,7 +145,7 @@ function world({ stamp = '12:1' } = {}) {
 test('taken when he begins to speak, still the same at the end: one picture for the whole sentence', async () => {
   const w = world();
   await w.eyes.ahead('start'); await w.eyes.ahead('end');
-  assert.deepEqual([w.pictures, w.blinks, w.looks], [1, 1, 1], 'one picture (one blink), one small look to compare');
+  assert.deepEqual([w.pictures, w.blinks, w.looks], [1, 1, 2], 'one picture (one blink), two small looks to compare');
   const r = await w.eyes.look();
   assert.equal(r.ok, true); assert.equal(w.pictures, 1);
   await w.eyes.look();
@@ -182,7 +182,7 @@ test('not a picture at every breath: another start picture only after some secon
   assert.equal(await w.eyes.takeReady(false), null);
 });
 
-test('the comparison: a full picture made small and a small one agree; one changed word is seen', () => {
+test('the comparison: the same screen agrees, one changed word is seen', () => {
   const W = 392; const H = 221; const page = (edit) => { const b = Buffer.alloc(W * H * 4, 255); for (let y = 10; y < 200; y += 12) for (let x = 20; x < 300; x += 1) if ((x * 7 + y) % 5 < 2) b.fill(20, (y * W + x) * 4, (y * W + x) * 4 + 4); edit?.(b); return b; };
   const a = meanGrid(page(), W, H); const same = meanGrid(page(), W, H);
   assert.deepEqual([...a], [...same]); assert.equal(a.length, 48 * 27);

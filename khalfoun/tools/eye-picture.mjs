@@ -30,6 +30,7 @@ app.whenReady().then(async () => {
     // Khalfoun's own window: clear, on top, hidden for the moment of the picture
     const own = new BrowserWindow({ x: 0, y: 0, width: bounds.width, height: bounds.height, transparent: true, frame: false, alwaysOnTop: true, focusable: false, show: false });
     await own.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent('<style>@keyframes k{to{transform:translateY(-14px)}}div{position:fixed;right:40px;bottom:60px;width:160px;height:240px;background:#963;border-radius:50px;animation:k .5s infinite alternate}</style><div></div>')}`);
+    own.setIgnoreMouseEvents(true, { forward: true }); // (as the app does: the page under him goes on drawing)
     own.showInactive(); await sleep(1500);
     const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-eyepic-hands.ps1', sta: false, timeoutMs: 60000 });
     await hands.call('front', {}, 60000);

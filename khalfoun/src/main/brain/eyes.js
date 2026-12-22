@@ -56,7 +56,7 @@ export function screenMap(display, max = PICTURE_MAX, area = PICTURE_AREA) {
   return map;
 }
 
-/** Mean brightness (BGRA) of 48×27 cells, every pixel counted: a full picture made small and a small one then agree. */
+/** Mean brightness (BGRA) of 48×27 cells, every pixel counted: one changed word is seen. */
 export function meanGrid(buf, width, height, gw = 48, gh = 27) {
   const sum = new Float64Array(gw * gh); const n = new Uint32Array(gw * gh);
   for (let y = 0; y < height; y += 1) {
@@ -251,21 +251,21 @@ export function createEyes(deps) {
     const mine = { at: Date.now(), stamp, acts, when, own, promise: null, got: null };
     ready = mine;
     setTimeout(() => { if (ready === mine) ready = null; }, 20000).unref?.(); // not kept after its sentence
-    mine.promise = shoot({}, (shot) => { if (stamp) mine.grid = gridOf(shot); }).catch(() => null);
+    // what the screen looked like at that moment, by the same small look that it is compared with later
+    mine.promise = shoot({}, () => { if (stamp) mine.grid = smallGrid(); }).catch(() => null);
     mine.got = await mine.promise;
   }
 
   /** The brightness of the screen in 48×27 cells: enough to see a page turn or a video, never to read. */
-  const gridOf = (shot) => { try { const s = shot.resize({ width: 392, height: 221, quality: 'best' }); const z = s.getSize(); return meanGrid(s.toBitmap(), z.width, z.height); } catch { return null; } };
+  const smallGrid = async () => { try { const g = await glance({ small: true }); const z = g.shot.getSize(); return { map: g.map, cells: meanGrid(g.shot.toBitmap(), z.width, z.height) }; } catch { return null; } };
 
   async function looksSame(r, own = []) {
     if (!r.grid || !r.got?.ok) return false;
-    const g = await glance({ small: true }).catch(() => null);
-    const b = g && gridOf(g.shot);
-    if (!b) return false;
-    const map = g.map; const pic = map.picture;
-    const ignore = own.filter((o) => o && o.w > 0 && o.h > 0).map((o) => { const a = map.fromOverlay(o.x, o.y); const c = map.fromOverlay(o.x + o.w, o.y + o.h); return { x: a.x, y: a.y, w: c.x - a.x, h: c.y - a.y }; });
-    const moved = changedRegions(r.grid, b, { width: pic.width, height: pic.height, ignore });
+    const [a, b] = await Promise.all([r.grid, smallGrid()]);
+    if (!a || !b) return false;
+    const { map } = b; const pic = map.picture;
+    const ignore = own.filter((o) => o && o.w > 0 && o.h > 0).map((o) => { const p = map.fromOverlay(o.x, o.y); const q = map.fromOverlay(o.x + o.w, o.y + o.h); return { x: p.x, y: p.y, w: q.x - p.x, h: q.y - p.y }; });
+    const moved = changedRegions(a.cells, b.cells, { width: pic.width, height: pic.height, ignore });
     if (moved.length) deps.log?.('claude look: the screen changed since the picture', moved.slice(0, 3).map((m) => `${m.x},${m.y} ${m.w}×${m.h}`).join(' · '));
     return !moved.length;
   }
