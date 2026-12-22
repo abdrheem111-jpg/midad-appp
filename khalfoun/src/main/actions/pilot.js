@@ -63,7 +63,7 @@ const centre = (rect) => { const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(String
  * @param {{run: (action: object) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   hands: (op: string, args?: object, timeoutMs?: number) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   ownPids?: () => number[], wait?: (ms: number) => Promise<void>, now?: () => number,
- *   log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
+ *   copyImage?: (file: string) => void, log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
  */
 export function createPilot(d) {
   const wait = d.wait || ((ms) => new Promise((r) => { setTimeout(r, ms); }));
@@ -182,7 +182,7 @@ export function createPilot(d) {
     const was = await front(g); const had = await idsNow(g);
     const ACT = {
       open: () => ({ type: 'open_app', params: { app: s.app } }), program: () => ({ type: 'open_installed', params: { name: s.name } }),
-      url: () => ({ type: 'open_url', params: { url: s.url } }), folder: () => ({ type: 'open_folder', params: { folder: s.folder } }),
+      url: () => ({ type: ['gmail', 'geogebra'].includes(s.app) ? 'open_web' : 'open_url', params: { url: s.url } }), web: () => ({ type: 'open_web', params: { url: s.url } }), folder: () => ({ type: 'open_folder', params: { folder: s.folder } }),
       settings: () => ({ type: 'open_settings', params: { page: s.page } }), search: () => ({ type: 'search', params: { query: s.query, engine: s.engine } }),
     };
     const r = await act(ACT[s.op](), g);
@@ -236,7 +236,13 @@ export function createPilot(d) {
   /** The window a «كبر / صغر / سكر» step is about. */
   async function windowStep(s, g) {
     let hwnd = null;
-    if (s.app || s.name) { const w = await windowOf(s, g); if (!w) return s.do === 'close' ? { ok: false, why: 'not_running' } : pass('no_window'); hwnd = w.hwnd; } else if (s.do === 'restore' && lastWindow) hwnd = lastWindow;
+    if (s.app || s.name) {
+      const w = await windowOf(s, g);
+      if (!w) return s.do === 'close' ? { ok: false, why: 'not_running' } : pass('no_window');
+      // WhatsApp as a page in his browser: closing the window would close his other pages too
+      if (s.do === 'close' && s.name && BROWSER.test(w.process)) return pass('in_browser');
+      hwnd = w.hwnd;
+    } else if (s.do === 'restore' && lastWindow) hwnd = lastWindow;
     else { const w = await front(g); if (!w || w.own || /^(?:Progman|WorkerW|Shell_TrayWnd)$/.test(w.cls)) return pass('no_window'); hwnd = w.hwnd; }
     const r = await act({ type: 'window_op', params: { hwnd, op: s.do } }, g);
     if (r.ok) lastWindow = s.do === 'close' ? null : hwnd;
@@ -245,9 +251,9 @@ export function createPilot(d) {
 
   async function perform(s, g) {
     // opening, closing by name, and waiting need nothing from the step before
-    if (['open', 'program', 'url', 'folder', 'settings', 'search'].includes(s.op)) return open(s, g);
+    if (['open', 'program', 'url', 'web', 'folder', 'settings', 'search'].includes(s.op)) return open(s, g);
     if (s.op === 'close') return act({ type: 'close_app', params: { app: s.app } }, g);
-    if (s.op === 'shot') return act({ type: 'screenshot', params: {} }, g);
+    if (s.op === 'shot') { const r = await act({ type: 'screenshot', params: {} }, g); if (r.ok && r.data?.file) await d.copyImage?.(r.data.file); return r; } // («…والصقها في الوورد»)
     if (s.op === 'wait') { const until = now() + s.ms; while (now() < until) { await wait(Math.min(200, until - now())); check(g); await front(g); } return done(); }
     if (s.op === 'file') {
       const was = await front(g); const had = await idsNow(g);
@@ -283,7 +289,11 @@ export function createPilot(d) {
         if (USES_CLIPBOARD.has(s.key)) await clipboard;
         return COMBO[s.key] ? act({ type: 'key_combo', params: { keys: COMBO[s.key] } }, g) : act({ type: 'press_key', params: { key: s.key } }, g);
       }
-      case 'combo': return act({ type: 'key_combo', params: { keys: s.keys, ...(s.times > 1 ? { times: s.times } : {}) } }, g);
+      case 'combo': {
+        // deleting his files is asked about, never a quick key
+        if (/(?:^|\+)delete$/.test(s.keys) && matches(PROGRAM.explorer, (await front(g)) || {})) return pass('risky', { name: 'حذف' });
+        return act({ type: 'key_combo', params: { keys: s.keys, ...(s.times > 1 ? { times: s.times } : {}) } }, g);
+      }
       case 'scroll': {
         const w = await front(g);
         const c = await d.hands('cursor', {}, 2000); check(g);
@@ -297,7 +307,20 @@ export function createPilot(d) {
         const t = await act({ type: 'type_text', params: { text: s.text, here: true } }, g);
         return t.ok ? act({ type: 'key_combo', params: { keys: 'enter' } }, g) : t;
       }
-      case 'format': return act({ type: 'office_format', params: { op: s.fmt, ...(s.value !== undefined ? { value: s.value } : {}) } }, g);
+      case 'format': {
+        // «…وخله عريض»: the paragraph he had written is selected first (only in Word and PowerPoint), then let go
+        const sel = s.on === 'typed';
+        if (sel) {
+          await clipboard;
+          const w = await front(g);
+          if (!matches(PROGRAM.word, w || {}) && !matches(PROGRAM.powerpoint, w || {})) return pass('no_office');
+          const k = await act({ type: 'key_combo', params: { keys: 'ctrl+shift+up' } }, g);
+          if (!k.ok) return k;
+        }
+        const r = await act({ type: 'office_format', params: { op: s.fmt, ...(s.value !== undefined ? { value: s.value } : {}) } }, g);
+        if (sel) await act({ type: 'key_combo', params: { keys: 'end' } }, g);
+        return r;
+      }
       case 'slide': return act({ type: 'slide', params: { action: 'goto', n: s.n } }, g);
       case 'back': { const w = await front(g); return BROWSER.test(w?.process || '') ? act({ type: 'key_combo', params: { keys: 'alt+left' } }, g) : act({ type: 'key_combo', params: { keys: 'pageup' } }, g); }
       default: return pass('unknown');
@@ -308,10 +331,11 @@ export function createPilot(d) {
   /**
    * One step. Resolves {ok, ms} or {ok: false, why, handOff?}: handOff = nothing of this step was done
    * and the mind should take the sentence from here.
+   * @param {object} raw core/pilot.js's step  @param {{mind?: boolean}} [o] mind: asked by the mind's «fly»
    */
-  async function step(raw) {
+  async function step(raw, o = {}) {
     // the end of an order that opened something: «تم» only when it is really there, in front
-    const s = raw?.op === 'land' ? { op: 'land' } : cleanStep(raw);
+    const s = raw?.op === 'land' ? { op: 'land' } : o.mind && raw?.op === 'web' ? { op: 'web', url: String(raw.url) } : cleanStep(raw); // (an address only from the mind; the executor checks it)
     if (!s) return { ok: false, handOff: true, why: 'bad_step', ms: 0 };
     if (platform !== 'win32') return { ok: false, handOff: true, why: 'unsupported', ms: 0 };
     const t0 = now(); const g = gen;

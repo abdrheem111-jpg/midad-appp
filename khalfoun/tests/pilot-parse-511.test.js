@@ -146,7 +146,7 @@ test('«سكره», «كبرها», «حطها يسار» mean the window he jus
   assert.equal(short(parseOrder('شغل الحاسبة وحطها يسار', named)), 'open:calculator | win:left');
   assert.equal(short(parseOrder('احفظ الملف واطبعه وبعدين غلق البرنامج', named)), 'key:save | key:print | win:close');
   const o = parseOrder('اكتب الدوال الخطية وكبره', named); // the text, not the window
-  assert.equal(o, null);
+  assert.deepEqual(o.steps[1], { op: 'format', fmt: 'grow', on: 'typed' });
 });
 
 test('polite forms, and Omani words', () => {
@@ -211,4 +211,23 @@ test('every step has Arabic words for the list, and control sentences are known 
   for (const said of Object.keys(CASES)) for (const s of parseOrder(said, named)?.steps || []) assert.match(stepText(s), /[\u0600-\u06FF]/);
   assert.ok(soundsLikeControl('اضغط على الزر اللي فوق يمين'));
   assert.ok(!soundsLikeControl('اشرح لي الكسور'));
+});
+
+test('more ways to say it (learned from sentences written without seeing this code)', () => {
+  const want = {
+    'تو سكر هالنافذه': 'win:close', 'كبر نافذة الوورد على الشاشه كامله': 'win:maximize:word', 'خلي الكروم على نص الشاشه اليمين': 'win:right:browser',
+    'احفظ الملف الله يعطيك العافيه': 'key:save', 'تراجع عن اخر شي سويته': 'key:undo', 'ارفع الصفحه لين فوق': 'key:top', 'ارجع للشريحه اللي قبلها': 'key:prev_slide',
+    'باغي صفحة الواي فاي مال الاعدادات': 'settings:network-wifi', 'اقفل الزووم يا خلفون': 'win:close:zoom', 'طفي الواتساب لو سمحت': 'win:close:whatsapp',
+    'افتح الاعدادات وروح لصفحة الشاشه': 'open:settings | settings:display', 'سكر التبويب هذا وارجع لاول تبويب': 'key:close_tab | combo:ctrl+1',
+    'طلع الوورد وعقب الصق اللي نسخته': 'open:word | key:paste', 'سوي نسخ حق الكلام المحدد': 'key:copy', 'افتح ملف خطة الدرس اللي على سطح المكتب': 'file:خطه الدرس',
+    'ودني على موقع البوابه التعليميه': 'search:google:البوابه التعليميه', 'خش على الجيميل واضغط على انشاء': 'url:gmail | press:انشاء', 'روح على موقع جيوجبرا': 'url:geogebra', 'افتح جيوجبرا': 'program:geogebra',
+  };
+  for (const [said, steps] of Object.entries(want)) assert.equal(short(parseOrder(said, named)), steps, said);
+  assert.deepEqual(parseOrder('سو حجم الخط عشرين ووسط الكلام', named).steps, [{ op: 'format', fmt: 'size', value: 20 }, { op: 'format', fmt: 'center' }]);
+  assert.deepEqual(parseOrder('اكتب المعادلات الخطيه وخلها بخط عريض', named).steps[1], { op: 'format', fmt: 'bold', on: 'typed' });
+  // somebody else is called, or something is to be chosen or composed: not done here
+  for (const s of ['اضغط على علامة يساوي في حاسبتك يا طلال', 'افتح الوورد واكتب شهادة شكر للطالب المتفوق', 'شغل اليوتيوب ودور لي شي يناسب طلاب ضعاف في القسمه', 'افتح الباب يا سالم']) {
+    const o = parseOrder(s, { named: false, recent: true }); assert.ok(!o || o.rest, s);
+  }
+  assert.equal(short(parseOrder('اكتب مرحبا يا صف', named)), 'type:مرحبا يا صف');
 });

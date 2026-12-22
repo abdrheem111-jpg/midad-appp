@@ -12,6 +12,8 @@ import { createPilot, parseFront } from '../src/main/actions/pilot.js';
 import { OfficeHost } from '../src/main/office/office-host.js';
 import { parseOrder } from '../src/core/pilot.js';
 import { parseUiLines } from '../src/core/ui-resolve.js';
+import { TurnGate } from '../src/core/turn-gate.js';
+import { createPilotUi } from '../src/renderer/pilot-ui.js';
 
 if (process.platform !== 'win32') { console.log('هذا الفحص لويندوز فقط.'); process.exit(0); }
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -103,13 +105,15 @@ await check('the button list: one request beside the old walk, on three real win
 
 await check('«حط المفكرة يمين الشاشة» and «يسار»: exactly half of the screen', async () => {
   kill('notepad.exe'); await sleep(300); await fly('افتح المفكرة'); await sleep(1500);
-  const w = await front(); const seen = [];
+  const w = await front(); const seen = []; const W = Number(ps('Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Width'));
   for (const [said, side] of [['حط المفكرة يمين', 'right'], ['حط المفكرة يسار', 'left']]) {
     await fly(said); await sleep(500);
-    const f = (await front())?.rect; seen.push(`${side}: ${JSON.stringify(f)}`);
-    assert(f && f.w > 200, seen.join('; '));
+    const now = await front(); const f = now?.rect; seen.push(`${side}: ${JSON.stringify(f)}`);
+    assert(/^notepad$/i.test(now?.process || '') && f, `in front: ${now?.process}; ${seen.join('; ')}`);
+    // (Windows counts an invisible border of about 8 pixels around a window)
+    assert(Math.abs(f.w - W / 2) < 24 && Math.abs((side === 'right' ? f.x - W / 2 : f.x)) < 16, `not half of ${W}: ${seen.join('; ')}`);
   }
-  return `${w?.process}: ${seen.join('; ')}`;
+  return `before: ${w?.process}; screen ${W}; ${seen.join('; ')}`;
 });
 
 await check('«كليك يمين» opens the menu of the item, not a left press', async () => {
@@ -120,9 +124,36 @@ await check('«كليك يمين» opens the menu of the item, not a left press'
   const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(box.rect);
   const r = await executor.run({ type: 'mouse_click', params: { x: +m[1] + 60, y: +m[2] + 60, button: 'right' } });
   assert(r.ok, JSON.stringify(r)); await sleep(700);
-  const after = await call('win_list', {}); const now = await front();
+  const menu = ps(`Add-Type -Name W -Namespace T -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'; foreach ($c in '#32768','Xaml_WindowedPopupClass','Microsoft.UI.Content.PopupWindowSiteBridge') { $h = [T.W]::FindWindow($c, $null); if ($h -ne [IntPtr]::Zero -and [T.W]::IsWindowVisible($h)) { $c } }`);
   await call('keys', { keys: 'esc', times: 1 });
-  return `in front after it: ${now?.cls || 'none'}; windows ${String(after.data || '').split('\n').length}`;
+  assert(menu, `no menu came up in ${pad?.process}`);
+  return `${pad?.process}: a menu came up (${menu.split(/\s+/)[0]})`;
+});
+
+await check('starting while he talks: the whole page side on real Windows, words arriving as in live hearing', async () => {
+  // a word every 350 ms (a teacher's pace), the final text 650 ms after the last one (450 ms of silence
+  // and the service's last words): both are assumptions, the rest is measured on this machine
+  const WORD_MS = 350; const FINAL_MS = 650;
+  const said = 'افتح المفكرة واكتب صباح الخير يا طلاب'; const words = said.split(' ');
+  const once = async (early) => {
+    kill('notepad.exe'); await sleep(700);
+    let done; const over = new Promise((r) => { done = r; }); const shown = [];
+    const gate = new TurnGate({});
+    const page = createPilotUi({ pilot: { step: (s) => pilot.step(s), begin: () => pilot.begin(), stop: () => pilot.stop(), done() {} }, gate, steps() {}, show: (t) => { shown.push(t); if (t.startsWith('تم')) done(true); }, local() {}, toMind: () => done(false), mindOn: () => true, early: () => early });
+    const t0 = Date.now();
+    for (let i = 1; i <= words.length; i += 1) { page.words(words.slice(0, i).join(' '), true); await sleep(WORD_MS); }
+    const end = Date.now(); await sleep(FINAL_MS);
+    page.take(said, { typed: true });
+    const ok = await Promise.race([over, sleep(20000).then(() => null)]);
+    assert(ok === true, `early ${early}: ${ok === null ? 'not finished' : 'went to the mind'}; ${shown.join(' | ')}\n     ${lines.slice(-6).join('\n     ')}`);
+    const ms = Date.now() - end; await sleep(500);
+    const got = await textOf();
+    assert(got.includes('صباح الخير يا طلاب') && got.split('صباح').length === 2, `Notepad holds ${JSON.stringify(got)}`);
+    return { ms, speech: end - t0 };
+  };
+  lines.length = 0;
+  const late = await once(false); const first = await once(true);
+  return `from his last word to «تم»: ${late.ms} ms waiting for the end, ${first.ms} ms starting while he talks (speech ${first.speech} ms, simulated)`;
 });
 
 await check('Esc twice stops him in the middle of an order; one Esc, and his own Esc, do not', async () => {

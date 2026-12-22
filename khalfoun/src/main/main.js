@@ -94,7 +94,7 @@ import { openMemoryDb } from './memory-db.js';
 import { registerMemoryIpc } from './memory-ipc.js';
 import { createBookStore } from './books/book-store.js';
 import { createVoicePress } from './ui-voice.js';
-import { createPilot } from './actions/pilot.js';
+import { createPilot, parseFront } from './actions/pilot.js';
 import { registerPilotIpc } from './pilot-ipc.js';
 import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
@@ -171,7 +171,8 @@ async function startWhisperServer() {
 let watcher = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
-let pilot = null; // 5.11: does the steps of a spoken order
+let pilot = null;
+let watchEsc = null; let escTimer = null; // 5.11: Esc twice, while the mind works // 5.11: does the steps of a spoken order
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
@@ -1696,6 +1697,7 @@ function setupIpc(stores, executor) {
     const image = im && typeof im.data === 'string' && im.data.length < 12e6 && ['image/jpeg', 'image/png'].includes(im.mime) ? { data: im.data, mime: im.mime } : null;
     if (c.via === 'typed') voicePrint?.typed(); else voicePrint?.spoken();
     handsGuard.reset(); // a new request: his hands are free again
+    watchEsc?.(true);
     return mind.ask(text, {
       name: String(c.name || '').slice(0, 60), via: c.via === 'typed' ? 'typed' : 'voice', session: c.session === true, voice: c.voice === true,
       students: Array.isArray(c.students) ? c.students.map((x) => String(x).slice(0, 40)).slice(0, 40) : [],
@@ -1706,7 +1708,7 @@ function setupIpc(stores, executor) {
       humor: [0, 1, 2].includes(c.humor) ? c.humor : 1, // 3.24 the teacher's humour setting (the joke budget)
       window: fg?.ok ? fg.data.title : '', app: fg?.ok ? fg.data.process : '',
       ...(Number.isInteger(c.turn) && c.turn > 0 ? { turn: c.turn } : {}), // 5.3: the page's turn id (its events carry it back)
-    }, image);
+    }, image).finally(() => watchEsc?.(false));
   });
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });
   // 4.1 «العقول»: which minds are linked, which answers first, and the teacher's choice
@@ -2570,9 +2572,30 @@ async function start() {
     run: handsRun,
     hands: (op, args, ms) => handsHost.call(op, args, ms),
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
+    copyImage: (file) => { const img = nativeImage.createFromPath(file); if (!img.isEmpty()) clipboard.writeImage(img); },
     log: (...x) => diag.write(...x),
   });
+  // Esc twice stops the mind's own work too: looked at only while it works
+  const frontNow = async (arm = 0) => {
+    const r = await handsHost.call('front', arm ? { arm } : {}, 3000).catch(() => null);
+    if (!r?.ok) return null;
+    const f = parseFront(r.data);
+    return { ...f, win: f.win ? { ...f.win, own: [process.pid, ...app.getAppMetrics().map((m) => m.pid)].includes(f.win.pid) } : null };
+  };
+  watchEsc = (busy) => {
+    clearInterval(escTimer); escTimer = null;
+    if (!busy || process.platform !== 'win32' || SMOKE) return;
+    let was = null; let asking = false;
+    escTimer = setInterval(async () => {
+      if (asking) return;
+      asking = true; const f = await frontNow(2500); asking = false;
+      if (!f || !escTimer) return;
+      if (was !== null && f.stops > was) { diag.write('Esc twice: stopped'); send('hands-stop', { why: 'esc' }); }
+      was = f.stops;
+    }, 350);
+  };
   mind = createClaudeMind({
+    ...(process.platform === 'win32' && !SMOKE ? { pilot: () => pilot, front: () => frontNow() } : {}),
     userData: app.getPath('userData'),
     motions: motionLib,
     electron: { screen, desktopCapturer, nativeImage },

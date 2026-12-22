@@ -10,7 +10,7 @@ import { levenshtein } from './wake.js';
 /** Arabic names people use for common programs → words found in their English names. */
 export const KNOWN_APP_WORDS = [
   [['سبوتيفاي', 'سبوتفاي', 'سبوتي فاي'], 'spotify'],
-  [['زوم', 'الزوم'], 'zoom'],
+  [['زوم', 'الزوم', 'زووم', 'الزووم'], 'zoom'],
   [['جيوجبرا', 'جيو جبرا', 'الجيوجبرا', 'جيوجيبرا'], 'geogebra'],
   [['سكراتش', 'السكراتش'], 'scratch'],
   [['تيمز', 'تيم', 'مايكروسوفت تيمز', 'التيمز'], 'teams'],

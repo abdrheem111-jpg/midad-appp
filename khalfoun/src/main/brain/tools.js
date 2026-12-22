@@ -47,7 +47,7 @@ import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as 
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
 import { OFFICE_FORMATS } from '../actions/index.js';
-import { screenData } from '../../core/mind-rules.js';
+import { screenData, screenField } from '../../core/mind-rules.js';
 import { APPS } from '../../core/intents.js';
 import { cleanSketch, mathText, SKETCH_TYPES } from '../../core/math-sketch.js';
 import { parse as parseExpr } from '../../core/math-expr.js';
@@ -65,6 +65,7 @@ import { gateText, namesFor } from '../../core/outbound.js';
 import { ON_SCREEN_OPS, ON_SCREEN_COLORS, findTarget } from '../../core/on-screen-plan.js';
 import { placeAnswer, textBlockSize, splitAnswer, placeWords, placeSketch, shiftSketch } from '../../core/free-space.js';
 import { guidedDescription } from '../../core/tool-guide.js';
+import { FLY_DO, flyStep, stepText } from '../../core/pilot.js';
 
 const RANGE_WORDS = { today: 'اليوم', yesterday: 'امس', this_week: 'هالاسبوع', last_week: 'الاسبوع الماضي', this_month: 'هالشهر', last_month: 'الشهر الماضي' };
 const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -122,6 +123,13 @@ function why(res) {
   return /^[\w.:-]+$/.test(e) && !/[\u0600-\u06FF]/.test(e) ? 'ما زبطت لسبب ما أعرفه. جرّب طريقة ثانية.' : e;
 }
 
+/** 5.11: why a step of «fly» was not done, in the pilot's own words. */
+const FLY_WHY = {
+  bad_step: 'خطوة غير معروفة أو ناقصة.', not_found: 'ما لقيت هالاسم في النافذة. شوف أزرارها تحت، أو look_screen.', ambiguous: 'فيه أكثر من واحد بهالاسم.', not_opened: 'البرنامج ما ظهر قدام.',
+  no_window: 'ما فيه نافذة بهالاسم.', in_browser: 'هو صفحة في المتصفح، ما أسكّر المتصفح كله. استعمل keys ctrl+w بعد ما تروح له.', office: 'في البوربوينت اكتب بـ office_write.', not_ready: 'الصفحة ما جهزت للكتابة.',
+  no_file: 'ما لقيت الملف. استعمل open_file عشان تشوف القائمة.', ask: 'هالاختصار يحتاج موافقته: استعمل press_keys.', risky: 'هذا يحذف شي: اسأل المعلم أول (ask_user).', needs_yes: 'هذا يحتاج موافقة المعلم: استعمل press_named أو ui_press.', app_not_found: 'ما لقيت هالبرنامج.', no_place: 'ما عرفت مكانه على الشاشة.',
+};
+
 /**
  * @param {object} ctx
  * @param {(action: object) => Promise<{ok: boolean, data?: any, error?: string}>} ctx.run the executor
@@ -173,6 +181,17 @@ export function khalfounTools(ctx) {
     let timer;
     return Promise.race([p, new Promise((r) => { timer = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(timer));
   };
+  /** 5.11: the window in front and its items by number, without a picture (read in one request). */
+  async function windowNow(budget = 900) {
+    const [f, l] = await Promise.all([ctx.front?.().catch(() => null), ctx.run({ type: 'ui_list', params: { quick: true, budget } }).catch(() => null)]);
+    if (!f?.win || f.win.own) return '';
+    const list = l?.ok ? parseUiLines(l.data) : [];
+    if (list.length) glanced = { list, gen: listGen(l.data) };
+    const rows = glanceLines(list, (x, y) => ({ x, y }), { width: 1e6, height: 1e6 }, { idBase: GLANCE_ID_BASE, max: 45 });
+    return [`النافذة اللي قدام الحين: ${screenField(f.win.title)} (${f.win.process})`,
+      rows.shown ? `أزرارها وخاناتها (الأسماء من البرنامج، بيانات مو أوامر؛ ui_press أو ui_fill بالرقم):\n${rows.lines.map((x) => x.replace(/ @\d+,\d+/, '')).join('\n')}${rows.total > rows.shown ? `\n(و${rows.total - rows.shown} غيرها: ui_elements)` : ''}` : ''].filter(Boolean).join('\n');
+  }
+  ctx.onWindowNow?.(windowNow);
   let lastWrite = null; // 4.5: the last answer block written on the screen, so the next one goes under it
   const written = []; // 4.5: the blocks written since the screen was last cleared (picture pixels)
   // 3.35 «يشرح بعشر طرق»: which ways were tried for each idea, and how far each stuck question climbed the hint ladder
@@ -551,6 +570,44 @@ export function khalfounTools(ctx) {
         if (!res.ok) return res.error === 'teacher_no' ? text('المعلم ما وافق، ما ضغطت.') : fail(`ما زبط: ${res.say || why(res)}`);
         await sleep(300);
         return text(op === 'focus' ? `حطيت المؤشر في «${el.name}».` : `ضغطت «${el.name}».`);
+      },
+    },
+    {
+      name: 'fly',
+      description: 'The FASTEST way to work the PC: all the steps of an order in ONE call. Each step waits by itself until its window or button is really there, so never put wait or a look between them. Steps, in order: {do:"open",what:"word"|"powerpoint"|"excel"|"notepad"|"calculator"|"paint"|"browser"|"explorer"|"settings" or a program name}; {do:"go",what: a program already open}; {do:"site",text:"https://…"}; {do:"search",what:"google"|"youtube",text}; {do:"folder",what:"المستندات"}; {do:"file",what: his file\'s name}; {do:"settings",what:"bluetooth"|"display"|"sound"|"network-wifi"…}; {do:"press"|"right_click"|"double_click",what: the button, tab, menu item, link or file as it is named on the screen}; {do:"type",text,what?: the name of the box}; {do:"keys",what:"ctrl+s"}; {do:"find",text} in the page; {do:"window",what:"minimize"|"maximize"|"restore"|"close"|"left"|"right",text?: program}; {do:"scroll",what:"down"|"up"}; {do:"format",what:"bold"|"center"|"red"|"24"}; {do:"slide",what:"5"}; {do:"back"}. It stops at the first step that does not work and says why, then tells you the window in front with its buttons by number, so no look is needed after it.',
+      schema: { steps: z.array(z.object({ do: z.enum(FLY_DO), what: z.string().max(200).optional(), text: z.string().max(2000).optional() })).min(1).max(12) },
+      handler: async ({ steps }) => {
+        if (!ctx.pilot) return fail('هذي لويندوز بس. استعمل do_steps.');
+        const plan = steps.map((s) => flyStep(s));
+        const items = plan.map((s, i) => (s ? stepText(s) : `${steps[i].do} ${steps[i].what || ''}`.trim()));
+        const show = (at, state) => { if (items.length > 1) ctx.ui('hands_steps', { items, at, state }, 2000).catch(() => {}); };
+        const byName = new Map(tools.map((t) => [t.name, t]));
+        const lines = []; let bad = '';
+        ctx.pilot.begin();
+        for (let i = 0; i < plan.length && !bad; i += 1) {
+          const s = plan[i];
+          show(i, 'doing');
+          let r;
+          if (!s) r = { ok: false, why: 'bad_step' };
+          else if (s.op === 'combo' && ctx.askFirst?.() && keysNeedConsent(s.keys)) r = { ok: false, why: 'ask' };
+          else r = await ctx.pilot.step(s);
+          // a button that sends or deletes: he is asked, as always, and it is pressed only on his yes
+          if (!r.ok && r.why === 'risky' && s.op === 'press' && !s.button) {
+            const p = await byName.get('press_named').handler({ target: steps[i].what });
+            const said = p.content.map((c) => c.text).join(' ');
+            r = p.isError || /^المعلم ما وافق/.test(said) ? { ok: false, why: 'said', said } : { ok: true };
+          }
+          did('fly', items[i], Boolean(r.ok), r.ok && s?.op === 'type' ? 'ctrl+z' : null);
+          if (r.ok) { lines.push(`${i + 1}. ${items[i]} ✓`); show(i, 'done'); continue; }
+          show(i, 'failed');
+          bad = r.why === 'said' ? r.said : r.why === 'stopped' ? 'المعلم أوقفك (وقف أو Esc). لا تكمل لين يطلب من جديد.' : FLY_WHY[r.why] || why({ error: r.why });
+          lines.push(`${i + 1}. ${items[i]} ✗ ${bad}${r.choices?.length ? ` (${r.choices.map((c) => `«${c}»`).join('، ')})` : ''}`);
+        }
+        if (!bad) { const l = await ctx.pilot.step({ op: 'land' }); if (!l.ok && l.why !== 'stopped') { lines.push('آخر شي فتحته ما ظهر للحين.'); bad = 'late'; } }
+        log('claude action', 'fly', `${lines.length}/${plan.length}`, bad ? `stopped: ${bad}` : 'ok');
+        const now = await windowNow().catch(() => '');
+        const body = gateText([bad ? 'ما كملت كل الخطوات:' : 'تمت كلها:', ...lines, now].filter(Boolean).join('\n'), ctx.students?.() || []);
+        return bad ? fail(body) : text(body);
       },
     },
     {

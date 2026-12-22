@@ -65,7 +65,7 @@ export const OUTBOUND = Object.freeze([
   { host: 'registry.npmjs.org', who: 'npm', country: 'خارج عمان', what: 'لا شي: تنزيل برنامج Claude وبرنامج ChatGPT (Codex)', when: 'تثبيت عقل Claude أو ChatGPT', guard: 'نسخة مثبتة' },
   { host: 'download.pytorch.org', who: 'PyTorch', country: 'خارج عمان', what: 'لا شي: تنزيل أدوات تدريب الصوت', when: 'لما المعلم يشغل تدريب صوته', guard: 'اختياري' },
   { host: 'abetlen.github.io · pypi.org', who: 'llama-cpp-python · PyPI', country: 'خارج عمان', what: 'لا شي: تنزيل مكتبات صوت Audar التجريبي', when: 'بس لما المعلم يضغط «ركّب صوت Audar»', guard: 'اختياري؛ المكتبات تنحط في مجلد خاص بالمستخدم' },
-  { host: 'translate.google.com · www.almaany.com · web.whatsapp.com · www.google.com · www.youtube.com', who: 'مواقع يفتحها خلفون في المتصفح بطلب المعلم', country: 'خارج عمان', what: 'ما يكتبه المعلم في البحث', when: 'بطلب المعلم', guard: 'خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة' },
+  { host: 'translate.google.com · www.almaany.com · web.whatsapp.com · mail.google.com · www.geogebra.org · www.google.com · www.youtube.com', who: 'مواقع يفتحها خلفون في المتصفح بطلب المعلم', country: 'خارج عمان', what: 'ما يكتبه المعلم في البحث', when: 'بطلب المعلم', guard: 'خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة' },
   { host: 'الشبكة المحلية (جوال المعلم)', who: 'جوال المعلم نفسه', country: 'داخل المدرسة', what: 'الملاحظات والأوامر بين الجوال والحاسوب', when: 'لما يربط الجوال', guard: 'اتصال مشفر بشهادة محلية' },
 ]);
 

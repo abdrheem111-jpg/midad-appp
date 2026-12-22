@@ -69,5 +69,5 @@
 | `registry.npmjs.org` | npm | خارج عمان | لا شي: تنزيل برنامج Claude وبرنامج ChatGPT (Codex) | تثبيت عقل Claude أو ChatGPT | نسخة مثبتة |
 | `download.pytorch.org` | PyTorch | خارج عمان | لا شي: تنزيل أدوات تدريب الصوت | لما المعلم يشغل تدريب صوته | اختياري |
 | `abetlen.github.io · pypi.org` | llama-cpp-python · PyPI | خارج عمان | لا شي: تنزيل مكتبات صوت Audar التجريبي | بس لما المعلم يضغط «ركّب صوت Audar» | اختياري؛ المكتبات تنحط في مجلد خاص بالمستخدم |
-| `translate.google.com · www.almaany.com · web.whatsapp.com · www.google.com · www.youtube.com` | مواقع يفتحها خلفون في المتصفح بطلب المعلم | خارج عمان | ما يكتبه المعلم في البحث | بطلب المعلم | خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة |
+| `translate.google.com · www.almaany.com · web.whatsapp.com · mail.google.com · www.geogebra.org · www.google.com · www.youtube.com` | مواقع يفتحها خلفون في المتصفح بطلب المعلم | خارج عمان | ما يكتبه المعلم في البحث | بطلب المعلم | خلفون يفتح الموقع بس؛ المعلم يشوف الصفحة |
 | `الشبكة المحلية (جوال المعلم)` | جوال المعلم نفسه | داخل المدرسة | الملاحظات والأوامر بين الجوال والحاسوب | لما يربط الجوال | اتصال مشفر بشهادة محلية |

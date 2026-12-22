@@ -5,6 +5,8 @@
 
 import { parseOrder, stepText } from '../core/pilot.js';
 import { LiveOrder } from '../core/pilot-live.js';
+import { checkRequest } from '../core/request-guard.js';
+import { keysNeedConsent } from '../core/claude-persona.js';
 
 /** For this long after a step, «انزل», «اضغط التالي»… are still about the screen he is working on. */
 export const RECENT_MS = 25000;
@@ -21,6 +23,8 @@ const WHY = {
   not_found: 'ما لقيته في النافذة اللي قدام 🤔', no_file: 'ما لقيت هالملف.', not_opened: 'البرنامج ما انفتح للحين، فما كملت.',
   not_installed: 'هالبرنامج مو مثبت.', app_not_found: 'ما لقيت هالبرنامج.', no_window: 'ما فيه نافذة أشتغل عليها.',
 };
+/** Steps that close something: in «اسأل قبل» mode he is asked first (by the mind, as before). */
+const asks = (s) => s.op === 'close' || (s.op === 'window' && s.do === 'close') || (s.op === 'key' && s.key === 'close_tab') || (s.op === 'combo' && keysNeedConsent(s.keys));
 const OPENS = new Set(['open', 'program', 'url', 'folder', 'settings', 'search', 'file', 'focus']);
 /** Said by someone else already (main tells the page itself), or nothing to say. */
 const QUIET = new Set(['teacher_mouse', 'loop', 'cancelled']);
@@ -94,7 +98,9 @@ export function createPilotUi(d) {
    */
   function take(t, opts = {}, o = {}) {
     if (!d.pilot) return false;
-    const order = parseOrder(t, ctx(Boolean(opts.typed || !opts.session)));
+    // what is refused before the mind is refused here too, and «اسأل قبل» keeps asking: both go the usual way
+    let order = checkRequest(t).verdict === 'ok' ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
+    if (order && d.askFirst?.() && order.steps.some(asks)) order = null;
     if (!order) { if (!o.many) letGo(); return false; }
     if (o.many && order.steps.length < 2 && !order.rest) return false;
     if (order.rest && !d.mindOn()) { letGo(); return false; }

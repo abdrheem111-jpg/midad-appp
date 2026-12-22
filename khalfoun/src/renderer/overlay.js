@@ -606,6 +606,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   local: (t) => handle(brain.hear(t)),
   toMind: (t, opts) => hear(t, { ...opts, noPress: true }),
   mindOn: () => Boolean(mind?.on),
+  askFirst: () => brain?.memory?.data?.askFirst === true,
   // his program gets the mouse and the keyboard back before anything is done in it
   ready: () => { if (!els.command.hidden) closeCommand({ forceGiveBack: true }); if (!ink.pen && !panelsOpen()) setInteractive(false); },
   perched: () => Boolean(motion.support),
@@ -3812,6 +3813,8 @@ async function start() {
         else if (ev.why === 'not_opened') showBubble(`للحين ما شفت ${ev.name ? `«${String(ev.name).slice(0, 40)}»` : 'البرنامج'} انفتح 👀 بعض البرامج تتأخر، فانتظر شوي قبل لا تقول «افتح» مرة ثانية.`, 'sorry');
         break;
       case 'hands-stop':
+        // 5.11: Esc twice while the mind works (the pilot's own steps see it by themselves)
+        if (ev.why === 'esc' && mind?.busy) { if (gate.busy) gate.cancel('esc'); else mind.stopNow?.(); showBubble('وقفت 👍', 'calm'); }
         if (ev.why === 'teacher_mouse') { safety.steps(null); showBubble('حسيت إنك مسكت الماوس، فوقفت ✋ قول لي لو تبيني أكمل.', 'calm'); }
         break;
       case 'emergency': setHalted(Boolean(ev.on)); break;
