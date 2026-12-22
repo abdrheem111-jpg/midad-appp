@@ -103,7 +103,7 @@ function fieldsOf(type, raw, ctx) {
     case 'table': {
       e.title = T('title', 40);
       e.cols = (Array.isArray(raw.cols) ? raw.cols : []).slice(0, 5).map((c) => cleanText(c, 24));
-      if (!e.cols.length || e.cols.some((c) => !c)) return null;
+      if (!e.cols.length) return null; if (e.cols.every((c) => !c)) e.grid = true; // 5.13: no names on top = a plain grid (a net of squares, a times table)
       break;
     }
     case 'compare': e.title = T('title', 40); e.a = T('a', 30); e.b = T('b', 30); if (!e.a || !e.b) return null; break;

@@ -10,7 +10,7 @@
 import { AliveStage } from './stage.js';
 import { Act, createPlayer, frameOf } from '../../core/alive/act.js';
 import { perform } from '../../core/alive/solve.js';
-import { planBeat, planScene, planAsk, freshStep, newMemory, placeOn, boxesOf, LEVELS } from '../../core/alive/director.js';
+import { planBeat, planScene, planAsk, freshStep, newMemory, placeOn, boxesOf, sayTime, LEVELS } from '../../core/alive/director.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -43,15 +43,15 @@ export class Teacher {
   }
 
   /** A step begins: the director plans it from where he is right now. */
-  beat(b, { painter, prev, cur, beats = 1, index = 0 }) {
+  beat(b, { painter, prev, cur, beats = 1, index = 0, about = '', subject = '' }) {
     if (!this.on) return; this.lesson(); this.index = index; const s = this.act; freshStep(s, this.main.t);
     const P = painter.layout(prev); const C = painter.layout(cur); const items = boxesOf(cur, C.rects, this.P); const before = boxesOf(prev, P.rects, this.P); const mf = b.moves?.length ? b.motionFrom ?? 1 : 1; this.t0 = this.main.t;
-    this.mw = null; const B = { beat: b, items, before, W: this.W, H: this.H, side: this.side, level: this.level(), beats, seed: this.seed, live: (id) => this.live(id), moveTime: (e) => { const d = Math.max(0.9, ((1 - mf) * b.ms) / 1000); this.mw = [this.t0 + e + 0.12, this.t0 + e + 0.12 + d]; return [e + 0.12, e + 0.12 + d]; } };
+    this.mw = null; const B = { beat: b, about, subject, items, before, W: this.W, H: this.H, side: this.side, level: this.level(), beats, seed: this.seed, live: (id) => this.live(id), moveTime: (e) => { const d = Math.max(0.9, ((1 - mf) * b.ms) / 1000); this.mw = [this.t0 + e + 0.12, this.t0 + e + 0.12 + d]; return [e + 0.12, e + 0.12 + d]; } };
     this.painter = painter; try { this.plan = planBeat(s, B, this.memory); } catch (err) { this.fail(err); }
     this.added = new Set(b.added || []); this.removed = new Set(b.removed || []); this.read();
   }
   /** The class is asked something: what is new waits for the answer, he waits too. */
-  ask(b, { painter, prev }) { if (!this.on) return; this.lesson(); const s = this.act; freshStep(s, this.main.t); this.painter = painter; this.added = new Set(); this.removed = new Set(); this.mw = null; try { this.plan = planAsk(s, { beat: b, items: boxesOf(prev, painter.layout(prev).rects, this.P), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } this.read(); }
+  ask(b, { painter, prev, about = '' }) { if (!this.on) return; this.lesson(); const s = this.act; freshStep(s, this.main.t); this.painter = painter; this.added = new Set(); this.removed = new Set(); this.mw = null; try { this.plan = planAsk(s, { beat: b, about, items: boxesOf(prev, painter.layout(prev).rects, this.P), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } this.read(); }
   /** The next picture of another kind of scene (bread, dates, the number line…): it draws itself, he presents it. */
   scene(b, { index = 0, beats = 1 } = {}) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; freshStep(s, this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); this.beatNow = b; this.focusUnits = null; try { this.plan = planScene(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), beats, index, seed: this.seed, live: () => this.focusUnits || [-this.side * this.W * 0.16, this.H * 0.45] }, this.memory); } catch (err) { this.fail(err); } }
   askScene(b) { if (!this.on) return; this.lesson(); const s = this.act; this.t0 = this.main.t; freshStep(s, this.main.t); this.mw = null; this.added = new Set(); this.removed = new Set(); try { this.plan = planAsk(s, { beat: b, items: new Map(), W: this.W, H: this.H, side: this.side, level: this.level(), seed: this.seed }, this.memory, (b.askMs || 7000) / 1000); } catch (err) { this.fail(err); } }
@@ -60,15 +60,16 @@ export class Teacher {
 
   // ------------------------------------------------------------------ the big board: a living move with real numbers takes the whole card
   /** m: {id|own, c} from core/alive/solve.js. go: the move follows the one before it on the same board. */
-  board(m, { go = false } = {}) {
+  board(m, { go = false, say = '' } = {}) {
     if (!this.on) return; let s = this.boardAct; if (!go || !s || !this.settled || this.stage.act !== s) { const old = s; s = this.boardAct = new Act({ box: this.o.box, dir: this.rtl ? 'rtl' : 'ltr', digits: this.o.digits?.() || 'arabic', seed: this.seed || 5 }); s.talk = this.act?.talk || null; this.boardPlayer = createPlayer(s); this.stage.use(s, this.boardPlayer); if (old) this.stage.drop(old); }
     this.t0 = this.boardPlayer.t; s.trim(this.t0); this.mw = null; this.added = new Set(); this.removed = new Set(); let id = null; try { id = perform(s, m); } catch (err) { this.fail(err); return; }
-    this.plan = { did: [id], end: s.end }; this.stage.room(true); this.stage.focus(this.boardView(s, m, go));
+    this.plan = { did: [id], end: s.end }; const talk = sayTime(say); this.rate = say && !go ? clamp((s.end - this.t0) / Math.max(5, talk * 2.4), 1, 1.35) : 1; // a long move beside a short line goes a little quicker
+     this.stage.room(true); this.stage.focus(this.boardView(s, m, go));
   }
   /** What the camera shows: the whole board, or just the part the move uses. */
   boardView(s, m, go) { const full = { x: 0, y: 275, w: 1120, h: 640 }; if (go) return full; try { const t = new Act({ box: this.o.box, dir: this.rtl ? 'rtl' : 'ltr', digits: this.o.digits?.() || 'arabic', seed: this.seed || 5 }); perform(t, m); const f = frameOf(t, { minW: 860, minH: 500 }); return f.w > 1160 || f.h > 680 ? full : f; } catch { return full; } }
   /** Back from the big board to the lesson. */
-  lesson() { if (!this.on || this.stage.act === this.act) return; this.stage.use(this.act, this.main); this.stage.room(false); this.stage.focus(this.P.view); }
+  lesson() { if (!this.on || this.stage.act === this.act) return; this.stage.use(this.act, this.main); this.stage.room(false); this.stage.focus(this.P.view); this.stage.aim(1); }
   get onBoard() { return Boolean(this.on && this.boardAct && this.stage.act === this.boardAct); }
   /** He asks the class from the big board: a big question mark, and he waits. */
   boardAsk(b, m) {
@@ -80,7 +81,7 @@ export class Teacher {
 
   /** Moves him on by dt seconds and draws him. hold: the step stands still (paused, or waiting for his voice). */
   tick(dt, { hold = false, draw = true } = {}) {
-    if (!this.on || !this.act) return; this.act.now_ = (this.act.now_ || 0) + dt; const ev = this.stage.render(dt, { hold, draw }); for (const e of ev) if (e.type === 'sfx') this.o.sound?.(e.name); this.read();
+    if (!this.on || !this.act) return; this.act.now_ = (this.act.now_ || 0) + dt; const ev = this.stage.render(this.onBoard ? dt * (this.rate || 1) : dt, { hold, draw }); for (const e of ev) if (e.type === 'sfx') this.o.sound?.(e.name); this.read();
   }
   read() { this.last.clear(); const things = this.stage.last?.things || []; for (const th of things) if (th.kind === 'ghost') this.last.set(th.id, th); }
   /** Seconds since the step began. */

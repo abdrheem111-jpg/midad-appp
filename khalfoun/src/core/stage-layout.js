@@ -310,9 +310,9 @@ function inner(e, r, items, F, m, rects) {
       break;
     }
     case 'table': {
-      const rowH = Math.min(2 * F, H / (items.length + 1));
-      rects.set(`${e.id}:head`, { x: r.x, y: top, w: r.w, h: rowH, cols: e.cols.length });
-      items.forEach((it, i) => set(it, { x: r.x, y: top + (i + 1) * rowH, w: r.w, h: rowH, cols: e.cols.length }));
+      const hr = e.grid ? 0 : 1; const rowH = Math.min((e.grid ? 2.6 : 2) * F, H / (items.length + hr));
+      rects.set(`${e.id}:head`, { x: r.x, y: top, w: r.w, h: rowH * hr, cols: e.cols.length });
+      items.forEach((it, i) => set(it, { x: r.x, y: top + (i + hr) * rowH, w: r.w, h: rowH, cols: e.cols.length }));
       break;
     }
     case 'compare': {

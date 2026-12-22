@@ -652,7 +652,7 @@ export class StagePainter {
     const col = this.colorOf(e, this.theme.accent);
     const n = e.cols.length; const cw = hd.w / n;
     ctx.save(); ctx.globalAlpha = clamp01((p || 1) * 2);
-    ctx.fillStyle = col[0]; this.rr(ctx, hd.x, hd.y, hd.w, hd.h, F * 0.45); ctx.fill();
+    if (!e.grid) { ctx.fillStyle = col[0]; this.rr(ctx, hd.x, hd.y, hd.w, hd.h, F * 0.45); ctx.fill(); }
     e.cols.forEach((c, j) => this.text(ctx, c, hd.x + hd.w - (j + 0.5) * cw, hd.y + hd.h / 2, F * 0.9, { color: '#fff', weight: 900, maxW: cw - F * 0.4 }));
     ctx.restore();
     items.forEach((it, i) => {
@@ -660,8 +660,8 @@ export class StagePainter {
       const q = this.appear.get(it.id) ?? 1; if (q <= 0) return;
       this.le.hits.push({ ...ir, stageId: it.id });
       ctx.save(); ctx.globalAlpha = clamp01(q * 2);
-      ctx.fillStyle = i % 2 ? '#ffffff' : col[1]; ctx.fillRect(ir.x, ir.y, ir.w, ir.h);
-      ctx.strokeStyle = `${col[0]}33`; ctx.lineWidth = 1; ctx.strokeRect(ir.x, ir.y, ir.w, ir.h);
+      if (e.grid) it.cells.forEach((c, j) => { if (!c) return; ctx.fillStyle = col[1]; ctx.strokeStyle = col[0]; ctx.lineWidth = 2; const x = ir.x + ir.w - (j + 1) * cw; ctx.fillRect(x, ir.y, cw, ir.h); ctx.strokeRect(x, ir.y, cw, ir.h); });
+      else { ctx.fillStyle = i % 2 ? '#ffffff' : col[1]; ctx.fillRect(ir.x, ir.y, ir.w, ir.h); ctx.strokeStyle = `${col[0]}33`; ctx.lineWidth = 1; ctx.strokeRect(ir.x, ir.y, ir.w, ir.h); }
       it.cells.forEach((c, j) => this.text(ctx, c, ir.x + ir.w - (j + 0.5) * cw, ir.y + ir.h / 2, F * 0.85, { color: j === 0 ? col[0] : '#1f3355', weight: j === 0 ? 900 : 700, maxW: cw - F * 0.4, reveal: sub(q, j / n * 0.6, j / n * 0.6 + 0.5) }));
       ctx.restore();
     });
@@ -1087,7 +1087,7 @@ function tweenRect(a, b, t) {
   for (const k of ['dot', 'tip', 'anchor']) if (a[k] && b[k]) out[k] = [lerp(a[k][0], b[k][0], t), lerp(a[k][1], b[k][1], t)];
   if (a.label && b.label) out.label = tweenRect(a.label, b.label, t);
   if (a.tagBox && b.tagBox) out.tagBox = tweenRect(a.tagBox, b.tagBox, t);
-  for (const k of ['base', 'shape', 'hit']) if (a[k] && b[k]) out[k] = tweenRect(a[k], b[k], t); // a figure and its parts (5.13)
+  for (const k of ['base', 'shape', 'hit']) if (a[k] && b[k]) out[k] = typeof b[k] === 'number' ? lerp(a[k], b[k], t) : tweenRect(a[k], b[k], t); // a figure and its parts (5.13); a bar's base is a height
   if (a.r0 !== undefined && b.r0 !== undefined) { out.r0 = lerp(a.r0, b.r0, t); out.r1 = lerp(a.r1, b.r1, t); }
   if (a.fs && b.fs) out.fs = lerp(a.fs, b.fs, t);
   return out;

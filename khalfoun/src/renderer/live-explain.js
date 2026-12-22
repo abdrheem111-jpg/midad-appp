@@ -18,6 +18,7 @@ import { StagePainter } from './stage.js';
 import { Teacher } from './alive/teacher.js';
 import { equationScene, bodyScene, galleryLiving } from '../core/alive/solve.js';
 import { resolveAct } from '../core/alive/brief.js';
+import { crownAnswers, aboutOf } from '../core/alive/director.js';
 // 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
 import { installMathsPainters, LESSON_OPS, MATHS_PAINTERS } from './maths-painters.js';
 import { installTeachPainters, TEACH_PAINTERS } from './teach-painters.js';
@@ -221,6 +222,7 @@ export class LiveExplain {
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
     this.enterTeacher();
+    if (this.teacher) { this.scene = crownAnswers(this.scene); this.about = aboutOf(this.scene); } // 5.13: he marks the answer himself
     this.resize();
     this.teacher?.start({ seed: scene.beats.length + String(scene.title || '').length });
     this.go(0);
@@ -232,8 +234,8 @@ export class LiveExplain {
   /** What he does when a step begins: the lesson's things, a move on the big board, or presenting a scene that draws itself. */
   teach(b) {
     const T = this.teacher; if (!T) return; const act = this.actOf(b);
-    if (act) { T.board(act, { go: this.scene.kind === 'living' && !b.fresh && this.i > 0 && this.actI === this.i - 1 }); this.actI = this.i; return; }
-    if (this.scene.kind === 'stage') T.beat(b, { painter: this.painter, prev: this.from || NOTHING, cur: b.state, beats: this.scene.beats.length, index: this.i });
+    if (act) { T.board(act, { say: b.say, go: this.scene.kind === 'living' && !b.fresh && this.i > 0 && this.actI === this.i - 1 }); this.actI = this.i; return; }
+    if (this.scene.kind === 'stage') T.beat(b, { painter: this.painter, prev: this.from || NOTHING, cur: b.state, beats: this.scene.beats.length, index: this.i, about: this.about, subject: this.scene.subject });
     else { this.sceneWait = true; }
   }
   /** The living maths move a step asks for (stage: act {id, …numbers}), when its numbers really work. */
@@ -408,7 +410,7 @@ export class LiveExplain {
       this.asked.add(this.i);
       this.phase = 'ask'; this.phaseAt = this.now();
       this.d.say?.(b.ask, 'calm'); this.d.play?.('think');
-      if (this.teacher) { if (this.scene.kind === 'living' || (this.actOf(b) && this.teacher.onBoard)) this.teacher.boardAsk(b); else if (this.scene.kind === 'stage') this.teacher.ask(b, { painter: this.painter, prev: this.from || NOTHING }); else this.teacher.askScene(b); }
+      if (this.teacher) { if (this.scene.kind === 'living' || (this.actOf(b) && this.teacher.onBoard)) this.teacher.boardAsk(b); else if (this.scene.kind === 'stage') this.teacher.ask(b, { painter: this.painter, prev: this.from || NOTHING, about: this.about }); else this.teacher.askScene(b); }
       this.setCaption(b.ask, true);
     } else this.startPlay();
     // 3.23: the next beats' voice is fetched while this one plays, so they start without a wait

@@ -14,7 +14,8 @@
 
 import { clamp } from '../arm-ik.js';
 import { dirOf } from '../stage-script.js';
-import { ENTER, CALL, MANY, MARK, POINT, ASK, GONE, SAY, TALK, follow, dropStick } from './teach.js';
+import { sense, words, plain, mood, isAnswer, grows, askKind } from './sense.js';
+import { ENTER, CALL, MANY, MARK, POINT, ASK, GONE, SAY, TALK, follow, dropStick, touch } from './teach.js';
 
 export const LEVELS = Object.freeze({ off: 0, calm: 1, normal: 2 });
 
@@ -48,55 +49,15 @@ export function boxesOf(state, rects, P) {
 }
 
 // ------------------------------------------------------------------ what his body can say, from the words
-const norm = (w) => String(w).replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}٫.]/gu, '');
-/** Meaning → the words that carry it (stems: the word may start with و/ف/ب/ل/ال…). First match wins. */
-const LEX = [
-  ['no', /^(مو|مب|ماهو|ليس|ليست|غلط|خطا|ممنوع|مستحيل|لايمكن|مايصير)$/],
-  ['yes', /^(صح|صحيح|احسنتوا|احسنت|ممتاز|برافو|بالضبط|تمام)$/],
-  ['watch', /^(شوفوا|شوفو|لاحظوا|لاحظو|انتبهوا|انتبهو|ركزوا|ركزو|طالعوا|انظروا)$/],
-  ['think', /^(فكروا|فكرو|نفكر|تخيلوا|تخيلو|نتخيل|ياتري)$/],
-  ['equal', /^(يساوي|تساوي|يتساوي|متساوي|متساويه|متساويين|متساويات|متساويتين|نفسه|نفسها|نفس|يعادل|تعادل|تكافي|مثله|التوازن|متوازن)$/],
-  ['take', /^(نطرح|نشيل|يشيل|ناقص|ينقص|نحذف|طرحنا|شلنا|نسحب|ياخذ|ناخذ|نفقد|الطرح)$/],
-  ['times', /^(نضرب|ضرب|ضربنا|في|مرات|اضعاف|ضعف|الضعف|يتضاعف|الضرب|نكرر|مضاعفات)$/],
-  ['cut', /^(نقسم|قسمنا|نوزع|القسمه|نقطع|نص|نصف|النصف|ربع|الربع|ثلث|الثلث|ارباع|اثلاث|اخماس|كسر|الكسر|ينقسم|تنقسم|نجزي|نفكك|جزء|اجزاء|حصص)$/],
-  ['gather', /^(نجمع|جمعنا|المجموع|مجموع|زايد|زائد|نضيف|ضفنا|الجمع|يجتمع|تتجمع|تتجمع|سوا|نضم|يتحد|تتحد|الكلي|كلهم)$/],
-  ['parallel', /^(متوازي|متوازيه|متوازيين|متوازيان|متوازيات|توازي)$/],
-  ['angle', /^(زاويه|الزاويه|زوايا|قايمه|قائمه|القايمه|القائمه|عمودي|عموديه|متعامد|متعامدين)$/],
-  ['tri', /^(مثلث|المثلث|هرم|الهرم|مثلثات)$/],
-  ['frame', /^(مربع|المربع|مستطيل|المستطيل|اطار|شاشه|صفحه|جدول|الجدول)$/],
-  ['circle', /^(دايره|الدايره|دائره|الدائره|دوره|الدوره|يدور|تدور|ندور|نلف|دوران|الدوران|حول|محيط|كره|الكره|عجله|دوران)$/],
-  ['line', /^(مستقيم|المستقيم|خط|الخط|افقي|افقيه|السطر)$/],
-  ['up', /^(يرتفع|ترتفع|ارتفاع|الارتفاع|فوق|اعلي|الاعلي|يصعد|تصعد|يتبخر|تتبخر|موجب|يزيد|تزيد|زاد|زادت|يكبر|تكبر|القمه)$/],
-  ['down', /^(ينزل|تنزل|تحت|اسفل|ينخفض|تنخفض|يهبط|يسقط|تسقط|يطيح|العمق|عميق|سالب|السالب|يقل|تقل|نزل)$/],
-  ['big', /^(كبير|كبيره|اكبر|الاكبر|ضخم|عظيم|وايد|كثير|اكثر|الاكثر|واسع)$/],
-  ['small', /^(صغير|صغيره|اصغر|الاصغر|قليل|اقل|الاقل|دقيق|شوي|ضيق)$/],
-  ['long', /^(طويل|طويله|اطول|المسافه|مسافه|بعيد|بعيده|الطول|امتداد|العرض)$/],
-  ['fast', /^(سريع|سريعه|بسرعه|السرعه|اسرع|ينطلق|يركض)$/],
-  ['heavy', /^(ثقيل|ثقيله|الوزن|وزن|كتله|الكتله|اثقل)$/],
-  ['hot', /^(حار|حاره|حراره|الحراره|يسخن|تسخن|تسخين|نار)$/],
-  ['cold', /^(بارد|بارده|يبرد|تبرد|ثلج|الثلج|برد|يتجمد|تتكثف|تتكاثف)$/],
-  ['water', /^(ماء|الماء|ماي|الماي|بحر|البحر|مطر|المطر|امواج|نهر|فلج|الفلج|سائل|السائل)$/],
-  ['hear', /^(اسمعوا|اسمعو|نسمع|صوت|الصوت)$/],
-  ['next', /^(بعدين|ثم|بعدها|التالي|نكمل|ننتقل|يتحول|تتحول|يتكرر|تتكرر|تتغير|يتغير)$/],
-  ['idea', /^(يعني|الفكره|القاعده|قاعده|الخلاصه|خلاصه|اذن|اذا|السر|المهم|الجواب|النتيجه|الناتج)$/],
-  ['heart', /^(نحب|احب|قلب|القلب|شكرا)$/],
-];
-const BIG = /^(الاف|الف|مليون|ملايين|ميه|مئه|مايه|عشر|عشره|كيلو|متر|امتار|سم|درجه|درجات|ريال|بالميه|الي|لين|زايد|ناقص|في|علي|و?.{2,}(ين|ون))$/;
-const NUMS = { واحد: 1, وحده: 1, اول: 1, اولا: 1, الاول: 1, الاولي: 1, اثنين: 2, ثنتين: 2, ثاني: 2, ثانيا: 2, الثاني: 2, الثانيه: 2, ثلاثه: 3, ثلاث: 3, ثالثا: 3, الثالث: 3, الثالثه: 3, اربعه: 4, اربع: 4, الرابع: 4, خمسه: 5, خمس: 5, الخامس: 5 };
-const WEIGHT = { parallel: 3, angle: 3, equal: 3, tri: 3, circle: 3, take: 3, gather: 3, times: 3, cut: 2.6, up: 2.4, down: 2.4, no: 2.6, big: 2, small: 2, watch: 2, count: 1.8, next: 1, idea: 0.8, line: 1.6 };
-/** The gestures a sentence offers: [{at: 0..1 of the sentence, g, n?}] in order. */
-export function cuesOf(say) {
-  const words = String(say || '').split(/\s+/).filter(Boolean); const total = words.reduce((m, w) => m + w.length + 1, 0) || 1; let c = 0; const out = [];
-  for (const [i, raw] of words.entries()) {
-    const at = c / total; c += raw.length + 1; const w0 = norm(raw); if (!w0) continue; let hit = null;
-    for (const w of [w0, w0.replace(/^[وف](?=.{3})/, ''), w0.replace(/^[وف]?[بلك](?=.{3})/, '')]) {
-      if (NUMS[w]) { const nx = norm(words[i + 1] || ''); const pv = norm(words[i - 1] || ''); if (!BIG.test(nx) && !/^(ميه|مئه|و?مية|سنه|الف)$/.test(pv) && !NUMS[pv.replace(/^و/, '')]) hit = { g: 'count', n: NUMS[w], weak: /^(س|ص|زايد|ناقص|x|y)$/.test(nx) || !/^(اول|ثاني|ثالث|الاول|الثاني|الثالث|الرابع|الخامس)/.test(w) }; break; } const d = w.replace(/[٠-٩]/g, (q) => '٠١٢٣٤٥٦٧٨٩'.indexOf(q)); if (/^[1-5]$/.test(d) && !/[+\-−×÷=/^]/.test(`${words[i - 1] || ''}${words[i + 1] || ''}`)) { hit = { g: 'count', n: Number(d), weak: true }; break; }
-      const f = LEX.find(([, re]) => re.test(w)); if (f) { if (f[0] === 'times' && w === 'في' && !/[0-9٠-٩]/.test(`${words[i - 1] || ''} ${words[i + 1] || ''}`)) continue; hit = { g: f[0] }; break; }
-    }
-    if (hit) out.push({ at, w: raw, ...hit });
-  }
-  return out;
-}
+export const cuesOf = sense;
+const norm = (w) => plain(w).replace(/[^\p{L}\p{N}٫.]/gu, '');
+/** Gestures that can bring a thing by themselves: the thing appears as the hands make the meaning. */
+const BRINGS = new Set(['flip', 'swap', 'gather', 'take', 'times', 'half', 'cut', 'equal', 'unequal', 'steady', 'versus', 'right', 'left', 'left_right', 'right_left', 'up', 'down', 'slope', 'vert', 'line', 'circle', 'near', 'long', 'angle', 'parallel', 'tri', 'frame', 'ball', 'big', 'small', 'hot', 'cold', 'water', 'none', 'no', 'yes', 'count', 'remain', 'fast', 'middle', 'open', 'close', 'stack', 'inside', 'either', 'heart']);
+/** What fits beside something sad or sacred: he shows, writes and points; nothing is thrown, blown or danced. */
+const QUIET = new Set(['conduct', 'write_it', 'pull_cord', 'unfold', 'stick_call', 'lift_up', 'conduct_all', 'tap_all', 'stick_tap', 'open_palm', 'step_and_look', 'sweep', 'wave_off', 'ear', 'open_arms', 'think_with_you', 'hands_behind', 'cheer_bow']);
+const QUIET_SAY = new Set(['gather', 'take', 'times', 'half', 'cut', 'equal', 'unequal', 'steady', 'versus', 'right', 'left', 'up', 'down', 'count', 'tally', 'none', 'circle', 'remain', 'watch', 'hear', 'long', 'near', 'write', 'middle', 'open', 'close', 'stack', 'inside', 'either', 'inspect', 'search', 'heart']);
+const only = (list, T) => { if (!T.quiet) return list; const q = list.filter((a) => QUIET.has(a.id)); return q.length ? q : list; };
+
 /** The turns of a sentence (0..1): where a speaker's hand naturally opens. */
 export function clauses(say) { const t = String(say || ''); const n = Array.from(t).length || 1; const out = [0]; let i = 0; let last = 0; for (const ch of t) { i += 1; if (/[،,:؛;.!؟?…]/.test(ch) && (i - last) > 11 && n - i > 8) { out.push(i / n); last = i; } } if (out.length < 2 && n > 46) out.push(0.5); return out; }
 /** About how long he takes to say it (seconds). */
@@ -104,10 +65,10 @@ export const sayTime = (text) => (text ? clamp(0.3 + Array.from(String(text)).le
 
 // ------------------------------------------------------------------ choosing
 const WANT = { // how well an entrance suits a kind of thing
-  title: { pull_cord: 5, write_it: 4, conduct: 3, toss_up: 2 }, label: { write_it: 5, toss_up: 3, conduct: 3, snap: 2, pull_cord: 1 }, math: { write_it: 5, toss_up: 3, pull_rope: 3, snap: 2, conduct: 2, pull_cord: 2 },
-  card: { toss_up: 4, carry_in: 4, push_in: 4, pull_rope: 3, blow_up: 2, snap: 2, pull_cord: 2, conduct: 1 }, icon: { toss_up: 4, blow_up: 5, snap: 3, carry_in: 3, conduct: 1 }, note: { toss_up: 6, snap: 2, conduct: 1 },
+  title: { pull_cord: 3.4, write_it: 3.2, conduct: 2.8, toss_up: 2.4, unfold: 3.4, from_cap: 3.2, snap: 2.4, catch_drop: 2.6 }, label: { write_it: 5, toss_up: 2.6, conduct: 3, snap: 2, pull_cord: 1, unfold: 3, from_cap: 2.4 }, math: { write_it: 5.4, toss_up: 2.4, pull_rope: 3, snap: 2, conduct: 2.4, pull_cord: 2, unfold: 2.6, catch_drop: 2.4, from_cap: 2.2, lasso: 2.6 },
+  card: { toss_up: 3, carry_in: 4, push_in: 4, pull_rope: 3, blow_up: 3, snap: 2, pull_cord: 2, conduct: 1.6, unfold: 4, catch_drop: 3.4, from_cap: 3, lasso: 3.4 }, icon: { toss_up: 3.4, blow_up: 6, snap: 2.6, carry_in: 3.6, push_in: 3, conduct: 1.4, from_cap: 4, catch_drop: 4, lasso: 4 }, note: { toss_up: 3, snap: 2, conduct: 2, unfold: 4, from_cap: 3, catch_drop: 3, write_it: 3 },
   bars: { stomp_up: 5, conduct: 4, crank_up: 3 }, numberline: { conduct: 6, stomp_up: 2, pull_rope: 1 }, layers: { stomp_up: 4, crank_up: 4, conduct: 3 }, table: { crank_up: 4, conduct: 4, pull_rope: 4, pull_cord: 2 }, compare: { pull_rope: 4, conduct: 4, pull_cord: 3, crank_up: 2 },
-  map: { pull_cord: 6, crank_up: 3, conduct: 2, pull_rope: 2 }, figure: { conduct: 6, pull_rope: 2, crank_up: 1 }, sentence: { conduct: 4, pull_rope: 4, crank_up: 2 },
+  map: { pull_cord: 6, crank_up: 3, conduct: 2, pull_rope: 2 }, figure: { conduct: 4.6, pull_rope: 2.6, crank_up: 2, unfold: 3.4 }, sentence: { conduct: 4, pull_rope: 4, crank_up: 2 },
   tree: { conduct: 5, stomp_up: 3 }, cycle: { conduct: 5, crank_up: 2 }, timeline: { conduct: 5, pull_rope: 2 }, flow: { conduct: 5 }, list: { conduct: 5, pull_cord: 1 },
 };
 /** Can fly by itself: a thing alone on the board, or an item whose picture is only its own box. */
@@ -161,49 +122,63 @@ export function freshStep(s, t) {
 export function planBeat(s, B, mem) {
   mem.i += 1; const { beat, items } = B; const level = B.level ?? 2; const t0 = s.t; const T = context(s, B); const did = []; const n0 = mem.log.length; const D = sayTime(beat.say); const lead = B.beats === undefined ? 0 : mem.i / Math.max(1, B.beats - 1);
   if (level <= 0) return { did, end: t0, enterEnd: t0, why: 'off' };
-  const it = (id) => items.get(id); T.focus = beat.point ? it(beat.point) : null; T.dense = items.size > 26; T.far = D < 3.4 ? 460 : 340; const onBoard = [...items.values()].filter((q) => !q.in && q.type !== 'arrow').length; const dense = items.size > 14 || onBoard > 6;
+  const it = (id) => items.get(id); T.focus = beat.point ? it(beat.point) : null; T.dense = items.size > 26; T.quiet = isQuiet(B, mem, beat.say); const cues = sense(beat.say, { subject: B.subject }); const used = new Set(); T.far = D < 3.4 ? 460 : 340; const onBoard = [...items.values()].filter((q) => !q.in && q.type !== 'arrow').length; const dense = items.size > 14 || onBoard > 6;
   const cap = level === 1 ? 1 : dense ? 1 : mem.i - mem.lastBig >= 3 && (D > 2 || mem.i === 0) && mem.heat < 4 ? 3 : mem.heat > 3.4 ? 1 : 2;
   const start = () => { s.look('class'); if (mem.i === 0 && Math.abs(s.x) > Math.abs(T.home) + 4) s.walk(T.home, { v: 'scurry', face: -T.side * 0.2 }); };
   if (!(beat.removed || []).length) start();
 
   // 1. what leaves, unless it acts its own way out
   const outIds = (beat.removed || []).filter((id) => !(beat.moves || []).some((m) => m.id === id)); const outs = outIds.map((id) => B.before?.get(id)).filter((q) => q && !q.in);
-  if (outs.length) { const list = GONE.filter((a) => a.energy <= cap); const a = choose(list.length ? list : GONE, (q) => (outs.length > 2 ? q.energy : 2 - q.energy), mem, 'gone'); const keep = T.items; T.items = B.before; a.run(s, T, outs.slice(0, 8)); T.items = keep; spend(mem, a); did.push(a.id); }
+  if (outs.length) { const list = only(GONE.filter((a) => a.energy <= cap), T); const a = choose(list.length ? list : only(GONE, T), (q) => (outs.length > 2 ? q.energy : 2 - q.energy), mem, 'gone'); const keep = T.items; T.items = B.before; a.run(s, T, outs.slice(0, 8)); T.items = keep; spend(mem, a); did.push(a.id); }
 
   // 2. what comes, when his words name it
   const sayAt = (q) => { const f = [mention(beat.say, q.text), mention(beat.say, q.sub)].filter((x) => x !== null); return !f.length || !D ? 0 : t0 + Math.min(...f) * D; }; const until = (q, lead) => { const w = Math.min(sayAt(q) - lead, t0 + Math.min(D * 0.5, 2.2)) - s.t; if (w > 1.35 && level > 1) { mem.talkI = (mem.talkI ?? 0) + 1; const e = s.t + w; TALK[mem.talkI % TALK.length](s, near(s, T), T); s.t = Math.max(s.t, e); } else if (w > 0.2) s.wait(w); };
   const added = (beat.added || []).map(it).filter(Boolean); const arriving = new Set((beat.moves || []).filter((m) => ['enter', 'drop'].includes(m.verb)).map((m) => m.id));
   const tops = added.filter((q) => !q.in && q.type !== 'arrow' && !arriving.has(q.id)); const kids = added.filter((q) => q.in && !arriving.has(q.id)); const arrows = added.filter((q) => q.type === 'arrow');
   for (const q of [...kids, ...arrows]) T.ghost(q).c.k.v0 = 0; for (const q of tops) { const g = T.ghost(q); g.c.k.v0 = 0; g.waits = true; }
-  const enter = (q, max) => { const list = ENTER.filter((a) => a.energy <= max && a.fits(q, T)); const w = WANT[q.type] || WANT.card; const a = choose(list.length ? list : [ENTER.find((x) => x.id === 'conduct')], (x) => (w[x.id] ?? 0) + (x.energy === 3 ? 1.2 : 0), mem, q.type, (x) => Math.max(0, (x.cost ? x.cost(q, s, T) : 1.2) + s.t - t0 + (beat.marked || []).length * 2 + kids.length * 0.4 - Math.max(D, 2) - 1.1) * 2.2); if (did.length || mem.i) until(q, 0.7); fresh(q); a.run(s, T, q); spend(mem, a); did.push(a.id); };
+  /** The meaning the line opens with, when it is said while the thing is still arriving. */
+  const early = (by) => { const L = cues.filter((c) => !used.has(c) && BRINGS.has(c.g) && c.k >= 2.55 && t0 + c.at * D < by && t0 + c.at * D > s.t - 1.1 && (mem.i - (mem.saidAt?.get(c.g) ?? -9) > (c.k >= 3 ? 1 : 2)) && (!T.quiet || QUIET_SAY.has(c.g))); return L.length ? L.reduce((m, c) => (c.k > m.k + 0.15 ? c : m)) : null; };
+  const bring = (q, c) => { const w = t0 + c.at * D - 0.3 - s.t; if (w > 0.25) s.wait(Math.min(w, 1.6)); fresh(q); const g = T.ghost(q); g.c.k.v0 = 0; g.c.k.k = []; s.look([q.x, q.y, 0]); s.face(clamp(q.x - s.x, -1, 1) * 0.3, 0.2); g.c.k.to(s.t + 0.42, 1, 0.55, 'soft'); s.sfx('pop', 0.46); say(c); s.look([q.x, q.y, 0]); mem.used.set('bring', mem.i); };
+  const say = (c) => { SAY[c.g](s, near(s, T), c.n ?? (c.g === 'slope' && /(سالب|ننزل|نازل|ينزل|تنزل)/.test(plain(beat.say)) ? -1 : undefined)); used.add(c); for (const o of cues) if (o.g === c.g) used.add(o); did.push(`say_${c.g}`); mem.log.push(`say_${c.g}`); mem.saidAt ??= new Map(); mem.saidAt.set(c.g, mem.i); mem.said.push(c.g); mem.said = mem.said.slice(-6); s.wait(0.1); };
+  const enter = (q, max) => {
+    const n = cues.find((x) => ['no', 'watch'].includes(x.g) && !used.has(x) && x.at * D < 0.9); if (n && D > 2.2 && !did.length && !T.quiet) say(n); // «لا!» first, then what is right comes in
+    const c = early(t0 + Math.max(2.3, D * 0.55)); if (c && (q.type !== 'title' || c.k >= 2.85) && !(c.g === 'write')) { bring(q, c); return; }
+    const fit = q.type === 'title' && !mem.i ? Object.keys(WANT.title).filter((id) => ENTER.find((x) => x.id === id)?.fits(q, T)) : []; const opener = fit.length ? fit[(B.seed || 0) % fit.length] : null; // every lesson opens its own way
+    const heavy = cues.some((x) => x.g === 'heavy'); const big = grows(beat.say); const list = only(ENTER.filter((a) => a.energy <= Math.max(max, heavy ? 3 : 0) && a.fits(q, T) && (a.id !== 'blow_up' || (big && !heavy)) && !(heavy && ['toss_up', 'from_cap', 'snap', 'catch_drop'].includes(a.id))), T); const w = WANT[q.type] || WANT.card; const wr = cues.some((x) => x.g === 'write') ? 6 : 0;
+    const a = choose(list.length ? list : [ENTER.find((x) => x.id === 'conduct')], (x) => (w[x.id] ?? 0) + (x.energy === 3 ? 1.2 : 0) + (x.id === 'write_it' ? wr : 0) + (opener === x.id ? 4 : 0), mem, q.type, (x) => Math.max(0, (x.cost ? x.cost(q, s, T) : 1.2) - (x.id === 'write_it' ? 0.6 : 0) + s.t - t0 + (beat.marked || []).length * 2 + kids.length * 0.4 - Math.max(D, 2) - 0.7) * 2.6); if (did.length || mem.i) until(q, Math.max(0.7, a.cost ? a.cost(q, s, T) * 0.7 : 0)); fresh(q); a.run(s, T, q); spend(mem, a); did.push(a.id);
+  };
+  /** One thing too many for a short line: it simply is there, he only looks at it. */
+  const quietly = (q) => { fresh(q); const g = T.ghost(q); g.c.k.v0 = 0; g.c.k.k = []; s.look([q.x, q.y, 0]); g.c.k.to(s.t, 1, 0.5, 'soft'); s.sfx('pop'); s.wait(0.32); };
   const fresh = (q) => { const g = s.objs.get(q.id); if (g?.waits) { s.objs.delete(q.id); const h = T.ghost(q); h.t0 = Math.min(h.t0, t0); if (s.t > t0) { h.show.v0 = false; h.show.k = [{ t: s.t, v: true }]; } h.born = s.t; } };
   if (tops.length) {
-    const title = tops.find((q) => q.type === 'title'); const rest = tops.filter((q) => q !== title); if (title) enter(title, rest.length ? Math.min(cap, 2) : cap);
+    const bare = tops.filter((q) => ['sentence', 'list', 'flow', 'cycle', 'tree'].includes(q.type) && kids.some((x) => x.in === q.id)); for (const q of bare) { fresh(q); T.ghost(q).c.k.to(s.t, 1, 0.2); } // an empty holder: its items are the show
+    const title = tops.find((q) => q.type === 'title'); const rest = tops.filter((q) => q !== title && !bare.includes(q)); if (title) enter(title, rest.length ? Math.min(cap, 2) : cap);
     const deal = rest.length > 2 ? rest.filter((q) => !['bars', 'tree', 'table', 'map', 'figure', 'cycle', 'timeline', 'flow', 'list', 'compare', 'layers', 'numberline', 'sentence'].includes(q.type)) : [];
-    for (const [i, q] of rest.filter((x) => !deal.includes(x)).entries()) enter(q, i || title ? Math.min(cap, title && !i ? cap : 1 + (i < 2 ? 1 : 0)) : cap);
+    for (const [i, q] of rest.filter((x) => !deal.includes(x)).entries()) if (did.length > 1 && s.t - t0 > Math.max(D, 2) * 0.75) quietly(q); else enter(q, s.t - t0 > Math.max(D, 2) * 0.8 ? 1 : i || title ? Math.min(cap, title && !i ? cap : 1 + (i < 2 ? 1 : 0)) : cap);
     if (deal.length) many(deal);
   }
-  function many(L) { const list = MANY.filter((a) => a.energy <= Math.max(1, cap) && a.fits(L, T) && (a.id !== 'deal' || L.every(movable))); const a = choose(list, (x) => ({ stomp_all: 4, deal: L[0].in ? 1.5 : 4, conduct_all: 2.6, tap_all: L[0].type === 'part' || L[0].type === 'pin' ? 3.4 : 2.2, clap_all: L[0].type === 'part' ? 1.6 : 2.4 }[x.id] ?? 2), mem, L[0].type); for (const q of L) { fresh(q); q.at = sayAt(q); } const byTime = L.every((q) => q.at) ? [...L].sort((x, y) => x.at - y.at) : L; if (!L.every((q) => q.at)) for (const q of L) q.at = 0; a.run(s, T, byTime); spend(mem, a); did.push(a.id); }
-  if (kids.length) { if (kids.length === 1 && !tops.length) { const q = kids[0]; const list = [...ENTER.filter((a) => ['conduct', 'snap', 'toss_up'].includes(a.id)), ...CALL].filter((a) => a.energy <= cap && a.fits(q, T) && (a.id !== 'toss_up' || movable(q)) && (a.id !== 'stick_call' || Math.abs(T.stand(s, [q.x, q.y], { max: 330 }) - s.x) < 230)); const a = choose(list, (x) => FOR[q.type]?.[x.id] ?? ({ toss_up: 3 }[x.id] || 2.2), mem, q.type); until(q, a.energy > 1 ? 1 : 0.5); a.run(s, T, q); spend(mem, a); did.push(a.id); } else many(kids.slice(0, 8)); for (const q of kids.slice(8)) T.ghost(q).c.k.to(s.t, 1, 0.5); }
+  function many(L) { const c = D >= 2.2 && !did.some((x) => x.startsWith('say_')) ? early(t0 + 1.2) : null; if (c && c.k >= 2.9) { const q = L[0]; if (L.length === 1) { bring(q, c); return; } say(c); }
+    const tired = s.t - t0 > D * 0.75; const list = only(MANY.filter((a) => a.energy <= Math.max(1, cap) && a.fits(L, T) && (a.id !== 'deal' || L.every(movable)) && (!tired || a.id === 'conduct_all')), T); const a = choose(list, (x) => ({ stomp_all: 4, deal: L[0].in ? 1.5 : 4, conduct_all: 2.6, tap_all: L[0].type === 'part' || L[0].type === 'pin' ? 3.4 : 2.2, clap_all: L[0].type === 'part' ? 1.6 : 2.4 }[x.id] ?? 2), mem, L[0].type); for (const q of L) { fresh(q); q.at = sayAt(q); } const byTime = L.every((q) => q.at) ? [...L].sort((x, y) => x.at - y.at) : L; if (!L.every((q) => q.at)) for (const q of L) q.at = 0; a.run(s, T, byTime); spend(mem, a); did.push(a.id); }
+  if (kids.length) { if (kids.length === 1 && !tops.length) { const q = kids[0]; const c = early(t0 + Math.max(2, D * 0.5)); if (c && c.k >= 2.55) bring(q, c); else { const list = only([...ENTER.filter((a) => ['conduct', 'snap', 'toss_up', 'from_cap'].includes(a.id)), ...CALL], T).filter((a) => a.energy <= cap && a.fits(q, T) && (!['toss_up', 'from_cap'].includes(a.id) || movable(q)) && (a.id !== 'stick_call' || Math.abs(T.stand(s, [q.x, q.y], { max: 330 }) - s.x) < 230)); const a = choose(list, (x) => FOR[q.type]?.[x.id] ?? ({ toss_up: 3 }[x.id] || 2.2), mem, q.type); until(q, a.energy > 1 ? 1 : 0.5); a.run(s, T, q); spend(mem, a); did.push(a.id); } } else many(kids.slice(0, 8)); for (const q of kids.slice(8)) T.ghost(q).c.k.to(s.t, 1, 0.5); }
   for (const [i, q] of arrows.entries()) { const g = T.ghost(q); g.c.k.to(s.t + i * 0.2, 1, 0.6, 'soft'); } if (arrows.length) { const a = arrows[0]; if (!did.length) { POINT[1].run(s, T, a); did.push('open_palm'); } else s.wait(0.3); }
   const enterEnd = s.t;
 
   // 3. marks
-  for (const [i, m] of (beat.marked || []).entries()) { const q = it(m.id); if (!q) continue; if (i < 2 && MARK[m.style] && level > 0) { MARK[m.style](s, T, q); did.push(`mark_${m.style}`); mem.log.push(`mark_${m.style}`); } else T.mark(q).c.k.to(s.t, 1, 0.5); }
+  for (const [i, m] of (beat.marked || []).entries()) { const q = it(m.id); if (!q) continue; if (m.own && s.t - t0 > Math.max(D, 2) * 0.8) { T.mark(q).c.k.to(s.t, 1, 0.5); touch(s, T, q); did.push(`touch:${q.id}`); } else if (i < 2 && MARK[m.style] && level > 0) { MARK[m.style](s, T, q); did.push(`mark_${m.style}`); mem.log.push(`mark_${m.style}`); } else T.mark(q).c.k.to(s.t, 1, 0.5); }
 
   // 4. things that act: his hand leads them
-  const moves = beat.moves || []; const marksEnd = s.t; if (moves.length && B.moveTime) { const [m0, m1] = B.moveTime(marksEnd - t0); const M = moves.filter((m) => !m.partner).slice(0, 3); for (const m of M) { const a = t0 + m0 + (m1 - m0) * m.t0; const b = t0 + m0 + (m1 - m0) * m.t1; if (a > s.t) s.wait(a - s.t - 0.1 > 0 ? a - s.t - 0.1 : 0); if (b - s.t > 0.25) follow(s, T, m.id, b - s.t); } did.push('follow'); mem.log.push('follow'); }
+  const moves = beat.moves || []; const marksEnd = s.t; if (moves.length && B.moveTime && !(T.quiet && moves.every((m) => !m.to && !m.partner))) { const [m0, m1] = B.moveTime(marksEnd - t0); const M = moves.filter((m) => !m.partner).slice(0, 3); for (const m of M) { const a = t0 + m0 + (m1 - m0) * m.t0; const b = t0 + m0 + (m1 - m0) * m.t1; if (a > s.t) s.wait(a - s.t - 0.1 > 0 ? a - s.t - 0.1 : 0); if (b - s.t > 0.25) follow(s, T, m.id, b - s.t); } did.push('follow'); mem.log.push('follow'); }
 
   // 5. nothing came, was marked or moved: talk about the thing the step points at
-  const upd = (beat.updated || []).map(it).filter(Boolean); const cues = cuesOf(beat.say);
+  const upd = (beat.updated || []).map(it).filter(Boolean);
   if (!did.length || (upd.length && !tops.length && !kids.length && !(beat.marked || []).length && !did.includes('follow'))) {
-    const q = upd[0] || T.focus; const say = cues.find((c) => !c.weak);
-    if (q && (upd.length || !say || D > 3.4)) { const list = POINT.filter((a) => a.energy <= Math.max(1, cap) && a.fits(q, T)); const a = choose(list, (x) => ({ stick_tap: 3, open_palm: 2.4, step_and_look: 2, knock: 2.6, magnify: 2.2 }[x.id] || 1), mem, 'point'); a.run(s, T, q); spend(mem, a); did.push(a.id); }
+    const q = upd[0] || T.focus; const strong = cues.find((c) => c.k >= 2.5 && !used.has(c));
+    if (q && (upd.length || !strong || D > 3.4)) { const list = only(POINT.filter((a) => a.energy <= Math.max(1, cap) && a.fits(q, T)), T); const a = choose(list, (x) => ({ stick_tap: 3, open_palm: 2.4, step_and_look: 2, knock: 2.6, magnify: 2.2 }[x.id] || 1), mem, 'point'); a.run(s, T, q); spend(mem, a); did.push(a.id); }
   }
   if (T.stick) dropStick(s, T);
 
   // 6. his hands say the words
-  clearWay(s, T); speak(s, T, beat, mem, { t0, D, level, did, cues });
+  clearWay(s, T); speak(s, T, beat, mem, { t0, D, level, did, cues, used });
   // 7. still: he looks at the thing, then at the class, and lets them read
   s.look(T.focus ? [T.focus.x, T.focus.y, 20] : 'class', { dt: 0.1 }); s.look('class', { dt: 1.1 }); s.mood(lead >= 1 ? 'proud' : 'happy');
   mem.heat *= 0.8; mem.picks.push({ i: mem.i, did: [...did], cap }); void n0;
@@ -216,28 +191,70 @@ export function mention(say, text) {
   const words = String(say || '').split(/\s+/).filter(Boolean); const total = words.reduce((m, w) => m + w.length + 1, 0) || 1; let c = 0; const at = []; for (const raw of words) { const w = norm(raw); at.push([c / total, w, w.replace(/^[وفبلك]*(ال)?/, '')]); c += raw.length + 1; }
   for (const q of want) for (const [f, w, bare] of at) if (w === q || bare === q || (q.length > 3 && bare.startsWith(q))) return f; return null;
 }
-/** A meaning where a word has one, small open hands at the turns of the sentence; on time or not at all. */
-function speak(s, T, beat, mem, { t0, D, level, did, cues = cuesOf(beat.say) }) {
-  let done = 0; const most = level === 1 ? 1 : D > 4 ? 2 : 1; const free = near(s, T); const tEnd = t0 + D;
-  const plan = []; const from = s.t;
-  const w = (c) => (WEIGHT[c.g] ?? 1.5) - (c.weak ? 1 : 0); const strong = cues.filter((c) => !cues.some((o) => o !== c && Math.abs(o.at - c.at) * D < 1.7 && (w(o) > w(c) || (w(o) === w(c) && o.at < c.at)))).sort((a, b) => w(b) - w(a)).slice(0, most + 1).sort((a, b) => a.at - b.at);
-  for (const c of strong) {
-    if (done >= most) break; const want = t0 + 0.15 + c.at * D - 0.22; if (want < from - 0.7 || want > tEnd) continue; if (c.weak && (done || mem.said.includes('count'))) continue; if (mem.said.slice(-2).includes(c.g)) continue; if ((c.g === 'idea' || c.g === 'next') && mem.said.slice(-6).includes(c.g)) continue; if (plan.some((q) => Math.abs(q.at - want) < 1.5)) continue;
-    plan.push({ at: want, g: c.g, n: c.n }); mem.said.push(c.g); mem.said = mem.said.slice(-6); done += 1;
+/**
+ * The things on the board his words name, with the moment each is named: he points at a thing as he says it.
+ * A word that stands on the board twice is only pointed at where the step is talking (its focus).
+ */
+export function named(say, items, { skip = new Set(), focus = null } = {}) {
+  const W = words(say); const hits = []; const seen = new Map(); const bare = (text) => words(text).map((x) => x.b).filter((b) => !STOP.test(b) && (b.length > 1 || /\d/.test(b))); const here = (q) => focus && (q.id === focus.id || q.in === focus.id || (q.in && q.in === focus.in && focus.type !== 'word'));
+  for (const q of items.values()) {
+    if (q.type === 'arrow' || q.type === 'title') continue; const want = bare(q.text || ''); if (!want.length || want.length > 4) continue; const exact = q.type === 'word'; const key = want.join(' '); seen.set(key, (seen.get(key) || 0) + 1); if (skip.has(q.id)) continue; const found = want.map((b) => W.findIndex((x) => x.b === b || (!exact && b.length > 3 && x.b.length > 3 && !x.num && (x.b.startsWith(b) || b.startsWith(x.b))))); if (found.some((x) => x < 0)) continue;
+    const a = Math.min(...found); const b = Math.max(...found); if (b - a > want.length + 3) continue; if (want.length === 1 && /^\d$/.test(want[0])) continue; hits.push({ q, i: a, at: W[a].at, n: want.length, key });
   }
-  if (level > 1) for (const q of clauses(beat.say)) { const want = t0 + 0.1 + q * D; if (want < from + 0.15 || want > tEnd - 0.7 || plan.some((x) => Math.abs(x.at - want) < 1.7)) continue; plan.push({ at: want, g: null }); }
+  const fresh = [...skip].some((id) => { const q = items.get(id); return q && !q.in && bare(q.text || '').some((b) => hits.some((h) => h.key.split(' ').includes(b))); }); // the new card says the same word: he stays with the new one
+  return hits.filter((h) => (seen.get(h.key) < 2 || here(h.q)) && !(fresh && h.n < 2) && !hits.some((o) => o !== h && Math.abs(o.i - h.i) < 2 && (o.n > h.n || (o.n === h.n && here(o.q) && !here(h.q))))).sort((a, b) => a.at - b.at);
+}
+/** A meaning where a line has one, the thing itself when he names it, small open hands at the turns; on time or not at all. */
+function speak(s, T, beat, mem, { t0, D, level, did, cues = sense(beat.say), used = new Set() }) {
+  const most = level === 1 ? 1 : D > 7.5 ? 3 : D > 3.6 ? 2 : 1; const free = near(s, T); const tEnd = t0 + D; const from = s.t; mem.saidAt ??= new Map(); const cand = [];
+  const ago = (g) => { const i = mem.saidAt.get(g); return i === undefined ? 99 : mem.i - i; };
+  for (const c of cues) { if (used.has(c) || c.k < 1.1) continue; if (T.quiet && !QUIET_SAY.has(c.g)) continue; if (ago(c.g) < (c.k >= 3 ? 1 : c.k >= 2.4 ? 3 : 6)) continue; cand.push({ at: t0 + c.at * D - 0.1, k: c.k - (ago(c.g) < 2 ? 0.5 : 0), c }); }
+  const skip = new Set([...(beat.added || []), ...(beat.marked || []).map((m) => m.id), ...(beat.moves || []).map((m) => m.id)]); if (level > 1 && T.items.size && !T.items.has('busy')) { const L = named(beat.say, T.items, { skip, focus: T.focus }).filter((h, i, A) => !i || h.q !== A[i - 1].q); if (L.length > 1) cand.push({ at: t0 + L[0].at * D - 0.35, k: 2.85, run: L.slice(0, 5).map((h) => ({ q: h.q, at: t0 + h.at * D - 0.3 })) }); else if (L.length) cand.push({ at: t0 + L[0].at * D - 0.35, k: 2.75, q: L[0].q }); }
+  const spoke = did.some((d) => /^(say_|mark_|touch|follow|write_it)/.test(d)); const reveal = Boolean(beat.ask); if (level > 1 && !(beat.marked || []).length) { const L = (beat.added || []).map((id) => T.items.get(id)).filter((q) => q && q.type !== 'title' && q.type !== 'arrow'); const kid = L.filter((q) => q.in); const q = kid.length === 1 ? kid[0] : L.length < 3 ? L.at(-1) : null; if (q && (reveal || !spoke || mem.i - (mem.lastShow ?? -9) > 1)) cand.push({ at: Math.max(from + (reveal ? 0.15 : 0.4), t0 + D * (reveal ? 0.3 : 0.5)), k: reveal ? 2.9 : 1.7, q, must: reveal || !spoke }); } // time left: he shows what just came
+  if (T.focus && T.focus.id !== 'busy' && !skip.has(T.focus.id) && !did.length) cand.push({ at: t0 + D * 0.25, k: 1.9, q: T.focus });
+  const plan = []; for (const x of cand.filter((x) => x.at > from - (x.k >= 2.9 ? 1.4 : 0.8) && (x.at < tEnd - 0.1 || (x.must && x.at < tEnd + 0.8))).sort((a, b) => b.k - a.k || a.at - b.at)) { if (plan.length >= most) break; const end = (q) => (q.run ? q.run.at(-1).at + 0.5 : q.at); if (plan.some((q) => (x.at < end(q) + 1.35 && end(x) > q.at - 1.35) || (q.c && x.c && q.c.g === x.c.g) || (q.q && q.q === x.q))) continue; plan.push(x); }
+  if (level > 1) for (const q of clauses(beat.say)) { const want = t0 + 0.1 + q * D; if (want < from + 0.15 || want > tEnd - 0.7 || plan.some((x) => Math.abs(x.at - want) < 1.6)) continue; plan.push({ at: want }); }
   plan.sort((a, b) => a.at - b.at);
-  for (const q of plan) { if (q.at > s.t) s.wait(q.at - s.t); else if (s.t - q.at > 1.1) continue; if (q.g) { SAY[q.g](s, free, q.n); did.push(`say_${q.g}`); mem.log.push(`say_${q.g}`); s.wait(0.25); } else { mem.talkI = (mem.talkI ?? 0) + 1; TALK[mem.talkI % TALK.length](s, free, T); } }
+  for (const q of plan) {
+    if (q.at > s.t) s.wait(q.at - s.t); else if (s.t - q.at > 1.7) continue; if (T.stick && !q.q && !q.run) dropStick(s, T);
+    if (q.c?.g === 'inspect') { const f = T.focus || T.items.get((beat.added || [])[0]); if (f) { POINT.find((x) => x.id === 'magnify').run(s, T, f); did.push('magnify'); mem.log.push('magnify'); } }
+    else if (q.c) { const n = q.c.n ?? (q.c.g === 'slope' && /(سالب|ننزل|نازل|ينزل|تنزل)/.test(plain(beat.say)) ? -1 : undefined); SAY[q.c.g](s, free, n); did.push(`say_${q.c.g}`); mem.log.push(`say_${q.c.g}`); mem.saidAt.set(q.c.g, mem.i); mem.said.push(q.c.g); mem.said = mem.said.slice(-6); s.wait(0.2); }
+    else if (q.run) { for (const h of q.run) { if (h.at > s.t) s.wait(h.at - s.t); touch(s, T, h.q, true); did.push(`touch:${h.q.id}`); mem.log.push('touch'); } }
+    else if (q.q) { if ((beat.added || []).includes(q.q.id)) mem.lastShow = mem.i; mem.touchI = (mem.touchI ?? -1) + 1; touch(s, T, q.q, false, [0, 1, 2][mem.touchI % 3]); did.push(`touch:${q.q.id}`); mem.log.push('touch'); }
+    else { mem.talkI = (mem.talkI ?? 0) + 1; TALK[mem.talkI % TALK.length](s, free, T); }
+  }
+  if (T.stick) dropStick(s, T);
 }
 const near = (s, T) => (T.side < 0 ? 'L' : 'R');
 /** Off the things the class reads: he steps to the nearest clear place, his own side first. */
-function clearWay(s, T) { s.straight(0.3, { async: true }); if (T.over(s.x) < 160) { s.face(-T.side * 0.18, 0.3); return; } let best = T.home; let top = 1e9; const lim = Math.abs(T.home); for (let x = -lim; x <= lim; x += 20) { const v = T.over(x) / 14 + Math.abs(x - s.x) * 0.3 + Math.abs(x - T.home) * 0.05; if (v < top) { top = v; best = x; } } s.walk(best, { v: Math.abs(best - s.x) > 220 ? 'scurry' : 'go', face: -T.side * 0.18 }); }
+function clearWay(s, T) { s.straight(0.3, { async: true }); if (T.over(s.x) < 160 && Math.abs(s.x) <= Math.abs(T.home) + 6) { s.face(-T.side * 0.18, 0.3); return; } let best = T.home; let top = 1e9; const lim = Math.abs(T.home); for (let x = -lim; x <= lim; x += 20) { const v = T.over(x) / 14 + Math.abs(x - s.x) * 0.3 + Math.abs(x - T.home) * 0.05; if (v < top) { top = v; best = x; } } s.walk(best, { v: Math.abs(best - s.x) > 220 ? 'scurry' : 'go', face: -T.side * 0.18 }); }
+
+/** What the whole explanation is about, for its mood: its title and what it opens with. */
+export const aboutOf = (scene) => [scene?.title, scene?.question, scene?.beats?.[0]?.say].filter(Boolean).join(' — ');
+/** Something sad or sacred: in this line, or what the whole explanation is about. */
+function isQuiet(B, mem, say) { if (mem.quiet === undefined || B.about !== mem.about) { mem.about = B.about; mem.quiet = mood(B.about) !== null; } return mem.quiet || mood(say) !== null; }
 
 /** The class is being asked: he asks and really waits (seconds: how long they have). */
 export function planAsk(s, B, mem, seconds = 7) {
   if (B.stay) s.straight(0.3, { async: true });
-  const T = context(s, B); T.focus = B.beat?.point ? B.items.get(B.beat.point) : null; if ((B.level ?? 2) <= 0) return { did: [] }; const list = ASK; mem.askI = (mem.askI ?? -1) + 1; const a = list[(mem.askI + (B.seed || 0)) % list.length]; if (!B.stay && Math.abs(s.x - T.home) > 40) s.walk(T.home, { v: Math.abs(s.x - T.home) > 170 ? 'scurry' : 'go', face: 0 }); // the question stands in the middle: he waits at his own place
-  s.wait(0.05); a.run(s, T); mem.log.push(a.id); mem.picks.push({ i: mem.i + 1, did: [a.id], ask: true }); void seconds; return { did: [a.id], end: s.t };
+  const T = context(s, B); T.focus = B.beat?.point ? B.items.get(B.beat.point) : null; if ((B.level ?? 2) <= 0) return { did: [] }; T.quiet = isQuiet(B, mem, B.beat?.ask); mem.askI = (mem.askI ?? -1) + 1; const list = only(ASK, T); const want = askKind(B.beat?.ask); const a = list.find((x) => x.id === want && mem.lastAsk !== x.id) || list[(mem.askI + (B.seed || 0)) % list.length]; mem.lastAsk = a.id; if (!B.stay && Math.abs(s.x - T.home) > 40) s.walk(T.home, { v: Math.abs(s.x - T.home) > 170 ? 'scurry' : 'go', face: 0 }); // the question stands in the middle: he waits at his own place
+  const did = []; if (!B.stay && /(شوفوا|طالعوا|انظروا|لاحظوا|الجدول|الرسم|الخريطه|الصوره|الشكل|look at)/.test(plain(B.beat?.ask || ''))) { const big = [...B.items.values()].filter((q) => !q.in && !['title', 'arrow', 'label'].includes(q.type)); const q = T.focus || big.at(-1); if (q) { POINT.find((x) => x.id === 'open_palm').run(s, T, q); did.push('open_palm'); } }
+  s.wait(0.05); a.run(s, T); mem.log.push(a.id); mem.picks.push({ i: mem.i + 1, did: [...did, a.id], ask: true }); void seconds; return { did: [...did, a.id], end: s.t };
+}
+
+// ------------------------------------------------------------------ the answer gets his pen
+/**
+ * Where an explanation reaches its result and nobody marked it, he marks it himself: a circle round a short
+ * result, a line under a long one. The answer to each question he asked, and the last result of all (3 at most).
+ * Works on a built scene (core/stage-script.js); the scene it returns is a new one.
+ */
+export function crownAnswers(scene) {
+  const beats = scene?.beats || []; if (!beats.length || scene.kind && scene.kind !== 'stage') return scene; const put = new Map(); const ok = (e) => { const x = plain(e?.text || '').trim(); return e && ['math', 'note', 'label'].includes(e.type) && x.length < 34 && (/[=≈]\s*[-−]?[\d.,٫/س ]*\d/.test(x) || /^[-−]?\d[\d.,٫/]*\s*\S{0,8}$/.test(x)); };
+  const res = (i) => { const b = beats[i]; if (b.act || (b.marked || []).length || beats.slice(0, i + 1).some((x) => (x.marked || []).length && x === beats[i - 1])) return null; const L = [...(b.added || []), ...(b.updated || [])].map((id) => b.state.objs[id]).filter(ok); return L.length === 1 && (isAnswer(b.say) || b.ask) ? L[0] : null; };
+  let last = -1; for (let i = beats.length - 1; i >= Math.max(1, beats.length - 3); i -= 1) if (res(i)) { last = i; break; } if (last >= 0) put.set(last, res(last)); for (let i = 1; i < beats.length && put.size < 3; i += 1) if (beats[i].ask && !put.has(i) && !put.has(i - 1) && !put.has(i + 1)) { const e = res(i); if (e) put.set(i, e); }
+  if (!put.size) return scene; const out = beats.map((b) => ({ ...b, state: { ...b.state, marks: { ...b.state.marks } } }));
+  for (const [i, e] of put) { const style = String(e.text).replace(/\s/g, '').length <= 9 ? 'circle' : 'underline'; out[i].marked = [...(out[i].marked || []), { id: e.id, style, own: true }]; for (let j = i; j < out.length && out[j].state.order.includes(e.id); j += 1) { if (out[j].state.marks[e.id] && j > i) break; out[j].state.marks[e.id] = style; } }
+  return { ...scene, beats: out };
 }
 
 // ------------------------------------------------------------------ the card's other scenes (bread, dates, the scale, the number line…)
