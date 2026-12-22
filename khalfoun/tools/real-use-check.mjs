@@ -66,6 +66,30 @@ const notepadCount = () => {
   try { return execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process notepad -ErrorAction SilentlyContinue | Measure-Object).Count'], { encoding: 'utf8' }).trim(); } catch { return '0'; }
 };
 
+// Which window is in front, with its class, each time it changes: printed beside Khalfoun's own log.
+const WATCH = String.raw`
+Add-Type -Name W -Namespace K -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+'@
+$was = [IntPtr](-1)
+while ($true) {
+  $h = [K.W]::GetForegroundWindow()
+  if ($h -ne $was) {
+    $was = $h; $p = 0; [void][K.W]::GetWindowThreadProcessId($h, [ref]$p)
+    $c = New-Object System.Text.StringBuilder 256; [void][K.W]::GetClassName($h, $c, 256)
+    $t = New-Object System.Text.StringBuilder 256; [void][K.W]::GetWindowText($h, $t, 256)
+    [Console]::Out.WriteLine([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + " FRONT $([long]$h) pid $p [$c]"); [Console]::Out.Flush()
+  }
+  Start-Sleep -Milliseconds 10
+}
+`;
+let fronts = '';
+const watch = spawn('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(WATCH, 'utf16le').toString('base64')], { stdio: ['ignore', 'pipe', 'ignore'] });
+watch.stdout.on('data', (d) => { fronts += d; });
+
 const results = [];
 const step = (name, ok, extra) => { results.push({ name, ok }); console.log(`${ok ? 'ok' : 'not ok'} - ${name}${!ok && extra ? `\n  ${extra}` : ''}`); };
 try {
@@ -155,7 +179,8 @@ try {
 
 } finally {
   console.log('\n----- khalfoun-log.txt -----');
-  console.log(await readLog());
+  watch.kill();
+  console.log(`${await readLog()}\n${fronts.replace(/\r/g, '')}`.split('\n').filter(Boolean).sort().join('\n'));
   console.log('----------------------------');
   app.kill();
   try { execFileSync('taskkill', ['/IM', 'notepad.exe', '/F'], { stdio: 'ignore' }); } catch { /* none */ }
