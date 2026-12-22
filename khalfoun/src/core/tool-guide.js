@@ -60,6 +60,8 @@ export const TOOL_GUIDE = Object.freeze({
   math: ['explain', 'Not for drawing (graph / screen_draw); it only computes, exactly.'],
   explain_another_way: ['explain', 'Not for one stuck student (hint).'],
   hint: ['explain', 'Not for explaining again to the whole class (explain_another_way).'],
+  fly: ['hands', 'Not for writing whole documents or equations in Word, PowerPoint or Excel (office_write / office_equation) or on the class screen (screen_write).'],
+  do_steps: ['hands', 'Not for working programs, windows, buttons and typing (fly does it in one go and waits by itself); only to join other tools in one call.'],
   wait: ['hands', 'Not for waiting between drawings (steps shows them one by one).'],
 });
 

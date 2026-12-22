@@ -2774,6 +2774,57 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
   await mpage.close();
 }
 
+// ------------------------------------------------------------------ 5.13 «الطيّار»
+{
+  const ppage = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  ppage.on('pageerror', (e) => problems.push(`5.13 page error: ${e.message}`));
+  ppage.on('console', (m) => { if (m.type() === 'error') problems.push(`5.13 console: ${m.text()}`); });
+  await ppage.addInitScript(() => {
+    window.__flown = []; window.__stopped = 0; window.__told = [];
+    window.__khalfounPilot = {
+      step: (s) => { if (s.op === 'land') return Promise.resolve({ ok: true }); window.__flown.push(s.op); return new Promise((r) => { setTimeout(() => r({ ok: true, ms: 400 }), 400); }); },
+      begin() {}, stop() { window.__stopped += 1; }, done(l) { window.__told.push(...l); },
+    };
+  });
+  await ppage.goto(`${base}?fakevoice=1`);
+  await ppage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'شاهر' }));
+  });
+  await ppage.reload();
+  await ppage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  const P = (fn, a) => ppage.evaluate(fn, a);
+  const order = (t) => P((x) => window.__khalfoun.hear(x, { typed: true }), t);
+  await check('5.13: an order of three parts is done here, shown as a list, one after the other', async () => {
+    await order('افتح المفكرة واكتب صباح الخير يا طلاب وبعدين احفظ');
+    await ppage.waitForTimeout(550);
+    const li = await ppage.locator('.hands-steps li').allTextContents();
+    assert(li.length === 3 && /^✓/.test(li[0]) && /^●/.test(li[1]) && /صباح الخير/.test(li[1]) && /^○/.test(li[2]), JSON.stringify(li));
+    await ppage.screenshot({ path: `${outDir}/pilot-steps.png` });
+    await ppage.waitForTimeout(1200);
+    assert(JSON.stringify(await P(() => window.__flown)) === JSON.stringify(['open', 'type', 'key']), JSON.stringify(await P(() => window.__flown)));
+    assert(/تم/.test(await ppage.locator('#bubble-text').textContent()), 'no «تم»');
+  });
+  await check('5.13: «وقف» in the middle: the list goes and the next step never starts', async () => {
+    await P(() => { window.__flown = []; window.__stopped = 0; });
+    await order('افتح الرسام وبعدين افتح الحاسبة وبعدين افتح المفكرة');
+    await ppage.waitForTimeout(150);
+    await order('وقف');
+    await ppage.waitForTimeout(900);
+    const st = await P(() => ({ f: window.__flown.length, s: window.__stopped, box: document.querySelectorAll('.hands-steps').length }));
+    assert(st.f === 1 && st.s >= 1 && st.box === 0, JSON.stringify(st));
+  });
+  await check('5.13: what belongs to the class stays with it: timer, a student, the lessons, dictation', async () => {
+    await P(() => { window.__flown = []; });
+    for (const t of ['شغل مؤقت دقيقة', 'كم الساعة', 'وريني دروس الصف السابع', 'اشرح الكسور بالخبز']) { await order(t); await ppage.waitForTimeout(500); }
+    await order('ابدأ الإملاء'); await ppage.waitForTimeout(300);
+    await order('افتح المفكرة واكتب مرحبا'); await ppage.waitForTimeout(600);
+    await order('خلاص');
+    assert((await P(() => window.__flown)).length === 0, `the pilot took: ${JSON.stringify(await P(() => window.__flown))}`);
+  });
+  await ppage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

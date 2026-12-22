@@ -330,6 +330,13 @@ export function createPlatform(deps) {
     return err ? { ok: false, error: err } : { ok: true };
   }
 
+  /** One page of Windows' settings («افتح إعدادات الواي فاي»); the page comes from a fixed list. */
+  async function openSettings(page) {
+    if (platform !== 'win32' || !/^[a-z-]{3,40}$/.test(page)) return { ok: false, error: 'unsupported' };
+    await shell.openExternal(`ms-settings:${page}`);
+    return { ok: true };
+  }
+
   async function search(query, engine) {
     const make = SEARCH_URLS[engine] || SEARCH_URLS.google;
     await shell.openExternal(make(query));
@@ -377,16 +384,18 @@ export function createPlatform(deps) {
    * forward: for the Claude mind, which has just clicked exactly where the text should go.
    * `press` presses Ctrl+V (the hands process).
    */
-  async function pasteHere(text, press) {
+  async function pasteHere(text, press, o = {}) {
     const cb = deps.clipboard;
     if (!cb) return { ok: false, error: 'no_clipboard' };
     const previous = cb.readText();
     cb.writeText(text);
     await wait(60);
     const r = await press();
-    await wait(450);
-    cb.writeText(previous);
-    return r?.ok ? { ok: true } : { ok: false, error: r?.error || 'paste_failed' };
+    // the program reads the clipboard a moment later: his own text goes back after that. 5.13 quick:
+    // the pilot goes on to the next step meanwhile (it waits for `restored` before using the clipboard)
+    const restored = wait(450).then(() => { cb.writeText(previous); });
+    if (!o.quick) await restored;
+    return r?.ok ? { ok: true, ...(o.quick ? { data: { restored } } : {}) } : { ok: false, error: r?.error || 'paste_failed' };
   }
 
   /**
@@ -451,5 +460,5 @@ export function createPlatform(deps) {
     return { helperOn: Boolean(deps.keysHost?.available) && !hands.off, helper: { count: hands.host.n, avgMs: avg(hands.host) }, oneOff: { count: hands.oneOff.n, avgMs: avg(hands.oneOff) } };
   }
 
-  return { platform, quickStats, warmQuick, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, search, volume, typeText, screenshot };
+  return { platform, quickStats, warmQuick, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, openSettings, search, volume, typeText, screenshot };
 }

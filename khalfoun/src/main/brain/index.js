@@ -32,6 +32,7 @@ import { nextModel } from '../../core/route-model.js';
 import { BrainRouter, brainLine, actedBy } from '../../core/brain-router.js';
 import { parseBrainSwitch, switchLine } from '../../core/brain-intents.js';
 import { createHandsServer } from './hands-server.js';
+import { soundsLikeControl } from '../../core/pilot.js';
 import { failLine, spokenGuard, screenData, screenField, looksLikeRawError, dropRawErrors } from '../../core/mind-rules.js';
 import { checkToolInput } from '../../core/tool-guide.js';
 import { toolHint } from '../../core/mind-route.js';
@@ -153,7 +154,19 @@ export function createClaudeMind(deps) {
     classes.routines = new RoutineBook(d?.routines || {});
   }).catch(() => {});
   classes.save = async () => { await classesReady; await classStore.write({ ...classes.book.toJSON(), calendar: classes.cal.toJSON(), phrases: classes.phrases.toJSON(), routines: classes.routines.toJSON() }); };
+  // 5.13 «الطيّار» for the mind (its «fly» tool): the same steps the page runs, stopped by the same «وقف»
+  let windowNow = null;
+  const pilot = deps.pilot ? {
+    begin: () => deps.pilot().begin(),
+    step: async (s) => {
+      const step = stepScope.getStore();
+      if (step && (step.gen !== stopGen || (step.claude && brain?.settling))) return { ok: false, why: 'stopped' };
+      eyes.changed();
+      return deps.pilot().step(s, { mind: true });
+    },
+  } : null;
   const tools = khalfounTools({
+    pilot, front: deps.front, onWindowNow: (fn) => { windowNow = fn; },
     digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, voiceOk: () => deps.voiceOk?.() || { ok: true }, saveDoc: deps.saveDoc, saveFile: deps.saveFile, pickWord: deps.pickWord, actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
     ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
     screenState: (o) => screenWatch.get(o), students: () => gated(), hideNames: () => hideNames,
@@ -391,6 +404,9 @@ export function createClaudeMind(deps) {
   // Commands done at once from his habits, told to Claude in his next message (so it knows).
   let doneAlone = [];
   let lastAlone = null;
+  // 5.13: what the pilot did by itself (main/pilot-ipc.js), told to the mind with his next sentence
+  let flown = [];
+  const noteDone = (lines) => { const at = Date.now(); flown = [...flown, ...lines.map((line) => ({ line, at }))].slice(-12); };
 
   /** A command he gives often, done again exactly as Claude did it: no waiting for Claude. */
   async function fromHabit(text, image, stopped = () => false) {
@@ -501,6 +517,9 @@ export function createClaudeMind(deps) {
     const okLines = ['praise', 'encourage'].flatMap((k) => classes.phrases.approved[k] || []).slice(0, 6);
     if (okLines.length) turn = `[عبارات معتمدة من المعلم: ${okLines.join(' | ')}]\n${turn}`;
     if (doneAlone.length) { turn = `[سويتها لحالي من عاداته قبل شوي: ${doneAlone.join(' | ')}]\n${turn}`; doneAlone = []; }
+    const lately = flown.filter((f) => Date.now() - f.at < 10 * 60000).map((f) => f.line); // 5.13
+    flown = [];
+    if (lately.length) turn = `[سويتها بنفسي على الجهاز قبل شوي، لا تعيدها: ${gateText(lately.join('، '), gated())}]\n${turn}`;
     let pic = image;
     const ready = early && Date.now() - early.at < 15000 ? early : null;
     early = null;
@@ -516,6 +535,12 @@ export function createClaudeMind(deps) {
         if (odd?.suspicious) { turn += `\n${READ_TEXT_WARNING}`; log('screen text tries to give orders', odd.lines.length); }
         log('claude look (with the sentence)', `${seen.width}x${seen.height}`, `${Date.now() - t0} ms`);
       }
+    }
+    // 5.13: an order for the computer goes with the window's own buttons, so he can press at once
+    if (!pic && windowNow && deps.front && soundsLikeControl(text)) {
+      const t1 = Date.now();
+      const now = await Promise.race([windowNow(700, true).catch(() => ''), new Promise((r) => { setTimeout(() => r(''), 1200).unref?.(); })]);
+      if (now) { turn += gateText(`\n\n[${now}]`, gated()); log('window items (with the sentence)', `${now.split('\n').length} lines`, `${Date.now() - t1} ms`); }
     }
     // 3.32 «تلقائي»: a command goes to Haiku, an explanation to Sonnet, preparing to Opus
     if (deps.getSettings().mindModel === 'auto') {
@@ -605,7 +630,7 @@ export function createClaudeMind(deps) {
   }
 
   return {
-    status, install, signIn, signInCode, signOut, ask, prefetch, ui, uiReply, checkAuth, warm, summarize, oneShot,
+    status, install, signIn, signInCode, signOut, ask, noteDone, prefetch, ui, uiReply, checkAuth, warm, summarize, oneShot,
     learned: async () => { await notesReady; return notes.list(); },
     // 3.34: what the hands did (the phone's «ويش سويت» list)
     did: (n) => hands.recent(n || 15),
@@ -619,7 +644,7 @@ export function createClaudeMind(deps) {
     toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },
-    stop: () => { stopGen += 1; early = null; brain?.stop(); brains.each((b) => b.stop?.()); },
+    stop: () => { stopGen += 1; deps.pilot?.()?.stop(); early = null; brain?.stop(); brains.each((b) => b.stop?.()); },
     reset: () => { brain?.reset(); brains.each((b) => b.reset?.()); },
     setModel: (m) => brain?.setModel(m),
     brains,

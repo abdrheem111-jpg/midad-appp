@@ -72,6 +72,11 @@ contextBridge.exposeInMainWorld('khalfoun', {
   },
   actions: { recent: () => ipcRenderer.invoke('actions:recent') },
   // 5.4 «اضغط على زر حفظ»: found and pressed on the PC (main/ui-voice.js)
+  // 5.13 «الطيّار»: the steps of a spoken order
+  pilot: {
+    step: (s) => ipcRenderer.invoke('pilot:step', s), begin: () => ipcRenderer.send('pilot:begin'),
+    stop: () => ipcRenderer.send('pilot:stop'), done: (lines) => ipcRenderer.send('pilot:done', lines),
+  },
   hands: { pressNamed: (sentence) => ipcRenderer.invoke('hands:press-named', String(sentence || '').slice(0, 200)) },
   inbox: { add: (it) => ipcRenderer.invoke('inbox:add', it && typeof it === 'object' ? it : {}) },
   report: { weekly: (data) => ipcRenderer.invoke('report:weekly', data && typeof data === 'object' ? data : {}) },

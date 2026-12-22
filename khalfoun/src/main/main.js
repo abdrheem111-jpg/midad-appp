@@ -94,6 +94,8 @@ import { openMemoryDb } from './memory-db.js';
 import { registerMemoryIpc } from './memory-ipc.js';
 import { createBookStore } from './books/book-store.js';
 import { createVoicePress } from './ui-voice.js';
+import { createPilot, parseFront } from './actions/pilot.js';
+import { registerPilotIpc } from './pilot-ipc.js';
 import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
@@ -169,6 +171,8 @@ async function startWhisperServer() {
 let watcher = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
+let pilot = null;
+let watchEsc = null; let escTimer = null; let escTurns = 0; // 5.13: Esc twice, while the mind works // 5.13: does the steps of a spoken order
 const handsGuard = new HandsGuard(); // 4.7: the teacher's own mouse wins over Khalfoun's hands
 let handsHost = null; // the PowerShell that moves the mouse and presses keys for the Claude mind
 let keysHost = null; // 5.10 «يد ثابتة»: the PowerShell that stays open for the quick key presses
@@ -638,6 +642,7 @@ let returnHwnd = null; // its exact window (one program can have several, like N
 // UI Automation is inside that program (Windows 11 Notepad) can leave the keys in the program, so
 // the command box waits for the read to end first (it takes well under a second).
 let pageRead = null;
+let boxAt = 0; // 5.13: when Khalfoun last took the focus (the pilot brings nothing over a box opened since)
 let takingFocus = 0; // the command box is taking the focus now: no page read starts meanwhile
 
 /**
@@ -662,8 +667,24 @@ function releaseFocus() {
   win.blur();
   keepOnTop();
   clearTimeout(focusTimer);
-  focusTimer = setTimeout(() => { if (win && !win.isDestroyed()) { win.setFocusable(true); keepOnTop(); } }, 1500);
+  focusTimer = setTimeout(focusableAgain, 1500);
   return returnPid;
+}
+
+/**
+ * 5.13: on Windows, Electron gives the focus to the next window behind (the taskbar) each time
+ * setFocusable is called, whoever had it. A second and a half after an order, that took the focus
+ * out of the program he had just opened, and the words after it were lost. So it goes straight back.
+ */
+async function focusableAgain() {
+  if (!win || win.isDestroyed()) return;
+  const was = win.isFocused() ? null : await foregroundInfo().catch(() => null);
+  if (!win || win.isDestroyed() || takingFocus || win.isFocusable()) return;
+  win.setFocusable(true);
+  keepOnTop();
+  if (!was?.hwnd) return;
+  const fg = await foregroundInfo().catch(() => null);
+  if (fg && fg.hwnd !== was.hwnd && !takingFocus && !win.isDestroyed() && !win.isFocused()) await foregroundInfo(`acth ${was.hwnd}`).catch(() => null);
 }
 
 /**
@@ -671,6 +692,11 @@ function releaseFocus() {
  * (blur alone lets Windows pick the next window, often a folder left open behind.)
  */
 async function giveFocusBack() {
+  // 5.13: straight to his window. (blur and setFocusable go through the taskbar first: see focusableAgain.)
+  if (process.platform === 'win32' && returnHwnd && win && !win.isDestroyed() && win.isFocused()) {
+    const to = await foregroundInfo(`acth ${returnHwnd}`).catch(() => null);
+    if (to?.hwnd === returnHwnd) { diag.write('focus given back to', to.process, `«${String(to.title || '').slice(0, 50)}»`); keepOnTop(); return to; }
+  }
   const pid = releaseFocus();
   if (!pid || process.platform !== 'win32') return null;
   // The exact window first (Notepad keeps several windows in one program), else the program.
@@ -788,10 +814,34 @@ async function findOnScreenWords(text) {
   }
 }
 
+/**
+ * 5.13: the hands take 4 to 9 s to start the first time (Windows compiles them) and 0.5 to 0.7 s after that, and
+ * their first reading of a window 0.9 s more (measured on CI, 22 Dec). So they stay open through the school
+ * day, and are started, with that first reading done, as soon as he begins to speak or opens the box.
+ * Resolves when they answer; the first reading goes on behind it (its result is thrown away).
+ */
+let handsFailed = 0; let handsWarm = null; let handsUp = null;
+function handsReady() { handsUp ??= startHands().finally(() => { handsUp = null; }); return handsUp; }
+async function startHands() {
+  if (process.platform !== 'win32' || SMOKE || !handsHost || Date.now() - handsFailed < 60000) return;
+  if (!handsHost.ready) {
+    const t0 = Date.now();
+    const r = await handsHost.call('front', {}, 14000).catch(() => null); // (under the host's own limit: a slow start is not killed)
+    if (!r?.ok) handsFailed = Date.now();
+    diag.write('hands:', r?.ok ? `started in ${Date.now() - t0} ms` : `did not start (${r?.error || '?'})`);
+  }
+  if (!handsHost.ready || handsWarm === handsHost.child) return;
+  handsWarm = handsHost.child;
+  handsHost.call('ui_list', { quick: true, budget: 300 }, 6000).catch(() => {});
+}
+
 /** Brings Khalfoun's window forward for typing, even right after he gave the focus away. */
 async function focusOverlay() {
   if (!win || win.isDestroyed()) return;
+  // the shortcut and the page both ask, a few milliseconds apart: once is enough
+  if (takingFocus) return;
   takingFocus = Date.now();
+  handsReady();
   try { await takeFocus(); } finally { takingFocus = 0; }
 }
 
@@ -808,8 +858,9 @@ async function takeFocus() {
     const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
     if (pid && !own.has(pid)) { returnPid = pid; returnHwnd = info.hwnd || null; lastOther = { process: info.process, title: info.title }; }
     diag.write('focus taken from program', pid ?? 'unknown', info?.process || '');
+    boxAt = Date.now();
   }
-  win.setFocusable(true);
+  if (!win.isFocusable()) win.setFocusable(true); // (see focusableAgain)
   win.show();
   win.focus();
   keepOnTop();
@@ -851,7 +902,7 @@ function sanitizeSettingsPatch(patch) {
   if ('captureHide' in patch && CAPTURE_HIDE_MODES.includes(patch.captureHide)) out.captureHide = patch.captureHide;
   if ('avatar' in patch && ['3d', 'vrm', '2d'].includes(patch.avatar)) out.avatar = patch.avatar;
   if ('proactivity' in patch && ['silent', 'suggest', 'act'].includes(patch.proactivity)) out.proactivity = patch.proactivity;
-  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
+  for (const k of ['privacyMask', 'maskPhotos', 'fxEnabled', 'suggestions', 'bargeIn', 'yellowCountdown', 'streamStt', 'pilotEarly', 'askFirst', 'safeClass']) if (k in patch) out[k] = !!patch[k];
   if ('dyscalculia' in patch) out.dyscalculia = patch.dyscalculia === true; // 3.40 accessibility
   if ('voiceRate' in patch) out.voiceRate = Math.max(-25, Math.min(15, Math.round(Number(patch.voiceRate)) || 0));
   // 3.24 «روح عُمانية»: how Khalfoun addresses the teacher and the class (never guessed from names)
@@ -1317,6 +1368,7 @@ function setupIpc(stores, executor) {
   let streamSdk = null; let stream = null; let streamSamples = 0;
   ipcMain.handle('stt:stream-start', async (event) => {
     if (!fromApp(event)) return { ok: false };
+    handsReady();
     if (!cloudHears() || settings.streamStt === false) return { ok: false, error: 'off' };
     try {
       streamSdk ??= (await import('microsoft-cognitiveservices-speech-sdk')).default;
@@ -1331,16 +1383,20 @@ function setupIpc(stores, executor) {
     streamSamples += samples.length;
     stream.push(samples);
   });
+  const countStream = () => {
+    const seconds = streamSamples / 16000; streamSamples = 0;
+    if (seconds > 0) { secrets.count(seconds, false); clearTimeout(saveUsageTimer); saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000); }
+    return seconds;
+  };
   ipcMain.handle('stt:stream-end', async (event) => {
     if (!fromApp(event) || !stream) return { ok: false, error: 'none' };
     const s = stream; stream = null;
     const r = await s.end(1500);
-    const seconds = streamSamples / 16000;
-    if (seconds > 0) { secrets.count(seconds, false); clearTimeout(saveUsageTimer); saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000); }
+    const seconds = countStream();
     diag.write(`voice (streamed, ${seconds.toFixed(1)} s) →`, r.ok ? `«${r.text}» ready ${r.ms} ms after start` : `failed: ${r.error}`);
     return r;
   });
-  ipcMain.on('stt:stream-cancel', (event) => { if (fromApp(event)) { stream?.cancel(); stream = null; } });
+  ipcMain.on('stt:stream-cancel', (event) => { if (fromApp(event)) { stream?.cancel(); if (stream) countStream(); stream = null; } });
   // the live camera screen: closed on the PC → the phone is told to stop; zoomed in → sharper frames
   ipcMain.on('live:state', (event, st) => {
     if (!fromApp(event) || !st || typeof st !== 'object') return;
@@ -1689,6 +1745,7 @@ function setupIpc(stores, executor) {
     const image = im && typeof im.data === 'string' && im.data.length < 12e6 && ['image/jpeg', 'image/png'].includes(im.mime) ? { data: im.data, mime: im.mime } : null;
     if (c.via === 'typed') voicePrint?.typed(); else voicePrint?.spoken();
     handsGuard.reset(); // a new request: his hands are free again
+    watchEsc?.(true);
     return mind.ask(text, {
       name: String(c.name || '').slice(0, 60), via: c.via === 'typed' ? 'typed' : 'voice', session: c.session === true, voice: c.voice === true,
       students: Array.isArray(c.students) ? c.students.map((x) => String(x).slice(0, 40)).slice(0, 40) : [],
@@ -1699,7 +1756,7 @@ function setupIpc(stores, executor) {
       humor: [0, 1, 2].includes(c.humor) ? c.humor : 1, // 3.24 the teacher's humour setting (the joke budget)
       window: fg?.ok ? fg.data.title : '', app: fg?.ok ? fg.data.process : '',
       ...(Number.isInteger(c.turn) && c.turn > 0 ? { turn: c.turn } : {}), // 5.3: the page's turn id (its events carry it back)
-    }, image);
+    }, image).finally(() => watchEsc?.(false));
   });
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });
   // 4.1 «العقول»: which minds are linked, which answers first, and the teacher's choice
@@ -1771,6 +1828,8 @@ function setupIpc(stores, executor) {
     diag.write('voice press', `«${sentence.slice(0, 60)}»`, '→', r.ok ? `ok «${r.name}»` : `${r.why}${r.handOff ? ' (to the mind)' : ''}`);
     return r;
   });
+
+  registerPilotIpc({ ipcMain, fromApp, pilot: () => pilot, begin: () => handsGuard.reset(), done: (lines) => mind?.noteDone?.(lines) });
 
   let sttBusy = false;
   let sttQueue = Promise.resolve();
@@ -2470,7 +2529,7 @@ async function start() {
     openFiles: !SMOKE,
     log: (...a) => diag.write(...a),
   });
-  handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, log: (...a) => diag.write(...a) });
+  handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, idleMs: 3 * 3600000, log: (...a) => diag.write(...a) });
   // 5.12 «يتأكد بعينه»: after opening a program or typing, Khalfoun looks that it really happened
   const APP_LABEL = { notepad: 'المفكرة', calculator: 'الحاسبة', paint: 'الرسام', word: 'الوورد', excel: 'الإكسل', powerpoint: 'البوربوينت', explorer: 'الملفات', settings: 'الإعدادات' };
   // The page's text reader is built now, while Khalfoun starts, never in the middle of typing: until
@@ -2539,7 +2598,57 @@ async function start() {
     getWorkArea: () => screen.getPrimaryDisplay().workArea,
     selfPid: process.pid,
   });
+  // the mind's hands and the pilot's (5.13): the same checks, and the keys always reach his program
+  const handsRun = async (action, who = 'action (claude)') => {
+    // Keys and typing must reach the teacher's program, never Khalfoun's own window.
+    if (['type_text', 'key_combo', 'slide'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
+      await giveFocusBack();
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const r = await executor.run(action);
+    // Tell Claude which window the typing really went to, so it never claims a wrong result.
+    if (action?.type === 'type_text' && process.platform === 'win32') {
+      const fg = await foregroundInfo().catch(() => null);
+      const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
+      if (r?.ok && fg) r.data = { ...(r.data || {}), window: own.has(fg.pid) ? 'خلفون نفسه (ما وصلت لأي برنامج!)' : `${fg.title || ''} — ${fg.process || ''}` };
+    }
+    if (action?.type !== 'ui_list' || !r?.ok) diag.write(who, action?.type, JSON.stringify(action?.params || {}).slice(0, 200), '→', r?.ok ? 'ok' : `failed: ${r?.error}`);
+    return r;
+  };
+  // 5.13 «الطيّار»: the steps of a spoken order, done here one after the other (main/actions/pilot.js)
+  pilot = createPilot({
+    run: (action) => handsRun(action, 'action'),
+    hands: (op, args, ms) => handsHost.call(op, args, ms),
+    ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
+    bring: async (hwnd) => { const fg = await foregroundInfo(`acth ${hwnd}`).catch(() => null); if (fg?.hwnd !== String(hwnd)) await handsHost.call('win_do', { hwnd: String(hwnd), op: 'focus' }, 3000).catch(() => null); keepOnTop(); },
+    ready: handsReady,
+    boxAt: () => boxAt,
+    copyImage: (file) => { const img = nativeImage.createFromPath(file); if (!img.isEmpty()) clipboard.writeImage(img); },
+    log: (...x) => diag.write(...x),
+  });
+  // Esc twice stops the mind's own work too: looked at only while it works
+  const frontNow = async (arm = 0) => {
+    const r = await handsHost.call('front', arm ? { arm } : {}, 3000).catch(() => null);
+    if (!r?.ok) return null;
+    const f = parseFront(r.data);
+    return { ...f, win: f.win ? { ...f.win, own: [process.pid, ...app.getAppMetrics().map((m) => m.pid)].includes(f.win.pid) } : null };
+  };
+  watchEsc = (busy) => { // (a turn that was replaced ends after the new one began: its end does not switch it off)
+    escTurns = Math.max(0, escTurns + (busy ? 1 : -1));
+    if (!busy && escTurns > 0) return;
+    clearInterval(escTimer); escTimer = null;
+    if (!busy || process.platform !== 'win32' || SMOKE) return;
+    let was = null; let asking = false;
+    escTimer = setInterval(async () => {
+      if (asking) return;
+      asking = true; const f = await frontNow(2500); asking = false;
+      if (!f || !escTimer) return;
+      if (was !== null && f.stops > was) { diag.write('Esc twice: stopped'); send('hands-stop', { why: 'esc' }); }
+      was = f.stops;
+    }, 350);
+  };
   mind = createClaudeMind({
+    ...(process.platform === 'win32' && !SMOKE ? { pilot: () => pilot, front: () => frontNow() } : {}),
     userData: app.getPath('userData'),
     motions: motionLib,
     electron: { screen, desktopCapturer, nativeImage },
@@ -2550,22 +2659,7 @@ async function start() {
       if (!r?.ok) throw new Error('win_list failed'); // not «nothing to cover»: the eyes refuse instead
       return sensitiveRects(parseWindows(r.data), { photos: !!settings.maskPhotos });
     },
-    run: async (action) => {
-      // Keys and typing must reach the teacher's program, never Khalfoun's own window.
-      if (['type_text', 'key_combo', 'slide'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
-        await giveFocusBack();
-        await new Promise((r) => setTimeout(r, 150));
-      }
-      const r = await executor.run(action);
-      // Tell Claude which window the typing really went to, so it never claims a wrong result.
-      if (action?.type === 'type_text' && process.platform === 'win32') {
-        const fg = await foregroundInfo().catch(() => null);
-        const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
-        if (r?.ok && fg) r.data = { ...(r.data || {}), window: own.has(fg.pid) ? 'خلفون نفسه (ما وصلت لأي برنامج!)' : `${fg.title || ''} — ${fg.process || ''}` };
-      }
-      diag.write('action (claude)', action?.type, JSON.stringify(action?.params || {}).slice(0, 200), '→', r?.ok ? 'ok' : `failed: ${r?.error}`);
-      return r;
-    },
+    run: handsRun,
     ocrImage,
     hands: handsHost,
     activeWindow,
@@ -2653,6 +2747,7 @@ async function start() {
   // The Claude mind starts in the background (its program, the screen reader) so the first
   // sentence does not wait for it.
   if (settings.mind === 'claude' && !SMOKE) setTimeout(() => mind.warm().catch(() => {}), 4000);
+  setTimeout(handsReady, 6000); // 5.13
   if (!SMOKE) setTimeout(() => mathEngine.warm(), 9000);
   if (!SMOKE) {
     watchDownloads(downloadsDir);

@@ -4,6 +4,7 @@
 // command ran. Prints Khalfoun's own diagnostics log at the end.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,10 +62,37 @@ Start-Sleep -Milliseconds 300
 `;
 const psFile = join(userData, 'keys.ps1');
 await writeFile(psFile, `﻿${PS}`, 'utf8');
-const typeCommand = (text) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psFile, '-Text', text], { stdio: 'inherit' });
+// Only what the log says after this command counts as its answer: an earlier «key_combo … → ok» does not.
+let mark = 0;
+const said = async () => (await readLog()).slice(mark);
+const typeCommand = (text) => { try { mark = readFileSync(logFile, 'utf8').length; } catch { mark = 0; } execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psFile, '-Text', text], { stdio: 'inherit' }); };
 const notepadCount = () => {
   try { return execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process notepad -ErrorAction SilentlyContinue | Measure-Object).Count'], { encoding: 'utf8' }).trim(); } catch { return '0'; }
 };
+
+// Which window is in front, with its class, each time it changes: printed beside Khalfoun's own log.
+const WATCH = String.raw`
+Add-Type -Name W -Namespace K -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+'@
+$was = [IntPtr](-1)
+while ($true) {
+  $h = [K.W]::GetForegroundWindow()
+  if ($h -ne $was) {
+    $was = $h; $p = 0; [void][K.W]::GetWindowThreadProcessId($h, [ref]$p)
+    $c = New-Object System.Text.StringBuilder 256; [void][K.W]::GetClassName($h, $c, 256)
+    $t = New-Object System.Text.StringBuilder 256; [void][K.W]::GetWindowText($h, $t, 256)
+    [Console]::Out.WriteLine([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + " FRONT $([long]$h) pid $p [$c]"); [Console]::Out.Flush()
+  }
+  Start-Sleep -Milliseconds 10
+}
+`;
+let fronts = '';
+const watch = spawn('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(WATCH, 'utf16le').toString('base64')], { stdio: ['ignore', 'pipe', 'ignore'] });
+watch.stdout.on('data', (d) => { fronts += d; });
 
 const results = [];
 const step = (name, ok, extra) => { results.push({ name, ok }); console.log(`${ok ? 'ok' : 'not ok'} - ${name}${!ok && extra ? `\n  ${extra}` : ''}`); };
@@ -74,25 +102,42 @@ try {
   await sleep(4000); // let the greeting finish
 
   typeCommand('كم الساعة');
-  step('typed «كم الساعة» reaches him', await until(async () => /heard «كم الساعة» → time/.test(await readLog()), 10000));
+  step('typed «كم الساعة» reaches him', await until(async () => /heard «كم الساعة» → time/.test(await said()), 10000));
   // The speech bubble must show the whole sentence, not stay empty.
   const bubbleRe = /bubble «[^»]*[٠-٩][^»]*» shows (\d+)\/(\d+) chars.*frames\/s=(\d+)/;
-  await until(async () => bubbleRe.test(await readLog()), 8000);
-  const m = bubbleRe.exec(await readLog());
+  await until(async () => bubbleRe.test(await said()), 8000);
+  const m = bubbleRe.exec(await said());
   step('the time reply is fully written in the bubble', m && m[1] === m[2] && Number(m[2]) > 3, m ? m[0] : 'no bubble report');
   step('Khalfoun keeps drawing (frames per second)', m && Number(m[3]) >= 20, m ? `frames/s=${m[3]}` : 'no report');
 
   const before = Number(notepadCount());
   typeCommand('افتح المفكرة');
-  const heard = await until(async () => /heard «افتح المفكرة»/.test(await readLog()), 10000);
+  const heard = await until(async () => /heard «افتح المفكرة»/.test(await said()), 10000);
   step('typed «افتح المفكرة» reaches him', heard);
-  step('the open action runs', await until(async () => /action open_app .*→ ok/.test(await readLog()), 10000));
+  step('the open action runs', await until(async () => /action open_app .*→ ok/.test(await said()), 10000));
   step('Notepad actually opens', await until(async () => Number(notepadCount()) > before, 10000), `notepad processes: ${notepadCount()}`);
 
   // Follow-up: «سكرها» closes what he just opened.
   await sleep(1500);
   typeCommand('سكرها');
   step('«سكرها» closes Notepad', await until(async () => Number(notepadCount()) <= before, 10000), `notepad processes: ${notepadCount()}`);
+
+  // 5.13 «الطيّار»: a whole order, done step by step, each step waiting for the window it needs
+  await sleep(1500);
+  const t0 = Date.now();
+  typeCommand('افتح المفكرة واكتب صباح الخير يا طلاب');
+  const flew = await until(async () => /action type_text \{"text":"صباح الخير يا طلاب"[^\n]*→ ok/.test(await said()), 20000);
+  step('«افتح المفكرة واكتب صباح الخير يا طلاب»: opened, awaited, written', flew, (await said()).split('\n').filter((l) => /pilot|type_text/.test(l)).slice(-6).join('\n  '));
+  if (flew) console.log(`  (${Date.now() - t0} ms, the typing of the order included)`);
+  await sleep(800);
+  typeCommand('حدد الكل وانسخ');
+  await until(async () => /action key_combo \{"keys":"ctrl\+c"\} → ok/.test(await said()), 8000);
+  await sleep(600);
+  let note = '';
+  try { note = execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw'], { encoding: 'utf8' }); } catch { /* empty */ }
+  step('…and the words are in Notepad, once', note.split('صباح الخير يا طلاب').length === 2, `clipboard: ${JSON.stringify(note.slice(0, 80))}`);
+  try { execFileSync('taskkill', ['/IM', 'notepad.exe', '/F'], { stdio: 'ignore' }); } catch { /* none */ }
+  await sleep(1000);
 
   // Dictation into a fresh Notepad, then «حدد الكل» + «انسخ» to read back what landed there.
   typeCommand('افتح المفكرة');
@@ -102,15 +147,15 @@ try {
   try { execFileSync('powershell', ['-NoProfile', '-Command', '$p = Get-Process notepad | Sort-Object StartTime -Descending | Select-Object -First 1; (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null'], { stdio: 'ignore' }); } catch { /* best effort */ }
   await sleep(500);
   typeCommand('ابدأ الإملاء');
-  step('dictation starts', await until(async () => /heard «ابدأ الإملاء» → dictation_start/.test(await readLog()), 8000));
+  step('dictation starts', await until(async () => /heard «ابدأ الإملاء» → dictation_start/.test(await said()), 8000));
   typeCommand('مرحبا فاصلة هذا اختبار');
-  step('a dictated sentence is typed with punctuation', await until(async () => /action type_text \{"text":"مرحبا، هذا اختبار "\} → ok/.test(await readLog()), 10000));
+  step('a dictated sentence is typed with punctuation', await until(async () => /action type_text \{"text":"مرحبا، هذا اختبار "\} → ok/.test(await said()), 10000));
   typeCommand('خلاص');
-  await until(async () => /heard «خلاص» → dictation_done/.test(await readLog()), 8000);
+  await until(async () => /heard «خلاص» → dictation_done/.test(await said()), 8000);
   typeCommand('حدد الكل');
-  await until(async () => /action press_key \{"key":"select_all"\} → ok/.test(await readLog()), 8000);
+  await until(async () => /action (?:press_key \{"key":"select_all"\}|key_combo \{"keys":"ctrl\+a"\}) → ok/.test(await said()), 8000);
   typeCommand('انسخ');
-  await until(async () => /action press_key \{"key":"copy"\} → ok/.test(await readLog()), 8000);
+  await until(async () => /action press_key \{"key":"copy"\} → ok/.test(await said()), 8000);
   await sleep(800);
   let clip = '';
   try { clip = execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw'], { encoding: 'utf8' }); } catch { /* empty */ }
@@ -118,27 +163,28 @@ try {
 
   // Eyes: the selection (still selected in Notepad) is read with «شو مكتوب».
   typeCommand('شو مكتوب');
-  step('«شو مكتوب» reads the selected text in Notepad', await until(async () => /action read_selection \{\} → ok text\(\): «مرحبا، هذا اختبار/.test(await readLog()), 10000));
+  step('«شو مكتوب» reads the selected text in Notepad', await until(async () => /action read_selection \{\} → ok text\(\): «مرحبا، هذا اختبار/.test(await said()), 10000));
   // Eyes: English words typed into Notepad are read back from the screen with Windows OCR.
   typeCommand('ابدأ الإملاء');
-  await until(async () => /heard «ابدأ الإملاء» → dictation_start[\s\S]*heard «ابدأ الإملاء» → dictation_start/.test(await readLog()), 8000);
+  await until(async () => /heard «ابدأ الإملاء» → dictation_start/.test(await said()), 8000);
   typeCommand('Khalfoun can read this screen');
-  await until(async () => /Khalfoun can read this screen \"\} → ok/.test(await readLog()), 10000);
+  await until(async () => /Khalfoun can read this screen \"\} → ok/.test(await said()), 10000);
   typeCommand('خلاص');
   await sleep(1500);
   typeCommand('اقرأ الشاشة');
-  step('«اقرأ الشاشة» reads words on the screen with Windows OCR', await until(async () => /(action read_screen \{\} → ok text\([^)]*\)|present: read \w+ \d+ lines):? «[^»]*(Khalfoun|read this screen|Notepad|File Edit)/i.test(await readLog()), 45000));
+  step('«اقرأ الشاشة» reads words on the screen with Windows OCR', await until(async () => /(action read_screen \{\} → ok text\([^)]*\)|present: read \w+ \d+ lines):? «[^»]*(Khalfoun|read this screen|Notepad|File Edit)/i.test(await said()), 45000));
 
   // Any installed program by its Arabic name, found in the Start menu.
   typeCommand('افتح لوحة التحكم');
-  step('«افتح لوحة التحكم» finds and opens an installed program', await until(async () => /action open_installed .*→ ok/.test(await readLog()), 15000));
+  step('«افتح لوحة التحكم» finds and opens an installed program', await until(async () => /action open_installed .*→ ok/.test(await said()), 15000));
   // …but never a command line (security: a hidden instruction must not reach one)
   typeCommand('افتح باورشيل');
-  step('«افتح باورشيل» is refused for safety', await until(async () => /action open_installed .*→ failed: blocked_program/.test(await readLog()), 15000));
+  step('«افتح باورشيل» is refused for safety', await until(async () => /action open_installed .*→ failed: blocked_program/.test(await said()), 15000));
 
 } finally {
   console.log('\n----- khalfoun-log.txt -----');
-  console.log(await readLog());
+  watch.kill();
+  console.log(`${await readLog()}\n${fronts.replace(/\r/g, '')}`.split('\n').filter(Boolean).sort().join('\n'));
   console.log('----------------------------');
   app.kill();
   try { execFileSync('taskkill', ['/IM', 'notepad.exe', '/F'], { stdio: 'ignore' }); } catch { /* none */ }

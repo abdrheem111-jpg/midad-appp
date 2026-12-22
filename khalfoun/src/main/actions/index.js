@@ -14,6 +14,7 @@ import { BLOCKED_PROGRAM, blockedKeys, isShellWindow } from '../../core/shell-gu
 import { extname, isAbsolute } from 'node:path';
 import { targetRisk, targetQuestion } from '../../core/target-risk.js';
 import { parseUiLines } from '../../core/ui-resolve.js';
+import { SETTINGS_PAGES } from '../../core/pilot.js';
 
 const APP_IDS = new Set(APPS.filter((a) => a.kind === 'app').map((a) => a.id));
 const URLS = new Set(APPS.filter((a) => a.kind === 'url').map((a) => a.url));
@@ -46,6 +47,7 @@ export function validateAction(action) {
     case 'open_installed': if (!str(p.name, 60)) return 'bad_app'; return BLOCKED_PROGRAM.test(p.name) ? 'blocked_program' : null;
     case 'press_key': return KEY_IDS.has(p.key) ? null : 'bad_key';
     case 'open_url': return URLS.has(p.url) ? null : 'bad_url';
+    case 'open_settings': return typeof p.page === 'string' && Object.hasOwn(SETTINGS_PAGES, p.page) ? null : 'bad_folder';
     case 'open_folder': return FOLDERS.has(p.folder) ? null : 'bad_folder';
     case 'search': return str(p.query, 300) && ['google', 'youtube', 'translate', 'meaning'].includes(p.engine) ? null : 'bad_search';
     case 'read_selection': case 'read_screen': case 'active_window': return null;
@@ -73,6 +75,7 @@ export function validateAction(action) {
       return typeof p.path === 'string' && p.path.length <= 600 && isAbsolute(p.path) && OPENABLE.has(extname(p.path).toLowerCase()) ? null : 'bad_file';
     case 'window_list': return null;
     case 'ui_list':
+      if (p.quick !== undefined && typeof p.quick !== 'boolean') return 'bad_window';
       if (p.budget !== undefined && !(Number.isInteger(p.budget) && p.budget >= 200 && p.budget <= 2500)) return 'bad_window';
       return p.hwnd === undefined || (typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd)) ? null : 'bad_window';
     case 'ui_do':
@@ -80,7 +83,7 @@ export function validateAction(action) {
       if (p.gen !== undefined && !(Number.isInteger(p.gen) && p.gen >= 0)) return 'bad_element';
       return p.op !== 'set' || (typeof p.text === 'string' && p.text.length <= 2000) ? null : 'bad_text';
     case 'window_op':
-      return typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd) && ['focus', 'minimize', 'maximize', 'restore', 'close'].includes(p.op) ? null : 'bad_window';
+      return typeof p.hwnd === 'string' && /^\d{1,20}$/.test(p.hwnd) && ['focus', 'minimize', 'maximize', 'restore', 'close', 'left', 'right'].includes(p.op) ? null : 'bad_window';
     case 'open_web': {
       if (typeof p.url !== 'string' || p.url.length > 2000) return 'bad_url';
       try { const u = new URL(p.url); return u.protocol === 'https:' && u.hostname.includes('.') && !u.username && !u.password ? null : 'bad_url'; } catch { return 'bad_url'; }
@@ -270,12 +273,13 @@ export function createExecutor(deps) {
         case 'close_tool': return deps.closeTool ? deps.closeTool(p.tool) : { ok: false, error: 'unsupported' };
         case 'open_url': return await platform.openUrl(p.url);
         case 'open_folder': return await platform.openFolder(p.folder);
+        case 'open_settings': return platform.openSettings ? await platform.openSettings(p.page) : { ok: false, error: 'unsupported' };
         case 'search': return await platform.search(p.query.trim(), p.engine);
         case 'volume': return await platform.volume(p.direction);
         case 'screenshot': return await platform.screenshot();
         // The Claude mind clicked where the text goes: paste right there (no window switching).
         case 'type_text':
-          if (p.here === true && deps.hands && platform.pasteHere) return await platform.pasteHere(p.text, () => hands('keys', { keys: 'ctrl+v' }));
+          if (p.here === true && deps.hands && platform.pasteHere) return await platform.pasteHere(p.text, () => hands('keys', { keys: 'ctrl+v' }), { quick: p.quick === true });
           return await platform.typeText(p.text);
         case 'mouse_click': await deps.beforeClick?.(p, action); return await hands('click', { x: p.x, y: p.y, button: p.button || 'left', double: p.clicks === 2, triple: p.clicks === 3, modifiers: p.modifiers || '' });
         case 'mouse_move': return await hands('move', { x: p.x, y: p.y });
@@ -291,7 +295,7 @@ export function createExecutor(deps) {
         }
         case 'window_list': return await hands('win_list', {});
         // the window's own buttons and boxes (UI Automation); a button with no other way is clicked
-        case 'ui_list': return await hands('ui_list', { ...(p.hwnd ? { hwnd: p.hwnd } : {}), ...(p.budget ? { budget: p.budget } : {}) });
+        case 'ui_list': return await hands('ui_list', { ...(p.hwnd ? { hwnd: p.hwnd } : {}), ...(p.budget ? { budget: p.budget } : {}), ...(p.quick ? { quick: true } : {}) });
         case 'ui_do': {
           const res = await hands('ui_do', { index: p.index, op: p.op, ...(p.op === 'set' ? { text: p.text } : {}), ...(Number.isInteger(p.gen) ? { gen: p.gen } : {}) });
           if (res?.ok && p.op === 'set' && res.data === 'paste') {

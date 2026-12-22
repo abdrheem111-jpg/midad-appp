@@ -35,6 +35,7 @@ export const ACTION_RISK = {
   open_app: 'open',
   open_url: 'open',
   open_folder: 'open',
+  open_settings: 'open', // one page of Windows' settings, from a fixed list (5.13)
   open_installed: 'open', // only programs already on the Start menu
   open_download: 'open', // a file that just arrived in the Downloads folder
   read_selection: 'system', // copies the selected text; the clipboard is put back
