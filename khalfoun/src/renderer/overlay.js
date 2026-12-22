@@ -2526,8 +2526,9 @@ const wake = new WakeListener({
   onFrame: (prob, level, floor) => { turn?.onFrame(prob, level, floor); listenerBody(prob); },
   onSpeechStart: (pre) => {
     turn?.speechStarted();
-    // 5.15 «عين حية»: the window is read (and in a session the picture taken) while he talks, not after
-    if (!haltedUi && !voiceOut.speaking) bridge.eye?.soon?.(inSession() && Boolean(mind?.on));
+    // 5.15 «عين حية»: in a session the window is read and the picture taken while he talks, not after.
+    // Outside it he talks to his class: nothing until his own ear hears «يا خلفون» (onEarAudio)
+    if (inSession() && !haltedUi && !voiceOut.speaking) bridge.eye?.soon?.(Boolean(mind?.on));
     if (!wakeBusy && !turn?.held) pilotUi?.letGo(); // (a sentence still being read, or waiting for its rest, keeps what it started)
     if (haltedUi || voiceOut.speaking || brain.memory.data.streamStt === false || !cloudHearsNow() || !bridge.stt) return;
     // 5.13: outside a session the sound stays here until his own ear hears «يا خلفون» in it

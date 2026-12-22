@@ -846,7 +846,7 @@ async function focusOverlay() {
   // the shortcut and the page both ask, a few milliseconds apart: once is enough
   if (takingFocus) return;
   takingFocus = Date.now();
-  if (liveEye) liveEye.soon().catch(() => {}); else handsReady();
+  handsReady().catch(() => {}); liveEye?.soon().catch(() => {});
   try { await takeFocus(); } finally { takingFocus = 0; }
 }
 
@@ -2585,6 +2585,7 @@ async function start() {
     onHandsStop: (why) => { diag.write('hands stopped', why); send('hands-stop', { why }); },
     // every action Khalfoun did, for the teacher to look through (settings → سجل اللي سواه خلفون)
     onDone: (action, res) => {
+      if (!/^(?:ui_list|window_list|active_window|find_files|find_on_screen|read_\w+)$/.test(action.type)) mind?.changed?.(); // 5.15
       if (action.type === 'ui_list') return; // 5.11: a reading is not something Khalfoun did (look_screen reads it every time)
       const p = action.params || {};
       const what = p.app || p.url || p.text || p.keys || p.name || p.op || p.query || '';

@@ -39,7 +39,8 @@ export function createLiveEye(d) {
     if (!on && (!told || told.child !== host.child)) { told = { child: host.child, on }; return false; } // (a new helper starts with it closed)
     const mine = { child: host.child, on }; told = mine;
     const r = await host.call('eye', { on, own: d.ownPids(), ...EYE_SKIPS }, 8000).catch(() => null);
-    if (!r?.ok) { if (told === mine) told = null; log('eye:', `did not ${on ? 'open' : 'close'} (${r?.error || '?'})`); return false; }
+    // (it may still reach the hands after we stopped waiting: whatever comes next is sent, «shut» above all)
+    if (!r?.ok) { if (told === mine) told = { child: mine.child, on: null }; log('eye:', `did not ${on ? 'open' : 'close'} (${r?.error || '?'})`); return false; }
     log('eye:', on ? 'open' : 'closed');
     return on;
   }

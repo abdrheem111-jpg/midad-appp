@@ -541,7 +541,7 @@ export function createClaudeMind(deps) {
       log('claude look (with the sentence)', `${seen.width}x${seen.height}`, `${Date.now() - t0} ms`);
     };
     if (!pic && needsScreen(normalize(text))) {
-      const seen = ready ? await ready.promise : await eyes.look().catch(() => null);
+      const seen = ready ? await ready.promise : await eyes.look({ said: true }).catch(() => null);
       if (ready) log('claude look ready from when he stopped talking', `${Date.now() - ready.at} ms ago`);
       attach(seen);
     }
@@ -552,7 +552,7 @@ export function createClaudeMind(deps) {
       // (one trip to Claude less). Never waited for, and never from a chat, a mail or a call: `now` is empty there.
       if (!pic && eyes.takeReady && (saysByLook(text) || now.split('\n').length < 8)) attach(await eyes.takeReady(false).catch(() => null));
     }
-    if (!pic) eyes.leave?.();
+    eyes.leave?.();
     // 3.32 «تلقائي»: a command goes to Haiku, an explanation to Sonnet, preparing to Opus
     if (deps.getSettings().mindModel === 'auto') {
       const want = nextModel(text, autoModel);
@@ -652,6 +652,8 @@ export function createClaudeMind(deps) {
     resolve: (spec) => eyes.resolve(spec),
     // 3.20 the screen state for the page (deixis, the proactive gate)
     screenState: (o) => screenWatch.get(o),
+    // 5.15: something was done on the screen without him (the pilot, a slide by voice): an early picture is not true any more
+    changed: () => eyes.changed(),
     toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },

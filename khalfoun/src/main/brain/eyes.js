@@ -242,7 +242,7 @@ export function createEyes(deps) {
     if (when === 'start' && (!stamp || Date.now() - lastStart < 6000)) return;
     if (when === 'start') lastStart = Date.now();
     const old = ready;
-    if (old && still(old, stamp, old.stamp ? AHEAD_MS * 2 : 5000)) {
+    if (old && still(old, stamp, old.stamp ? AHEAD_MS * 2 : 2500)) {
       if (when === 'start' || !old.stamp || (old.when === 'end' && Date.now() - old.at < LOOK_AGAIN_MS)) return;
       await old.promise;
       if (await looksSame(old, own)) { old.at = Date.now(); old.own = own; return; }
@@ -270,10 +270,13 @@ export function createEyes(deps) {
     return !moved.length;
   }
 
-  /** The picture taken ahead, if it is still what the screen shows (null otherwise). wait false: only if it is done already. */
-  async function takeReady(wait = true) {
+  /**
+   * The picture taken ahead, if it is still what the screen shows (null otherwise). wait false: only if it is done already.
+   * said: it is for the very sentence it was taken for. Only then may it be one without a stamp (nobody can check it).
+   */
+  async function takeReady(wait = true, said = false) {
     const r = ready;
-    if (!r || (!wait && !r.got)) return null;
+    if (!r || (!wait && !r.got) || (!said && !r.stamp)) return null;
     ready = null; // used once: the next look is a new one
     if (!still(r, await stampNow(), r.stamp ? AHEAD_MS * 2 : 15000)) return null;
     const got = await r.promise;
@@ -291,7 +294,7 @@ export function createEyes(deps) {
 
   /** look_screen, and the picture that goes with a sentence about the screen. */
   async function look(o = {}) {
-    return (o.zoom ? null : await takeReady()) || shoot(o);
+    return (o.zoom ? null : await takeReady(true, o.said === true)) || shoot(o);
   }
 
   async function shoot({ zoom } = {}, taken = null) {

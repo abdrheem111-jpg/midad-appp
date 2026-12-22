@@ -555,11 +555,15 @@ export function khalfounTools(ctx) {
       handler: async ({ target, window_id: hwnd }) => {
         const want = parseTarget(target);
         if (!want) return fail('قول اسم الزر أو ترتيبه، مثل «زر حفظ» أو «الملف الثاني».');
-        const list = await ctx.run({ type: 'ui_list', params: { quick: true, ...(hwnd ? { hwnd } : {}) } });
-        if (!list.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(list)}`);
-        keepList(list.data);
+        let got = null;
+        for (const fresh of [false, true]) { // (5.15: not in the list that was ready: read now, once)
+          const list = await ctx.run({ type: 'ui_list', params: { quick: true, ...(hwnd ? { hwnd } : {}), ...(fresh ? { fresh } : {}) } });
+          if (!list.ok) return fail(`ما قدرت أقرأ عناصر النافذة: ${why(list)}`);
+          keepList(list.data);
+          got = resolveTarget(want, lastUi);
+          if (got) break;
+        }
         if (!lastUi.length) return fail('ما لقيت عناصر مقروءة في هالنافذة (بعض البرامج ترسم نفسها): استعمل look_screen و click.');
-        const got = resolveTarget(want, lastUi);
         if (!got) return fail(`ما لقيت «${target}» في النافذة اللي قدام. جرّب ui_elements وشوف الأسماء.`);
         if (got.ambiguous) return text(`فيه أكثر من واحد يشبه «${target}»، ما ضغطت شي:\n${got.ambiguous.map((e) => `[${e.id}] ${e.type} «${e.name}»${e.dialog ? ` [في نافذة: «${e.dialog.slice(0, 60)}»]` : ''}`).join('\n')}\nاسأل المعلم أيهم، ثم ui_press بالرقم.`);
         const el = got.el;

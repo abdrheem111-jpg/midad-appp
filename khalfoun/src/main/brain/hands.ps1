@@ -361,7 +361,9 @@ public static class KUia {
   public static List<string> Quick(IntPtr win, int max, int budgetMs, bool fresh) {
     if (win == IntPtr.Zero) win = GetForegroundWindow();
     if (win == IntPtr.Zero || !IsWindow(win)) throw new Exception("no_window");
+    long t0 = Now();
     if (!fresh) { var e = Ready(win, budgetMs); if (e != null) { Interlocked.Increment(ref reused); return Publish(e); } }
+    budgetMs = Math.Max(budgetMs / 2, (int)(budgetMs - (Now() - t0)));
     var s = new Seen(); s.Win = win;
     Interlocked.Increment(ref holding);
     try {
@@ -385,8 +387,9 @@ public static class KUia {
   // a slide show, a window that hangs. Kept in memory only, one window at a time; nothing is written or sent.
   // Its cost has a ceiling: 50 ms of reading for each second that passes (saved up to 2.5 s for a busy moment).
   // (Each time he speaks, two readings are free of it: his order must not wait because an earlier window was slow.)
-  // A window that is slow to read (over 0.7 s, twice: a very full sheet or page; its own program does that work, and
-  // stands still meanwhile) is not read by itself any more, only when he speaks; over 1.5 s: not even then, for a minute.
+  // After each one the window rests at least four times as long as it took. A window that is slow to read (over 0.7 s,
+  // twice: a very full sheet or page; its own program does that work, and stands still meanwhile) is left alone for a
+  // minute: its list is read when an order asks for it, as before.
   [StructLayout(LayoutKind.Sequential)] public struct RC { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] public struct LASTINPUT { public uint Size; public uint Time; }
@@ -398,6 +401,9 @@ public static class KUia {
   [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUT i);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+  [StructLayout(LayoutKind.Sequential)] public struct CURSOR { public int Size; public int Flags; public IntPtr H; public PT At; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSOR c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string title);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
@@ -413,7 +419,7 @@ public static class KUia {
   static Regex noProgram = null, noTitle = null, noBrowserTitle = null, browsers = null;
   static volatile Seen seen = null; static long marks = 1; static long markAt = 0; static long soonUntil = 0; static long gaveAt = 0; static int free = 0; static volatile bool again = false;
   static volatile IntPtr target = IntPtr.Zero; static volatile bool allowed = false; static volatile bool full = false; static string skip = "";
-  static volatile IntPtr reading = IntPtr.Zero; static long readingMark = 0; static int holding = 0;
+  static volatile IntPtr reading = IntPtr.Zero; static volatile IntPtr watched = IntPtr.Zero; static long readingMark = 0; static long readingAt = 0; static int holding = 0;
   static long reads = 0, reused = 0, readMs = 0, notices = 0; static long lastTook = 0;
   static Thread pump = null, reader = null; static Notice onNotice = null; // (kept here: Windows calls it)
   static long Now() { return DateTime.UtcNow.Ticks / 10000; }
@@ -429,7 +435,8 @@ public static class KUia {
     if (!eyeOn) return null;
     if (StillTrue(seen, win)) return seen;
     // it is being read right now, and nothing changed since that began: this answer is nearer than a second reading
-    long until = Now() + budgetMs;
+    // (longer than it may be kept is of no use: then the order's own reading is nearer)
+    long until = Math.Min(Now() + budgetMs, Interlocked.Read(ref readingAt) + KEEP_MS);
     while (reading == win && readingMark == Interlocked.Read(ref marks) && Now() < until) Thread.Sleep(4);
     return StillTrue(seen, win) ? seen : null;
   }
@@ -457,6 +464,15 @@ public static class KUia {
     return (eyeOn ? "on" : "off") + "\t" + Interlocked.Read(ref reads) + "\t" + Interlocked.Read(ref reused) + "\t" + Interlocked.Read(ref readMs) + "\t" + Interlocked.Read(ref lastTook) + "\t"
       + Interlocked.Read(ref notices) + "\t" + Interlocked.Read(ref marks) + "\t" + (allowed ? "read" : "skip " + skip) + "\t" + (s == null ? 0 : s.Infos.Count) + "\t" + (s != null && StillTrue(s, target) ? 1 : 0);
   }
+  /** The process that draws what is in the window: a Store app sits inside another program's frame. 0: not there (yet). */
+  static uint Drawer(IntPtr w) {
+    uint pid; GetWindowThreadProcessId(w, out pid);
+    var c = new StringBuilder(64); GetClassName(w, c, 64);
+    if (c.ToString() != "ApplicationFrameWindow") return pid;
+    IntPtr inner = FindWindowEx(w, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+    if (inner == IntPtr.Zero) return 0;
+    GetWindowThreadProcessId(inner, out pid); return pid;
+  }
   static bool Mine(uint pid) { return Array.IndexOf(own, (int)pid) >= 0; }
   /** Whether this window may be read, and why not. */
   static bool May(IntPtr w, uint pid, string title) {
@@ -474,7 +490,7 @@ public static class KUia {
   }
   static bool Down(int k) { return (GetAsyncKeyState(k) & 0x8001) != 0; }
   static void Pump() {
-    IntPtr h1 = IntPtr.Zero, h2 = IntPtr.Zero, h3 = IntPtr.Zero; uint hooked = 0; uint input = 0; PT at = new PT();
+    IntPtr h1 = IntPtr.Zero, h2 = IntPtr.Zero, h3 = IntPtr.Zero, h4 = IntPtr.Zero, h5 = IntPtr.Zero; uint hooked = 0; uint input = 0; PT at = new PT();
     string title = ""; RC place = new RC();
     onNotice = (hook, ev, h, obj, child, thread, time) => {
       if (obj == -8 || obj == -9) return; // the caret's blink and the mouse pointer
@@ -488,7 +504,9 @@ public static class KUia {
         bool mine = w != IntPtr.Zero && Mine(pid); // his own box is open: the window behind it is still the one an order is about
         var li = new LASTINPUT(); li.Size = 8; PT p;
         if (GetLastInputInfo(ref li) && GetCursorPos(out p)) {
-          bool down = Down(1) | Down(2) | Down(4);
+          // (a finger or a pen on the board hides the pointer: what it does may move the page without a click)
+          var ci = new CURSOR(); ci.Size = Marshal.SizeOf(typeof(CURSOR));
+          bool down = Down(1) | Down(2) | Down(4) | (GetCursorInfo(ref ci) && (ci.Flags & 2) != 0);
           // a click, a wheel or a key in his program; moving the mouse alone changes nothing
           if (li.Time != input) { if (!mine && (down || (p.X == at.X && p.Y == at.Y))) Mark(); input = li.Time; at = p; }
         }
@@ -506,23 +524,29 @@ public static class KUia {
           }
         }
         full = target != IntPtr.Zero && place.L <= 0 && place.T <= 0 && place.R >= GetSystemMetrics(0) && place.B >= GetSystemMetrics(1) && (StyleOf(target, -16) & 0xC00000) != 0xC00000;
-        uint want = 0; if (eyeOn && allowed && target != IntPtr.Zero) GetWindowThreadProcessId(target, out want);
+        uint want = eyeOn && allowed && target != IntPtr.Zero ? Drawer(target) : 0;
         if (want != hooked) {
-          foreach (var h in new IntPtr[] { h1, h2, h3 }) if (h != IntPtr.Zero) UnhookWinEvent(h);
-          h1 = h2 = h3 = IntPtr.Zero; hooked = want;
+          watched = IntPtr.Zero;
+          foreach (var h in new IntPtr[] { h1, h2, h3, h4, h5 }) if (h != IntPtr.Zero) UnhookWinEvent(h);
+          h1 = h2 = h3 = h4 = h5 = IntPtr.Zero; hooked = want;
           if (want != 0) {
             h1 = SetWinEventHook(0x8000, 0x8004, IntPtr.Zero, onNotice, want, 0, 2); // parts that came, went, showed, hid, changed order
             h2 = SetWinEventHook(0x0006, 0x0007, IntPtr.Zero, onNotice, want, 0, 2); // a menu opened, closed
             h3 = SetWinEventHook(0x0010, 0x0011, IntPtr.Zero, onNotice, want, 0, 2); // a dialog opened, closed
+            h4 = SetWinEventHook(0x800A, 0x800A, IntPtr.Zero, onNotice, want, 0, 2); // a button became usable, a box was ticked
+            h5 = SetWinEventHook(0x800C, 0x800C, IntPtr.Zero, onNotice, want, 0, 2); // a name changed
+            Mark();
           }
         }
+        // read only while the notices of its own program come in: what happened before they did is not known
+        watched = hooked != 0 && h1 != IntPtr.Zero && h4 != IntPtr.Zero ? target : IntPtr.Zero;
       } catch { }
       Thread.Sleep(eyeOn ? 25 : 250);
     }
   }
   static void Reader() {
-    double saved = SAVED_MS; long was = Now(); IntPtr dull = IntPtr.Zero; long dullMark = 0;
-    IntPtr heavy = IntPtr.Zero; int heavyN = 0; long heavyMs = 0, heavyAt = 0;
+    double saved = SAVED_MS; long was = Now(); IntPtr dull = IntPtr.Zero; long dullMark = 0, dullAt = 0;
+    IntPtr heavy = IntPtr.Zero; int heavyN = 0; long heavyAt = 0, endAt = 0, took = 0;
     while (true) {
       int rest = 25;
       try {
@@ -534,20 +558,24 @@ public static class KUia {
         else if (w == IntPtr.Zero || !allowed || (full && !soon)) { if (s != null) seen = null; rest = 60; }
         // a browser gives a new page's own buttons only after it was asked once: a new window or page is read twice
         else if (same && (soon ? n - s.At < 800 : !again || n - s.At < 1200)) rest = 25;
-        else if (dull == w && dullMark == m && !soon) rest = 100; // it gave nothing, and nothing changed since
-        else if (heavy == w && heavyN >= 2 && (!soon || heavyMs > 1500) && n - heavyAt < 60000) rest = 100;
+        else if (watched != w) rest = 25;
+        else if (full && free <= 0) rest = 50; // a page or a film over the whole screen: only these two, when he speaks
+        else if (dull == w && dullMark == m && (!soon || n - dullAt < 2000)) rest = 100; // it gave nothing, and nothing changed since
+        else if (heavy == w && heavyN >= 2 && n - heavyAt < 60000) rest = 100;
+        else if (n - endAt < took * 4) rest = 25;
         else if (n - Interlocked.Read(ref markAt) < (soon ? 200 : 600)) rest = 25; // still moving
         else if ((saved < (soon ? 0 : SAVED_MS / 2) && !(soon && free > 0)) || (!soon && !again && s != null && s.Win == w && n - s.At < 2000)) rest = 50;
         else if (holding > 0 || IsIconic(w) || !IsWindowVisible(w) || IsHungAppWindow(w)) rest = 100;
         else {
-          if (soon && saved < 0) Interlocked.Decrement(ref free);
+          if (soon && (saved < 0 || full)) Interlocked.Decrement(ref free);
           if (same) again = false;
           var x = new Seen(); x.Win = w; x.Mark = m; x.At = n; x.Title = TitleOf(w); GetWindowRect(w, out x.Place);
-          readingMark = m; reading = w;
-          try { ReadNow(x, 400); x.Took = Now() - n; if (x.Infos.Count > 0) { seen = x; } else { dull = w; dullMark = m; } }
-          catch { dull = w; dullMark = m; x.Took = Now() - n; }
+          readingMark = m; Interlocked.Exchange(ref readingAt, n); reading = w;
+          try { ReadNow(x, 400); x.Took = Now() - n; if (x.Infos.Count > 0) { seen = x; } else { dull = w; dullMark = m; dullAt = Now(); } }
+          catch { dull = w; dullMark = m; dullAt = Now(); x.Took = Now() - n; }
           finally { reading = IntPtr.Zero; }
-          if (x.Took > 700) { heavyN = heavy == w ? heavyN + 1 : 1; heavy = w; heavyMs = x.Took; heavyAt = Now(); } else if (heavy == w) heavyN = 0;
+          endAt = Now(); took = x.Took;
+          if (x.Took > 700) { heavyN = heavy == w ? heavyN + 1 : 1; heavy = w; heavyAt = endAt; } else if (heavy == w) heavyN = 0;
           saved = Math.Max(-1500, saved - x.Took); Interlocked.Increment(ref reads); Interlocked.Add(ref readMs, x.Took); Interlocked.Exchange(ref lastTook, x.Took);
           rest = 10;
         }

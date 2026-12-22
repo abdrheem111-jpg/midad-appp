@@ -20,10 +20,13 @@ export function createVoicePress(deps) {
   async function press(sentence) {
     const want = parsePressCommand(sentence);
     if (!want) return { ok: false, handOff: true, why: 'not_a_press' };
-    const list = await deps.run({ type: 'ui_list', params: { quick: true } });
-    if (!list?.ok) return { ok: false, handOff: true, why: list?.error || 'no_list' };
-    const els = parseUiLines(list.data);
-    const got = resolveTarget(want, els);
+    let list; let got;
+    for (const fresh of [false, true]) { // (5.15: not in the list that was ready: read now, once)
+      list = await deps.run({ type: 'ui_list', params: { quick: true, ...(fresh ? { fresh } : {}) } });
+      if (!list?.ok) return { ok: false, handOff: true, why: list?.error || 'no_list' };
+      got = resolveTarget(want, parseUiLines(list.data));
+      if (got) break;
+    }
     if (!got) return { ok: false, handOff: true, why: 'not_found' };
     if (got.ambiguous) return { ok: false, handOff: true, why: 'ambiguous', choices: got.ambiguous.map((e) => e.name).slice(0, 4) };
     const el = got.el;

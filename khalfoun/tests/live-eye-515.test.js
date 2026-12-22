@@ -10,6 +10,7 @@ import { EYE_SKIPS, talksInIt } from '../src/core/privacy.js';
 import { createEyes, meanGrid, AHEAD_MS } from '../src/main/brain/eyes.js';
 import { changedRegions } from '../src/core/screen-state.js';
 import { saysByLook } from '../src/core/pilot.js';
+import { createVoicePress } from '../src/main/ui-voice.js';
 
 const hands = readFileSync(new URL('../src/main/brain/hands.ps1', import.meta.url), 'utf8');
 
@@ -53,6 +54,13 @@ test('a helper that did not take it is told again the next time', async () => {
   assert.equal(await eye.apply(), false); assert.equal(await eye.apply(), true);
 });
 
+test('«open» that got no answer may still arrive: stopping him sends «shut» all the same', async () => {
+  const h = helper(); let on = true; h.call = async (op, a) => { h.calls.push(a.on); return a.on ? { ok: false, error: 'timeout' } : { ok: true, data: '' }; };
+  const eye = createLiveEye({ host: () => h, wanted: () => on, ownPids: () => [], platform: 'win32' });
+  await eye.apply(); on = false; await eye.apply();
+  assert.deepEqual(h.calls, [true, false]);
+});
+
 test('its numbers only: nothing of what a window says', () => {
   assert.deepEqual(parseEye('on\t12\t3\t800\t61\t40\t99\tskip private\t0\t0'), { on: true, reads: 12, reused: 3, readMs: 800, lastTook: 61, notices: 40, marks: 99, reading: 'skip private', items: 0, ready: false });
   assert.equal(parseEye(''), null);
@@ -63,12 +71,16 @@ test('its numbers only: nothing of what a window says', () => {
 test('chats, mail, calls and cameras: the same list as for an order, and as regular expressions .NET reads too', () => {
   const skip = ({ process, title }) => new RegExp(EYE_SKIPS.programs, 'i').test(process) || new RegExp(EYE_SKIPS.titles, 'i').test(title)
     || (new RegExp(EYE_SKIPS.browsers, 'i').test(process) && new RegExp(EYE_SKIPS.browserTitles, 'i').test(title));
-  const never = [['WhatsApp', 'WhatsApp'], ['ms-teams', 'Chat | Teams'], ['OUTLOOK', 'Inbox - Outlook'], ['msedge', 'Inbox (3) - Gmail - Edge'], ['chrome', 'WhatsApp Web'], ['Zoom', 'Zoom Meeting']];
-  const read = [['msedge', 'منصة نور - Edge'], ['POWERPNT', 'الكسور.pptx - PowerPoint'], ['explorer', 'Downloads'], ['notepad', 'Untitled - Notepad'], ['WINWORD', 'درس.docx - Word']];
+  const never = [['chrome', 'general | team - Slack'], ['chrome', '(2) Discord | #math'], ['msedge', 'Instagram • Chats'], ['chrome', 'Yahoo Mail'], ['chrome', 'Google Chat'], ['firefox', 'Facebook'],
+    ['ApplicationFrameHost', 'Skype'], ['ApplicationFrameHost', 'Sent Items - MOE - Mail'], ['msedge', 'الرسائل - منصة نور'], ['WhatsApp', 'WhatsApp'], ['ms-teams', 'Chat | Teams'], ['OUTLOOK', 'Inbox - Outlook'], ['msedge', 'Inbox (3) - Gmail - Edge'], ['chrome', 'WhatsApp Web'], ['Zoom', 'Zoom Meeting']];
+  const read = [['msedge', 'ChatGPT'], ['ApplicationFrameHost', 'Settings'], ['msedge', 'منصة نور - Edge'], ['POWERPNT', 'الكسور.pptx - PowerPoint'], ['explorer', 'Downloads'], ['notepad', 'Untitled - Notepad'], ['WINWORD', 'درس.docx - Word']];
   for (const [process, title] of never) assert.equal(skip({ process, title }), true, `${process} «${title}»`);
   for (const [process, title] of read) assert.equal(skip({ process, title }), false, `${process} «${title}»`);
   // (calls and cameras on top of what an order leaves out)
-  for (const [process, title] of [...never, ...read]) if (talksInIt({ process, title })) assert.ok(skip({ process, title }), `${process} «${title}»`);
+  for (const [process, title] of [...never, ...read]) if (talksInIt({ program: process, title })) assert.ok(skip({ process, title }), `${process} «${title}»`);
+  // …and an order in such a window does not send its buttons by itself either
+  for (const [program, title] of never.slice(0, 9)) assert.ok(talksInIt({ program, title }), `${program} «${title}»`);
+  for (const [program, title] of read) assert.ok(!talksInIt({ program, title }), `${program} «${title}»`);
   for (const r of Object.values(EYE_SKIPS)) assert.ok(!/\(\?<|\\p\{|\\u\{/.test(r), r);
 });
 
@@ -155,9 +167,11 @@ test('with the eye off there is no early picture, and the old rule stands', asyn
   const w = world({ stamp: '' });
   await w.eyes.ahead('start'); assert.equal(w.pictures, 0);
   await w.eyes.ahead('end'); await w.eyes.ahead('end'); assert.equal(w.pictures, 1);
-  await w.eyes.look(); assert.equal(w.pictures, 1);
-  await w.eyes.ahead('end'); w.eyes.leave(); await w.eyes.look();
-  assert.equal(w.pictures, 3, 'a sentence that was not about the screen leaves it, and it is not used later');
+  assert.equal(await w.eyes.takeReady(false), null, 'an order does not take the whole screen along: nobody can say it is still true');
+  await w.eyes.look({ said: true }); assert.equal(w.pictures, 1, 'the sentence it was taken for uses it');
+  await w.eyes.ahead('end'); await w.eyes.look(); assert.equal(w.pictures, 3, 'look_screen always takes a new one');
+  await w.eyes.ahead('end'); w.eyes.leave(); await w.eyes.look({ said: true });
+  assert.equal(w.pictures, 4, 'a sentence that was not about the screen leaves it, and it is not used later');
   assert.ok(AHEAD_MS <= 4000);
 });
 
@@ -174,6 +188,22 @@ test('the comparison: a full picture made small and a small one agree; one chang
   assert.deepEqual([...a], [...same]); assert.equal(a.length, 48 * 27);
   const c = meanGrid(page((b) => { for (let y = 100; y < 110; y += 1) for (let x = 100; x < 130; x += 1) b.fill(20, (y * W + x) * 4, (y * W + x) * 4 + 4); }), W, H);
   assert.ok(changedRegions(a, c, { width: 1568, height: 882 }).length >= 1);
+});
+
+test('a voice press: not in the list that was ready → read now, once', async () => {
+  const seen = []; const v = createVoicePress({ run: async (a) => {
+    seen.push(a); if (a.type !== 'ui_list') return { ok: true };
+    return { ok: true, data: `G\t${seen.length}\n0\tButton\t${a.params.fresh ? 'حفظ' : 'قديم'}\t1,1,20,20\te\t` };
+  } });
+  const r = await v.press('اضغط على زر حفظ'); assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(seen.filter((a) => a.type === 'ui_list').map((a) => a.params.fresh === true), [false, true]);
+});
+
+test('outside a session the class is not «an order may be near»; opening the box always warms his hands', () => {
+  const page = readFileSync(new URL('../src/renderer/overlay.js', import.meta.url), 'utf8'); const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  assert.match(page, /if \(inSession\(\) && !haltedUi && !voiceOut\.speaking\) bridge\.eye/);
+  assert.match(main, /handsReady\(\)\.catch\(\(\) => \{\}\); liveEye\?\.soon\(\)/);
+  assert.match(main, /mind\?\.changed\?\.\(\); \/\/ 5\.15/);
 });
 
 test('a button described by its look', () => {

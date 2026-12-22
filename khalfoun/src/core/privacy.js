@@ -43,14 +43,18 @@ export function sensitiveRects(windows, opts = {}) {
 /** 5.13: chats, mail and calls: what is listed in them is other people's words, never sent by itself. */
 const TALK = /^(?:outlook|olk|hxoutlook|thunderbird|signal|messenger|instagram|slack|phoneexperiencehost)$/i;
 const TALK_TITLE = /gmail|outlook|whatsapp|telegram|messenger|واتساب|البريد|inbox|الوارد/i;
+/** The same in a browser's tab or a Windows Store window: there the program's name does not say it. */
+const TALK_WORDS = /slack|discord|instagram|facebook|signal|skype|snapchat|viber|wechat|teams|\bchats?\b|\bmail\b|\bemail\b|hotmail|protonmail|بريد|محادث|دردش|رسائل/i;
+const SHARED = /^applicationframehost$/i;
+const talkInTab = (w) => (BROWSERS.test(String(w?.program || '')) || SHARED.test(String(w?.program || ''))) && TALK_WORDS.test(String(w?.title || ''));
 /** The same rules for the hands' own process (.NET reads these as they are): what «عين حية» never reads. */
 export const EYE_SKIPS = Object.freeze({
   programs: `^(?:${CAMERA_PROGRAMS.map((p) => p.replace(/[.]/g, '\\.')).join('|')})$|${TALK.source}`,
   titles: TALK_TITLE.source,
-  browserTitles: CAMERA_TITLES.source,
+  browserTitles: `${CAMERA_TITLES.source}|${TALK_WORDS.source}`,
   browsers: `${BROWSERS.source}|^applicationframehost$`,
 });
-export const talksInIt = (w) => sensitiveRects([{ ...w, state: '', rect: '0,0,100,100' }]).length > 0 || TALK.test(String(w?.program || '')) || TALK_TITLE.test(String(w?.title || ''));
+export const talksInIt = (w) => sensitiveRects([{ ...w, state: '', rect: '0,0,100,100' }]).length > 0 || TALK.test(String(w?.program || '')) || TALK_TITLE.test(String(w?.title || '')) || talkInTab(w);
 
 /**
  * Paints the rectangles over a BGRA/RGBA bitmap (in place) with a calm grey and a darker frame.
