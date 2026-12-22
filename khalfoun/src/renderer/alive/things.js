@@ -101,7 +101,7 @@ function burstThing(th) {
 /** A soft patch of light or a highlighter bar behind something. o: {w, h, round, soft} */
 function glowThing(th) {
   const o = th.o; const c = canvasOf(256, 256 * Math.min(4, Math.max(0.25, o.h / o.w))); const x = c.getContext('2d'); const W = c.width; const H = c.height;
-  if (o.soft) { const r = x.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.55, 'rgba(255,255,255,.6)'); r.addColorStop(1, 'rgba(255,255,255,0)'); x.setTransform(1, 0, 0, H / W, 0, 0); x.fillStyle = r; x.fillRect(0, 0, W, W); } else { x.fillStyle = '#fff'; x.beginPath(); x.roundRect(2, 2, W - 4, H - 4, Math.min(H, W) * (o.round ?? 0.24)); x.fill(); }
+  if (o.soft) { const r = x.createRadialGradient(W / 2, W / 2, 0, W / 2, W / 2, W / 2); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.55, 'rgba(255,255,255,.6)'); r.addColorStop(1, 'rgba(255,255,255,0)'); x.setTransform(1, 0, 0, H / W, 0, 0); x.fillStyle = r; x.fillRect(0, 0, W, W); } else { x.fillStyle = '#fff'; x.beginPath(); x.roundRect(2, 2, W - 4, H - 4, Math.min(H, W) * (o.round ?? 0.24)); x.fill(); }
   const m = new THREE.Mesh(new THREE.PlaneGeometry(o.w, o.h), flatMat({ map: texOf(c), color: hex(o.color) })); const g = new THREE.Group(); g.add(m);
   return { obj: g, set(t) { base(g, t); fade(m.material, t.op * (o.alpha ?? 0.3)); m.scale.x = Math.max(0.001, t.k); m.position.x = ((o.from || 0) * o.w * (1 - t.k)) / 2; if (t.color) m.material.color.set(t.color); } };
 }

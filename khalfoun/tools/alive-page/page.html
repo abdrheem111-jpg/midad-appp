@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>خلفون حي</title>
+<meta name="claude:search" content="معرض حركات متحركة لشخصية خلفون الكرتونية وهو يشرح الرياضيات. تضغط أي حركة فتشتغل على سبورة ثلاثية الأبعاد في أعلى الصفحة، مع صوت وتبطيء. فيها أيضا قائمة بكل أفكار الحركات مرتبة حسب لحظات الدرس مع بحث واختيار المفضل. تشبه مكتبة أنميشن أو كتالوج حركات.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/*FONTS*/
+:root{color-scheme:light dark;/*THUMBS*/;--bg:light-dark(#ffffff,#0a2c34);--ink:light-dark(#0f3b44,#eef6f3);--soft:light-dark(#4d6a70,#a9c3c4);--card:light-dark(#eef4f2,#123f48);--line:light-dark(#cfdedb,#22545d);--teal:light-dark(#12616b,#7fd3d6);--sun:#ffc93c;--red:light-dark(#c2452f,#ff9a86);--board:#0e3f49}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:calc(min(48svh,78vw) + 70px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Tajawal,"Segoe UI",Tahoma,sans-serif;overflow-x:clip;padding-bottom:96px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+header{background:var(--board);color:#fff;padding:18px 16px 12px}
+header h1{margin:0;font-size:34px;line-height:1.1;font-weight:700}
+header p{margin:4px 0 0;color:#cfe4e2;font-size:16px}
+#top{position:sticky;top:0;z-index:5;background:var(--board);color:#fff}
+#stage{position:relative;height:min(42svh,72vw);overflow:hidden;background:#15525b}
+#gl{display:block;width:100%;height:100%}
+#say{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);background:#fff;color:#0f3b44;border-radius:16px;padding:3px 14px;font-weight:700;font-size:17px;white-space:nowrap;box-shadow:0 3px 0 rgba(0,0,0,.25);transition:opacity .15s}
+#load{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;font-size:17px;color:#e6f2f0}
+#bar{display:flex;align-items:center;gap:6px;padding:8px 14px;border-top:4px solid #c99e63}
+#now{flex:1;font-weight:700;font-size:17px;line-height:1.25}
+#why{margin:0;padding:0 14px 10px;font-size:15px;line-height:1.4;color:#cfe4e2}#why:empty{display:none}
+#bar button{flex:none;min-width:46px;height:46px;border-radius:14px;background:#1c5963;color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700;padding:0 10px}
+#bar button[aria-pressed=true]{background:var(--sun);color:#0f3b44}
+#bar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+main{max-width:1180px;margin:0 auto;padding:14px 16px 0}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tabs button{height:50px;border-radius:14px;background:var(--card);font-weight:700}
+.tabs button[aria-selected=true]{background:var(--teal);color:light-dark(#fff,#0a2c34)}
+#find{width:100%;height:48px;margin-top:10px;border:1.5px solid var(--line);border-radius:14px;background:var(--bg);padding:0 14px;font-size:16px}
+#chips{display:flex;gap:8px;overflow-x:auto;padding:10px 16px;margin:0 -16px;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+#chips button{flex:none;height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--line);font-size:15px}
+#chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+h2{font-size:22px;line-height:1.2;margin:18px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.mv{position:relative;background:var(--card);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.mv>button:first-child{display:block;width:100%;text-align:start;flex:1}
+.pic{display:block;aspect-ratio:3/2;background:var(--board) var(--thumbs);background-size:600% auto}
+.mv b{display:block;padding:8px 12px 10px;padding-inline-end:46px;font-size:16px;line-height:1.35}
+.mv b span{color:var(--teal);margin-inline-end:4px}
+.mv.on{box-shadow:0 0 0 3px var(--sun)}
+.like{position:absolute;left:4px;bottom:4px;width:44px;height:44px;display:grid;place-items:center;color:var(--soft)}
+.like svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2}
+.like[aria-pressed=true]{color:var(--red)}.like[aria-pressed=true] svg{fill:currentColor}
+.idea{position:relative;padding:14px 0 14px 50px;border-bottom:1px solid var(--line)}
+.idea .like{top:8px;bottom:auto;left:0}
+.idea h3{margin:0;font-size:18px;line-height:1.35}
+.idea p{margin:4px 0 0}
+.idea .m{color:var(--soft);font-size:15px}
+.go{height:44px;margin-top:8px;padding:0 16px;border-radius:12px;background:var(--sun);color:#0f3b44;font-weight:700}
+#all{width:100%;height:48px;border-radius:14px;background:var(--sun);color:#0f3b44;font-weight:700}#all[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#more{width:100%;height:52px;margin-top:16px;border-radius:14px;background:var(--card);font-weight:700}
+#none{padding:30px 0;color:var(--soft)}
+#picks{position:fixed;inset-inline:0;bottom:0;z-index:6;background:var(--ink);color:var(--bg);padding:10px 16px max(12px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#picks p{flex:1 1 180px;margin:0;font-size:15px;line-height:1.35;max-height:62px;overflow:auto;user-select:text;-webkit-user-select:text}
+#picks button{height:46px;padding:0 16px;border-radius:12px;background:var(--sun);color:#0f3b44;font-weight:700}
+#note{flex-basis:100%;font-size:14px}#note:empty{display:none}
+@media(min-width:900px){#top{max-width:none}#stage{height:min(56svh,620px)}main{padding-inline:24px}.grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}header{padding-inline:24px}#ideas{display:grid;grid-template-columns:1fr 1fr;column-gap:36px}}
+@media(max-height:560px){#top{position:static}}
+</style>
+</head>
+<body>
+<header><h1>خلفون حي</h1><p id="lead">اضغط أي حركة، يسويها لك فوق على السبورة.</p></header>
+<div id="top">
+  <div id="stage"><canvas id="gl"></canvas><div id="say" hidden></div><div id="load">خلفون يجهّز نفسه…</div></div>
+  <div id="bar"><div id="now" aria-live="polite"></div>
+    <button id="again" aria-label="عيدها"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.4h4.4"/></svg></button>
+    <button id="slow" aria-pressed="false" aria-label="بطيء">بطيء</button>
+    <button id="snd" aria-pressed="true" aria-label="الصوت"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg></button>
+  </div><p id="why"></p>
+</div>
+<main>
+  <div class="tabs" role="tablist"><button role="tab" id="t-moves" aria-selected="true"></button><button role="tab" id="t-ideas" aria-selected="false"></button></div>
+  <input id="find" type="search" placeholder="دوّر: كسور، سالب، ميزان…" aria-label="بحث">
+  <div id="chips"></div>
+  <button id="all" aria-pressed="false">شغّلهم كلهم ورا بعض</button>
+  <div id="moves"></div>
+  <div id="ideas" hidden></div>
+  <p id="none" hidden>ما لقيت شي بهالكلمة. جرّب كلمة ثانية.</p>
+  <button id="more" hidden>زيد</button>
+</main>
+<div id="picks" hidden><p id="ptext"></p><button id="copy">انسخ</button><button id="send" hidden>أرسلها لكلود</button><span id="note" aria-live="polite"></span></div>
+<script type="application/json" id="data">/*IDEAS*/</script>
+</body>
+</html>

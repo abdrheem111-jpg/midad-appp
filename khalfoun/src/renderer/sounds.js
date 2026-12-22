@@ -114,7 +114,9 @@ export class SoundPlayer {
         src.frequency.setValueAtTime(t.freq, at);
         if (t.freqEnd !== t.freq) src.frequency.exponentialRampToValueAtTime(Math.max(1, t.freqEnd), at + t.dur);
       }
-      src.connect(g);
+      if (t.band) { // noise around one pitch: cloth, chalk, dust (the living stage's plans)
+        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(t.band, at); f.frequency.exponentialRampToValueAtTime(Math.max(40, t.bandEnd || t.band), at + t.dur); src.connect(f); f.connect(g);
+      } else src.connect(g);
       src.start(at);
       src.stop(at + t.dur + 0.02);
       this.played += 1;
