@@ -66,7 +66,7 @@ const centre = (rect) => { const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(String
  * @param {{run: (action: object) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   hands: (op: string, args?: object, timeoutMs?: number) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   ownPids?: () => number[], wait?: (ms: number) => Promise<void>, now?: () => number,
- *   bring?: (hwnd: string) => Promise<any>, boxAt?: () => number, copyImage?: (file: string) => void, log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
+ *   bring?: (hwnd: string) => Promise<any>, boxAt?: () => number, ready?: () => Promise<any>, copyImage?: (file: string) => void, log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
  */
 export function createPilot(d) {
   const wait = d.wait || ((ms) => new Promise((r) => { setTimeout(r, ms); }));
@@ -381,7 +381,7 @@ export function createPilot(d) {
     if (platform !== 'win32') return { ok: false, handOff: true, why: 'unsupported', ms: 0 };
     const t0 = now(); const g = gen;
     let r;
-    try { r = await perform(s, g); } catch (e) {
+    try { await d.ready?.(); check(g); r = await perform(s, g); } catch (e) {
       if (e instanceof Stopped) r = { ok: false, why: 'stopped', by: e.message };
       else { log('pilot: step failed', s.op, String(e?.message || e).slice(0, 160)); r = { ok: false, handOff: true, why: 'failed' }; }
     }

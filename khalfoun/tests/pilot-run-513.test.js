@@ -6,7 +6,7 @@ import { parseTarget } from '../src/core/ui-resolve.js';
 import { createPilot, parseFront, POLL_MS } from '../src/main/actions/pilot.js';
 
 /** A PC with a clock. `opens`: action type/param → [ms, window]; `lists`: hwnd → items (with the time they appear). */
-function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', files = [], focus = null, boxAt = null } = {}) {
+function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', files = [], focus = null, boxAt = null, ready = null } = {}) {
   let t = 1000; let win = front; const later = []; const did = []; let stops = 0;
   const tick = (ms) => { t += ms; for (const l of later.filter((x) => !x.done && x.at <= t)) { l.done = true; l.go(); } };
   const lineOf = (w) => (w ? `${w.hwnd}\t${w.pid || 7}\t${w.process}\t${w.cls || 'X'}\t0,0,1000,800\t${w.title || ''}` : '');
@@ -31,7 +31,7 @@ function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', file
     if (op === 'cursor') return { ok: true, data: { x: 5, y: 5 } };
     return { ok: false, error: 'bad_op' };
   };
-  const pilot = createPilot({ run, hands, platform: 'win32', now: () => t, wait: async (ms) => tick(ms), ownPids: () => [99], ...(boxAt ? { boxAt } : {}) });
+  const pilot = createPilot({ run, hands, platform: 'win32', now: () => t, wait: async (ms) => tick(ms), ownPids: () => [99], ...(boxAt ? { boxAt } : {}), ...(ready ? { ready } : {}) });
   return { pilot, did, acts: () => did.filter((a) => !['ui_list', 'find_files'].includes(a.type)), esc: () => { stops += 1; }, time: () => t, at: (ms, go) => later.push({ at: t + ms, go }), show: (w) => { win = w; } };
 }
 const DESK = { hwnd: '1', process: 'explorer', cls: 'Progman', title: 'Program Manager' };
@@ -234,4 +234,15 @@ test('he opened the box to type the next order while the program is still coming
   const r = await p.pilot.step({ op: 'land' });
   assert.equal(r.ok, true); assert.ok(r.ms < 1000, `it does not wait (${r.ms} ms)`);
   assert.deepEqual(brought, []);
+});
+
+test('his hands are still starting: the step waits for them, and «وقف» meanwhile ends it', async () => {
+  let up; const p = pc({ front: NOTE, ready: () => new Promise((r) => { up = r; }) });
+  const first = p.pilot.step({ op: 'key', key: 'select_all' });
+  assert.equal(p.acts().length, 0);
+  up(); assert.equal((await first).ok, true);
+  const second = p.pilot.step({ op: 'key', key: 'copy' });
+  p.pilot.stop(); up();
+  assert.equal((await second).why, 'stopped');
+  assert.equal(p.acts().length, 1);
 });

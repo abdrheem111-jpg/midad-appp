@@ -814,12 +814,27 @@ async function findOnScreenWords(text) {
   }
 }
 
+/**
+ * 5.13: starting the hands takes seconds (Windows compiles them), and an order that comes while they
+ * start would wait or miss its window. They stay open through the school day, and are started again as
+ * soon as he begins to speak or opens the box, before the order itself is known.
+ */
+let handsFailed = 0;
+async function handsReady() {
+  if (process.platform !== 'win32' || SMOKE || !handsHost || handsHost.ready || Date.now() - handsFailed < 60000) return;
+  const t0 = Date.now();
+  const r = await handsHost.call('front', {}, 14000).catch(() => null); // (under the host's own limit: a slow start is not killed)
+  if (!r?.ok) handsFailed = Date.now();
+  diag.write('hands:', r?.ok ? `started in ${Date.now() - t0} ms` : `did not start (${r?.error || '?'})`);
+}
+
 /** Brings Khalfoun's window forward for typing, even right after he gave the focus away. */
 async function focusOverlay() {
   if (!win || win.isDestroyed()) return;
   // the shortcut and the page both ask, a few milliseconds apart: once is enough
   if (takingFocus) return;
   takingFocus = Date.now();
+  handsReady();
   try { await takeFocus(); } finally { takingFocus = 0; }
 }
 
@@ -1346,6 +1361,7 @@ function setupIpc(stores, executor) {
   let streamSdk = null; let stream = null; let streamSamples = 0;
   ipcMain.handle('stt:stream-start', async (event) => {
     if (!fromApp(event)) return { ok: false };
+    handsReady();
     if (!cloudHears() || settings.streamStt === false) return { ok: false, error: 'off' };
     try {
       streamSdk ??= (await import('microsoft-cognitiveservices-speech-sdk')).default;
@@ -2506,7 +2522,7 @@ async function start() {
     openFiles: !SMOKE,
     log: (...a) => diag.write(...a),
   });
-  handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, log: (...a) => diag.write(...a) });
+  handsHost = new OfficeHost({ tempDir: join(app.getPath('temp'), 'khalfoun'), scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-hands.ps1', sta: false, timeoutMs: 15000, idleMs: 3 * 3600000, log: (...a) => diag.write(...a) });
   // 5.12 «يتأكد بعينه»: after opening a program or typing, Khalfoun looks that it really happened
   const APP_LABEL = { notepad: 'المفكرة', calculator: 'الحاسبة', paint: 'الرسام', word: 'الوورد', excel: 'الإكسل', powerpoint: 'البوربوينت', explorer: 'الملفات', settings: 'الإعدادات' };
   // The page's text reader is built now, while Khalfoun starts, never in the middle of typing: until
@@ -2598,6 +2614,7 @@ async function start() {
     hands: (op, args, ms) => handsHost.call(op, args, ms),
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
     bring: async (hwnd) => { const fg = await foregroundInfo(`acth ${hwnd}`).catch(() => null); if (fg?.hwnd !== String(hwnd)) await handsHost.call('win_do', { hwnd: String(hwnd), op: 'focus' }, 3000).catch(() => null); keepOnTop(); },
+    ready: handsReady,
     boxAt: () => boxAt,
     copyImage: (file) => { const img = nativeImage.createFromPath(file); if (!img.isEmpty()) clipboard.writeImage(img); },
     log: (...x) => diag.write(...x),

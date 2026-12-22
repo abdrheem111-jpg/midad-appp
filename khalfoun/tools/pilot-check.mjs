@@ -71,6 +71,15 @@ await check('hands.ps1 starts, and says which window is in front', async () => {
   return `ready in ${up} ms; then ${((Date.now() - t1) / n).toFixed(1)} ms a look; in front: ${JSON.stringify(parseFront(r.data).win)}`;
 });
 
+await check('starting the hands again (as after a long quiet), and what keeping them open costs', async () => {
+  hands.stop(); await sleep(500);
+  const t0 = Date.now(); const r = await call('front', {}, 60000); const up = Date.now() - t0;
+  assert(r.ok, JSON.stringify(r));
+  await call('ui_list', { quick: true }, 20000);
+  const mem = execFileSync('powershell.exe', ['-NoProfile', '-Command', `$p = Get-Process -Id ${hands.child.pid}; '{0:n0} MB private, {1:n0} MB in memory' -f ($p.PrivateMemorySize64 / 1MB), ($p.WorkingSet64 / 1MB)`], { encoding: 'utf8' }).trim();
+  return `ready again in ${up} ms; ${mem}`;
+});
+
 await check('«افتح المفكرة واكتب مرحبا يا صف»: opened, awaited and written', async () => {
   kill('notepad.exe'); await sleep(400);
   const f = await fly('افتح المفكرة واكتب مرحبا يا صف');
