@@ -32,6 +32,8 @@ export function hitBox(e, r) {
   if (e?.type === 'pin' && r.label) return { x: Math.min(r.x, r.label.x), y: Math.min(r.y, r.label.y), w: Math.max(r.x + r.w, r.label.x + r.label.w) - Math.min(r.x, r.label.x), h: Math.max(r.y + r.h, r.label.y + r.label.h) - Math.min(r.y, r.label.y) };
   if (e?.type === 'word' && r.tagBox) return { x: r.x, y: r.y, w: r.w, h: r.tagBox.y + Math.min(r.tagBox.h, r.h * 0.77) - r.y };
   if (e?.type === 'event' && r.dot) return { x: r.x, y: Math.min(r.y, r.dot[1] - 6), w: r.w, h: Math.max(r.y + r.h, r.dot[1] + 6) - Math.min(r.y, r.dot[1] - 6) };
+  // a long slanted part of a figure (the hypotenuse): its middle and its label, not the whole triangle
+  if (e?.type === 'part' && r.hit) { const b = r.base || r; const k = b.w ? r.w / b.w : 1; return { x: r.x + (r.hit.x - b.x) * k, y: r.y + (r.hit.y - b.y) * k, w: r.hit.w * k, h: r.hit.h * k }; }
   return r;
 }
 /** The things on the board as boxes in his units, from the painter's layout of a state. */

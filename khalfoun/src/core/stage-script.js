@@ -12,18 +12,19 @@
 
 import { findPlace, inRegion } from './stage-maps.js';
 import { cleanDo, movesMs, changesPlace, leaves } from './motion-verbs.js';
+import { cleanFigure, cleanPart, partOn, mergeOver } from './stage-figures.js';
 
 /** Standalone things. */
 export const SOLO = ['title', 'label', 'card', 'icon', 'math', 'note', 'arrow'];
 /** Containers → the item type they hold. */
 export const CONTAINERS = {
   list: 'item', flow: 'step', cycle: 'step', timeline: 'event', tree: 'node', table: 'row', compare: 'point',
-  bars: 'bar', numberline: 'dot', map: 'pin', layers: 'layer', sentence: 'word',
+  bars: 'bar', numberline: 'dot', map: 'pin', layers: 'layer', sentence: 'word', figure: 'part',
 };
 export const ITEMS = [...new Set(Object.values(CONTAINERS))];
 export const TYPES = [...SOLO, ...Object.keys(CONTAINERS), ...ITEMS];
 /** The container a lone item creates when it comes without one. */
-const ITEM_HOME = { item: 'list', step: 'flow', event: 'timeline', node: 'tree', row: 'table', point: 'compare', bar: 'bars', dot: 'numberline', pin: 'map', layer: 'layers', word: 'sentence' };
+const ITEM_HOME = { item: 'list', step: 'flow', event: 'timeline', node: 'tree', row: 'table', point: 'compare', bar: 'bars', dot: 'numberline', pin: 'map', layer: 'layers', word: 'sentence', part: 'figure' };
 
 export const SLOTS = ['auto', 'top', 'center', 'right', 'left', 'bottom', 'top-right', 'top-left', 'bottom-right', 'bottom-left'];
 export const COLORS = ['blue', 'red', 'green', 'orange', 'purple', 'teal', 'pink', 'gold', 'gray', 'brown'];
@@ -81,7 +82,7 @@ export function dirOf(text) {
 
 /**
  * The fields of an element of a type, cleaned (unknown fields dropped). Null when it cannot be shown.
- * `ctx` knows the elements so far (ids → elements) for links (arrow, parent, in).
+ * `ctx` knows the elements so far (ids → elements) for links (arrow, parent, in); note(why) keeps what was left out.
  */
 function fieldsOf(type, raw, ctx) {
   const T = (k, max) => cleanText(raw[k], max);
@@ -143,6 +144,9 @@ function fieldsOf(type, raw, ctx) {
       if (!e.text) return null;
       break;
     }
+    // 5.13: a drawn maths figure and its named parts (core/stage-figures.js knows the shapes)
+    case 'figure': { const f = cleanFigure(raw, (k, max, v) => cleanText(v === undefined ? raw[k] : v, max), ctx.note); if (!f) return null; Object.assign(e, f); break; }
+    case 'part': Object.assign(e, cleanPart(raw, T)); break;
     default: return null;
   }
   // how many items the container will hold (so its first items take their final places)
@@ -175,7 +179,7 @@ export function createStageBuilder(o = {}) {
   const beats = [];
   const dropped = [];
   const gestures = new Set(o.anims ? [...o.anims] : GESTURES);
-  const ctx = { has: (id) => els.has(id) && order.includes(id) };
+  const ctx = { has: (id) => els.has(id) && order.includes(id), note: (why) => dropped.push(why) };
   let updatedNow = new Set();
   const newId = (type) => { let id; do { made += 1; id = `${type}${made}`; } while (els.has(id)); return id; };
   const lastHolding = (itemType) => { for (let i = order.length - 1; i >= 0; i -= 1) { const e = els.get(order[i]); if (CONTAINERS[e.type] === itemType) return e; } return null; };
@@ -191,9 +195,11 @@ export function createStageBuilder(o = {}) {
     if (id && els.has(id)) {
       const old = els.get(id);
       if (old.type !== type) { dropped.push(`id ${id} reused`); return null; }
-      const f = fieldsOf(type, { ...old, ...raw }, ctx);
+      const drawn = type === 'figure' || type === 'part';
+      const f = fieldsOf(type, drawn ? mergeOver(old, raw) : { ...old, ...raw }, ctx);
       if (!f) return null;
-      const upd = { ...old, ...f };
+      if (type === 'part') { const on = partOn(els.get(old.in), f, ctx.note); if (!on) return null; f.on = on; }
+      const upd = drawn ? { ...Object.fromEntries(['id', 'type', 'n', 'in', 'at', 'near'].filter((k) => old[k] !== undefined).map((k) => [k, old[k]])), ...f } : { ...old, ...f };
       els.set(id, upd);
       if (!order.includes(id)) { order.push(id); return upd; }
       updatedNow.add(id);
@@ -225,6 +231,7 @@ export function createStageBuilder(o = {}) {
       e.in = home;
       const c = els.get(home);
       if (type === 'node' && e.parent && !(els.has(e.parent) && els.get(e.parent).in === home)) delete e.parent;
+      if (type === 'part') { const on = partOn(c, e, ctx.note); if (!on) return null; e.on = on; }
       if (type === 'row' && c.cols) e.cells = e.cells.slice(0, c.cols.length);
       if (type === 'pin') {
         if (e.lon === undefined) { const at = findPlace(c.region, e.place); if (at) [e.lon, e.lat] = at; }

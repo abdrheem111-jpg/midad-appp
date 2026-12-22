@@ -215,8 +215,9 @@ export class StagePainter {
     // marks
     const markedNow = new Map((playing ? beat.marked || [] : []).map((m, k) => [m.id, T ? T.mark(m.id) : sub(uu, 0.15 + k * 0.12, 0.65 + k * 0.12)]));
     for (const [id, style] of Object.entries(st.marks || {})) {
-      const r = this.rect(id);
-      if (r) this.mark(ctx, style, r, markedNow.has(id) ? markedNow.get(id) : 1, st.objs[id]);
+      const part = st.objs[id]?.type === 'part'; const r = part ? this.focusRect(id) : this.rect(id);
+      if (r && part && (style === 'highlight' || style === 'glow')) this.lightPart(ctx, id, markedNow.has(id) ? markedNow.get(id) : 1, style);
+      else if (r) this.mark(ctx, style, r, markedNow.has(id) ? markedNow.get(id) : 1, st.objs[id]);
     }
     // the thing being talked about
     const focusId = playing ? beat.point : null;
@@ -225,7 +226,7 @@ export class StagePainter {
       const r = this.focusRect(focusId);
       if (r) {
         const pa = T?.view(focusId) ? 0 : this.appear.get(focusId) ?? this.updating.get(focusId) ?? 1;
-        if (pa > 0.6) this.halo(ctx, r, sub(pa, 0.6, 1));
+        if (pa > 0.6) { if (this.objs[focusId]?.type === 'part') { if (!['highlight', 'glow'].includes(st.marks?.[focusId])) this.lightPart(ctx, focusId, sub(pa, 0.6, 1), 'halo'); } else this.halo(ctx, r, sub(pa, 0.6, 1)); }
         le.focus = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
       }
     }
@@ -372,10 +373,11 @@ export class StagePainter {
 
   /** A simple card for an item flying out of its container (merge / exit): its icon and text. */
   ghost(ctx, e, r, fr) {
+    if (e.type === 'part' && r.ink) { this.transformed(ctx, r, fr, () => { const c = this.partColour(e); if (r.base) onto(ctx, r.base, r); this.partFills(ctx, r.ink, 1, c); this.partLines(ctx, r.ink, 1, c); this.partWords(ctx, r.ink, 1, c); if (r.label) this.partLabel(ctx, e, r.label, 1, c); }); return; } // a side of a triangle leaves as itself
     const F = this.F; const col = this.colorOf(e);
     this.transformed(ctx, r, fr, () => {
       this.box(ctx, r, col, { strip: false, fill: col[1], line: 3 });
-      const label = e.text || e.when || e.place || (e.cells || []).filter(Boolean).join(' · ');
+      const label = e.text || e.when || e.place || (e.type === 'part' && e.value) || (e.cells || []).filter(Boolean).join(' · ');
       const hasIcon = Boolean(e.icon);
       if (hasIcon) this.emoji(ctx, e.icon, r.x + r.w - F * 1.0, r.y + r.h / 2, Math.min(F * 1.5, r.h * 0.7));
       if (label) this.text(ctx, label, hasIcon ? r.x + (r.w - F * 1.8) / 2 : r.x + r.w / 2, r.y + r.h / 2, Math.min(F * 0.95, r.h * 0.5), { color: col[0], weight: 900, maxW: r.w - F * (hasIcon ? 2.4 : 0.8) });
@@ -913,6 +915,81 @@ export class StagePainter {
     });
   }
 
+  /** A figure (5.13): its outline draws itself, then its parts come one by one (core/stage-figures.js has all the geometry). */
+  draw_figure(ctx, e, r, p, items) {
+    const G = this.L.rects.get(`${e.id}:geo`); const L0 = this.L.rects.get(e.id);
+    if (!G || !L0 || p <= 0) return;
+    this.head(ctx, e, r, p);
+    const F = this.F; const q = easeOut(clamp01(p)); const main = e.color ? PALETTE[e.color] : PALETTE[this.theme.accent]; const seq = (k) => PALETTE[this.theme.seq[k % this.theme.seq.length]]; const pen = Math.max(3, F * 0.17);
+    const ink = (c) => ({ ink: '#2c405f', soft: '#8b99ae', grid: '#cbd5e3', seq1: seq(1)[0], seq2: seq(2)[0] }[c] || main[0]);
+    ctx.save();
+    if (r.base) onto(ctx, r.base, r);
+    const glide = (f) => { ctx.save(); if (r.shape) onto(ctx, L0.shape, r.shape); f(); ctx.restore(); }; // the stage re-arranged itself
+    const seen = items.map((it) => ({ it, ir: this.rect(it.id), g: this.L.rects.get(it.id)?.ink, q: this.appear.get(it.id) ?? 1, up: this.updating.has(it.id) ? this.updating.get(it.id) : 1 })).filter((x) => x.ir && x.g && x.q > 0);
+    /** Draws in a part's own frame (a verb moves it, his hand carries it). */
+    const own = ({ it, ir }, f, still = false) => { ctx.save(); const fr = this.frame?.(it.id, ir); if (fr) { const cx = ir.x + ir.w / 2; const cy = ir.y + ir.h / 2; ctx.globalAlpha *= clamp01(fr.a ?? 1); ctx.translate(cx, cy); if (fr.r) ctx.rotate(fr.r); ctx.scale(fr.sx ?? 1, 1); ctx.translate(-cx, -cy); } if (ir.base) onto(ctx, ir.base, ir); if (still) f(); else glide(f); ctx.restore(); };
+    glide(() => {
+      for (const f of G.fills) {
+        const a = sub(q, ...f.t); if (a <= 0) continue;
+        ctx.save(); ctx.globalAlpha *= a * (f.a ?? { shade: 0.2, solid: 0.85 }[f.c] ?? 1); ctx.fillStyle = f.c === 'white' || f.c === 'paper' ? '#fff' : f.c === 'solid' || f.c === 'shade' ? main[0] : f.c === 'shade1' ? seq(1)[0] : main[1]; fillPaths(ctx, f.paths); ctx.restore();
+      }
+    });
+    for (const x of seen) own(x, () => this.partFills(ctx, x.g, x.q, this.partColour(x.it)));
+    glide(() => {
+      for (const l of G.lines) this.penLine(ctx, l, sub(q, ...l.t), ink(l.c), pen * (l.w ?? 1));
+      for (const [x, y] of G.dots) { ctx.save(); ctx.globalAlpha *= sub(q, 0.7, 0.9); ctx.fillStyle = '#2c405f'; ctx.beginPath(); ctx.arc(x, y, F * 0.17, 0, TAU); ctx.fill(); ctx.restore(); }
+      for (const t of G.texts) this.figText(ctx, t, t.x, t.y, ink(t.c), sub(q, ...t.t));
+    });
+    for (const x of seen) own(x, () => this.partLines(ctx, x.g, x.q, this.partColour(x.it)));
+    for (const x of seen) {
+      this.le.hits.push({ ...this.focusRect(x.it.id), stageId: x.it.id });
+      const col = this.partColour(x.it); own(x, () => this.partWords(ctx, x.g, x.q, col));
+      // a new number in place of the old one lands with a little push
+      if (x.ir.label) own(x, () => this.partLabel(ctx, x.it, x.ir.label, Math.min(sub(x.q, 0.5, 1), x.up), col), true);
+    }
+    ctx.restore();
+  }
+  partFills(ctx, g, q, col) { for (const f of g.fills) { ctx.save(); ctx.globalAlpha *= sub(q, 0.1, 0.8) * (f.a ?? 0.4); ctx.fillStyle = col; fillPaths(ctx, f.paths); ctx.restore(); } }
+  partLines(ctx, g, q, col) { const w = Math.max(3, this.F * 0.17) * 1.55; const k = easeOut(sub(q, 0, 0.7)); const n = g.lines.length; g.lines.forEach((l, i) => this.penLine(ctx, l, sub(k, i / (n + 0.6), (i + 1.6) / (n + 0.6)), col, w * (l.w ?? 1))); }
+  partWords(ctx, g, q, col) {
+    const F = this.F; const k = sub(q, 0.45, 0.9); if (k <= 0) return;
+    for (const [x, y] of g.dots) { ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(2, F * 0.1); ctx.beginPath(); ctx.arc(x, y, F * 0.33 * (k >= 1 ? 1 : backOut(k)), 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); }
+    for (const t of g.texts) this.figText(ctx, t, t.x, t.y, col, k);
+  }
+  partLabel(ctx, it, b, land, col) {
+    if (land <= 0) return; const s = land >= 1 ? 1 : 0.6 + 0.4 * backOut(land);
+    ctx.save(); ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.scale(s, s); for (const row of b.rows) this.figText(ctx, row, 0, row.dy, b.white ? '#fff' : b.ink && !it.color ? '#173257' : col, land, !b.white); ctx.restore();
+  }
+  /** A part's colour when it has none: the theme's colours in turn, never the figure's own. */
+  partColour(it) { if (PALETTE[it.color]) return PALETTE[it.color][0]; const s = this.theme.seq.filter((c) => c !== this.theme.accent && c !== this.objs[it.in]?.color); return PALETTE[s[(it.n || 0) % s.length]][0]; }
+  /** One line of a figure up to progress q, like a pen: a dashed one, one with an arrow at its end (or at both). */
+  penLine(ctx, l, q, color, width) {
+    if (q <= 0) return;
+    ctx.save(); if (l.dash) ctx.setLineDash([width * 2.2, width * 2]);
+    if (l.arrow === 'both') { const [a, b] = l.pts; const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; this.polyArrow(ctx, [m, a], q, color, width, q >= 1); this.polyArrow(ctx, [m, b], q, color, width, q >= 1); } else this.polyArrow(ctx, l.pts, q, color, width, Boolean(l.arrow) && q >= 1);
+    ctx.restore();
+  }
+  /** One row of a figure's writing, centred: typeset maths, or words. */
+  figText(ctx, t, x, y, color, a, halo = true) {
+    if (a <= 0) return;
+    ctx.save(); ctx.globalAlpha *= clamp01(a); if (t.k === 'm') this.le.maths(ctx, t.s, x, y, t.fs, color, { halo }); else this.text(ctx, this.le.digits() === 'latin' ? t.s : t.s.replace(/(\d)\.(\d)/g, '$1٫$2').replace(/[0-9]/g, (d) => AR[d]), x, y, t.fs, { color, weight: 900, halo }); ctx.restore();
+  }
+  /** The part itself lights up (its line, its angle, its region) and a soft light goes under its label. */
+  lightPart(ctx, id, p, style) {
+    const ir = this.rect(id); const g = this.L.rects.get(id)?.ink; const it = this.objs[id]; const fr = this.rect(it?.in); const L0 = this.L.rects.get(it?.in);
+    if (!ir || !g || p <= 0) return;
+    const F = this.F; const pulse = this.le.calm() ? 0.5 : (Math.sin(this.t * 4) + 1) * 0.5; const strong = style === 'halo' ? 0.3 + 0.22 * pulse : style === 'glow' ? 0.5 : 0.62;
+    ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; if (ir.base) onto(ctx, ir.base, ir);
+    const b = ir.label; if (b && !g.fills.length) { ctx.globalAlpha = p * strong * 0.8; ctx.fillStyle = '#ffd84a'; this.rr(ctx, b.x - F * 0.25, b.y - F * 0.12, b.w + F * 0.5, b.h + F * 0.24, F * 0.4); ctx.fill(); }
+    if (fr?.shape) onto(ctx, L0.shape, fr.shape);
+    ctx.globalAlpha = p * strong; ctx.strokeStyle = '#ffcf2e'; ctx.fillStyle = '#ffcf2e'; ctx.lineWidth = F * (0.75 + 0.2 * pulse);
+    // a region glows round its edge, so what is written in it stays clear; thin helpers (guides, small marks) do not glow
+    const edge = g.fills.length ? g.fills.flatMap((f) => f.paths.slice(0, 1).map((P) => [...P, P[0]])) : g.lines.filter((l) => (l.w ?? 1) >= 0.9).map((l) => l.pts);
+    for (const P of edge) { ctx.beginPath(); P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+    for (const [x, y] of g.dots) { ctx.beginPath(); ctx.arc(x, y, F * 0.85, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  }
+
   // ------------------------------------------------------------------ marks and focus
 
   mark(ctx, style, r, p, e) {
@@ -1007,10 +1084,20 @@ function tweenRect(a, b, t) {
   for (const k of ['dot', 'tip', 'anchor']) if (a[k] && b[k]) out[k] = [lerp(a[k][0], b[k][0], t), lerp(a[k][1], b[k][1], t)];
   if (a.label && b.label) out.label = tweenRect(a.label, b.label, t);
   if (a.tagBox && b.tagBox) out.tagBox = tweenRect(a.tagBox, b.tagBox, t);
+  for (const k of ['base', 'shape', 'hit']) if (a[k] && b[k]) out[k] = tweenRect(a[k], b[k], t); // a figure and its parts (5.13)
   if (a.r0 !== undefined && b.r0 !== undefined) { out.r0 = lerp(a.r0, b.r0, t); out.r1 = lerp(a.r1, b.r1, t); }
   if (a.fs && b.fs) out.fs = lerp(a.fs, b.fs, t);
   return out;
 }
+
+/** Moves the drawing from box a onto box b (their middles together, one scale both ways). */
+function onto(ctx, a, b) {
+  if (!a || !b) return; const k = Math.max(b.w, b.h) / (Math.max(a.w, a.h) || 1); const dx = b.x + b.w / 2 - a.x - a.w / 2; const dy = b.y + b.h / 2 - a.y - a.h / 2;
+  if (Math.abs(dx) + Math.abs(dy) < 0.01 && Math.abs(k - 1) < 1e-4) return;
+  ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.scale(k, k); ctx.translate(-a.x - a.w / 2, -a.y - a.h / 2);
+}
+/** Fills closed outlines; one inside another is a hole. */
+function fillPaths(ctx, paths) { ctx.beginPath(); for (const P of paths) { P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); } ctx.fill('evenodd'); }
 
 /** A colour between two hex colours. */
 function mix(a, b, t) {

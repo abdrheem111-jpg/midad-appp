@@ -12,6 +12,7 @@
 
 import { CONTAINERS, dirOf } from './stage-script.js';
 import { projection } from './stage-maps.js';
+import { figureSize, figureGeo } from './stage-figures.js';
 
 /** A rough text width when no canvas is at hand (tests): Arabic and Latin letters ≈ 0.52 em. */
 export const roughMeasure = (text, px) => Array.from(String(text || '')).length * px * 0.52;
@@ -92,6 +93,7 @@ function sizeOf(e, items, F, field, m) {
       const cols = sentenceCols(items, F, m);
       return { w: clamp(cols.reduce((n, c) => n + c, 0) + 2 * F, fw * 0.45, fw * 0.96), h: head + 6.6 * F };
     }
+    case 'figure': { const z = figureSize(e, F, field, head); return { w: Math.min(Math.max(z.w, e.title ? m(e.title, 0.95 * F) + 0.8 * F : 0), Math.max(z.w, fw * 0.5)), h: z.h }; }
     default: return { w: 6 * F, h: 3 * F };
   }
 }
@@ -413,6 +415,13 @@ function inner(e, r, items, F, m, rects) {
         const w = cols[i]; x -= w;
         set(it, { x, y: top + 0.4 * F, w, h: 2.6 * F, fs, tagBox: { x: x + 0.15 * F, y: top + 3.6 * F, w: w - 0.3 * F, h: H - 3.8 * F } });
       });
+      break;
+    }
+    case 'figure': {
+      const { geo, parts } = figureGeo(e, items, { x: r.x, y: top, w: r.w, h: H }, F, m);
+      rects.set(`${e.id}:geo`, geo);
+      rects.set(e.id, { ...r, base: { ...r }, shape: geo.shape }); // the painter glides from one shape box to the next
+      for (const it of items) set(it, parts.get(it.id));
       break;
     }
     default: break;

@@ -253,7 +253,7 @@ test('voice: the built-in lessons by Omani sentences; «دورة المياه» 
 
 test('every type in the vocabulary is known to the builder', () => {
   for (const t of TYPES) assert.ok(typeof t === 'string');
-  assert.equal(Object.keys(CONTAINERS).length, 12);
+  assert.equal(Object.keys(CONTAINERS).length, 13);
 });
 
 test('the painter never mixes two scenes up: a second stage with the same versions gets its own layout', async () => {
