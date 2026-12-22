@@ -243,3 +243,17 @@ test('his own features keep their sentences: a PDF, the notebook, the board, a c
 test('words to a pupil: his name, his pen, his handwriting', () => {
   for (const s of ['اكتب اسمك على الورقه قبل لا تسلمها', 'اضغط على القلم زين خطك ما يبان', 'اكتب حلك', 'اضغط على رقم جوالك']) assert.equal(parseOrder(s, { named: false, recent: true }), null, s);
 });
+
+test('still more ways to say it, and what must stay out (from a second set written without seeing this code)', () => {
+  const want = {
+    'هات الحاسبه شوي': 'focus:calculator', 'بند الواتساب عن يطلع قدام الطلاب': 'win:close:whatsapp', 'احفظ الشغل قبل لا تنقطع الكهربا': 'key:save',
+    'علم على الكلام كله': 'key:select_all', 'خذ نسخه من الجدول اللي معلم عليه': 'key:copy', 'وقف الفيديو لحظه': 'combo:mediaplay',
+    'بطل الوورد': 'open:word', 'في التيمز اضغط الانضمام الان': 'focus:teams | press:الانضمام الان', 'في خانه البحث اكتب كتاب الرياضيات واضغط انتر': 'type[البحث]:كتاب الرياضيات | key:enter',
+    'خذ صوره للشاشه وحطها في الوورد': 'shot | focus:word | key:paste', 'افتح تاب ثاني وسير على موقع جيوجبرا': 'key:new_tab | url:geogebra', 'قص هالفقره وانزل لاخر المستند والصقها': 'key:cut | key:bottom | key:paste',
+  };
+  for (const [said, steps] of Object.entries(want)) assert.equal(short(parseOrder(said, named)), steps, said);
+  assert.deepEqual(parseOrder('وديني على سلايد رقم سبعه', named).steps, [{ op: 'slide', n: 7 }]);
+  assert.deepEqual(parseOrder('حدد كل شي وخليه ازرق', named).steps[1], { op: 'format', fmt: 'color', value: 'blue' });
+  assert.equal(parseOrder('ابحث في النت وقول لي اي موقع احسن حق الاختبارات', named), null);
+  assert.equal(short(parseOrder('اكتب ممنوع الغش عشان النتيجة تكون عادلة', named)), 'type:ممنوع الغش عشان النتيجة تكون عادلة', 'a reason inside words to write is part of them');
+});
