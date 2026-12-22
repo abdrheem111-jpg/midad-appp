@@ -815,17 +815,23 @@ async function findOnScreenWords(text) {
 }
 
 /**
- * 5.13: starting the hands takes seconds (Windows compiles them), and an order that comes while they
- * start would wait or miss its window. They stay open through the school day, and are started again as
- * soon as he begins to speak or opens the box, before the order itself is known.
+ * 5.13: the hands take 8 to 9 s to start the first time (Windows compiles them) and 0.7 s after that, and
+ * their first reading of a window 0.9 s more (measured on CI, 22 Dec). So they stay open through the school
+ * day, and are started, with that first reading done, as soon as he begins to speak or opens the box.
+ * Resolves when they answer; the first reading goes on behind it (its result is thrown away).
  */
-let handsFailed = 0;
+let handsFailed = 0; let handsWarm = null;
 async function handsReady() {
-  if (process.platform !== 'win32' || SMOKE || !handsHost || handsHost.ready || Date.now() - handsFailed < 60000) return;
-  const t0 = Date.now();
-  const r = await handsHost.call('front', {}, 14000).catch(() => null); // (under the host's own limit: a slow start is not killed)
-  if (!r?.ok) handsFailed = Date.now();
-  diag.write('hands:', r?.ok ? `started in ${Date.now() - t0} ms` : `did not start (${r?.error || '?'})`);
+  if (process.platform !== 'win32' || SMOKE || !handsHost || Date.now() - handsFailed < 60000) return;
+  if (!handsHost.ready) {
+    const t0 = Date.now();
+    const r = await handsHost.call('front', {}, 14000).catch(() => null); // (under the host's own limit: a slow start is not killed)
+    if (!r?.ok) handsFailed = Date.now();
+    diag.write('hands:', r?.ok ? `started in ${Date.now() - t0} ms` : `did not start (${r?.error || '?'})`);
+  }
+  if (!handsHost.ready || handsWarm === handsHost.child) return;
+  handsWarm = handsHost.child;
+  handsHost.call('ui_list', { quick: true, budget: 300 }, 6000).catch(() => {});
 }
 
 /** Brings Khalfoun's window forward for typing, even right after he gave the focus away. */
@@ -2740,6 +2746,7 @@ async function start() {
   // The Claude mind starts in the background (its program, the screen reader) so the first
   // sentence does not wait for it.
   if (settings.mind === 'claude' && !SMOKE) setTimeout(() => mind.warm().catch(() => {}), 4000);
+  setTimeout(handsReady, 6000); // 5.13
   if (!SMOKE) setTimeout(() => mathEngine.warm(), 9000);
   if (!SMOKE) {
     watchDownloads(downloadsDir);
