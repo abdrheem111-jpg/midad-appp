@@ -10,7 +10,7 @@
 import { AliveStage } from './stage.js';
 import { Act, createPlayer, frameOf } from '../../core/alive/act.js';
 import { perform } from '../../core/alive/solve.js';
-import { planBeat, planScene, planAsk, freshStep, newMemory, placeOn, boxesOf, sayTime, LEVELS } from '../../core/alive/director.js';
+import { planBeat, planScene, planAsk, freshStep, newMemory, placeOn, boxesOf, sayTime, voicePace, LEVELS } from '../../core/alive/director.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -82,8 +82,10 @@ export class Teacher {
   level() { return clamp(Number(this.o.level?.() ?? LEVELS.normal), 0, 2); }
 
   /** Moves him on by dt seconds and draws him. hold: the step stands still (paused, or waiting for his voice). */
+  /** A piece of his voice is about to sound: his hands keep time with it. */
+  follow(line, share, ms) { this.pace = voicePace(line, share, ms); }
   tick(dt, { hold = false, draw = true } = {}) {
-    if (!this.on || !this.act) return; this.act.now_ = (this.act.now_ || 0) + dt; const ev = this.stage.render(this.onBoard ? dt * (this.rate || 1) : dt, { hold, draw }); for (const e of ev) if (e.type === 'sfx') this.o.sound?.(e.name); this.read();
+    if (!this.on || !this.act) return; this.act.now_ = (this.act.now_ || 0) + dt; const ev = this.stage.render(dt * (this.onBoard ? this.rate || 1 : this.pace || 1), { hold, draw }); for (const e of ev) if (e.type === 'sfx') this.o.sound?.(e.name); this.read();
   }
   read() { this.last.clear(); const things = this.stage.last?.things || []; for (const th of things) if (th.kind === 'ghost') this.last.set(th.id, th); }
   /** Seconds since the step began. */

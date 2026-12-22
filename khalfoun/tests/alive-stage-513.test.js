@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rehearse } from '../src/core/alive/rehearse.js';
-import { crownAnswers, named, planBeat, newMemory, freshStep, boxesOf, placeOn, LEVELS } from '../src/core/alive/director.js';
+import { crownAnswers, named, planBeat, newMemory, freshStep, boxesOf, placeOn, LEVELS, sayTime, voicePace } from '../src/core/alive/director.js';
 import { MOVES } from '../src/core/alive/moves/index.js';
 import { checkMove } from '../src/core/alive/check.js';
 import { Act, createPlayer, cut } from '../src/core/alive/act.js';
@@ -99,4 +99,10 @@ test('living: he costs little while he waits, and steps out of the card on a PC 
   assert.equal(livingGap(300), 0); assert.equal(livingGap(5000), CALM_MS); let drawn = 0; for (let t = 60000; t < 120000;) { drawn += 1; t += livingGap(t); } assert.ok(drawn < 180 && drawn > 60, `${drawn} drawings in a waiting minute`);
   const play = (fps, sec) => { const k = new PaceKeeper(); const out = []; for (let t = 1000; t < 1000 + sec * 1000; t += 1000 / fps) { const r = k.drawn(t); if (r) out.push(r); } return out; };
   assert.deepEqual(play(30, 60), []); assert.deepEqual(play(16, 60), []); assert.deepEqual(play(8, 5), []); assert.deepEqual(play(8, 30).slice(0, 2), ['lighter', 'leave']);
+});
+
+test('living: his hands keep time with his voice, within what still looks natural', () => {
+  const line = 'نجمعهم مع بعض، يطلعوا سبعة، وهذا هو الجواب.'; const ms = (sayTime(line) - 0.3) * 1000;
+  assert.ok(Math.abs(voicePace(line, 1, ms) - 1) < 1e-9); assert.ok(Math.abs(voicePace(line, 0.5, ms / 2) - 1) < 1e-9); assert.ok(voicePace(line, 1, ms * 1.2) < 0.85); assert.ok(voicePace(line, 1, ms / 1.2) > 1.19);
+  assert.equal(voicePace(line, 1, 1), 1.4); assert.equal(voicePace(line, 1, 60000), 0.72); assert.equal(voicePace('', 1, 500), 1); assert.equal(voicePace(line, 1, 0), 1);
 });

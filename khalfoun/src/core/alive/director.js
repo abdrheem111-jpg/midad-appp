@@ -62,6 +62,8 @@ const only = (list, T) => { if (!T.quiet) return list; const q = list.filter((a)
 export function clauses(say) { const t = String(say || ''); const n = Array.from(t).length || 1; const out = [0]; let i = 0; let last = 0; for (const ch of t) { i += 1; if (/[،,:؛;.!؟?…]/.test(ch) && (i - last) > 11 && n - i > 8) { out.push(i / n); last = i; } } if (out.length < 2 && n > 46) out.push(0.5); return out; }
 /** About how long he takes to say it (seconds). */
 export const sayTime = (text) => (text ? clamp(0.3 + Array.from(String(text)).length * 0.066, 0.8, 14) : 0);
+/** How much faster or slower than planned he acts, so a gesture meets its word: `share` of the line really takes `ms` to say. */
+export const voicePace = (line, share, ms) => (line && ms > 0 && share > 0.08 ? clamp(((sayTime(line) - 0.3) * Math.min(1, share) * 1000) / ms, 0.72, 1.4) : 1);
 
 // ------------------------------------------------------------------ choosing
 const WANT = { // how well an entrance suits a kind of thing
