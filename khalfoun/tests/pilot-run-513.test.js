@@ -194,6 +194,17 @@ test('«صغر النافذة» then «رجعها»: the same window comes back'
   assert.deepEqual(p.acts().map((a) => [a.type, a.params.hwnd, a.params.op]), [['window_op', '20', 'minimize'], ['window_op', '20', 'restore']]);
 });
 
+test('typed in his own box: Khalfoun is in front for a moment, and the step waits for the teacher\'s window', async () => {
+  const own = { hwnd: '9', pid: 99, process: 'Khalfoun3', title: 'خلفون' };
+  const p = pc({ front: own }); p.at(300, () => p.show(NOTE));
+  assert.equal((await p.pilot.step({ op: 'window', do: 'close' })).ok, true);
+  assert.deepEqual(p.acts().map((a) => [a.type, a.params.hwnd]), [['window_op', '20']]);
+  // he never gave it back: the window under him is brought forward, never his own closed
+  const q = pc({ front: own, wins: '9\tKhalfoun3\tnormal\t0,0,9,9\tخلفون\n20\tnotepad\tnormal\t0,0,9,9\tUntitled', focus: (h) => { if (h === '20') q.show(NOTE); } });
+  assert.equal((await q.pilot.step({ op: 'window', do: 'minimize' })).ok, true);
+  assert.equal(q.acts()[0].params.hwnd, '20');
+});
+
 test('the desktop itself is never closed or moved', async () => {
   const p = pc({ front: DESK });
   assert.equal((await p.pilot.step({ op: 'window', do: 'close' })).why, 'no_window');

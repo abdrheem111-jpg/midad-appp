@@ -135,10 +135,12 @@ public static class KWin {
     BringWindowToTop(w); SetForegroundWindow(w);
     if (att) AttachThreadInput(me, fgt, false);
     if (GetForegroundWindow() == w) return true;
-    // 5.13: Windows keeps a program that was opened from the background behind his window; with Alt
-    // down it lets go (a key that means nothing goes with it, so no menu opens)
-    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 2, UIntPtr.Zero);
-    SetForegroundWindow(w); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    Thread.Sleep(60);
+    if (GetForegroundWindow() == w) return true;
+    // 5.13: second try as in foreground-script.js: a key that means nothing to any program counts as
+    // input. Never Alt: an Alt tap leaves Notepad in its menu and the next keys are lost.
+    keybd_event(0xE8, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+    SetForegroundWindow(w);
     return GetForegroundWindow() == w;
   }
   [DllImport("user32.dll")] static extern void keybd_event(byte v, byte s, uint f, UIntPtr e);

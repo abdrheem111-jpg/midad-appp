@@ -66,7 +66,7 @@ const centre = (rect) => { const m = /^(-?\d+),(-?\d+),(\d+),(\d+)$/.exec(String
  * @param {{run: (action: object) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   hands: (op: string, args?: object, timeoutMs?: number) => Promise<{ok: boolean, data?: any, error?: string}>,
  *   ownPids?: () => number[], wait?: (ms: number) => Promise<void>, now?: () => number,
- *   copyImage?: (file: string) => void, log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
+ *   bring?: (hwnd: string) => Promise<any>, copyImage?: (file: string) => void, log?: (...a: any[]) => void, platform?: string}} d run: the executor (with its checks)
  */
 export function createPilot(d) {
   const wait = d.wait || ((ms) => new Promise((r) => { setTimeout(r, ms); }));
@@ -100,6 +100,22 @@ export function createPilot(d) {
     const r = await d.hands('win_list', {}, 4000);
     check(g);
     return r?.ok ? parseWins(r.data).filter((w) => !/^(?:khalfoun3?|electron)$/i.test(w.process)) : [];
+  }
+
+  /** Brings a window forward: the app's own way of giving the focus back when it has one (no key is ever pressed for it). */
+  const bring = (hwnd) => (d.bring ? d.bring(hwnd) : d.hands('win_do', { hwnd, op: 'focus' }, 3000));
+
+  /**
+   * «سكرها» typed in Khalfoun's box: his program gets the focus back a moment later. Until then the
+   * window in front is Khalfoun's own, which no step is ever about.
+   */
+  async function his(g) {
+    const until = now() + 900;
+    let w = await front(g);
+    while (w?.own && now() < until) { await wait(POLL_MS); check(g); w = await front(g); }
+    if (!w?.own) return;
+    const top = (await windows(g)).find((x) => x.state !== 'min' && x.title !== 'Program Manager');
+    if (top) { await bring(top.hwnd); check(g); }
   }
 
   /** Waits for what the last step opened. @returns {Promise<{ok: true, win: object|null}|{ok: false, why: string}>} */
@@ -138,7 +154,7 @@ export function createPilot(d) {
           const born = !p.want && now() - p.at > 2500 && p.had ? all.filter((x) => !p.had.has(x.hwnd)) : []; // («لوحة التحكم» opens with a name of its own)
           // its new window; or, when it answers with one it already had (a browser's new tab), that one
           const up = list.find((x) => p.had && !p.had.has(x.hwnd)) || (now() - p.at > 1200 ? list[0] : null) || (born.length === 1 ? born[0] : null);
-          if (up && up.hwnd !== w?.hwnd) { await d.hands('win_do', { hwnd: up.hwnd, op: 'focus' }, 3000); check(g); lifted = up.hwnd; continue; }
+          if (up && up.hwnd !== w?.hwnd) { await bring(up.hwnd); check(g); lifted = up.hwnd; continue; }
         }
       }
       await wait(POLL_MS); check(g);
@@ -299,6 +315,7 @@ export function createPilot(d) {
     if (!st.ok) return pass(st.why);
     if (s.op === 'land') return done();
     const after = Boolean(st.win);
+    if (!after) await his(g);
     switch (s.op) {
       case 'window': return windowStep(s, g);
       case 'press': return press(s, g, after || pressedAt > now() - 3000);

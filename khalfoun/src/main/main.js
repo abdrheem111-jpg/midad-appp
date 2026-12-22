@@ -2572,6 +2572,7 @@ async function start() {
     run: (action) => handsRun(action, 'action'),
     hands: (op, args, ms) => handsHost.call(op, args, ms),
     ownPids: () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)],
+    bring: async (hwnd) => { const fg = await foregroundInfo(`acth ${hwnd}`).catch(() => null); if (fg?.hwnd !== String(hwnd)) await handsHost.call('win_do', { hwnd: String(hwnd), op: 'focus' }, 3000).catch(() => null); keepOnTop(); },
     copyImage: (file) => { const img = nativeImage.createFromPath(file); if (!img.isEmpty()) clipboard.writeImage(img); },
     log: (...x) => diag.write(...x),
   });
