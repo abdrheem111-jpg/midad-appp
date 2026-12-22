@@ -1334,16 +1334,20 @@ function setupIpc(stores, executor) {
     streamSamples += samples.length;
     stream.push(samples);
   });
+  const countStream = () => {
+    const seconds = streamSamples / 16000; streamSamples = 0;
+    if (seconds > 0) { secrets.count(seconds, false); clearTimeout(saveUsageTimer); saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000); }
+    return seconds;
+  };
   ipcMain.handle('stt:stream-end', async (event) => {
     if (!fromApp(event) || !stream) return { ok: false, error: 'none' };
     const s = stream; stream = null;
     const r = await s.end(1500);
-    const seconds = streamSamples / 16000;
-    if (seconds > 0) { secrets.count(seconds, false); clearTimeout(saveUsageTimer); saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000); }
+    const seconds = countStream();
     diag.write(`voice (streamed, ${seconds.toFixed(1)} s) →`, r.ok ? `«${r.text}» ready ${r.ms} ms after start` : `failed: ${r.error}`);
     return r;
   });
-  ipcMain.on('stt:stream-cancel', (event) => { if (fromApp(event)) { stream?.cancel(); stream = null; } });
+  ipcMain.on('stt:stream-cancel', (event) => { if (fromApp(event)) { stream?.cancel(); if (stream) countStream(); stream = null; } });
   // the live camera screen: closed on the PC → the phone is told to stop; zoomed in → sharper frames
   ipcMain.on('live:state', (event, st) => {
     if (!fromApp(event) || !st || typeof st !== 'object') return;

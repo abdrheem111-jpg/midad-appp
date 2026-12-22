@@ -6,7 +6,7 @@ import { parseTarget } from '../src/core/ui-resolve.js';
 import { createPilot, parseFront, POLL_MS } from '../src/main/actions/pilot.js';
 
 /** A PC with a clock. `opens`: action type/param → [ms, window]; `lists`: hwnd → items (with the time they appear). */
-function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', files = [] } = {}) {
+function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', files = [], focus = null } = {}) {
   let t = 1000; let win = front; const later = []; const did = []; let stops = 0;
   const tick = (ms) => { t += ms; for (const l of later.filter((x) => !x.done && x.at <= t)) { l.done = true; l.go(); } };
   const lineOf = (w) => (w ? `${w.hwnd}\t${w.pid || 7}\t${w.process}\t${w.cls || 'X'}\t0,0,1000,800\t${w.title || ''}` : '');
@@ -23,10 +23,11 @@ function pc({ opens = {}, lists = {}, front = null, refuse = {}, wins = '', file
     if (opens[key]) { const [ms, w] = opens[key]; later.push({ at: t + ms, go: () => { win = w; } }); }
     return { ok: true };
   };
-  const hands = async (op) => {
+  const hands = async (op, a) => {
     tick(5);
     if (op === 'front') return { ok: true, data: `${stops}\n${lineOf(win)}` };
-    if (op === 'win_list') return { ok: true, data: wins };
+    if (op === 'win_list') return { ok: true, data: typeof wins === 'function' ? wins() : wins };
+    if (op === 'win_do') { focus?.(a.hwnd); return { ok: true, data: true }; }
     if (op === 'cursor') return { ok: true, data: { x: 5, y: 5 } };
     return { ok: false, error: 'bad_op' };
   };
@@ -50,6 +51,27 @@ test('«افتح المفكرة واكتب مرحبا»: he types as soon as Not
   const typed = p.did.find((a) => a.type === 'type_text').t;
   assert.ok(typed >= opened + 400, 'not before the window');
   assert.ok(typed - opened < 400 + 6 * POLL_MS, `soon after it (${typed - opened} ms)`);
+});
+
+test('Windows opens it behind his window: he brings it to the front, then writes', async () => {
+  const behind = { ...NOTE, hwnd: '21' };
+  const p = pc({ front: WORD, lists: { 21: [{ type: 'Edit', name: '', flags: 'v' }] }, wins: () => (p.time() > 1500 ? '30\tWINWORD\tmax\t0,0,9,9\tWord\n21\tnotepad\tnormal\t0,0,9,9\tUntitled - Notepad' : '30\tWINWORD\tmax\t0,0,9,9\tWord'), focus: (h) => { if (h === '21') p.show(behind); } });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  const r = await p.pilot.step({ op: 'type', text: 'x' });
+  assert.equal(r.ok, true, r.why);
+  assert.ok(p.did.find((a) => a.type === 'type_text').t < 2300);
+});
+
+test('the end of an order is «done» when the program is in front, and a new order does not wait for it', async () => {
+  const p = pc({ front: DESK, opens: { notepad: [700, NOTE] } });
+  await p.pilot.step({ op: 'open', app: 'notepad' });
+  assert.equal((await p.pilot.step({ op: 'land' })).ok, true); assert.ok(p.time() > 1700);
+  assert.equal((await p.pilot.step({ op: 'land' })).ok, true, 'nothing awaited: done at once');
+  const q = pc({ front: DESK });
+  await q.pilot.step({ op: 'open', app: 'paint' }); const t = q.time();
+  const first = q.pilot.step({ op: 'land' });
+  await q.pilot.step({ op: 'open', app: 'notepad' });
+  assert.equal((await first).ok, false); assert.ok(q.time() - t < 3000, 'the old wait ends when something new is asked for');
 });
 
 test('a slow PC: he waits as long as the program needs', async () => {

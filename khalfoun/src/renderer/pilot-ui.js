@@ -1,0 +1,161 @@
+// 5.11 «الطيّار» in the page: takes a spoken order that is understood here for sure (core/pilot.js), has
+// its steps done one after the other (main/actions/pilot.js), shows them as a list with a stop button,
+// and gives the mind only what is left. The first steps may have started from the live words
+// (core/pilot-live.js). Kept out of overlay.js so it can be tested in Node with stand-ins.
+
+import { parseOrder, stepText } from '../core/pilot.js';
+import { LiveOrder } from '../core/pilot-live.js';
+
+/** For this long after a step, «انزل», «اضغط التالي»… are still about the screen he is working on. */
+export const RECENT_MS = 25000;
+
+/** Why a step was not done, in words (when there is no mind to take it from there). */
+const WHY = {
+  secure: 'هذي خانة كلمة سر، ما ألمسها أبداً. اكتبها بنفسك 🔒',
+  level_too_low: 'أحتاج صلاحية أعلى عشان أسويها (من الإعدادات).',
+  blocked_window: 'ما أكتب في موجه الأوامر أو نافذة «تشغيل» (للأمان).',
+  blocked_program: 'هالبرنامج ما أفتحه (للأمان).', blocked_keys: 'هالاختصار ممنوع للأمان.',
+  halted: 'أنا موقوف الحين.', not_running: 'هالبرنامج مو مفتوح أصلاً 🙂',
+  risky: 'هالزر يرسل أو يحذف شي وما ينرد، فما أضغطه بالأمر السريع. اضغطه بنفسك لو متأكد.',
+  needs_yes: 'هالزر يرسل أو يحذف شي وما ينرد، فما أضغطه بالأمر السريع. اضغطه بنفسك لو متأكد.',
+  not_found: 'ما لقيته في النافذة اللي قدام 🤔', no_file: 'ما لقيت هالملف.', not_opened: 'البرنامج ما انفتح للحين، فما كملت.',
+  not_installed: 'هالبرنامج مو مثبت.', app_not_found: 'ما لقيت هالبرنامج.', no_window: 'ما فيه نافذة أشتغل عليها.',
+};
+const OPENS = new Set(['open', 'program', 'url', 'folder', 'settings', 'search', 'file', 'focus']);
+/** Said by someone else already (main tells the page itself), or nothing to say. */
+const QUIET = new Set(['teacher_mouse', 'loop', 'cancelled']);
+
+/**
+ * @param {{pilot: {step: Function, begin: Function, stop: Function, done: Function}, gate: object,
+ *   steps: (p: object|null) => void, show: (text: string, mood: string, long?: boolean) => void,
+ *   local: (text: string) => void, toMind: (text: string, opts: object) => void, mindOn: () => boolean,
+ *   ready?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
+ *   onDone?: (kind: 'first'|'all', opts: object) => void, now?: () => number, setTimer?: Function, clearTimer?: Function}} d
+ *   ready: the page lets the mouse and the keyboard go to his program; early: live words may start steps
+ */
+export function createPilotUi(d) {
+  const now = d.now || (() => Date.now());
+  const note = d.note || (() => {});
+  const setTimer = d.setTimer || setTimeout; const clearTimer = d.clearTimer || clearTimeout;
+  let last = { at: -1e9, op: null };
+  let run = 0; // the order being done: a stop or a newer order moves it on
+  const ctx = (named) => { const recent = now() - last.at < RECENT_MS; return { named, recent, perched: Boolean(d.perched?.()), lastOp: recent ? last.op : null }; };
+  const live = new LiveOrder({ read: (t, named) => parseOrder(t, ctx(named)) });
+  /** Steps started from live words, still being done: each waits for the one before it. */
+  let ahead = []; let timer = null; let chain = Promise.resolve();
+
+  function send(step) {
+    const mine = run;
+    const p = chain.then(() => (mine === run ? d.pilot.step(step) : { ok: false, why: 'stopped' })).catch(() => ({ ok: false, handOff: true, why: 'failed' }));
+    chain = p.then(() => {}, () => {});
+    return p;
+  }
+
+  function forget() { clearTimer(timer); timer = null; live.reset(); ahead = []; }
+
+  function startEarly(steps) {
+    for (const s of steps) {
+      if (!ahead.length) { d.ready?.(); d.pilot.begin(); }
+      note(`pilot: «${stepText(s)}» started while he is still talking`);
+      ahead.push(send(s));
+      d.show(`${stepText(s)}…`, 'happy');
+    }
+  }
+
+  /** Live words of the sentence being said. @param {boolean} named his name was in it (or before it) */
+  function words(text, named) {
+    if (d.early && !d.early()) return;
+    startEarly(live.words(text, now(), named));
+    clearTimer(timer);
+    const ms = live.waitMs(now());
+    timer = ms === null ? null : setTimer(() => { if (!d.early || d.early()) startEarly(live.due(now())); }, ms + 5);
+  }
+
+  /** «وقف», a correction, the stop button, the emergency stop: nothing of the order goes on. */
+  function stop() {
+    if (ahead.length || live.text) forget();
+    run += 1;
+    d.pilot?.stop();
+  }
+
+  /** The sentence turned out not to be for Khalfoun, or not an order: what had started stays, and is known. */
+  function letGo() {
+    const did = live.started.map(stepText);
+    forget();
+    if (did.length) d.pilot.done(did);
+  }
+
+  /**
+   * A whole sentence.
+   * @param {string} t
+   * @param {{typed?: boolean, session?: boolean, t0?: number}} opts
+   * @param {{many?: boolean, key?: string|null, supersede?: boolean}} [o] many: only an order of two parts or more
+   * @returns {boolean} true: it is being done here
+   */
+  function take(t, opts = {}, o = {}) {
+    if (!d.pilot) return false;
+    const order = parseOrder(t, ctx(Boolean(opts.typed || !opts.session)));
+    if (!order) { if (!o.many) letGo(); return false; }
+    if (o.many && order.steps.length < 2 && !order.rest) return false;
+    if (order.rest && !d.mindOn()) { letGo(); return false; }
+    const { skip, extra } = live.settle(order.steps);
+    const waiting = ahead.slice(0, skip);
+    const already = extra.map(stepText);
+    forget();
+    note(`pilot: «${t}» → ${order.steps.map((s) => s.op).join(', ')}${order.rest ? ` + the mind: «${order.rest}»` : ''}${skip ? ` (${skip} already started)` : ''}`);
+    const r = d.gate.begin(`pilot «${t.slice(0, 40)}»`, (id) => fly(id, t, order, opts, waiting, already), { key: o.key ?? null, supersede: Boolean(o.supersede) });
+    if (r.act !== 'run') note(`pilot: job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
+    return true;
+  }
+
+  async function fly(id, t, { steps, rest }, opts, waiting, already) {
+    const mine = waiting.length ? run : ++run;
+    const on = () => d.gate.live(id) && mine === run;
+    const items = steps.map(stepText);
+    const many = steps.length > 1;
+    const did = [...already];
+    if (!waiting.length) { d.ready?.(); d.pilot.begin(); }
+    if (!many) d.show(`${items[0]}…`, 'happy');
+    for (let i = 0; i < steps.length; i += 1) {
+      if (!on()) return;
+      const s = steps[i];
+      if (many) d.steps({ items, at: i, state: 'doing' });
+      let r;
+      if (waiting[i]) r = await waiting[i];
+      else if (s.op === 'local') { await chain; if (on()) d.local(s.text); r = { ok: true }; } else r = await send(s);
+      if (!on()) return;
+      if (r?.ok) {
+        did.push(items[i]); last = { at: now(), op: s.op };
+        if (i === 0) d.onDone?.('first', opts);
+        if (many) d.steps({ items, at: i, state: 'done' });
+        continue;
+      }
+      if (many) d.steps({ items, at: i, state: 'failed' });
+      d.pilot.done(did);
+      if (r?.why === 'stopped') { d.steps(null); d.show('وقفت 👍', 'calm'); return; }
+      if (QUIET.has(r?.why)) return;
+      note(`pilot: «${items[i]}» not done (${r?.why})${r?.handOff && d.mindOn() ? ', the mind takes it' : ''}`);
+      if (r?.handOff && d.mindOn()) { d.steps(null); later(() => d.toMind(t, opts)); return; }
+      const names = (r?.choices || []).map((c) => `«${c}»`).join(' و');
+      d.show(r?.why === 'ambiguous' ? `فيه أكثر من واحد${names ? `: ${names}` : ''}. قول اسمه كامل.` : WHY[r?.why] || 'ما قدرت أسويها الحين.', r?.why === 'ambiguous' ? 'thinking' : 'sorry', true);
+      return;
+    }
+    d.onDone?.('all', opts);
+    d.pilot.done(did);
+    if (rest) { d.steps(null); later(() => d.toMind(t, opts)); return; }
+    if (!OPENS.has(steps[steps.length - 1].op)) { d.show('تم 👍', 'happy'); return; }
+    // it is said to be done when it is there, in front; the job is over meanwhile, a new order does not wait
+    chain.then(() => d.pilot.step({ op: 'land' })).catch(() => null).then((r) => { if (r?.ok && mine === run) d.show('تم 👍', 'happy'); });
+  }
+
+  /** After this job has ended, so the mind's job does not wait behind it; dropped by a «وقف» in between. */
+  const later = (fn) => { const mine = run; const go = d.gate.guard ? d.gate.guard(fn) : fn; setTimer(() => { if (mine === run) go(); }, 0); };
+
+  /** «انزل»، «سوي زووم»: said twice, meant twice (the gate drops other sentences heard twice). */
+  function again(t) {
+    const o = parseOrder(t, ctx(true));
+    return Boolean(o && !o.rest && o.steps.length === 1 && ['scroll', 'combo'].includes(o.steps[0].op));
+  }
+
+  return { words, take, stop, letGo, again, /** For the checks: what has started from live words. */ get ahead() { return live.started; } };
+}

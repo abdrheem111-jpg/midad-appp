@@ -66,7 +66,7 @@ public static class KWin {
   // 5.11 the pilot: the window in front, in one quick call: hwnd, process id, program, class, place, title
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   static Dictionary<uint, string> names = new Dictionary<uint, string>();
-  static string NameOf(uint pid) {
+  public static string NameOf(uint pid) {
     string n;
     if (names.TryGetValue(pid, out n)) return n;
     try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; }
@@ -134,8 +134,14 @@ public static class KWin {
     bool att = fgt != 0 && fgt != me && AttachThreadInput(me, fgt, true);
     BringWindowToTop(w); SetForegroundWindow(w);
     if (att) AttachThreadInput(me, fgt, false);
+    if (GetForegroundWindow() == w) return true;
+    // 5.11: Windows keeps a program that was opened from the background behind his window; with Alt
+    // down it lets go (a key that means nothing goes with it, so no menu opens)
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+    SetForegroundWindow(w); keybd_event(0x12, 0, 2, UIntPtr.Zero);
     return GetForegroundWindow() == w;
   }
+  [DllImport("user32.dll")] static extern void keybd_event(byte v, byte s, uint f, UIntPtr e);
 }
 "@
 # ---- Windows UI Automation: the buttons, boxes, menus and links of a window, read the way a
@@ -535,12 +541,9 @@ function Ui-Text($a) {
 }
 
 function Win-List {
-  $names = @{}
   $lines = foreach ($l in [KWin]::List()) {
     $f = $l.Split("`t", 5)
-    $pid0 = [int]$f[1]
-    if (-not $names.ContainsKey($pid0)) { try { $names[$pid0] = (Get-Process -Id $pid0 -ErrorAction Stop).ProcessName } catch { $names[$pid0] = '?' } }
-    "$($f[0])`t$($names[$pid0])`t$($f[2])`t$($f[3])`t$($f[4])"
+    "$($f[0])`t$([KWin]::NameOf([uint32]$f[1]))`t$($f[2])`t$($f[3])`t$($f[4])"
   }
   return ($lines -join "`n")
 }
