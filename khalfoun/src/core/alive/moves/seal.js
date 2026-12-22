@@ -3,7 +3,9 @@ export const SEAL = [
   {
     id: 'seal_jump_stamp', ar: 'ينط ويختم الجواب', moment: 'seal', takes: 'the answer line', demo: { line: 'x=5' },
     run(s, { line }) {
-      const l = s.have(line, { y: 118, size: 130, x: 0 }); const b = s.boundsOf(l); const side = s.x > b.x ? 1 : -1; const card = s.card(' ', [b.x, b.y - 4, -12], { cw: b.w + 90, ch: 170, show: false, bg: '#F7E9C8' }); s.show(card, 0.3); s.color(l, '#153f47'); s.sfx('place');
+      const l = s.have(line, { y: 118, size: 130, x: 0 }); const tall = (Math.max(...l.toks.map((q) => q.h)) * 130) / l.size; const size = tall > 200 ? (130 * 200) / tall : 130; // a fraction must fit the card
+      if (Math.abs(l.y - 118) > 6 || Math.abs(l.size - size) > 6) { s.moveLine(l, { y: 118, x: 0, k: size / l.size }, 0.35, { e: 'back' }); s.wait(0.35); }
+      const b = s.boundsOf(l); const side = s.x > b.x ? 1 : -1; const ch = Math.max(170, Math.min(tall, 200) + 30); const card = s.card(' ', [b.x, Math.max(b.y - 4, ch / 2 + 4), -12], { cw: b.w + 90, ch, show: false, bg: '#F7E9C8' }); s.show(card, 0.3); s.color(l, '#153f47'); s.sfx('place');
       s.enter(b.x + side * (b.w / 2 + 160), { face: -side * 0.7 }); s.look(l).mood('proud'); s.wait(0.2); s.nod(2); s.wait(0.45);
       const k = side > 0 ? 'R' : 'L'; const st = s.prop('stamp', [s.x, 60, 90], { w: 70, h: 80, show: false }); s.show(st, 0.22); s.sfx('pop'); st.pos.to(s.t, { hands: [0, -44, 14] }, 0.1); s.reach('B', { R: { chest: [-16, -8, 52] }, L: { chest: [16, -8, 52] } }, { d: 0.24, shape: 'fist' }); s.look([b.x, b.y, 0]).mood('sly'); s.wait(0.25);
       const tx = b.x + side * (b.w / 2 + 40); s.hand.R.p.to(s.t, { chest: [-16, 100, 40] }, 0.26); s.hand.L.p.to(s.t, { chest: [16, 100, 40] }, 0.26); s.jump({ to: tx + side * 26, h: 96, arms: false, land: 0 }); void k;
