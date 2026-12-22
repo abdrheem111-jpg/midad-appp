@@ -626,8 +626,12 @@ function holdCard() {
   held = liveExplain.scene; liveExplain.pause(); voiceOut.stop();
   bridge.note?.('the explanation waits: he went to another program');
 }
-/** «كمل» after that: the step that was cut is said again from its start. */
-function takeUpCard() { const cut = liveExplain.phase !== 'wait'; held = null; return cut ? liveExplain.replay() : liveExplain.next(); }
+/** «كمل» after that: a step that was cut is said again from its start; a question to the class goes on waiting. */
+function takeUpCard() {
+  held = null; const p = liveExplain.phase;
+  if (p === 'play' || p === 'hold') return liveExplain.replay();
+  return p === 'wait' && liveExplain.i < liveExplain.last ? liveExplain.next() : liveExplain.resume();
+}
 /** His cards that are open now, and when the newest of them came up («سكرها» is about what came up last). */
 const hisCards = () => [liveExplain, bodyMath, solidView, planeView, bookPlane, graphPanel, docView, questionBoard, quizBoard, gameShow].filter((c) => c.open);
 let cardsWere = []; let cardAt = -1e9;
@@ -1626,7 +1630,7 @@ function hearNow(text, opts = {}) {
   }
   if (rc?.op === 'list') { const r = Object.values(brain.memory.data.routines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
-  if (recording && !opts.routineStep) recording.steps.push(t);
+  if (recording && !opts.routineStep && !opts.part) recording.steps.push(t);
   // 5.14: words for his open card stay with it, alone or beside an order («سكر الشرح وافتح الوورد», «سكرها»)
   noteCards();
   if (cardsWere.length && !opts.local && !opts.noPress) {
@@ -1634,7 +1638,7 @@ function hearNow(text, opts = {}) {
     const parts = cardOrder(t, { playing: liveExplain.open, it: cardIsIt() });
     if (parts) {
       bridge.note?.(`heard «${t}» → card and order: ${parts.map((p) => p.op || `«${p.text}»`).join(', ')}`);
-      for (const p of parts) if (p.op) toCard(p.op); else hear(p.text, { ...opts, dictDone: true });
+      for (const p of parts) if (p.op) toCard(p.op); else hear(p.text, { ...opts, dictDone: true, part: true });
       return;
     }
   }

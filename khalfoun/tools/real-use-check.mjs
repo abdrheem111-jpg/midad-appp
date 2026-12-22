@@ -206,7 +206,7 @@ try {
   const mine = 'he moves and I write 12345 and no key is lost';
   ps(rawFile, mine);
   const moved = fronts.slice(frontsBefore).trim();
-  const got = ps(copyFile, '-');
+  const got = ps(copyFile, 'copy');
   step('what the teacher types in Notepad while he moves arrives whole', got.trim() === mine, `Notepad: ${JSON.stringify(got.slice(0, 120))}`);
   step('…the window in front never changed meanwhile', moved === '', moved);
   step('…and he was explaining all that time', !/left the card|the explanation waits/.test(await said()), (await said()).split('\n').slice(-6).join('\n  '));
@@ -227,7 +227,7 @@ try {
   const both = async () => (await readLog()).slice(orderLog);
   step('an explanation right after an order: the words are written with their signs, and he explains', await until(async () => /action type_text \{"text":"٢س \+ ٣ = ١١"[^\n]*→ ok/.test(await both()) && /living: his body is in the card/.test(await said()), 25000), (await both()).split('\n').filter((l) => /pilot|type_text|living/.test(l)).slice(-8).join('\n  '));
   await sleep(1500);
-  const sum = ps(copyFile, '-');
+  const sum = ps(copyFile, 'copy');
   step('…and they are really in Notepad', sum.trim() === '٢س + ٣ = ١١', `Notepad: ${JSON.stringify(sum.slice(0, 120))}`);
   typeCommand('سكر الشرح');
   step('«سكر الشرح» closes the card', await until(async () => /living: his body left the card/.test(await said()), 8000));
