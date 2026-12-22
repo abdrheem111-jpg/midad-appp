@@ -12,7 +12,8 @@ import { livingGap, PaceKeeper, CALM_MS } from '../src/renderer/alive/pace.js';
 import { equationScene, perform } from '../src/core/alive/solve.js';
 import { resolveAct, LIVING_RULES, ACT_GUIDE } from '../src/core/alive/brief.js';
 import { ENTER, SAY, TALK, touch } from '../src/core/alive/teach.js';
-import { buildStageScene } from '../src/core/stage-script.js';
+import { buildStageScene, dirOf } from '../src/core/stage-script.js';
+import { layoutStage } from '../src/core/stage-layout.js';
 import { LESSONS, lessonScript } from '../src/core/stage-lessons.js';
 import { arabicTerms, layout, parseDisplay } from '../src/core/math-layout.js';
 
@@ -107,6 +108,12 @@ test('living: his hands keep time with his voice, within what still looks natura
   assert.equal(voicePace(line, 1, 1), 1.4); assert.equal(voicePace(line, 1, 60000), 0.72); assert.equal(voicePace('', 1, 500), 1); assert.equal(voicePace(line, 1, 0), 1);
 });
 
+test('stage: a sum is not an English line, and a fraction gets a card tall enough', () => {
+  for (const t of ['9 × 1', '12 ÷ 3 = 4', '9 سم', '٩']) assert.equal(dirOf(t), 'rtl', t); for (const t of ['tall', 'é', '2x tall']) assert.equal(dirOf(t), 'ltr', t);
+  const at = (text) => { const sc = buildStageScene(script([{ say: 'هذي.', add: [{ id: 'm', type: 'math', text }] }])); const st = sc.beats[0].state; return layoutStage(st.objs, st.order, { W: 900, H: 500 }).rects.get('m'); };
+  assert.ok(at('(1/2)^6 = 1/64').h > at('6 × 7 = 42').h * 1.15);
+});
+
 test('living: x and y in Arabic words are the letters the class writes; English stays', () => {
-  for (const [a, b] of [['نقسم 6x نصين: 3x و3x', 'نقسم 6س نصين: 3س و3س'], ['3x', '3س'], ['x²', 'س²'], ['y = 2x', 'ص = 2س'], ['x', 'س'], ['max of six', 'max of six'], ['كلمة box فيها x', 'كلمة box فيها س'], ['٢س', '٢س'], ['y = 2 sin x', 'ص = 2 جا س'], ['sin(30)', 'جا(30)'], ['basin x', 'basin x'], ['', '']]) assert.equal(arabicTerms(a), b);
+  for (const [a, b] of [['نقسم 6x نصين: 3x و3x', 'نقسم 6س نصين: 3س و3س'], ['3x', '3س'], ['x²', 'س²'], ['y = 2x', 'ص = 2س'], ['x', 'س'], ['max of six', 'max of six'], ['كلمة box فيها x', 'كلمة box فيها س'], ['٢س', '٢س'], ['y = 2 sin x', 'ص = 2 جا س'], ['sin(30)', 'جا(30)'], ['basin x', 'basin x'], ['مستطيل 9 x 1', 'مستطيل 9 × 1'], ['', '']]) assert.equal(arabicTerms(a), b);
 });

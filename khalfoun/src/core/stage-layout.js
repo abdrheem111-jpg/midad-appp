@@ -11,6 +11,10 @@
 // one beat's layout to the next, so a stage that re-arranges itself moves smoothly.
 
 import { CONTAINERS, dirOf } from './stage-script.js';
+import { layout as mathLayout, parseDisplay } from './math-layout.js';
+
+/** How big a line of maths really is once typeset (a fraction is twice as tall), or null when it is not maths. */
+function mathSize(text, size) { try { const p = parseDisplay(text); if (!p.ok) return null; const b = mathLayout(p.tree, { size: 100, dir: 'rtl', digits: 'arabic' }); const k = size / 100; return { w: b.w * k, h: (b.asc + b.desc) * k }; } catch { return null; } }
 import { projection } from './stage-maps.js';
 import { figureSize, figureGeo } from './stage-figures.js';
 
@@ -53,7 +57,7 @@ function sizeOf(e, items, F, field, m) {
       return { w, h: (e.icon ? 2.2 * F : 0) + title * 1.4 * F + sub * 1.1 * F + 1.1 * F };
     }
     case 'icon': return { w: Math.max(3.4 * F, (e.text ? m(e.text, 0.85 * F) : 0) + F), h: 3 * F + (e.text ? 1.3 * F : 0) };
-    case 'math': return { w: Math.max(5 * F, m(e.text, 1.25 * F) * 1.15 + 1.6 * F), h: 2.8 * F };
+    case 'math': { const b = mathSize(e.text, 1.25 * F); return b ? { w: Math.max(5 * F, b.w + 1.8 * F), h: Math.max(2.8 * F, b.h + 1.1 * F) } : { w: Math.max(5 * F, m(e.text, 1.25 * F) * 1.15 + 1.6 * F), h: 2.8 * F }; }
     case 'note': {
       const lines = wrapLines(e.text, 0.9 * F, Math.min(fw * 0.26, 12 * F), m, 4);
       return { w: Math.min(fw * 0.26, 12 * F) + 1.4 * F, h: lines.length * 1.3 * F + 1.6 * F };

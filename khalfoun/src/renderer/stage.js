@@ -433,7 +433,7 @@ export class StagePainter {
     this.pop(ctx, r, Math.min(1, p * 2), () => {
       this.box(ctx, r, this.colorOf(e, 'blue'), { strip: false });
       const box = mathBox(e.text, { size: Math.round(F * 1.25) }).box;
-      const k = Math.min(1, (r.w - F) / box.w);
+      const k = Math.min(1, (r.w - F) / box.w, (r.h - F * 0.5) / (box.asc + box.desc));
       ctx.save(); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(k, k);
       drawCanvas(ctx, box, -box.w / 2, (box.asc - box.desc) / 2, { color: '#173257', halo: false, reveal: sub(p, 0.2, 1) });
       ctx.restore();

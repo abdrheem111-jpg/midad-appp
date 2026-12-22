@@ -74,8 +74,8 @@ const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n
 const pick = (v, list, dflt) => (list.includes(v) ? v : dflt);
 /** The text's direction: «ltr» when it starts with a Latin letter (an English word), else «rtl». */
 export function dirOf(text) {
-  const m = /[A-Za-zÀ-ɏ]|[֐-ࣿיִ-﷿ﹰ-﻿]/.exec(String(text || ''));
-  return m && /[A-Za-zÀ-ɏ]/.test(m[0]) ? 'ltr' : 'rtl';
+  const m = /[A-Za-zÀ-ÖØ-öø-ɏ]|[֐-ࣿיִ-﷿ﹰ-﻿]/.exec(String(text || ''));
+  return m && /[A-Za-zÀ-ÖØ-öø-ɏ]/.test(m[0]) ? 'ltr' : 'rtl'; // (× and ÷ are not letters)
 }
 
 // ------------------------------------------------------------------ one element

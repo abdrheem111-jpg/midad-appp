@@ -663,7 +663,7 @@ export function anchorColumn(texts, { size = 40, dir = 'rtl', digits = 'arabic',
  * (the digits are turned by whoever draws). An English phrase, and a letter inside a word, stay.
  */
 export function arabicTerms(text) {
-  const t = String(text ?? '').replace(/(^|[^A-Za-z])(sin|cos|tan)(?=\s*[xyسص(\d])/g, (m, p, f) => p + { sin: 'جا', cos: 'جتا', tan: 'ظا' }[f]); if (!/[xy]/.test(t) || (/[A-Za-z]{2,}/.test(t) && !/[\u0600-\u06ff]/.test(t))) return t;
+  const t = String(text ?? '').replace(/([0-9٠-٩])\s*x\s*(?=[0-9٠-٩])/g, '$1 × ').replace(/(^|[^A-Za-z])(sin|cos|tan)(?=\s*[xyسص(\d])/g, (m, p, f) => p + { sin: 'جا', cos: 'جتا', tan: 'ظا' }[f]); if (!/[xy]/.test(t) || (/[A-Za-z]{2,}/.test(t) && !/[\u0600-\u06ff]/.test(t))) return t;
   return t.replace(/(^|[^A-Za-z])([xy])(?![A-Za-z])/g, (m, p, v) => p + (v === 'x' ? 'س' : 'ص'));
 }
 
