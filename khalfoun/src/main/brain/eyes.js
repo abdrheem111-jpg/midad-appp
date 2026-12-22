@@ -14,7 +14,7 @@ import { parseOcrOutput } from '../ocr.js';
 import { bmpFromBgra } from './bmp.js';
 import { maskBitmap } from '../../core/privacy.js';
 import { nameBoxes } from '../../core/outbound.js';
-import { lumaGrid, changedRegions } from '../../core/screen-state.js';
+import { changedRegions } from '../../core/screen-state.js';
 
 export const PICTURE_MAX = 1568;
 // Claude's own resize limit is on the area too (about 1.15 megapixels): a 1568×882 picture would be
@@ -54,6 +54,16 @@ export function screenMap(display, max = PICTURE_MAX, area = PICTURE_AREA) {
     size: () => map.picture,
   };
   return map;
+}
+
+/** Mean brightness (BGRA) of 48×27 cells, every pixel counted: a full picture made small and a small one then agree. */
+export function meanGrid(buf, width, height, gw = 48, gh = 27) {
+  const sum = new Float64Array(gw * gh); const n = new Uint32Array(gw * gh);
+  for (let y = 0; y < height; y += 1) {
+    const gy = Math.floor((y * gh) / height) * gw;
+    for (let x = 0; x < width; x += 1) { const i = (y * width + x) * 4; const k = gy + Math.floor((x * gw) / width); sum[k] += buf[i] * 0.114 + buf[i + 1] * 0.587 + buf[i + 2] * 0.299; n[k] += 1; }
+  }
+  return Uint8Array.from(sum, (v, k) => (n[k] ? Math.round(v / n[k]) : 0));
 }
 
 /** 5.15: how long a picture taken ahead stands for the screen, when nothing is known to have changed. */
@@ -233,11 +243,11 @@ export function createEyes(deps) {
     if (when === 'start') lastStart = Date.now();
     const old = ready;
     if (old && still(old, stamp, old.stamp ? AHEAD_MS * 2 : 5000)) {
-      if (when === 'start' || old.when === 'end') return;
+      if (when === 'start' || !old.stamp || (old.when === 'end' && Date.now() - old.at < LOOK_AGAIN_MS)) return;
       await old.promise;
-      if (await looksSame(old, own)) { old.at = Date.now(); old.when = 'end'; old.own = own; return; }
+      if (await looksSame(old, own)) { old.at = Date.now(); old.own = own; return; }
       if (ready !== old) return; // his sentence took it meanwhile
-    }
+    } else if (old && old.when === 'start') deps.log?.('claude look: a new picture,', old.acts !== acts ? 'he did something' : old.stamp !== stamp ? 'the window changed' : 'the first is old');
     const mine = { at: Date.now(), stamp, acts, when, own, promise: null, got: null };
     ready = mine;
     setTimeout(() => { if (ready === mine) ready = null; }, 20000).unref?.(); // not kept after its sentence
@@ -246,7 +256,7 @@ export function createEyes(deps) {
   }
 
   /** The brightness of the screen in 48×27 cells: enough to see a page turn or a video, never to read. */
-  const gridOf = (shot) => { try { const s = shot.resize({ width: 392, height: 221, quality: 'good' }); const z = s.getSize(); return lumaGrid(s.toBitmap(), z.width, z.height); } catch { return null; } };
+  const gridOf = (shot) => { try { const s = shot.resize({ width: 392, height: 221, quality: 'best' }); const z = s.getSize(); return meanGrid(s.toBitmap(), z.width, z.height); } catch { return null; } };
 
   async function looksSame(r, own = []) {
     if (!r.grid || !r.got?.ok) return false;
@@ -255,7 +265,9 @@ export function createEyes(deps) {
     if (!b) return false;
     const map = g.map; const pic = map.picture;
     const ignore = own.filter((o) => o && o.w > 0 && o.h > 0).map((o) => { const a = map.fromOverlay(o.x, o.y); const c = map.fromOverlay(o.x + o.w, o.y + o.h); return { x: a.x, y: a.y, w: c.x - a.x, h: c.y - a.y }; });
-    return !changedRegions(r.grid, b, { width: pic.width, height: pic.height, ignore }).length;
+    const moved = changedRegions(r.grid, b, { width: pic.width, height: pic.height, ignore });
+    if (moved.length) deps.log?.('claude look: the screen changed since the picture', moved.slice(0, 3).map((m) => `${m.x},${m.y} ${m.w}×${m.h}`).join(' · '));
+    return !moved.length;
   }
 
   /** The picture taken ahead, if it is still what the screen shows (null otherwise). wait false: only if it is done already. */

@@ -384,6 +384,7 @@ public static class KUia {
   // Not read at all: Khalfoun's own window, chats, mail, calls and cameras (Main says which: core/privacy.js),
   // a slide show, a window that hangs. Kept in memory only, one window at a time; nothing is written or sent.
   // Its cost has a ceiling: 50 ms of reading for each second that passes (saved up to 2.5 s for a busy moment).
+  // (Each time he speaks, two readings are free of it: his order must not wait because an earlier window was slow.)
   // A window that is slow to read (over 0.7 s, twice: a very full sheet or page; its own program does that work, and
   // stands still meanwhile) is not read by itself any more, only when he speaks; over 1.5 s: not even then, for a minute.
   [StructLayout(LayoutKind.Sequential)] public struct RC { public int L, T, R, B; }
@@ -410,7 +411,7 @@ public static class KUia {
   const int KEEP_MS = 1500; const double SHARE = 0.05; const double SAVED_MS = 2500;
   static volatile bool eyeOn = false; static int[] own = new int[0];
   static Regex noProgram = null, noTitle = null, noBrowserTitle = null, browsers = null;
-  static volatile Seen seen = null; static long marks = 1; static long markAt = 0; static long soonUntil = 0;
+  static volatile Seen seen = null; static long marks = 1; static long markAt = 0; static long soonUntil = 0; static long gaveAt = 0; static int free = 0; static volatile bool again = false;
   static volatile IntPtr target = IntPtr.Zero; static volatile bool allowed = false; static volatile bool full = false; static string skip = "";
   static volatile IntPtr reading = IntPtr.Zero; static long readingMark = 0; static int holding = 0;
   static long reads = 0, reused = 0, readMs = 0, notices = 0; static long lastTook = 0;
@@ -444,7 +445,10 @@ public static class KUia {
     if (reader == null || !reader.IsAlive) { reader = new Thread(Reader); reader.IsBackground = true; reader.Priority = ThreadPriority.BelowNormal; reader.Start(); }
   }
   /** He began to speak, or opened the box: an order may follow within these milliseconds. */
-  public static void Soon(int ms) { Interlocked.Exchange(ref soonUntil, Now() + ms); }
+  public static void Soon(int ms) {
+    long n = Now(); Interlocked.Exchange(ref soonUntil, n + ms);
+    if (n - gaveAt > 2500) { gaveAt = n; Interlocked.Exchange(ref free, 2); }
+  }
   /** Changes whenever the window in front, or anything known to be in it, does. Empty while the eye is off. */
   public static string Stamp() { return eyeOn && target != IntPtr.Zero ? ((long)target) + ":" + Interlocked.Read(ref marks) : ""; }
   /** For the log and the checks: numbers only, never what a window says. */
@@ -491,14 +495,14 @@ public static class KUia {
         if (w != IntPtr.Zero && !mine && w != target) {
           title = TitleOf(w); GetWindowRect(w, out place);
           bool may = May(w, pid, title);
-          allowed = false; target = w; Mark(); allowed = may;
+          allowed = false; target = w; Mark(); again = true; allowed = may;
         } else if (target != IntPtr.Zero && eyeOn) {
           string t = TitleOf(target); RC r; bool there = GetWindowRect(target, out r);
           if (!there) { target = IntPtr.Zero; allowed = false; Mark(); }
           else if (t != title || !SamePlace(r, place)) {
             uint tp; GetWindowThreadProcessId(target, out tp);
             bool named = t != title; title = t; place = r; Mark();
-            if (named) { bool may = May(target, tp, t); allowed = may; } // (the same browser went to his mail)
+            if (named) { bool may = May(target, tp, t); again = true; allowed = may; } // (the same browser went to his mail)
           }
         }
         full = target != IntPtr.Zero && place.L <= 0 && place.T <= 0 && place.R >= GetSystemMetrics(0) && place.B >= GetSystemMetrics(1) && (StyleOf(target, -16) & 0xC00000) != 0xC00000;
@@ -528,20 +532,23 @@ public static class KUia {
         bool same = s != null && s.Win == w && s.Mark == m;
         if (!eyeOn) { rest = 250; seen = null; }
         else if (w == IntPtr.Zero || !allowed || (full && !soon)) { if (s != null) seen = null; rest = 60; }
-        else if (same && (!soon || n - s.At < 800)) rest = 25;
+        // a browser gives a new page's own buttons only after it was asked once: a new window or page is read twice
+        else if (same && (soon ? n - s.At < 800 : !again || n - s.At < 1200)) rest = 25;
         else if (dull == w && dullMark == m && !soon) rest = 100; // it gave nothing, and nothing changed since
         else if (heavy == w && heavyN >= 2 && (!soon || heavyMs > 1500) && n - heavyAt < 60000) rest = 100;
         else if (n - Interlocked.Read(ref markAt) < (soon ? 200 : 600)) rest = 25; // still moving
-        else if (saved < (soon ? 0 : SAVED_MS / 2) || (!soon && s != null && s.Win == w && n - s.At < 2000)) rest = 50;
+        else if ((saved < (soon ? 0 : SAVED_MS / 2) && !(soon && free > 0)) || (!soon && !again && s != null && s.Win == w && n - s.At < 2000)) rest = 50;
         else if (holding > 0 || IsIconic(w) || !IsWindowVisible(w) || IsHungAppWindow(w)) rest = 100;
         else {
+          if (soon && saved < 0) Interlocked.Decrement(ref free);
+          if (same) again = false;
           var x = new Seen(); x.Win = w; x.Mark = m; x.At = n; x.Title = TitleOf(w); GetWindowRect(w, out x.Place);
           readingMark = m; reading = w;
           try { ReadNow(x, 400); x.Took = Now() - n; if (x.Infos.Count > 0) { seen = x; } else { dull = w; dullMark = m; } }
           catch { dull = w; dullMark = m; x.Took = Now() - n; }
           finally { reading = IntPtr.Zero; }
           if (x.Took > 700) { heavyN = heavy == w ? heavyN + 1 : 1; heavy = w; heavyMs = x.Took; heavyAt = Now(); } else if (heavy == w) heavyN = 0;
-          saved -= x.Took; Interlocked.Increment(ref reads); Interlocked.Add(ref readMs, x.Took); Interlocked.Exchange(ref lastTook, x.Took);
+          saved = Math.Max(-1500, saved - x.Took); Interlocked.Increment(ref reads); Interlocked.Add(ref readMs, x.Took); Interlocked.Exchange(ref lastTook, x.Took);
           rest = 10;
         }
       } catch { rest = 200; }

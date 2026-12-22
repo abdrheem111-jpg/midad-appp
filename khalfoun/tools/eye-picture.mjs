@@ -24,7 +24,7 @@ app.whenReady().then(async () => {
     const { bounds } = screen.getPrimaryDisplay();
     // the lesson is a page in Edge, another program than this one, as in his class
     const file = join(dir, 'lesson.html');
-    writeFileSync(file, `<!doctype html><meta charset="utf-8"><title>lesson</title><body style="font:24px Arial;margin:20px">${Array.from({ length: Math.floor((bounds.height - 230) / 32) }, (_, i) => `<p style="margin:4px">Question ${i + 1}: solve 2x + ${i + 3} = ${i * 3 + 11} and explain each step</p>`).join('')}<script>onkeydown=(e)=>{if(e.key==='F2')document.body.innerHTML='<h1 style="font-size:60px">Another page about triangles</h1>'.repeat(7)};if(location.hash==='#turn')setTimeout(()=>{document.body.innerHTML='<h1 style="font-size:60px">Another page about triangles</h1>'.repeat(7)},9000)</script>`);
+    writeFileSync(file, `<!doctype html><meta charset="utf-8"><title>lesson</title><body style="font:24px Arial;margin:20px">${Array.from({ length: Math.floor((bounds.height - 230) / 32) }, (_, i) => `<p style="margin:4px">Question ${i + 1}: solve 2x + ${i + 3} = ${i * 3 + 11} and explain each step</p>`).join('')}<script>if(location.hash==='#turn')setTimeout(()=>{document.body.innerHTML=document.body.innerHTML.replace(/Question/g,'Triangle').replace(/solve/g,'measure the side of')},9000)</script>`);
     const show = async (hash = '') => { spawn('cmd', ['/c', 'start', '', '/max', 'msedge', '--no-first-run', '--new-window', '--start-maximized', pathToFileURL(file).href + hash], { stdio: 'ignore' }); await sleep(5000); };
     await show();
     // Khalfoun's own window: clear, on top, hidden for the moment of the picture
@@ -60,13 +60,13 @@ app.whenReady().then(async () => {
       }
       const w = (l) => l.map((x) => x.wait).join(', ');
       say(`ok - «حل هذي», ${talk / 1000} s of talking: from his last word to the picture being ready: ${median(got.false.map((x) => x.wait))} → ${median(got.true.map((x) => x.wait))} ms (${w(got.false)} → ${w(got.true)}); times he is hidden for it: ${got.false.map((x) => x.blinks).join('')} → ${got.true.map((x) => x.blinks).join('')}`);
-      const l = lines.splice(0).filter((x) => /ready since/.test(x)); say(`     used what was ready: ${l.length} (${l.filter((x) => /began/.test(x)).length} since he began)`);
+      const all = lines.splice(0); const l = all.filter((x) => /ready since/.test(x)); const why = all.filter((x) => /changed since|a new picture/.test(x)); say(`     used what was ready: ${l.length} (${l.filter((x) => /began/.test(x)).length} since he began)${why.length ? `; ${why.slice(0, 3).join(' | ')}` : ''}`);
     }
     // the page changes by itself while he talks (nobody clicks): the picture must show what is there at the end
     eyeOn = true; await eye.apply(); const opened = Date.now(); await show('#turn'); await sleep(Math.max(0, 8300 - (Date.now() - opened)));
     eyes.ahead('start').catch(() => {}); await sleep(3600);
     eyes.ahead('end', { own: body }).catch(() => {}); await sleep(450); const r = await eyes.look();
-    const right = /triangles/i.test(r.layout || '') && !/Question/.test(r.layout || '');
+    const right = /Triangle/i.test(r.layout || '') && !/Question/.test(r.layout || '');
     say(`${right ? 'ok' : 'not ok'} - the page changed by itself while he talked: the picture that goes is of the new page${right ? '' : `\n     ${String(r.layout).slice(0, 300)}`}`);
     hands.stop();
   } catch (e) { say(`not ok - the picture check stopped: ${e.stack || e}`); }

@@ -7,7 +7,8 @@ import { createLiveEye, parseEye, SOON_MS } from '../src/main/live-eye.js';
 import { createPilot, parseFront } from '../src/main/actions/pilot.js';
 import { validateAction } from '../src/main/actions/index.js';
 import { EYE_SKIPS, talksInIt } from '../src/core/privacy.js';
-import { createEyes, AHEAD_MS } from '../src/main/brain/eyes.js';
+import { createEyes, meanGrid, AHEAD_MS } from '../src/main/brain/eyes.js';
+import { changedRegions } from '../src/core/screen-state.js';
 import { saysByLook } from '../src/core/pilot.js';
 
 const hands = readFileSync(new URL('../src/main/brain/hands.ps1', import.meta.url), 'utf8');
@@ -165,6 +166,14 @@ test('not a picture at every breath: another start picture only after some secon
   await w.eyes.ahead('start'); assert.ok(await w.eyes.takeReady(false));
   await w.eyes.ahead('start'); assert.equal(w.pictures, 1);
   assert.equal(await w.eyes.takeReady(false), null);
+});
+
+test('the comparison: a full picture made small and a small one agree; one changed word is seen', () => {
+  const W = 392; const H = 221; const page = (edit) => { const b = Buffer.alloc(W * H * 4, 255); for (let y = 10; y < 200; y += 12) for (let x = 20; x < 300; x += 1) if ((x * 7 + y) % 5 < 2) b.fill(20, (y * W + x) * 4, (y * W + x) * 4 + 4); edit?.(b); return b; };
+  const a = meanGrid(page(), W, H); const same = meanGrid(page(), W, H);
+  assert.deepEqual([...a], [...same]); assert.equal(a.length, 48 * 27);
+  const c = meanGrid(page((b) => { for (let y = 100; y < 110; y += 1) for (let x = 100; x < 130; x += 1) b.fill(20, (y * W + x) * 4, (y * W + x) * 4 + 4); }), W, H);
+  assert.ok(changedRegions(a, c, { width: 1568, height: 882 }).length >= 1);
 });
 
 test('a button described by its look', () => {

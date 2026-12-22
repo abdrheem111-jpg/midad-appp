@@ -2167,8 +2167,9 @@ async function runSmokeTest(stores) {
     const raise = await js('window.khalfoun.updateSettings({ kidsMode: true }).then(() => window.khalfoun.updateSettings({ kidsMode: false }))');
     step('turning off kids mode needs system confirmation', raise && raise.ok === false, raise);
     await hear('اسمي سعيد');
-    await new Promise((r) => setTimeout(r, 1200));
-    const saved = await stores.memory.read();
+    // (saved 0.7 s after the last change of his memory: waited for, a busy machine once took longer than the 1.2 s this step gave it)
+    let saved = {};
+    for (let i = 0; i < 30 && saved.name !== 'سعيد'; i += 1) { await new Promise((r) => setTimeout(r, 200)); saved = await stores.memory.read(); }
     step('memory saved to disk without permission fields', saved.name === 'سعيد' && !('level' in saved));
     // 3.14: the long memory: «تذكر إن …» by voice reaches main, is found again, and is on disk
     await hear('تذكر ان عدد طلاب عاشر ٢: ٢٥');
