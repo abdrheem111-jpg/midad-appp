@@ -6,12 +6,15 @@ on:
     paths:
       - 'khalfoun/**'
       - '.github/workflows/khalfoun-pilot.yml'
+concurrency:
+  group: khalfoun-pilot
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   pilot:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
     defaults:
       run:
         working-directory: khalfoun

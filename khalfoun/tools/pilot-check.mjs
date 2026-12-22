@@ -21,18 +21,21 @@ const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const assert = (c, m) => { if (!c) throw new Error(m); };
 const kill = (image) => { try { execFileSync('taskkill', ['/IM', image, '/F'], { stdio: 'ignore' }); } catch { /* not running */ } };
 const psFile = join(dir, 'ps.ps1');
-const ps = (script) => { writeFileSync(psFile, `﻿[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}`); return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psFile], { encoding: 'utf8' }).trim(); };
+const ps = (script) => { writeFileSync(psFile, `﻿[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}`); return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', psFile], { encoding: 'utf8', timeout: 20000 }).trim(); };
 let bad = 0;
+const late = (ms) => new Promise((_, no) => { setTimeout(() => no(new Error(`not finished after ${ms / 1000} s`)), ms).unref(); });
+/** Starts a program and lets go of it (a browser that keeps our pipe open would hold the check forever). */
+const start = (cmd, args) => spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
 const check = async (name, fn) => {
   const t0 = Date.now();
-  try { const x = await fn(); console.log(`ok - ${name}${x ? `\n     ${x}` : ''}`); } catch (e) { bad += 1; console.log(`not ok - ${name}\n     ${e.message}\n     (${Date.now() - t0} ms)`); }
+  try { const x = await Promise.race([fn(), late(75000)]); console.log(`ok - ${name}${x ? `\n     ${x}` : ''}`); } catch (e) { bad += 1; console.log(`not ok - ${name}\n     ${e.message}\n     (${Date.now() - t0} ms)`); }
 };
 
 const hands = new OfficeHost({ tempDir: dir, scriptPath: join(ROOT, 'src', 'main', 'brain', 'hands.ps1'), copyName: 'khalfoun-pilot-hands.ps1', sta: false, timeoutMs: 60000 });
 const call = (op, args, ms) => hands.call(op, args, Math.max(ms || 0, 20000));
 let clip = 'نص المعلم'; // the clipboard, through one open PowerShell would be the app's own; here it is Windows' own
 const platform = createPlatform({
-  shell: { openExternal: async (u) => { execFileSync('cmd', ['/c', 'start', '', u]); }, openPath: async () => '' },
+  shell: { openExternal: async (u) => { start('cmd', ['/c', 'start', '', u]); }, openPath: async () => '' },
   clipboard: { readText: () => clip, writeText: (t) => { clip = t; ps(`Set-Clipboard -Value '${String(t).replace(/'/g, "''")}'`); } },
   paths: { downloads: '.', documents: '.', pictures: '.' },
 });
@@ -82,7 +85,7 @@ await check('«افتح المفكرة واكتب مرحبا يا صف»: opened
 
 await check('the button list: one request beside the old walk, on three real windows', async () => {
   const out = [];
-  for (const [name, open, image, want] of [['Notepad', () => platform.openApp('notepad'), 'notepad.exe', /^notepad$/i], ['Explorer', async () => { spawn('explorer.exe', [process.env.USERPROFILE], { detached: true }); }, null, /^explorer$/i], ['Edge', async () => { execFileSync('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', 'edge://settings']); }, 'msedge.exe', /^msedge$/i]]) {
+  for (const [name, open, image, want] of [['Notepad', () => platform.openApp('notepad'), 'notepad.exe', /^notepad$/i], ['Explorer', async () => { start('explorer.exe', [process.env.USERPROFILE]); }, null, /^explorer$/i], ['Edge', async () => { start('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', 'edge://settings']); }, 'msedge.exe', /^msedge$/i]]) {
     if (image) kill(image);
     await open(); let w = null;
     for (let i = 0; i < 40; i += 1) { await sleep(250); w = await front(); if (w && want.test(w.process) && w.cls !== 'Progman' && w.cls !== 'Shell_TrayWnd') break; w = null; }
