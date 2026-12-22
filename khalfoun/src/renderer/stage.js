@@ -264,7 +264,7 @@ export class StagePainter {
     let w = ctx.measureText(str).width;
     let size = px;
     if (maxW && w > maxW) { size = px * maxW / w; ctx.font = this.font(size, weight); w = maxW; }
-    const a = align === 'center' ? 'center' : (align === 'start') === (dir === 'rtl') ? 'right' : 'left';
+    const a = ['center', 'right', 'left'].includes(align) ? align : (align === 'start') === (dir === 'rtl') ? 'right' : 'left';
     ctx.textAlign = a;
     if (reveal < 1) {
       const x0 = a === 'center' ? x - w / 2 : a === 'right' ? x - w : x;
@@ -478,7 +478,7 @@ export class StagePainter {
   /** A container's small heading. */
   head(ctx, e, r, p) {
     if (!e.title) return;
-    this.text(ctx, e.title, r.x + r.w - this.F * 0.3, r.y + this.F * 0.75, this.F * 0.95, { color: this.colorOf(e, this.theme.accent)[0], weight: 900, align: 'start', reveal: sub(p, 0, 0.6) });
+    this.text(ctx, e.title, r.x + r.w - this.F * 0.3, r.y + this.F * 0.75, this.F * 0.95, { color: this.colorOf(e, this.theme.accent)[0], weight: 900, align: 'right', reveal: sub(p, 0, 0.6) });
   }
 
   draw_list(ctx, e, r, p, items) {
@@ -493,7 +493,7 @@ export class StagePainter {
       const cy = ir.y + ir.h / 2;
       if (it.icon) this.emoji(ctx, it.icon, ir.x + ir.w - F * 0.8, cy, F * 1.2, q);
       else { ctx.fillStyle = col[0]; ctx.beginPath(); ctx.arc(ir.x + ir.w - F * 0.6, cy, F * 0.42, 0, TAU); ctx.fill(); this.text(ctx, this.num(i + 1), ir.x + ir.w - F * 0.6, cy + 1, F * 0.55, { color: '#fff', weight: 900 }); }
-      this.text(ctx, it.text, ir.x + ir.w - F * 1.7, cy, F * 0.95, { color: '#173257', align: 'start', reveal: sub(q, 0.2, 1), maxW: ir.w - F * 2 });
+      this.text(ctx, it.text, ir.x + ir.w - F * 1.7, cy, F * 0.95, { color: '#173257', align: 'right', reveal: sub(q, 0.2, 1), maxW: ir.w - F * 2 });
       ctx.restore();
     });
   }
@@ -690,7 +690,7 @@ export class StagePainter {
       ctx.save(); ctx.globalAlpha = clamp01(qq * 2); ctx.translate(0, (1 - easeOut(qq)) * F);
       ctx.fillStyle = c[1]; this.rr(ctx, ir.x, ir.y, ir.w, ir.h, F * 0.45); ctx.fill();
       ctx.fillStyle = c[0]; ctx.beginPath(); ctx.arc(ir.x + ir.w - F * 0.65, ir.y + ir.h / 2, F * 0.22, 0, TAU); ctx.fill();
-      this.text(ctx, it.text, ir.x + ir.w - F * 1.15, ir.y + ir.h / 2, F * 0.85, { color: '#1f3355', weight: 700, align: 'start', maxW: ir.w - F * 1.5, reveal: sub(qq, 0.2, 1) });
+      this.text(ctx, it.text, ir.x + ir.w - F * 1.15, ir.y + ir.h / 2, F * 0.85, { color: '#1f3355', weight: 700, align: 'right', maxW: ir.w - F * 1.5, reveal: sub(qq, 0.2, 1) });
       ctx.restore();
     });
   }
@@ -837,8 +837,8 @@ export class StagePainter {
         ctx.save(); ctx.globalAlpha = clamp01(q * 2);
         ctx.fillStyle = c[1]; ctx.fillRect(ir.x + ir.w * (1 - easeOut(q)), ir.y, ir.w * easeOut(q), ir.h);
         ctx.fillStyle = c[0]; ctx.fillRect(ir.x + ir.w - F * 0.35, ir.y, F * 0.35, ir.h);
-        this.text(ctx, it.text, ir.x + ir.w - F * 0.8, ir.y + ir.h * (it.sub ? 0.36 : 0.5), F * 0.95, { color: c[0], weight: 900, align: 'start' });
-        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.8, ir.y + ir.h * 0.72, F * 0.7, { color: '#2c405f', weight: 700, align: 'start', maxW: ir.w - F * 1.4 });
+        this.text(ctx, it.text, ir.x + ir.w - F * 0.8, ir.y + ir.h * (it.sub ? 0.36 : 0.5), F * 0.95, { color: c[0], weight: 900, align: 'right' });
+        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.8, ir.y + ir.h * 0.72, F * 0.7, { color: '#2c405f', weight: 700, align: 'right', maxW: ir.w - F * 1.4 });
         ctx.restore();
       });
       return;
@@ -877,8 +877,8 @@ export class StagePainter {
       if (ql > 0.9) { ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = c[0]; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(ax, ay, F * 0.2, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); }
       this.pop(ctx, ir, ql, () => {
         this.box(ctx, ir, c, { radius: F * 0.5 });
-        this.text(ctx, it.text, ir.x + ir.w - F * 0.75, ir.y + ir.h * (it.sub ? 0.34 : 0.5), F * 0.98, { color: c[0], weight: 900, align: 'start', maxW: ir.w - F * 1.1 });
-        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.75, ir.y + ir.h * 0.7, F * 0.68, { color: '#2c405f', weight: 700, align: 'start', maxW: ir.w - F * 1.1 });
+        this.text(ctx, it.text, ir.x + ir.w - F * 0.75, ir.y + ir.h * (it.sub ? 0.34 : 0.5), F * 0.98, { color: c[0], weight: 900, align: 'right', maxW: ir.w - F * 1.1 });
+        if (it.sub) this.text(ctx, it.sub, ir.x + ir.w - F * 0.75, ir.y + ir.h * 0.7, F * 0.68, { color: '#2c405f', weight: 700, align: 'right', maxW: ir.w - F * 1.1 });
       });
     });
   }
