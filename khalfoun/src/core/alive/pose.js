@@ -24,19 +24,19 @@ export const MOODS = Object.freeze({
   calm: { brow: 0, tilt: 0, curve: 0.45, wide: 0.8, open: 0, lid: 0.08, blush: 0, squint: 0, eye: 1 },
   happy: { brow: 0.25, tilt: 0, curve: 1, wide: 1.12, open: 0.18, lid: 0.12, blush: 0.55, squint: 0.35, eye: 1 },
   laugh: { brow: 0.4, tilt: 0, curve: 1.1, wide: 1.2, open: 0.62, lid: 0.3, blush: 0.8, squint: 0.8, eye: 1, arc: 1 },
-  proud: { brow: 0.15, tilt: 0.05, curve: 0.95, wide: 1.05, open: 0, lid: 0.42, blush: 0.4, squint: 0.2, eye: 1 },
+  proud: { brow: 0.45, tilt: 0, curve: 1.05, wide: 1.1, open: 0, lid: 0.2, blush: 0.5, squint: 0.4, eye: 1 },
   focus: { brow: -0.35, tilt: 0.35, curve: 0.05, wide: 0.62, open: 0, lid: 0.16, blush: 0, squint: 0.35, eye: 1 },
-  effort: { brow: -0.6, tilt: 0.8, curve: -0.25, wide: 1.05, open: 0.12, lid: 0.5, blush: 0.75, squint: 1, eye: 1 },
+  effort: { brow: -0.95, tilt: 1.05, curve: -0.3, wide: 1.1, open: 0.3, lid: 0.12, blush: 0.75, squint: 1, eye: 0.94, pupil: 0.85, teeth: 1 },
   think: { brow: 0.35, tilt: 0.1, curve: 0.05, wide: 0.5, open: 0, lid: 0.12, blush: 0, squint: 0.1, eye: 1, skew: 1, browL: 0.5 },
   surprise: { brow: 1, tilt: -0.1, curve: 0, wide: 0.55, open: 0.6, lid: 0, blush: 0.1, squint: 0, eye: 1.14, pupil: 0.78 },
   worry: { brow: 0.45, tilt: -0.8, curve: -0.35, wide: 0.75, open: 0.05, lid: 0.05, blush: 0, squint: 0, eye: 1.05, pupil: 0.9 },
   oops: { brow: 0.7, tilt: -0.6, curve: -0.15, wide: 1.15, open: 0.1, lid: 0.02, blush: 0.6, squint: 0, eye: 1.12, pupil: 0.75 },
-  sly: { brow: 0.1, tilt: 0.25, curve: 0.8, wide: 0.85, open: 0, lid: 0.45, blush: 0.2, squint: 0.3, eye: 1, skew: 1.3, browR: 0.7 },
+  sly: { brow: 0.1, tilt: 0.3, curve: 0.9, wide: 0.9, open: 0, lid: 0.3, blush: 0.2, squint: 0.3, eye: 1, skew: 1.3, browR: 0.7 },
   sad: { brow: 0.2, tilt: -0.75, curve: -0.8, wide: 0.7, open: 0, lid: 0.32, blush: 0, squint: 0, eye: 1 },
   ask: { brow: 0.75, tilt: -0.1, curve: 0.5, wide: 0.7, open: 0.2, lid: 0, blush: 0.1, squint: 0, eye: 1.05 },
   sleepy: { brow: 0.1, tilt: -0.2, curve: 0.1, wide: 0.55, open: 0, lid: 0.66, blush: 0, squint: 0, eye: 1 },
 });
-const FACE0 = { brow: 0, tilt: 0, curve: 0, wide: 0.8, open: 0, lid: 0, blush: 0, squint: 0, eye: 1, pupil: 1, skew: 0, browL: 0, browR: 0, cross: 0, arc: 0 };
+const FACE0 = { brow: 0, tilt: 0, curve: 0, wide: 0.8, open: 0, lid: 0, blush: 0, squint: 0, eye: 1, pupil: 1, skew: 0, browL: 0, browR: 0, cross: 0, arc: 0, teeth: 0 };
 export const MOOD_NAMES = Object.freeze(Object.keys(MOODS));
 
 // ------------------------------------------------------------------ springs
@@ -70,6 +70,7 @@ export function createRig(seed = 7) {
   let prev = { chest: [0, 0, 0], head: [0, 0, 0], v: [0, 0, 0], hv: [0, 0, 0] };
   let blinkAt = 1.4; let blinkT = -1; let lastLook = null;
   const face = { ...FACE0, ...MOODS.calm };
+  const turnOf = { R: { f: [0, -1, 0], p: [1, 0, 0] }, L: { f: [0, -1, 0], p: [-1, 0, 0] } };
   let talk = 0; const eye = { x: 0, y: 0 };
 
   /**
@@ -103,8 +104,10 @@ export function createRig(seed = 7) {
     const hemY = Math.min(low + 13 + Math.abs(fr[1] - fl[1]) * 0.35, pelvis[1] - 12);
     const hem = {
       c: [mixN(midX, pelvis[0], 0.25) + bow * 0.9, hemY, mixN(midZ, pelvis[2], 0.25)], q: quatMul(quatAxisAngle(Z, clamp((fl[1] - fr[1]) * 0.006, -0.3, 0.3) - bow * 0.006), yawQ),
-      rx: Math.max(37 * fat, Math.abs(fl[0] - fr[0]) / 2 + 25), rz: Math.max(31 * fat, Math.abs(fl[2] - fr[2]) / 2 + 21), bow: bow * 0.45,
+      rx: 0, rz: 0, bow: bow * 0.45,
     };
+    const cy = Math.cos(g.yaw || 0); const sy = Math.sin(g.yaw || 0); const sx = fl[0] - fr[0]; const sz = fl[2] - fr[2]; // the stride in his own frame: the cloth opens along it
+    hem.rx = Math.max(37 * fat, Math.min(66, Math.abs(sx * cy - sz * sy) * 0.5 + 24)); hem.rz = Math.max(31 * fat, Math.min(52, Math.abs(sx * sy + sz * cy) * 0.42 + 20));
     const drop = clamp((SIZE.hip * sq + (g.y || 0) - pelvis[1]) / 40, 0, 1);
 
     // --- the head: the eyes jump first, the head follows, the cap last
@@ -142,7 +145,7 @@ export function createRig(seed = 7) {
     const e = clamp(g.effort || 0, 0, 1);
     const syll = talk > 0.02 ? talk * (0.35 + 0.65 * Math.abs(Math.sin(clock * 11.3) * Math.sin(clock * 6.1 + 1.3))) : 0;
     const F = {
-      ...face, x: eye.x, y: eye.y, lid: Math.max(blink, face.lid + e * 0.12 - eye.y * 0.1),
+      ...face, x: eye.x, y: eye.y, lid: Math.max(blink, face.lid - Math.max(0, eye.y) * 0.5 - Math.min(0, eye.y) * 0.12),
       open: clamp(Math.max(face.open * (talk > 0.05 ? 0.4 : 1), syll * 0.75), 0, 1), wide: face.wide * (1 - syll * 0.18),
       sweat: clock, sweatOn: clamp((e - 0.55) * 4, 0, 1), blush: Math.max(face.blush, e * 0.9), brow: face.brow + syll * 0.12,
     };
@@ -160,7 +163,7 @@ export function createRig(seed = 7) {
     const env = {
       root: [g.x || 0, g.y || 0, g.z || 0], head: add(eyeAt, [0, 0, 0]), chest: chest.p, top: add(base, quatRotate(headQ, [0, SIZE.head * 2 + 12, 0])),
       shoulder: (k) => add(lerp3(chest.p, top.p, 0.3), quatRotate(top.q, [SIDE[k] * SIZE.shoulder, 0, 0])),
-      rest: (k) => { const sh = env.shoulder(k); return add(sh, quatRotate(quatSlerp(yawQ, tors, 0.55), [SIDE[k] * 19, -82 * Math.min(1.05, sq), 9])); },
+      rest: (k) => { const sh = env.shoulder(k); const sw = (g.swing || 0) * SIDE[k]; return add(sh, quatRotate(quatSlerp(yawQ, tors, 0.55), [SIDE[k] * 19, -82 * Math.min(1.05, sq) + Math.abs(sw) * 7, 9 + sw * 30])); },
       body: (p) => add(chest.p, quatRotate(tors, p)),
     };
     for (const k of ['R', 'L']) {
@@ -168,11 +171,18 @@ export function createRig(seed = 7) {
       const sh = env.shoulder(k); let p = isRefused(h.p) ? env.rest(k) : h.p;
       if (e > 0.6 && !h.steady) p = add(p, [Math.sin(clock * 50) * 0.9 * e, Math.sin(clock * 43 + side) * 0.9 * e, 0]);
       const off = (REACH[h.shape] ?? 13) * 1.05; const maxK = h.stretch ?? 1.32;
-      let fdir = h.fingers ? norm(h.fingers) : norm(sub(p, sh));
-      let wrist = p; let sol = null;
-      for (let i = 0; i < 3; i += 1) { wrist = sub(p, scale(fdir, off)); sol = arm(sh, wrist, side, tors, h.pole, maxK); if (!h.fingers) fdir = norm(add(scale(norm(sub(sol.w, sol.e)), 1), scale(norm(sub(p, sol.w), fdir), 0.35))); else break; }
+      // the hand's direction is smoothed, so the wrist turns and never flips; then the arm is solved for it
+      const st = turnOf[k]; const tk = first ? 1 : 1 - Math.exp(-dt / 0.055);
+      let raw = h.fingers ? norm(h.fingers) : norm(sub(p, sh)); let fdir = raw; let sol = null;
+      for (let i = 0; i < 3; i += 1) {
+        fdir = norm(lerp3(st.f, raw, tk), raw);
+        sol = arm(sh, sub(p, scale(fdir, off)), side, tors, h.pole, maxK);
+        if (h.fingers) break;
+        raw = norm(add(norm(sub(sol.w, sol.e)), scale(norm(sub(p, sol.w), raw), 0.35)));
+      }
       // a pointing or counting hand shows its thumb side, so the finger always reads as the index
-      const palm = h.palm ? norm(h.palm) : COUNTS.has(h.shape) ? (fdir[1] > 0.45 ? [0, 0, 1] : [0, -1, 0.25]) : quatRotate(tors, [-side * 0.85, -0.1, -0.5]);
+      const want = h.palm ? norm(h.palm) : COUNTS.has(h.shape) ? (fdir[1] > 0.45 ? [0, 0, 1] : [0, -1, 0.25]) : quatRotate(tors, [-side * 0.85, -0.1, -0.5]);
+      const palm = norm(lerp3(st.p, want, tk), want); st.f = fdir; st.p = palm;
       arms[k] = { s: sh, e: sol.e, w: sol.w, fingers: fdir, palm, shape: h.shape || 'relaxed', stretch: sol.stretch };
       wrists[k] = add(sol.w, scale(fdir, off)); reachGap[k] = len(sub(wrists[k], p));
     }

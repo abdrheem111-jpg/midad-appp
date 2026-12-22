@@ -79,7 +79,7 @@ function kummaTexture() {
 }
 
 /** A tube whose rings are set every frame: rings × segs vertices, normals kept smooth. */
-function softTube(rings, segs, { capEnd = false } = {}) {
+export function softTube(rings, segs, { capEnd = false } = {}) {
   const n = rings * (segs + 1);
   const pos = new Float32Array((n + (capEnd ? 1 : 0)) * 3);
   const uv = new Float32Array((n + (capEnd ? 1 : 0)) * 2);
@@ -98,7 +98,7 @@ function softTube(rings, segs, { capEnd = false } = {}) {
   return g;
 }
 /** Normals of a ring surface: neighbours round the ring × neighbours along it. */
-function tubeNormals(g) {
+export function tubeNormals(g) {
   const { rings, segs } = g.userData; const p = g.attributes.position.array; const nn = g.attributes.normal.array;
   const at = (r, s) => (r * (segs + 1) + s) * 3;
   for (let r = 0; r < rings; r += 1) for (let s = 0; s <= segs; s += 1) {
@@ -218,7 +218,7 @@ function buildHead(root) {
   const mouth = new THREE.Group(); mouth.position.set(0, R - 24, 40.5); mouth.rotation.x = 0.32; head.add(mouth);
   const lipGeo = buildMouth(); const inGeo = buildMouth(); const tongueGeo = buildMouth();
   const flat = (geo, color, z) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })); m.position.z = z; m.renderOrder = 2; mouth.add(m); return m; };
-  flat(lipGeo, INK, 0); const inside = flat(inGeo, C.mouth, 0.5); const tongue = flat(tongueGeo, C.tongue, 0.9);
+  flat(lipGeo, INK, 0); const inside = flat(inGeo, C.mouth, 0.5); const tongue = flat(tongueGeo, C.tongue, 0.9); const bite = flat(new THREE.PlaneGeometry(1, 1), INK, 1.1);
   const cheeks = [-1, 1].map((s) => { // laid on the ball of the face, so they never stick out from the side
     const n = V(s * 0.6, -0.3, 0.74).normalize();
     const c = part(head, new THREE.CircleGeometry(7.4, 20), new THREE.MeshBasicMaterial({ color: C.cheek, transparent: true, opacity: 0.3, depthWrite: false }), { pos: [n.x * R * 1.012, R + n.y * R * 1.04, n.z * R * 0.955], line: 0 });
@@ -233,7 +233,7 @@ function buildHead(root) {
   part(kumma, new THREE.LatheGeometry(prof, 40), tex ? new THREE.MeshToonMaterial({ map: tex, gradientMap: RAMP }) : toon(0xfaf6ea), { line: 1.8 });
   // sweat drops of effort
   const sweat = [-1, 1].map((s) => { const d = part(head, new THREE.SphereGeometry(3.4, 10, 8), new THREE.MeshBasicMaterial({ color: 0x7fd0f2 }), { pos: [s * 44, R + 14, 22], scale: [0.8, 1.25, 0.8], line: 0.9 }); d.visible = false; return d; });
-  return { group: head, eyes, irises, lids, under, brows, mouth, lipGeo, inGeo, tongueGeo, inside, tongue, cheeks, arcs, kumma, sweat, R };
+  return { group: head, eyes, irises, lids, under, brows, mouth, lipGeo, inGeo, tongueGeo, inside, tongue, bite, cheeks, arcs, kumma, sweat, R };
 }
 
 // ------------------------------------------------------------------ the whole man
@@ -350,18 +350,19 @@ export function createBody() {
     const h = head; const F = f.face;
     h.group.position.set(...f.head.p); h.group.quaternion.copy(f.head.q); h.group.scale.set(f.head.sx, f.head.sy, f.head.sx);
     for (let i = 0; i < 2; i += 1) {
-      const s = i ? 1 : -1; const lid = clamp(i ? F.lidL ?? F.lid : F.lidR ?? F.lid, 0, 1);
+      const s = i ? 1 : -1; const lid = clamp(F.lid, -0.25, 1);
       h.eyes[i].scale.set(F.eye, F.eye * (1 - F.squint * 0.25), 1);
-      const ix = clamp(F.x * 5.2 + s * -F.cross * 2, -5.4, 5.4); const iy = clamp(F.y * 6, -5.6, 5.6); // the iris slides on the eyeball
+      const ix = clamp(F.x * 5.2 + s * -F.cross * 2, -5.4, 5.4); const iy = clamp(F.y * 5.4, -5.4, 4.2); // the iris slides on the eyeball
       const iz = 6.36 * Math.sqrt(Math.max(0.05, 1 - (ix / 10.6) ** 2 - (iy / 12.7) ** 2));
       h.irises[i].position.set(ix, iy, iz + 0.35); h.irises[i].rotation.set(-iy * 0.055, ix * 0.075, 0);
       h.irises[i].scale.setScalar(F.pupil);
-      h.lids[i].rotation.x = mix(-1.45, 0.62, lid); h.lids[i].rotation.z = s * F.tilt * -0.28;
+      h.lids[i].rotation.x = mix(-1.45, 0.62, lid) - Math.max(0, F.y) * 0.25 * (1 - lid); h.lids[i].rotation.z = s * F.tilt * 0.26;
       h.under[i].rotation.x = mix(1.5, 0.2, clamp(F.squint * 0.75, 0, 0.9)); h.under[i].visible = F.squint > 0.12;
-      const b = h.brows[i]; b.position.y = h.R + 22 + F.brow * 8 + (i ? F.browL : F.browR) * 8; b.rotation.z = Math.PI / 2 - s * F.tilt * 0.5; b.position.z = 38 - Math.max(0, F.brow) * 1.5;
+      const b = h.brows[i]; b.position.y = h.R + 22 + F.brow * 8 + (i ? F.browL : F.browR) * 8; b.rotation.z = Math.PI / 2 + s * F.tilt * 0.45; b.position.z = 38 - Math.max(0, F.brow) * 1.5;
     }
     const m = { open: F.open, wide: F.wide, curve: F.curve, skew: F.skew };
-    mouthShape(h.lipGeo, m, 1); const opened = F.open > 0.07; h.inside.visible = opened; h.tongue.visible = F.open > 0.25;
+    mouthShape(h.lipGeo, m, 1); const opened = F.open > 0.07; h.inside.visible = opened; h.tongue.visible = F.open > 0.25 && F.teeth < 0.5; h.inside.material.color.setHex(F.teeth > 0.5 ? 0xfffdf6 : C.mouth); h.bite.visible = opened && F.teeth > 0.5;
+    if (h.bite.visible) { h.bite.scale.set(17 * F.wide, 1.1, 1); h.bite.position.y = -F.curve * -2 - 1.6 - F.open * 5; }
     if (opened) { mouthShape(h.inGeo, m, 0.88); mouthShape(h.tongueGeo, { ...m, wide: F.wide * 0.8 }, 0.86, 0.62); }
     for (const c of h.cheeks) { c.material.opacity = clamp(0.24 + F.blush * 0.5, 0, 0.8); }
     const laugh = F.arc > 0.5; for (const a of h.arcs) a.visible = laugh; for (const x of h.eyes) x.visible = !laugh;
