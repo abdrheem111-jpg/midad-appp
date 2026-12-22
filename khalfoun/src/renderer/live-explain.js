@@ -18,7 +18,7 @@ import { StagePainter } from './stage.js';
 import { Teacher } from './alive/teacher.js';
 import { livingGap, PaceKeeper } from './alive/pace.js';
 import { webglAvailable } from './gl-name.js';
-import { equationScene, bodyScene, galleryLiving } from '../core/alive/solve.js';
+import { equationScene, equationSteps, bodyScene, galleryLiving } from '../core/alive/solve.js';
 import { resolveAct } from '../core/alive/brief.js';
 import { crownAnswers, aboutOf } from '../core/alive/director.js';
 // 3.18: the lesson library's scenes and the lesson beats (intro card, worked example, check question)
@@ -240,6 +240,8 @@ export class LiveExplain {
     if (!this.d.living || this.tooSlow || this.calm() || !(this.d.level?.() ?? 2)) return false;
     this.chip ??= webglAvailable({ allowSoftware: Boolean(this.d.software?.()) }); return this.chip;
   }
+  /** Can he solve this equation with his own hands, here and now? */
+  solves(equation) { return this.canLive() && Boolean(equationSteps(equation).ok); }
   /** The drawings while he acts: too slow → sharpness goes down, still too slow → he steps out (until the app starts again). */
   keepPace(now) {
     if (this.d.software?.()) return; const what = (this.keeper ||= new PaceKeeper()).drawn(now); if (!what) return;

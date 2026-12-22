@@ -1668,7 +1668,8 @@ function hearNow(text, opts = {}) {
     return;
   }
   const lr = parseLiveRequest(t);
-  if (lr) { startLiveExplain(lr, t); return; }
+  // 5.13: an equation he cannot solve by hand here (no graphics chip, «بدون حركات», no single answer) goes on to the steps as before
+  if (lr && (lr.kind !== 'equation' || liveExplain.solves(lr.equation))) { startLiveExplain(lr, t); return; }
   // 3.17 the explanation stage: built-in lessons («اشرح دورة الماء»، «أعرب ذهب الطالب إلى المدرسة»); any other lesson goes to Claude's stage
   const sr = parseStageRequest(t);
   if (sr?.lesson) { startStage(sr.lesson, t); return; }

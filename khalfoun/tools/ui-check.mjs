@@ -2813,7 +2813,7 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
 
   await check('5.13: «اشرح لي حل ٢س + ٣ = ١١» — his hands solve it on the big board; «وريني حركات خلفون» and «سكر الحركات» use the same body', async () => {
     await ahear('اشرح لي حل ٢س + ٣ = ١١');
-    assert(await aUntil(() => window.__khalfoun.liveExplain.scene?.kind === 'living'), 'not solved by his hands');
+    assert(await aUntil(() => window.__khalfoun.liveExplain.scene?.kind === 'living'), 'not solved by his hands'); assert(!(await A(() => window.__khalfoun.liveExplain.solves('3(x+1)=3x-5'))), 'he took an equation with no answer');
     const say = await A(() => window.__khalfoun.liveExplain.scene.beats.map((b) => b.say).join(' ')); assert(/[٤4]/.test(say), `no answer: ${say}`);
     await A(() => window.__khalfoun.liveExplain.go(1, { ask: false })); const a = await alive(); assert(a.board && !a.failed, JSON.stringify(a));
     await apage.waitForTimeout(1500); await apage.screenshot({ path: `${outDir}/living-equation.png` });
