@@ -305,9 +305,9 @@ export class Act {
     this.objs.set(id, h); return h;
   }
   /** A prop from the cupboard (core/alive/props.js), or {parts: […]} of your own. at = its own origin. */
-  prop(name, at, { show = true, w = 60, h = 60, label = null, labelSize = 44, labelAt = null, labelColor = null, ch = {}, ...o } = {}) {
-    const parts = o.parts || PROPS[name](o); const extra = label === null ? {} : { label: this.o.box(String(label), { size: labelSize, dir: this.o.dir, digits: this.o.digits }), labelSize, labelAt, labelColor };
-    return this.obj('solid', { name, parts, w, h, alpha: o.alpha, ...extra }, at, { show, ...ch });
+  prop(name, at, { show = true, w, h, label = null, labelSize = 44, labelAt = null, labelColor = null, ch = {}, ...o } = {}) {
+    const parts = o.parts || PROPS[name]({ ...o, ...(w ? { w } : {}), ...(h ? { h } : {}) }); const extra = label === null ? {} : { label: this.o.box(String(label), { size: labelSize, dir: this.o.dir, digits: this.o.digits }), labelSize, labelAt, labelColor };
+    return this.obj('solid', { name, parts, w: w || 60, h: h || 60, alpha: o.alpha, ...extra }, at, { show, ...ch });
   }
   /** Maths on paper, a sign, a plate. at = its middle. */
   card(src, at, { size = 60, show = true, bg, edge, pad, round, cw, ch, lines, color = '#153f47', ...o } = {}) { const box = this.o.box(String(src), { size, dir: this.o.dir, digits: this.o.digits }); const p = pad ?? 22; return this.obj('card', { src: String(src), box, size, bg, edge, pad, round, cw, ch, lines, color, w: Math.max(cw || 0, box.w + p * 2), h: Math.max(ch || 0, box.asc + box.desc + p * 1.1), ...o }, at, { show }); }
