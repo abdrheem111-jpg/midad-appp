@@ -50,6 +50,7 @@ const OPENS = new Set(['open', 'program', 'url', 'folder', 'settings', 'search',
 /** Said by someone else already (main tells the page itself), or nothing to say. */
 const QUIET = new Set(['teacher_mouse', 'loop', 'cancelled']);
 /** 5.18: how often one order may stop to see the window before it goes on, and the steps that can bring up a dialog. */
+const ANOTHER_WAY = new Set(['not_found', 'ambiguous', 'no_window', 'no_file', 'not_opened', 'no_office', 'bad_step', 'nothing_found', 'bad_slide']);
 const MAX_LOOKS = 4; const LEAVES_OPEN = (s) => ['press', 'pick'].includes(s?.op) || (s?.op === 'key' && ['enter', 'save', 'print', 'delete_word', 'backspace', 'new_file', 'close_tab'].includes(s.key)) || (s?.op === 'combo' && /delete$|^alt\+|^ctrl\+(?:shift\+)?[swopnh]$|^f\d/.test(s.keys));
 
 /**
@@ -294,7 +295,7 @@ export function createPilotUi(d) {
       note(`quick plan: «${items[at]}» not done (${r.why})${r.handOff ? ', the mind takes it' : ''}`);
       // another way, twice at most, each time with what the window shows now; then the full mind with its eyes
       const tries = p.tries || 0;
-      if (r.handOff && tries < 2 && looks < MAX_LOOKS && ['not_found', 'ambiguous', 'no_window', 'no_file', 'not_opened', 'no_office', 'bad_step', 'nothing_found', 'bad_slide'].includes(r.why)) {
+      if (r.handOff && tries < 2 && looks < MAX_LOOKS && ANOTHER_WAY.has(r.why)) {
         lookAgain({ tries: tries + 1, saw: '', mark: `«${items[at].replace(/[«»]/g, '')}» could not be done (${r.why})${r.choices?.length ? `; there is: ${r.choices.join('، ').slice(0, 160)}` : ''}. This is the window as it is now. Go another way: a name from the list, a menu, a shortcut. If nothing there fits, answer mind.` });
         return;
       }
@@ -350,9 +351,11 @@ export function createPilotUi(d) {
       if (many) d.steps({ items, at: i, state: 'doing' });
       const r = await one(s, on, waiting[i] || null);
       if (!on() || !r) return;
+      // «خل العنوان أكبر» with no Office in front: what he has picked is the title
+      if (r?.why === 'no_office' && s.op === 'office' && s.do === 'select' && i < steps.length - 1) continue;
       if (r?.ok) {
         did.push(items[i]); noteStep(s);
-        if (i === 0) { d.onDone?.('first', opts); firstAt = now(); }
+        if (!firstAt) { d.onDone?.('first', opts); firstAt = now(); }
         if (many) d.steps({ items, at: i, state: 'done' });
         continue;
       }
@@ -366,6 +369,8 @@ export function createPilotUi(d) {
         // «اضغط على حفظ باسم» where the button says «Save As»: the quick plan sees the names of the window
         const names = ['not_found', 'ambiguous'].includes(r.why) && s.op === 'press' && d.plan;
         if (names) later(() => { d.gate.begin(`plan «${t.slice(0, 40)}»`, (n) => flyPlan(n, t, opts, { said: t, did, mark: `No button is named «${items[i].replace(/[«»]/g, '').replace(/^\S+ /, '')}» in the window: use the right name from the list, or answer mind` })); });
+        // any other step: the quick plan sees the window as it is now and goes another way, before the full mind
+        else if (d.plan && ANOTHER_WAY.has(r.why)) later(() => { d.gate.begin(`plan «${t.slice(0, 40)}»`, (n) => flyPlan(n, t, opts, { said: t, did, done: steps.slice(0, i), look: true, looks: 1, tries: 1, saw: '', mark: `«${items[i].replace(/[«»]/g, '')}» could not be done (${r.why}). This is the window as it is now. Go another way: a name from the list, a menu, a shortcut. If nothing there fits, answer mind.` })); });
         else later(() => d.toMind(t, opts));
         return;
       }

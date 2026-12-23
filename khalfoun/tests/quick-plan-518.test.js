@@ -218,3 +218,12 @@ test('the other open windows go by name, but a chat, a mail or a call only as it
   const s = otherWindows([w('WINWORD', 'قدام'), w('EXCEL', 'درجات - Excel'), w('WhatsApp', 'أم سالم'), w('chrome', 'Inbox (3) - x@gmail.com - Gmail'), w('explorer', 'Program Manager')]);
   assert.match(s, /درجات - Excel \(EXCEL\)/); assert.ok(!/أم سالم|gmail\.com|Program Manager|قدام/.test(s), s); assert.match(s, /WhatsApp/);
 });
+
+test('an order known here whose step fails: the quick plan goes on from there with the window as it is; no Office for «العنوان»: the picked words', async () => {
+  const t = talks([[press('Slide Sorter')], 'done']);
+  const p = page({ plan: t.plan, step: async (s) => (s.op === 'slide' ? { ok: false, handOff: true, why: 'bad_slide' } : { ok: true }) });
+  p.ui.take('افتح البوربوينت وروح للشريحة 40', { typed: true }); await p.settle(); await p.settle();
+  assert.equal(t.asked.length, 1); assert.equal(t.asked[0].look, true); assert.match(t.asked[0].note, /bad_slide/); assert.deepEqual(p.seen.mind, []); assert.ok(p.seen.shown.includes('تم 👍'));
+  const q = page({ plan: null, step: async (s) => (s.op === 'office' ? { ok: false, handOff: true, why: 'no_office' } : { ok: true }) });
+  q.ui.take('خل العنوان أكبر', { typed: true }); await q.settle(); assert.deepEqual(q.seen.did.map((s) => s.op), ['office', 'format']); assert.deepEqual(q.seen.mind, []); assert.ok(q.seen.shown.includes('تم 👍'));
+});

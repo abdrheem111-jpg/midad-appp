@@ -714,15 +714,25 @@ function trimPolite(all) {
  *   stands on a window («انزل» is his); lastOp: the last step done
  * @returns {null | {steps: object[], rest: string}} rest: what is left for the mind
  */
-export function parseOrder(text, ctx = {}) {
+export function parseOrder(text, ctx = {}) { return titled(text, orderOf(text, ctx)); }
+
+/** «خل العنوان أكبر»: the title of the document is picked first, wherever he stands (with no Office in front that step is passed over). */
+function titled(text, o) {
+  if (!o || o.rest || !o.steps.length || !o.steps.every((s) => s?.op === 'format')) return o;
+  const n = normalize(String(text));
+  if (!/(?:^| )(?:ال|لل|بال)عنوان(?: |$)/.test(n) || /(?:^| )(?:ال)?(?:محدد|محدده|هذا|هذي|مظلل|مختار)\S*(?: |$)/.test(n)) return o;
+  return { ...o, steps: [{ op: 'office', do: 'select', text: 'title' }, ...o.steps] };
+}
+
+function orderOf(text, ctx = {}) {
   // a site opens in a tab of its own anyway: «افتح موقع جيوجبرا في تاب ثاني»
-  if (ctx.named && /(?:افتح|فج|بطل).{3,40}\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/.test(String(text))) { const t = String(text).replace(/\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/, ''); const o = parseOrder(t, ctx); if (o?.steps.some((s) => s.op === 'url')) return o; }
+  if (ctx.named && /(?:افتح|فج|بطل).{3,40}\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/.test(String(text))) { const t = String(text).replace(/\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/, ''); const o = orderOf(t, ctx); if (o?.steps.some((s) => s.op === 'url')) return o; }
   if (ctx.named && ctx.meaning !== false && !ctx.core && !ctx.heard) {
-    const t = heardRight(text, KNOWS); const o = t !== text ? parseOrder(t, { ...ctx, heard: true }) : null;
+    const t = heardRight(text, KNOWS); const o = t !== text ? orderOf(t, { ...ctx, heard: true }) : null;
     if (o && !o.rest) return o;
   }
   // «اضغط موافق وخلصنا»: the last word asks for nothing; «صور الشاشة واحفظها»: a picture of the screen is kept already
-  if (ctx.named && /(?:^|\s)(?:و?خلصنا|و?بس|و?خلاص)\s*$/.test(String(text)) && String(text).trim().split(/\s+/).length > 2) { const o = parseOrder(String(text).replace(/\s+(?:و?خلصنا|و?بس|و?خلاص)\s*$/, ''), ctx); if (o && !o.rest) return o; }
+  if (ctx.named && /(?:^|\s)(?:و?خلصنا|و?بس|و?خلاص)\s*$/.test(String(text)) && String(text).trim().split(/\s+/).length > 2) { const o = orderOf(String(text).replace(/\s+(?:و?خلصنا|و?بس|و?خلاص)\s*$/, ''), ctx); if (o && !o.rest) return o; }
   const first = readSaid(text, ctx);
   // 5.18: words nobody wrote down here: by what they mean (only what is surely said to Khalfoun)
   if ((first && !first.rest && !(ctx.named && doubt(text, first))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
@@ -733,13 +743,13 @@ export function parseOrder(text, ctx = {}) {
   if (got && !got.rest && !odd) return got;
   // a story around one short order: the order said again without it (pilot-core.js)
   for (const c of cores(text, KNOWS)) {
-    const o = c.steps ? { steps: c.steps.map(cleanStep), rest: '' } : parseOrder(c.text, { ...ctx, core: true });
+    const o = c.steps ? { steps: c.steps.map(cleanStep), rest: '' } : orderOf(c.text, { ...ctx, core: true });
     if (o && !o.rest && o.steps.length && o.steps.every(Boolean) && !doubt(text, o)) return { ...o, meant: true };
   }
   // «احفظ… وسكر… وطلع…»: each order of it by itself
   const parts = clausesOf(text); let last = null; const steps = [];
   if (parts.length > 1 && parts.length <= MAX_STEPS) {
-    for (const x of parts) { const o = parseOrder(x, { ...ctx, before: last, lastOp: last?.op || ctx.lastOp, single: true }); if (!o || o.rest || (typed(o.steps) && x !== parts.at(-1))) { steps.length = 0; break; } steps.push(...o.steps); last = steps.at(-1); }
+    for (const x of parts) { const o = orderOf(x, { ...ctx, before: last, lastOp: last?.op || ctx.lastOp, single: true }); if (!o || o.rest || (typed(o.steps) && x !== parts.at(-1))) { steps.length = 0; break; } steps.push(...o.steps); last = steps.at(-1); }
     if (steps.length && !doubt(text, { steps })) return { steps: tidy(steps), rest: '', meant: true };
   }
   return odd ? null : got;
@@ -821,6 +831,12 @@ function doubt(text, o) {
   if (/(?:^| )(?:ال)?(?:نت|انترنت) (?:فاصل|مقطوع|قاطع|ضعيف|بطي|طايح|طاح|خربان|ما)/.test(n) && o.steps.some((s) => s.app === 'browser')) return true;
   if (o.steps.some((s) => ['open', 'focus'].includes(s.op) && s.app === 'paint') && has('ink')) return true; // in Paint, not over it
   if (unusedPlace(n, o.steps)) return true;
+  // «ضيف ناصر آخر القايمة»: something is to be added there, not only gone to
+  if (/^(?:\S+ ){0,2}?(?:ضيف|اضف|زيد|سجل|قيد|دخل)(?:لي)? (?!(?:لي )?(?:ال)?(?:تاب|تبويب|صفحه|نافذه|سطر|ملف)(?: |$))\S+/.test(n) && only('key', 'scroll', 'window', 'cell', 'focus')) return true;
+  // «خل العنوان أكبر»: that part of the document, not whatever he has picked (the quick plan sees where it is)
+  if ((/(?:^| )(?:ال|لل|بال)عنوان اللي /.test(n) && only('format') && !/اللي (?:محدد|مظلل|مختار)/.test(n)) || /(?:^| )(?:ال|لل|بال)(?:عناوين|سوال|اسئله|فقره|جدول|هوامش|ترويسه)(?: |$)/.test(n) && only('format', 'key') && has('format') && !/(?:^| )(?:ال)?(?:محدد|محدده|هذا|هذي|هالعنوان|مظلل|مختار)\S*(?: |$)/.test(n)) return true;
+  // «اطبعه على الوجهين»: more than the print window
+  if (/(?:^| )(?:ال)?(?:وجهين|ملون|ملونه|بالالوان|بالطول|بالعرض)(?: |$)/.test(n) && o.steps.some((s) => s.key === 'print' || s.do === 'print')) return true;
   if (/(?:^| )(?:بدل|غير) (?:اماكن |مكان )?بين (?!(?:ال)?(?:نوافذ|برامج|نافذه))/.test(n)) return true; // two change places
   if (/(?:^| )(?:نط|روح|وصل|ودي|قدم)\S*(?: \S+)? (?:علي|الي|ل|لين) ?(?:ال)?دقيقه /.test(n) && has('combo')) return true; // to a minute, not by a minute
   if (/(?:^| )(?:ال)?مربع (?:ال)?نص(?: |$)/.test(n) && has('type')) return true;

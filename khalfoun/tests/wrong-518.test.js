@@ -93,3 +93,10 @@ test('«اكتب في الوورد: …» stays with Office\'s own road (Word ma
   for (const t of ['اكتب في الوورد: السلام عليكم يا طلاب الصف 5', 'اكتب في الوورد عنوان الدرس الجذور', 'تراجع عن الترتيب']) assert.equal(read(t), null, t);
   assert.equal(read('تراجع'), 'key undo'); assert.equal(read('تراجع عن آخر خطوة'), 'key undo'); assert.equal(read('اكتب في المفكرة السلام عليكم'), 'focus notepad > type السلام عليكم');
 });
+
+test('the title he names is picked first; other parts of the document, and more than was understood, are not done here', () => {
+  assert.equal(read('خل العنوان أكبر'), 'office select title > format grow'); assert.equal(read('وسّط العنوان وخليه عريض'), 'office select title > format center > format bold');
+  assert.equal(read('العنوان اللي محدد خله عريض'), 'format bold');
+  for (const t of ['خل السؤال الثاني عريض', 'كبر خط الجدول', 'العنوان اللي كتبته أول شي خله نيلي', 'ضيف ناصر آخر القايمة', 'اطبعه على الوجهين']) assert.equal(read(t), null, t);
+  assert.equal(read('زيد لي تاب جديد في المتصفح'), 'key new_tab');
+});

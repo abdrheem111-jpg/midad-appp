@@ -658,8 +658,16 @@ function Excel-Col($x, $a) {
 function Word-Place($w, [string]$text) {
   $doc = $w.ActiveDocument
   if ($text -eq 'title') {
-    $k = 0
-    foreach ($p in $doc.Paragraphs) { $k++; if ($k -gt 40) { break }; if (([string]$p.Range.Text).Trim()) { $r = $p.Range; [void]$r.MoveEnd(1, -1); return $r } }
+    # the paragraph with the title's own style, else the first one with words (after the basmala)
+    $own = @(); foreach ($id in -63, -2) { try { $own += [string]$doc.Styles.Item($id).NameLocal } catch { } }
+    $k = 0; $first = $null
+    foreach ($p in $doc.Paragraphs) {
+      $k++; if ($k -gt 40) { break }
+      $t = Plain-Word ([string]$p.Range.Text); if (-not $t) { continue }
+      if ($own.Count -and $own -contains [string]$p.Style.NameLocal) { $first = $p; break }
+      if ($null -eq $first -and -not $t.StartsWith((-join (0x628, 0x633, 0x645, 0x20, 0x627, 0x644, 0x644, 0x647 | ForEach-Object { [char]$_ })))) { $first = $p }
+    }
+    if ($null -ne $first) { $r = $first.Range; [void]$r.MoveEnd(1, -1); return $r }
     throw 'nothing_found'
   }
   $want = Plain-Word $text; if (-not $want) { throw 'nothing_found' }

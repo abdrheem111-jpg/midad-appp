@@ -73,11 +73,11 @@ $x.ActiveCell = $ws.Cells.Item(3, 3); $x.Selection = $x.ActiveCell
 $o.excel = Glance-Excel $x
 Do-Excel $x (@{ what = 'formula'; range = 'D3:D8'; text = '=C3*5' }) | Out-Null; $o.formula = $ws.Range('D3:D8').Formula
 Do-Excel $x (@{ what = 'color_if'; range = 'C3:C8'; when = 'less'; n = 50; rgb = 255 }) | Out-Null; $c = $ws.Range('C3:C8').FormatConditions.All[0]; $o.cond = "$($c.Op) $($c.F) $($c.Font.Color)"
-$lines = @('ورقة عمل: الجذور', '', 'السؤال الأول: أوجد الناتج', '٣ + ٤', 'السؤال الثانى: بسّط', '٢س + ٣س') + @(1..60 | ForEach-Object { "سطر $_" })
+$lines = @('بسم الله الرحمن الرحيم', 'ورقة عمل: الجذور', '', 'السؤال الأول: أوجد الناتج', '٣ + ٤', 'السؤال الثانى: بسّط', '٢س + ٣س') + @(1..60 | ForEach-Object { "سطر $_" })
 $w = New-Object FWord ([string[]]$lines), 40
 $o.word = Glance-Word $w
 Do-Word $w (@{ what = 'select'; text = 'title' }) | Out-Null; $o.title = $w.Selection.Text
-Do-Word $w (@{ what = 'after'; text = 'السؤال الثاني' }) | Out-Null; $o.after = @($w.ActiveDocument.L[4], $w.ActiveDocument.L[5], $w.ActiveDocument.L[6]); $o.stands = $w.Selection.Start -eq $w.ActiveDocument.At(5)
+Do-Word $w (@{ what = 'after'; text = 'السؤال الثاني' }) | Out-Null; $o.after = @($w.ActiveDocument.L[5], $w.ActiveDocument.L[6], $w.ActiveDocument.L[7]); $o.stands = $w.Selection.Start -eq $w.ActiveDocument.At(6)
 try { Do-Word $w (@{ what = 'select'; text = 'السؤال العاشر' }) | Out-Null; $o.missing = 'done' } catch { $o.missing = $_.Exception.Message }
 $p = New-Object FPpt ([string[]]@('أ', 'ب', 'ج', 'د', 'هـ')), 3
 $o.ppt = Glance-Ppt $p
@@ -100,7 +100,7 @@ test('the document in front in a few lines, and the new hands, on real PowerShel
   const o = JSON.parse(await readFile(at('out.json'), 'utf8'));
   assert.deepEqual([o.excel.heads, o.excel.head, o.excel.last, o.excel.cell], [['A=م', 'B=اسم الطالب', 'C=القصير'], 2, 8, 'C3']);
   assert.equal(o.formula, '=C3*5'); assert.equal(o.cond, '6 =50 255');
-  assert.equal(o.word.paras[0].text, 'ورقة عمل: الجذور'); assert.equal(o.word.paras.find((p) => p.here).text, 'سطر 35'); assert.ok(o.word.paras.length <= 28);
+  assert.equal(o.word.paras[1].text, 'ورقة عمل: الجذور'); assert.equal(o.word.paras.find((p) => p.here).text, 'سطر 34'); assert.ok(o.word.paras.length <= 28);
   assert.equal(o.title, 'ورقة عمل: الجذور'); assert.deepEqual(o.after, ['السؤال الثانى: بسّط', '', '٢س + ٣س']); assert.equal(o.stands, true); assert.equal(o.missing, 'nothing_found');
   assert.deepEqual([o.ppt.index, o.ppt.count, o.ppt.names[2], o.ppt.boxes[0]], [3, 5, '3=ج', 'ج']);
   assert.equal(o.swap, 'أدجبهـ'); assert.equal(o.move, 'هـأدجب'); assert.equal(o.hidden, -1); assert.equal(o.picked, true); assert.equal(o.effects, 0); assert.equal(o.far, 'bad_slide');
