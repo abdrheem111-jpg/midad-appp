@@ -2960,7 +2960,9 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
 
   await check('5.18: «اكتب على الشاشة … بلون فستقي» is written here at once, in that very colour, and the next line goes under it', async () => {
     const t0 = Date.now(); await K((x) => window.__khalfoun.hear(x, { typed: true }), 'اكتب على الشاشة السلام عليكم بلون فستقي');
-    await kpage.waitForFunction(() => window.__khalfoun.ink.items.length === 1, null, { timeout: 2000 }); const ms = Date.now() - t0;
+    // (the page's CSP refuses waitForFunction's string eval on CI's Playwright, so poll with evaluate)
+    while (Date.now() - t0 < 2000 && !(await K(() => window.__khalfoun.ink.items.length))) await kpage.waitForTimeout(20);
+    const ms = Date.now() - t0;
     await kpage.waitForTimeout(1500);
     let l = await items(); assert(l[0].t === 'السلام عليكم' && l[0].c === '#93C572', JSON.stringify(l)); assert(ms < 1200, `${ms} ms`);
     assert(await painted('#93C572') > 400, `the colour is not on the screen: ${await painted('#93C572')}`);
@@ -2993,7 +2995,7 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
       for (const [text, mark, color] of [['المقام', 'box', '#C2185B'], ['البسط', 'strike', '#E63946'], ['الأول', 'tick', '#2E9E4F'], ['الثاني', 'cross', '#E63946']]) await o.do({ op: 'ink', do: 'mark', text, mark, color });
       await o.do({ op: 'ink', do: 'write', text: '٦ × ٧', color: '#1D70B8', at: 'center' }); await o.do({ op: 'ink', do: 'write', text: '= ٤٢', at: 'beside' }); window.__o = o; });
     await kpage.waitForTimeout(1500); let l = await items(); const [a, b] = l.slice(-2);
-    assert(l.length === 6 && b.x < a.x - 40 && Math.abs(b.y - a.y) < 14 && b.c === a.c, JSON.stringify(l));
+    assert(l.length === 6 && b.x < a.x - 40 && Math.abs(b.y - a.y) < 20 && b.c === a.c, JSON.stringify(l));
     assert(await painted('#C2185B') > 300 && await painted('#2E9E4F') > 100, 'the marks are not on the screen');
     await kpage.screenshot({ path: `${outDir}/ink-marks.png` });
     await K(async () => { await window.__o.do({ op: 'ink', do: 'erase', which: 'all' }); }); assert(!(await items()).length, 'not erased');
@@ -3032,8 +3034,8 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
   const tell = (t) => Q((x) => window.__khalfoun.hear(x, { typed: true }), t);
   await check('5.18: an order in words it does not know: each step is done as it is written, and the full mind is not asked', async () => {
     await tell('لو العناوين في الوورد تصير بالعنابي يكون أحسن');
-    await qpage.waitForFunction(() => window.__flown.length === 1, null, { timeout: 3000 });
-    await qpage.waitForFunction(() => window.__flown.length === 2, null, { timeout: 3000 }); await qpage.waitForTimeout(500);
+    for (let i = 0; i < 150 && (await Q(() => window.__flown.length)) < 2; i += 1) await qpage.waitForTimeout(20);
+    await qpage.waitForTimeout(500);
     const st = await Q(() => ({ f: window.__flown, p: window.__planned.length, m: window.__khalfoun.bridge._mindAsks?.length ?? 0, said: document.querySelector('#bubble-text')?.textContent }));
     assert(st.f[0].op === 'focus' && st.f[1].op === 'format' && st.f[1].at - st.f[0].at > 200 && st.p === 1 && /تم/.test(st.said), JSON.stringify(st));
   });

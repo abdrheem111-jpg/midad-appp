@@ -7,6 +7,7 @@ import { shadeOf } from '../core/colours.js';
 import { placeAnswer } from '../core/free-space.js';
 import { looksLikeMath, spokenMath } from '../core/office-math.js';
 import { mathText } from '../core/math-sketch.js';
+import { looksTypesettable } from './math-render.js';
 
 /** How long the page may take to say where it is empty; after that it is written at the top. */
 export const PLACE_MS = 450;
@@ -38,11 +39,15 @@ export function createInkOrders(d) {
     const y = b.y + b.h + h / 2 + 4;
     return y + h / 2 <= d.ink.h - 6 ? { x: Math.max(w / 2 + 6, Math.min(d.ink.w - w / 2 - 6, b.x + b.w / 2)), y } : null;
   }
-  /** «كمل جنبها»: after the last words, on the side Arabic goes on to; under them when there is no room. */
-  function beside(prev, w, h) {
+  /**
+   * «كمل جنبها»: after the last words, on the side Arabic goes on to; under them when there is no room.
+   * They stand on one line: maths keeps its base line in y, words their middle (0.14 of the size above it).
+   */
+  function beside(prev, w, h, size, maths) {
     const b = d.ink.boxOf(prev.items.filter((it) => d.ink.items.includes(it)));
     const x = b.x - 14 - w / 2;
-    return x - w / 2 >= 6 ? { x, y: prev.items.at(-1).y || b.y + b.h / 2 } : under(prev, w, h);
+    const it = prev.items.at(-1); const line = it.kind === 'math' ? it.y : it.kind === 'text' ? it.y + it.size * 0.14 : b.y + b.h * 0.7;
+    return x - w / 2 >= 6 ? { x, y: line - size * (maths ? 0.3 : 0.44) } : under(prev, w, h);
   }
   /** An empty place of the page, when its text is known in time. */
   async function empty(w, h) {
@@ -73,7 +78,7 @@ export function createInkOrders(d) {
     const color = s.color || prev?.color || '#1D70B8';
     const list = lines(said, size);
     const w = Math.min(ink.w - 12, Math.max(...list.map((l) => l.length)) * size * 0.5 + 16); const h = list.length * size * 1.45;
-    const at = s.at === 'beside' && prev ? beside(prev, w, h) : s.at && !['under', 'beside'].includes(s.at) ? spot(s.at, w, h) : (prev && under(prev, w, h)) || (await empty(w, h));
+    const at = s.at === 'beside' && prev ? beside(prev, w, h, size, looksTypesettable(list[0])) : s.at && !['under', 'beside'].includes(s.at) ? spot(s.at, w, h) : (prev && under(prev, w, h)) || (await empty(w, h));
     if (at?.scale && at.scale < 1 && !s.size) size = Math.max(18, Math.round(size * at.scale));
     d.pen?.(color);
     const lh = size * 1.45; const items = [];
