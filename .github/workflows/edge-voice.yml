@@ -2,7 +2,7 @@ name: Voice lab (Edge's own voices)
 on:
   push:
     branches: ['claude/khalfoon-voice-lab']
-    paths: ['voice-lab/edge/**', '.github/workflows/edge-voice.yml']
+    paths: ['voice-lab/edge/page.html', 'voice-lab/edge/run.mjs', 'voice-lab/edge/cut.py']
 permissions:
   contents: read
 concurrency:

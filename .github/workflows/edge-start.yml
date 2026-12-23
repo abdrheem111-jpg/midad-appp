@@ -1,0 +1,15 @@
+name: Voice lab (Edge opens every time?)
+on:
+  push:
+    branches: ['claude/khalfoon-voice-lab']
+    paths: ['voice-lab/edge/start.mjs', '.github/workflows/edge-start.yml']
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: node voice-lab/edge/start.mjs
