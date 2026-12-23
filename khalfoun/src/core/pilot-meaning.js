@@ -232,7 +232,7 @@ function putAside(t) {
       x.aside = true; x.c = [];
       for (let k = i + 1; k < t.length && /^(?:قاعد\S*|جالس\S*|يقعد\S*|في|ف|ب|ورا|وراء|بالاخير|الاخير|اخر|قدام|هناك|بعيد|بعيدين|الصف|بالخلف|الخلف)$/.test(t[k].w); k += 1) { t[k].aside = true; t[k].c = []; t[k].strong = false; }
     }
-    if (PEOPLE.has(b) && !/^صف/.test(b)) { x.aside = true; x.c = []; x.strong = false; if (/^(?:قدام|عند|ورا|مع|حق|عن)$/.test(t[i - 1]?.w)) { t[i - 1].aside = true; t[i - 1].c = []; } if (t[i + 1]?.w === 'اللي') { t[i + 1].aside = true; if (t[i + 2] && !verb(t[i + 2])) { t[i + 2].aside = true; t[i + 2].c = []; if (/^(?:في|من|اخر)$/.test(t[i + 2].w) && t[i + 3]) { t[i + 3].aside = true; t[i + 3].c = []; } } } continue; }
+    if (PEOPLE.has(b) && !/^صف/.test(b)) { x.aside = true; x.c = []; x.strong = false; if (/^(?:ورا|وراء|قدام|هناك|بالاخير|بعيد|بعيدين)$/.test(t[i + 1]?.w)) { t[i + 1].aside = true; t[i + 1].c = []; } if (/^(?:قدام|عند|ورا|مع|حق|عن)$/.test(t[i - 1]?.w)) { t[i - 1].aside = true; t[i - 1].c = []; } if (t[i + 1]?.w === 'اللي') { t[i + 1].aside = true; if (t[i + 2] && !verb(t[i + 2])) { t[i + 2].aside = true; t[i + 2].c = []; if (/^(?:في|من|اخر)$/.test(t[i + 2].w) && t[i + 3]) { t[i + 3].aside = true; t[i + 3].c = []; } } } continue; }
     if ((i > 1 && WANTS.has(x.w) && t.slice(0, i).some(verb)) || REASON.has(b) || REASON.has(x.w) || REASON.has(`${x.w} ${t[i + 1]?.w || ''}`.replace(' ', '_')) || (/^(?:ما|مو|مب|محد)$/.test(x.w) && t[i + 1] && !(t[i + 1].strong && /^ا/.test(t[i + 1].w)))) {
       // to the next word that asks for something
       x.aside = true; x.c = []; x.strong = false;

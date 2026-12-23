@@ -284,8 +284,9 @@ await check('5.18: his files: copied to a folder, the one he picked in Explorer 
   const go = async (said) => { const o = parseOrder(said, { named: true, recent: true }); assert(o && !o.rest && o.steps.length === 1, `not read: ${said} ${JSON.stringify(o)}`); const r = await p.step(o.steps[0]); assert(r.ok, `${said}: ${JSON.stringify(r)}\n     ${lines.join('\n     ')}`); out.push(`«${said}» ${r.ms} ms`); };
   await go('انسخ ملف درجات الفصل إلى مجلد الصف السابع');
   const there = readdirSync(join(home, 'الصف السابع')); assert(there.length === 2 && readFileSync(join(home, 'الصف السابع', 'درجات الفصل.txt'), 'utf8') === 'old', `written over: ${there.join(', ')}`);
-  start('explorer.exe', [`/select,${join(home, 'درجات الفصل.txt')}`]); let picked = ''; for (let i = 0; i < 40 && !picked; i += 1) { await sleep(500); picked = (await call('picked', {})).data || ''; }
-  assert(/درجات الفصل\.txt/.test(picked), `Explorer says: ${picked}`);
+  spawn('explorer.exe', [`/select,"${join(home, 'درجات الفصل.txt')}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+  let picked = ''; let last = null; for (let i = 0; i < 40 && !picked; i += 1) { await sleep(500); last = await call('picked', {}); picked = last.data || ''; }
+  assert(/درجات الفصل\.txt/.test(picked), `Explorer says: ${JSON.stringify(last)}; in front: ${JSON.stringify(await front())}; windows: ${ps("$s = New-Object -ComObject Shell.Application; $s.Windows() | ForEach-Object { [string]$_.HWND + ' ' + $_.LocationName + ' ' + $_.Document.SelectedItems().Count }").trim()}`);
   await go('بدل اسم هذا الملف وسمه كشف الشهر'); await sleep(600); assert(existsSync(join(home, 'كشف الشهر.txt')) && !existsSync(join(home, 'درجات الفصل.txt')), readdirSync(home).join(', '));
   await go('انقل ملف كشف الشهر إلى مجلد الصف السابع'); assert(existsSync(join(home, 'الصف السابع', 'كشف الشهر.txt')) && !existsSync(join(home, 'كشف الشهر.txt')), readdirSync(home).join(', '));
   return out.join('; ');

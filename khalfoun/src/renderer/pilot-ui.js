@@ -88,6 +88,7 @@ export function createPilotUi(d) {
     if (guessed || !named || !d.plan || !d.mindOn() || live.order || text.trim().split(/\s+/).length < 3 || HANGING.test(normalize(text))) return;
     guessTimer = setTimer(() => {
       if (guessed || live.order || (d.early && !d.early()) || !worthAPlan(text) || checkRequest(text).verdict !== 'ok' || matchLearned(text, d.learned?.all() || [])) return;
+      const here = parseOrder(text, ctx(true)); if (here && !here.rest) return; // done here alone: nothing to ask
       guessed = true; const g = { at: now(), text: normalize(text), buf: [], on: null, end: null };
       g.end = d.plan({ text, pen: d.penNow?.() || '', done: [], note: '' }, (s) => { if (g.on) g.on(s); else g.buf.push(s); }).catch(() => null);
       guess = g; note(`quick plan asked while he finishes: «${text}»`);

@@ -61,6 +61,7 @@ test('he went on talking: what was written for half the sentence is not done; wi
   p.ui.quick('لو تخلي الوورد يبين حق اللي قاعدين ورا بس أصغر'); await p.settle(); assert.deepEqual(p.seen.did, [{ op: 'key', key: 'zoom_out' }]); assert.equal(asked.length, 2);
   const q = page({ plan: (o, on) => { asked.push('!'); return says([])(o, on); } });
   q.ui.words('لو تخلي الوورد يبين حق اللي قاعدين ورا', false); await q.settle(GUESS_MS + 80); q.ui.words('ودني على الملف اللي كنت فيه في', true); await q.settle(GUESS_MS + 80); q.ui.words('كم ناتج سبعة في ثمانية', true); await q.settle(GUESS_MS + 80);
+  q.ui.words('العيال ورا ما يشوفوا قرب الصفحة', true); await q.settle(GUESS_MS + 80); // (understood here)
   assert.ok(!asked.includes('!'));
 });
 

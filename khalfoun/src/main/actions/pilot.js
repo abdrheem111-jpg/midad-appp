@@ -41,6 +41,8 @@ const BLANK = /^(?:blank document|blank workbook|مستند فارغ|مصنف ف
 /** Shortcuts by the key's id (core/keys.js); the rest (slides, the desktop) keep their own way. */
 /** How long a page of results is waited for («ابحث عن… وشغل أول واحد»). */
 const FIRST_MS = 8000;
+/** «روح صفحة ٥»: how long the bar of a PDF may take to appear. */
+const PAGE_MS = 2500;
 const COMBO = {
   enter: 'enter', tab: 'tab', escape: 'esc', space: 'space', backspace: 'backspace', delete_word: 'ctrl+backspace',
   copy: 'ctrl+c', paste: 'ctrl+v', cut: 'ctrl+x', select_all: 'ctrl+a', save: 'ctrl+s', print: 'ctrl+p', undo: 'ctrl+z', redo: 'ctrl+y', find: 'ctrl+f',
@@ -423,9 +425,14 @@ export function createPilot(d) {
           const e = await act({ type: 'key_combo', params: { keys: 'enter' } }, g); if (!e.ok) return e;
           return act({ type: 'key_combo', params: { keys: 'escape' } }, g);
         }
-        const l = await items(g);
-        const box = l?.els.find((e) => ['Edit', 'Spinner', 'ComboBox'].includes(e.type) && PAGE_BOX.test(e.name));
-        if (!box) return pass('not_found');
+        // (a book just opened draws its own bar a moment after the page)
+        let l = null; let box = null;
+        for (const until = now() + PAGE_MS; ;) {
+          l = await items(g); box = l?.els.find((e) => ['Edit', 'Spinner', 'ComboBox'].includes(e.type) && PAGE_BOX.test(e.name));
+          if (box) break;
+          if (now() >= until) return pass('not_found');
+          await wait(POLL_MS * 4); check(g); await front(g);
+        }
         const r = await act({ type: 'ui_do', params: { index: box.id, op: 'focus', ...(l.gen !== null ? { gen: l.gen } : {}) } }, g); if (!r.ok) return r;
         await act({ type: 'key_combo', params: { keys: 'ctrl+a' } }, g); await clipboard;
         const t = await act({ type: 'type_text', params: { text: String(s.n), here: true } }, g);
