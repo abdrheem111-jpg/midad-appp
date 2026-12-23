@@ -676,7 +676,7 @@ function toCard(lc) {
 /** @param {boolean} many only an order of two parts or more (said before the class features look at the words) */
 function flyOrder(t, opts, g, many) {
   if (!pilotUi || !pilotOn() || opts.local || opts.noPress || opts.routineStep || haltedUi) return false;
-  if (!many && isFast(recognize(t))) { pilotUi.letGo(); return false; }
+  const fast = many ? null : recognize(t); if (isFast(fast) && !notJustThat(t, fast)) { pilotUi.letGo(); return false; }
   const said = g.kind === 'correction' ? t.replace(/^\s*(?:يا خلفون\s+)?(?:(?:لا|لاء|قصدي|أقصد|اقصد)[\s،,]+)+/, '') : t; // «لا، افتح الإكسل»
   if (!pilotUi.take(said, opts, { many, key: g.key, supersede: g.kind === 'correction' || Boolean(mind?.question) })) return false;
   followUntil = Date.now() + 9000;

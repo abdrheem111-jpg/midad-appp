@@ -391,6 +391,7 @@ function parseClause(w, raw, env) {
     const p = windowed(findPlace(what));
     if (isProgram(p)) return [{ op: 'window', do: act, ...whose(p) }];
   }
+  if (/^(?:رجع|ارجع|رد|هات|جيب|افتح)(?:ني)? (?:لي )?(?:علي |ل)?(?:ال|لل|ل)?(?:نافذه|برنامج|شاشه) اللي (?:كانت? |كنت (?:فيها|فيه|عليها|عليه) |كنا فيها )?قبل(?: (?:هذي|هذا|شوي))?$/.test(said)) return [{ op: 'key', key: 'switch_window' }];
   if (/^(?:رجع|ارجع) (?:ال|ه)?نافذه(?: (?:مثل ما كانت|طبيعيه))?$|^رجع النافذه(?: (?:مثل ما كانت|طبيعيه))?$/.test(said)) return [{ op: 'window', do: 'restore' }];
   if (/^(?:بدل|غير) (?:بين |علي )?(?:النوافذ|البرامج|النافذه|النافذه الثانيه)$/.test(said)) return [{ op: 'key', key: 'switch_window' }];
   if (PUT.has(v) && r.length >= 2) {
@@ -578,7 +579,7 @@ function searchStep(v, r, says, prev) {
     if (engineOf(last) && (r[b - 2] === 'في' || /^ب/.test(last))) { engine = engineOf(last); b -= r[b - 2] === 'في' ? 2 : 1; } else if (PAGE_WORD.test(last || '') && r[b - 2] === 'في') { inPage = true; b -= 2; }
   }
   if (a < b && r[a] !== 'و' && /^و/.test(r[a]) && headOf(r[a])?.and) return null; // «ابحث في النت وقول لي…»
-  while (a < b && /^(?:عن|علي|كلمه|لي)$/.test(r[a])) { if (r[a] === 'كلمه') inPage = inPage || (!engine && !site); a += 1; }
+  while (a < b && (/^(?:عن|علي|كلمه|لي)$/.test(r[a]) || (inPage && /^(?:هذي|هذا|هنا|هني|ذي)$/.test(r[a])))) { if (r[a] === 'كلمه') inPage = inPage || (!engine && !site); a += 1; }
   if (a >= b || b - a > 14) return null;
   const query = written(says.slice(a, b)).replace(/[؟?!]+$/, '');
   if (/^(?:شي|حاجه|افضل|احسن|انسب)(?: |$)/.test(r.slice(a, b).join(' '))) return null; // choosing is the mind's
@@ -714,16 +715,18 @@ function trimPolite(all) {
  * @returns {null | {steps: object[], rest: string}} rest: what is left for the mind
  */
 export function parseOrder(text, ctx = {}) {
+  // a site opens in a tab of its own anyway: «افتح موقع جيوجبرا في تاب ثاني»
+  if (ctx.named && /(?:افتح|فج|بطل).{3,40}\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/.test(String(text))) { const t = String(text).replace(/\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/, ''); const o = parseOrder(t, ctx); if (o?.steps.some((s) => s.op === 'url')) return o; }
   if (ctx.named && ctx.meaning !== false && !ctx.core && !ctx.heard) {
     const t = heardRight(text, KNOWS); const o = t !== text ? parseOrder(t, { ...ctx, heard: true }) : null;
     if (o && !o.rest) return o;
   }
   const first = readSaid(text, ctx);
   // 5.18: words nobody wrote down here: by what they mean (only what is surely said to Khalfoun)
-  if ((first && !first.rest && !(ctx.named && numbersLeft(normalize(String(text)), first.steps))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
+  if ((first && !first.rest && !(ctx.named && doubt(text, first))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
   const more = readSaid(text, { ...ctx, meaning: true });
   const got = more && (!more.rest || !first) ? { ...more, meant: true } : first;
-  const odd = Boolean(ctx.named && got && (got.rest ? again(normalize(String(text)), got) : doubt(text, got)));
+  const odd = Boolean(ctx.named && got && (got.rest ? begunWrong(normalize(String(text)), got) : doubt(text, got)));
   if (!ctx.named || ctx.core) return odd ? null : got;
   if (got && !got.rest && !odd) return got;
   // a story around one short order: the order said again without it (pilot-core.js)
@@ -735,11 +738,28 @@ export function parseOrder(text, ctx = {}) {
   const parts = clausesOf(text); let last = null; const steps = [];
   if (parts.length > 1 && parts.length <= MAX_STEPS) {
     for (const x of parts) { const o = parseOrder(x, { ...ctx, before: last, lastOp: last?.op || ctx.lastOp, single: true }); if (!o || o.rest || (typed(o.steps) && x !== parts.at(-1))) { steps.length = 0; break; } steps.push(...o.steps); last = steps.at(-1); }
-    if (steps.length) return { steps: tidy(steps), rest: '', meant: true };
+    if (steps.length && !doubt(text, { steps })) return { steps: tidy(steps), rest: '', meant: true };
   }
   return odd ? null : got;
 }
 const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) };
+/** The language it goes to is the other one. */
+const ctxFlip = (o, n) => { const now = /(?:يكتب|تكتب|يطلع|تطلع|صار|صارت|طالع|طالعه|قالب|قلب)(?: لي)? (?:ب|بال)?(\S+)/.exec(n); return o.steps.some((s) => s.what === 'language' && s.value === (/عربي/.test(now?.[1] || '') ? 'en' : 'ar')); };
+/** Begun here and the rest left to others: not when the rest takes the first back («افتح التيمز… لا خله بعدين، اول شي…»). */
+const begunWrong = (n, o) => again(n, o) || /(?:^| )(?:لا|لالا) (?:لا |بس )?(?:خله|خليه|خلها|خليها|اصبر|استن\S*|لحظه|انتظر|مو|مب|قصدي|اقصد|اول|قبل)(?: |$)|(?:^| )(?:بعدين|قبله|قبلها) اول(?:ا)?(?: شي)?(?: |$)/.test(n) || (/(?:^| )(?:ال)?نت (?:فاصل|مقطوع|قاطع|ضعيف|بطي|طايح|ما)/.test(n) && o.steps.some((s) => s.app === 'browser'));
+/** A program or a site he told it to go to or work in, and no step goes there: «افتح موقع جيوجبرا في تاب ثاني» as only another tab. */
+function unusedPlace(n, steps) {
+  if (steps.every((s) => s.op === 'press' && s.target?.name)) return false; // (a name that is not there is not pressed)
+  const w = n.split(' '); const used = normalize(JSON.stringify(steps));
+  for (let i = 1; i < w.length; i += 1) {
+    if (!/^و?(?:افتح|فج|بطل|شغل|روح|ادخل|موقع|برنامج|في|ف)$/.test(w[i - 1]) || /^(?:ال)?(?:نت|انترنت|ورد|صور|متصفح|ملاحظات)$/.test(w[i])) continue;
+    const p = findPlace(w[i]) || (/^لل/.test(w[i]) ? findPlace(w[i].replace(/^لل/, 'ال')) : null); if (!p || !['open', 'url', 'program'].includes(p.op) || p.app === 'settings') continue;
+    if (used.includes(String(p.app || p.name).toLowerCase()) || used.includes(w[i].replace(/^ال/, ''))) continue;
+    if (w.slice(i + 1, i + 6).some((x) => /^(?:لا|قصدي|اقصد|مب|مو|بل)$/.test(x)) && steps.some((s) => s.app || s.name)) continue; // taken back
+    return true;
+  }
+  return false;
+}
 /** «رده من أول وجديد» is the video again, not the top of the page. */
 const again = (n, o) => /(?:^| )من (?:ال)?(?:اول و)?جديد(?: |$)/.test(n) && o.steps.some((s) => s.op === 'key' && s.key === 'top');
 /**
@@ -770,7 +790,27 @@ function doubt(text, o) {
   const n = normalize(String(text)); const has = (...ops) => o.steps.some((s) => ops.includes(s.op));
   if (numbersLeft(n, o.steps)) return true;
   if (again(n, o)) return true;
-  if (/(?:^| )(?:بدل|غير) (?:اماكن |مكان )?بين /.test(n)) return true; // two change places
+  const typed = o.steps.find((s) => s.op === 'type'); const only = (...ops) => o.steps.every((s) => ops.includes(s.op));
+  // where to write is not what to write: «اكتب تحت السؤال الثالث اوجد قيمة س»
+  if (typed && /^(?:تحت|فوق|جنب|عند|قبل|بعد|عقب|اسفل|في) (?:ال|كل|اخر|اول|هذا|هذي|ه)\S*/.test(normalize(typed.text || ''))) return true;
+  // the meeting's microphone or camera, not the computer's sound or a window
+  if (/(?:^| )(?:ال|بال|لل)?(?:مايك\S*|ميكروفون\S*|مكرفون\S*|ماي?كروفون\S*|كاميرا\S*|كاميره|كاميرتي)(?: |$)/.test(n) && only('local', 'pc', 'window', 'close', 'key', 'focus')) return true;
+  // «انقل كل صور الرحلة»: many files, and one is what is moved here
+  if (/(?:^| )(?:كل|جميع|كلهم|كلهن|كلها) /.test(n) && o.steps.some((s) => s.op === 'filedo') && !/(?:^| )كل (?:شي|يوم|مره)(?: |$)/.test(n)) return true;
+  // «طلع لي الملف اللي سويته أمس»: which one is what matters, and a scroll or a key does not say it
+  if (/(?:^| )(?:ال|هال)?(?:ملف|ورقه|صوره|كتاب|درس) (?:اللي|بو) (?!قدام|مفتوح|فاتح|محدد|تحت|فوق)/.test(n) && only('scroll', 'key', 'window')) return true;
+  if (/(?:^| )(?:بقلمك|كتبته بقلمك|رسمتها|رسمته)(?: |$)/.test(n) && only('key', 'format', 'scroll')) return true; // his pen's own, not the page
+  if (/(?:^| )(?:ال|لل)?(?:نافذه|برنامج) اللي (?:كان|قبل|ورا|جنب|ثاني)/.test(n) && o.steps.some((s) => s.op === 'window' && !s.app && !s.name && ['restore', 'close'].includes(s.do))) return true;
+  // «لا مو الثالث اللي بعده»: counted from what he took back
+  if (/(?:^| )(?:لا|مو|مب|مش) (?:ال)?\S+ اللي (?:بعد|قبل|عقب|جنب|ورا)/.test(n)) return true;
+  // «الكيبورد يكتب إنجليزي حوله»: not to the one it writes already
+  if (o.steps.some((s) => s.what === 'language') && /(?:يكتب|تكتب|يطلع|تطلع|صار|صارت|طالع|طالعه|قالب|قلب)(?: لي)? (?:ب|بال)?(?:انجليزي|انقليزي|انقلش|انجلش|عربي)\S* (?:حول|غير|بدل|اقلب|قلب|رجع)(?:ه|ها)?(?: |$)/.test(n) && !ctxFlip(o, n)) return true;
+  // «شبك السماعة…» is not done when its settings are open; «النت فاصل» is the network, not a program
+  if (/(?:^| )(?:شبك|وصل|اربط|وصلني)\S* (?:علي )?(?:ال|ب|بال)?سماع/.test(n) && only('settings')) return true;
+  if (/(?:^| )(?:ال)?(?:نت|انترنت) (?:فاصل|مقطوع|قاطع|ضعيف|بطي|طايح|طاح|خربان|ما)/.test(n) && o.steps.some((s) => s.app === 'browser')) return true;
+  if (o.steps.some((s) => ['open', 'focus'].includes(s.op) && s.app === 'paint') && has('ink')) return true; // in Paint, not over it
+  if (unusedPlace(n, o.steps)) return true;
+  if (/(?:^| )(?:بدل|غير) (?:اماكن |مكان )?بين (?!(?:ال)?(?:نوافذ|برامج|نافذه))/.test(n)) return true; // two change places
   if (/(?:^| )(?:نط|روح|وصل|ودي|قدم)\S*(?: \S+)? (?:علي|الي|ل|لين) ?(?:ال)?دقيقه /.test(n) && has('combo')) return true; // to a minute, not by a minute
   if (/(?:^| )(?:ال)?مربع (?:ال)?نص(?: |$)/.test(n) && has('type')) return true;
   // spoken maths into a maths program: signs, not words

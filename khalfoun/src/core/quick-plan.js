@@ -163,6 +163,11 @@ const FOR_THE_MIND = /(?:^|\s)(?:[تني]?شرح|اشرح|اعرف|[تني]?فه
 export function notJustThat(text, r) {
   const n = normalize(String(text || ''));
   if (['date', 'time'].includes(r?.intent)) return /(?:^|\s)(?:اكتب|اكتبي|سجل|دون|حط)(?:\s|$)/.test(n);
+  const w = n.split(' ');
+  // «تعال شغل لي مقطع عن…», «كنت شغال… رجع النافذة…»: a word for Khalfoun himself inside an order for the computer
+  if (['come', 'away'].includes(r?.intent) && w.length >= 5 && worthAPlan(text)) return true;
+  // «علي الصوت للآخر وشغل المقطع…»: there is a second order
+  if (['jump', 'volume', 'key'].includes(r?.intent) && w.slice(2).some((x) => /^و/.test(x) && x.length > 3 && orderIn(x) && !/^و(?:بعد|خل)/.test(x))) return true;
   return ['jump', 'volume', 'timer'].includes(r?.intent) && /\s(?:لا|اقصد|قصدي)\s/.test(n);
 }
 

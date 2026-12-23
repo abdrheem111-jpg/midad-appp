@@ -362,9 +362,9 @@ const FRAMES = [
   ['video', ['BIGGER|MAKE|OPEN|RAISE|SHOW', 'VIDEO'], 'FULL SCREEN BIGQ SMALLQ ALL THIS WIDTH', (m) => (m.w('BIGGER') || m.has('FULL') || m.has('SCREEN') || m.has('WIDTH') || m.has('BIGQ') ? combo('f') : null)],
   ['video', ['BIGGER|MAKE', 'VIDEO', 'FULL|SCREEN|ALL'], 'FULL SCREEN ALL BIGQ', () => combo('f')],
   ['video', ['SMALLER|BACK|MAKE', 'VIDEO'], 'SMALLQ NORMAL FULL SCREEN THIS', (m) => (m.w('SMALLER') || m.has('SMALLQ') || m.has('NORMAL') ? key('escape') : null)],
-  ['video', ['FASTER|RAISE', 'VIDEO|SPEED'], 'VIDEO SPEED LITTLE MUCH THIS HALF', (m) => (/ضعف|دبل/.test(m.said) ? combo('shift+period', 4) : combo('shift+period', 2))],
-  ['video', ['SLOWER|LOWER|MAKE', 'VIDEO|SPEED', 'SLOWER|SPEED|LITTLE'], 'VIDEO SPEED LITTLE MUCH THIS SLOWER', (m) => (m.has('SLOWER') || m.has('SPEED') ? combo('shift+comma', 2) : null)],
-  ['video', ['SLOWER', 'VIDEO|SPEED'], 'VIDEO SPEED LITTLE MUCH THIS', () => combo('shift+comma', 2)],
+  ['video', ['FASTER|RAISE', 'VIDEO|SPEED'], 'VIDEO SPEED LITTLE MUCH THIS HALF', (m) => (/ضعف|دبل/.test(m.said) ? combo('shift+period', 4) : combo('shift+period', m.has('LITTLE') ? 1 : 2))],
+  ['video', ['SLOWER|LOWER|MAKE', 'VIDEO|SPEED', 'SLOWER|SPEED|LITTLE'], 'VIDEO SPEED LITTLE MUCH THIS SLOWER', (m) => (m.has('SLOWER') || m.has('SPEED') ? combo('shift+comma', m.has('MUCH') ? 2 : 1) : null)],
+  ['video', ['SLOWER', 'VIDEO|SPEED'], 'VIDEO SPEED LITTLE MUCH THIS', (m) => combo('shift+comma', m.has('MUCH') ? 2 : 1)],
   ['video', ['OPEN|PLAY|MAKE|SHOW|CLOSE|DELETE', 'CAPTIONS'], 'VIDEO THIS PLACE ARABIC ENGLISH', (m) => (m.has('ARABIC') || m.has('ENGLISH') ? null : combo('c'))],
   ['video', ['GO|SHOW|SKIP|PLAY|OPEN', 'VIDEO', 'NEXT'], 'THIS', () => combo('shift+n')],
   ['video', ['SKIP|CLOSE|DELETE', 'AD'], 'THIS', () => press('تخطي')],
@@ -526,6 +526,8 @@ function byName(w, raw, o) {
   if (m && m[2] !== m[4]) { const a = o.place(m[1]); const b = o.place(m[3]); if (isProgram(a) && isProgram(b)) return { steps: [...win(m[2] === 'يمين' ? 'right' : 'left', a), ...win(m[4] === 'يمين' ? 'right' : 'left', b)], kind: 'windows' }; }
   // «شغل أول واحد», «افتح أول نتيجة» after a search
   if (/^(?:شغل|افتح|بطل|فج|اختار|اختر|حط|ادخل|اضغط|خذ|هات|روح)(?: لي)?(?: علي| ل)? ?(?:ال)?(?:اول|اولي)(?: (?:واحد|واحده|وحده|نتيجه|فيديو|مقطع|موقع|رابط|شي|خيار|وحده تطلع|واحد يطلع))?(?: (?:يطلع|تطلع|طلع|منهم|فيهم|لي))*$/.test(said) && (o.prev?.op === 'search' || /نتيجه|فيديو|مقطع|موقع|رابط/.test(said))) return { steps: [{ op: 'first', ...(o.prev?.op === 'search' ? { query: o.prev.query, engine: o.prev.engine } : /فيديو|مقطع/.test(said) ? { engine: 'youtube' } : {}) }], kind: 'browser' };
+  // «خلي الصفحة تطلع كاملة على الشاشة»: fitted, the window stays as it is
+  if (/^(?:خل|خلي) (?:ال|هال)?(?:صفحه|ورقه) (?:تطلع|تبان|تبين|تظهر) (?:كامله|كلها)(?: (?:علي|في) (?:ال)?شاشه)?$/.test(said)) return { steps: [{ op: 'combo', keys: 'ctrl+backslash' }], kind: 'page' };
   // «افتح النتيجة الثالثة», «شغل ثاني فيديو»: by its place in the list of results
   m = /^(?:شغل|افتح|بطل|فج|ادخل|اضغط|هات)(?: لي)?(?: علي)? (?:(?:ال)?(نتيجه|رابط|فيديو|مقطع) (?:رقم |ال)?(\S+)|(\S+) (نتيجه|رابط|فيديو|مقطع))$/.exec(said);
   if (m) { const k = NTH.findIndex((r) => r.test((m[2] || m[3]).replace(/^ال/, ''))); const n = k >= 0 ? k + 2 : /رقم/.test(said) ? numOf(m[2]) : null; if (n >= 1 && n <= 10) return { steps: [{ op: 'first', n, ...(o.prev?.op === 'search' ? { query: o.prev.query, engine: o.prev.engine } : /فيديو|مقطع/.test(said) ? { engine: 'youtube' } : {}) }], kind: 'browser' }; }

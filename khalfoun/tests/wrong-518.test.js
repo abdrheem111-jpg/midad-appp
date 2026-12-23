@@ -6,7 +6,9 @@ import { parseOrder, flyStep } from '../src/core/pilot.js';
 import { riskOf } from '../src/core/risky-action.js';
 import { targetRisk } from '../src/core/target-risk.js';
 import { firstResult } from '../src/core/first-result.js';
-import { QUICK_PROMPT } from '../src/core/quick-plan.js';
+import { QUICK_PROMPT, notJustThat } from '../src/core/quick-plan.js';
+import { recognize } from '../src/core/intents.js';
+import { isFast } from '../src/core/fast-layer.js';
 
 const me = { named: true, recent: true };
 const read = (t, c = me) => { const o = parseOrder(t, c); return o ? o.steps.map((s) => { const { op, ...r } = s; return `${op} ${Object.values(r).map((v) => (typeof v === 'object' && v ? v.name : v)).join(' ')}`.trim(); }).join(' > ') + (o.rest ? ` …${o.rest}` : '') : null; };
@@ -56,4 +58,24 @@ test('«افتح المفكرة واكتب مرحبا يا صف» is his order w
 
 test('the quick plan is told not to guess what it cannot see, and to leave what is not taken back', () => {
   assert.match(QUICK_PROMPT, /never guess a cell, a column or a range/); assert.match(QUICK_PROMPT, /emptying the recycle bin, deleting files: \{"mind":true\}/);
+});
+
+test('where to write is not what to write; the meeting\'s microphone is not the sound; many files are not one', () => {
+  for (const t of ['اكتب تحت السؤال الثالث اوجد قيمة س', 'انقل كل صور الرحلة من سطح المكتب لمجلد الصور', 'اكتم المايك في الزوم', 'سكر الكاميرا ما أريد يشوفوني', 'شبك السماعة اللي شبكناها أمس بالبلوتوث',
+    'روح على التاب الثالث لا مو الثالث اللي بعده اللي فيه البريد', 'النت فاصل من الصبح شوفه وحوله على شبكة المعلمين',
+    'افتح التيمز وادخل اجتماع القسم لا خله بعدين أول شي افتح لي ملف الخطة', 'في الجيوجبرا اكتب واي يساوي اكس تربيع ناقص ثلاثة', 'افتح الرسام وارسم دايرة', 'طلع لي الملف اللي سويته أمس', 'كبر الكتابة هذي اللي بقلمك خلها ضعفين']) assert.equal(read(t), null, t);
+  assert.match(read('افتح لي موقع جيوجبرا في تاب ثاني وبعدها ارجعني هنا'), /^url geogebra \S+ …ارجعني هنا$/);
+  assert.equal(read('اكتب السؤال الثالث اوجد قيمة س'), 'type السؤال الثالث اوجد قيمة س'); assert.equal(read('بدل بين النوافذ'), 'key switch_window');
+});
+
+test('the keyboard that writes English goes to Arabic; the names by their letters; the page fitted, not the window', () => {
+  assert.equal(read('الكيبورد يكتب إنجليزي حوله'), 'pc language ar'); assert.equal(read('الكيبورد صار عربي غيره'), 'pc language en'); assert.equal(read('حول الكيبورد عربي'), 'pc language ar');
+  assert.equal(read('رتب الأسامي على الحروف'), 'office sort الاسم'); assert.equal(read('خلي الصفحة تطلع كاملة على الشاشة'), 'combo ctrl+backslash 1');
+  assert.equal(read('دور لي في الصفحة هذي على كلمة المنوال'), 'find المنوال'); assert.equal(read('رجع النافذة اللي كانت قبل هذي'), 'key switch_window'); assert.equal(read('بطئ الفيديو شوي'), 'combo shift+comma 1');
+});
+
+test('a long order for the computer is not swallowed by «تعال» or by its first half', () => {
+  const r = (t) => { const x = recognize(t); return isFast(x) && !notJustThat(t, x); };
+  assert.equal(r('تعال شغل لي مقطع عن مساحة الدائرة من اليوتيوب'), false); assert.equal(r('علي الصوت للآخر وشغل المقطع اللي فاتح في الكروم'), false);
+  assert.equal(r('تعال هنا'), true); assert.equal(r('اكتم الصوت بسرعة المدير داخل علينا'), true); assert.equal(r('علي الصوت شوي'), true);
 });

@@ -386,6 +386,8 @@ export function createPilot(d) {
       case 'type': return type(s, g, st.win, st.sure !== false);
       case 'key': {
         if (USES_CLIPBOARD.has(s.key)) await clipboard;
+        // a video's own full screen, when a video page is in front
+        if (s.key === 'fullscreen') { const w = await front(g); if (BROWSER.test(w?.process || '') && /youtube/i.test(w?.title || '')) return act({ type: 'press_key', params: { key: 'f' } }, g); }
         return COMBO[s.key] ? act({ type: 'key_combo', params: { keys: COMBO[s.key] } }, g) : act({ type: 'press_key', params: { key: s.key } }, g);
       }
       case 'combo': {
