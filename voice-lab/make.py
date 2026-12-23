@@ -69,13 +69,14 @@ def cer(a, b):
 
 
 def score(path, text):
-    segs, _ = asr.transcribe(path, language='ar', beam_size=5)
+    from omnivoice.eval.utils import load_eval_waveform
+    wav = load_eval_waveform(path, 16000)
+    segs, _ = asr.transcribe(wav.numpy(), language='ar', beam_size=5)  # samples, not a file: no video library needed
     heard = ' '.join(s.text.strip() for s in segs)
     r = {'cer': round(cer(text, heard), 3), 'heard': heard}
     if utmos is not None:
-        from omnivoice.eval.utils import load_eval_waveform
         with torch.no_grad():
-            r['utmos'] = round(float(utmos(load_eval_waveform(path, 16000).unsqueeze(0), 16000)), 2)
+            r['utmos'] = round(float(utmos(wav.unsqueeze(0), 16000)), 2)
     return r
 
 
