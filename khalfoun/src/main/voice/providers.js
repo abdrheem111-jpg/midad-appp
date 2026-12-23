@@ -7,6 +7,10 @@
 //   offline    — 3.25: «صوت خلفون» made on this PC (local-voice.js), no internet and no key
 //   audar      — 5.2: the Audar Gulf voice made on this PC (audar-voice.js), copying his offline voice
 //                (5.7: a normal choice, no longer a trial)
+//   edge       — 5.17: Microsoft's online voices in the Edge on his PC (edge-voice.js): no key; the sound comes
+//                from Edge, so nothing is returned here, and speak() gives the voice that steps in for it.
+//   audarcloud — 5.17: the same maker's cloud voices with his own free-credit key (audar-cloud.js).
+//                Not a choice of its own: «Audar» in the settings uses it whenever the key is there
 //   windows    — the page uses the Windows voice (only when nothing better is there)
 // 'auto': Azure when it has a key, otherwise his own offline voice once downloaded, otherwise Windows.
 // A cloud voice that fails mid-lesson hands over to the offline voice for a minute (no robot voice).
@@ -19,8 +23,12 @@ import { CHUNK_MAX, FIRST_MAX } from '../../core/voice-text.js';
 import { fromElevenAlignment } from '../../core/speech-timing.js';
 import { buildAzureSsml, geminiStyle, elevenSettings, moodOf, feelingOf } from '../../core/prosody.js';
 import { LOCAL_VOICE_IDS } from './local-voice.js';
+import { speakAudarCloud, addAudarVoice } from './audar-cloud.js';
+import { levelWav } from './level.js';
+import { edgeVoice } from '../../core/edge-voices.js';
+import { AUDAR_API, AUDAR_OWN_SAMPLE, audarCloudVoice, audarLine, audarTag, audarSpeed, createPace } from '../../core/audar-cloud.js';
 
-export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'offline', 'audar', 'windows'];
+export const PROVIDERS = ['auto', 'edge', 'azure', 'gemini', 'elevenlabs', 'offline', 'audar', 'audarcloud', 'windows'];
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const ELEVEN_BASE = 'https://api.elevenlabs.io/v1';
 
@@ -163,6 +171,8 @@ export const audioKey = (...parts) => createHash('sha256').update(parts.map(Stri
  *   d.local: 3.25, the offline voice (local-voice.js): {ready, speak(text, {voice, feeling, rate})}
  *   d.audar: 5.2, the Audar voice (audar-voice.js): {ready, speak(text, {voice}), warm(), status()}
  *   d.phrases: 5.7 «ذاكرة الكلام» (core/phrase-memory.js): {record(text), top(n)}
+ *   d.edge: 5.17, the online voice in his Edge (edge-voice.js): {ready}
+ *   d.sample: 5.17, a shipped voice sample's bytes by file name (assets/voice)
  *   d.now: the clock (tests)
  */
 export function createVoiceRouter(d) {
@@ -175,10 +185,20 @@ export function createVoiceRouter(d) {
   const elevenOn = () => Boolean(d.secrets.eleven);
   const offlineOn = () => Boolean(d.local?.ready);
   const audarOn = () => Boolean(d.audar?.ready);
-  const available = { azure: azureOn, gemini: geminiOn, elevenlabs: elevenOn, offline: offlineOn, audar: audarOn };
+  const audarCloudOn = () => Boolean(d.secrets.audarKey);
+  const edgeOn = () => Boolean(d.edge?.ready);
+  const available = { azure: azureOn, gemini: geminiOn, elevenlabs: elevenOn, offline: offlineOn, audar: audarOn, audarcloud: audarCloudOn };
+  const pace = createPace(); // 5.17: the most natural cloud model while it answers in good time
   const now = d.now || Date.now;
   let cloudDownUntil = 0; // after a cloud failure: the offline voice carries on for a minute
   const CLOUD_REST_MS = 60000;
+  const KEY_REST_MS = 30 * 60000; // 5.17: no credit or a refused key will not mend itself in a minute
+
+  /** 5.17: who speaks while the online voice cannot: his own voice of before; Azure's only where that one is not on the PC. */
+  function standIn() {
+    if (offlineOn()) return 'offline';
+    return azureOn() && d.secrets.data?.use?.voice !== false && now() >= cloudDownUntil ? 'azure' : 'windows';
+  }
 
   /** The service used now ('windows' when no other voice can be used). */
   function provider() {
@@ -188,7 +208,11 @@ export function createVoiceRouter(d) {
     const fallback = offlineOn() && chosen !== 'windows' ? 'offline' : 'windows';
     if (chosen === 'windows') return 'windows';
     if (chosen === 'offline') return fallback;
-    if (chosen === 'audar') return audarOn() ? 'audar' : fallback; // made on this PC: the cloud switch does not touch it
+    if (chosen === 'edge') return edgeOn() && !cloudOff ? 'edge' : standIn(); // 5.17
+    if ((chosen === 'audar' || chosen === 'audarcloud') && audarCloudOn() && !cloudOff && now() >= cloudDownUntil) return 'audarcloud'; // 5.17
+    // 5.17: no credit, no internet or the cloud switched off: the online voice of Edge, then his voice on this PC
+    if ((chosen === 'audar' || chosen === 'audarcloud') && audarCloudOn()) return edgeOn() && !cloudOff ? 'edge' : standIn();
+    if (chosen === 'audar' || chosen === 'audarcloud') return audarOn() ? 'audar' : edgeOn() && !cloudOff ? 'edge' : fallback; // made on this PC: the cloud switch does not touch it
     if (cloudOff || now() < cloudDownUntil) return fallback;
     if (chosen === 'auto') return azureOn() ? 'azure' : fallback;
     return available[chosen]() ? chosen : fallback;
@@ -196,10 +220,12 @@ export function createVoiceRouter(d) {
 
   function voiceFor(p) {
     const s = d.settings();
+    if (p === 'edge') return edgeVoice(s.voiceName).id;
     if (p === 'azure') return VOICE_IDS.includes(s.voiceName) ? s.voiceName : VOICE_IDS[0];
     if (p === 'gemini') return GEMINI_VOICE_IDS.includes(s.geminiVoice) ? s.geminiVoice : GEMINI_VOICE_IDS[0];
     if (p === 'elevenlabs') return d.secrets.eleven?.voice || '';
-    if (p === 'offline' || p === 'audar') return LOCAL_VOICE_IDS.includes(s.offlineVoice) ? s.offlineVoice : LOCAL_VOICE_IDS[0]; // Audar copies his offline voice
+    if (p === 'audarcloud') return audarCloudVoice(s.audarCloudVoice);
+    if (p === 'offline' || p === 'audar') return LOCAL_VOICE_IDS.includes(s.offlineVoice) ? s.offlineVoice : LOCAL_VOICE_IDS[0];
     return '';
   }
 
@@ -243,15 +269,16 @@ export function createVoiceRouter(d) {
   }
 
   /**
-   * The cache key of a line in a service and voice. Audar does not change with the mood or the
-   * feeling (5.7: its key leaves them out, so a sentence made once is found every time).
+   * The cache key of a line in a service and voice. Audar does not change with the mood (5.7: its
+   * key leaves it out, so a sentence made once is found every time); 5.17: only its speaking mark
+   * ([laughs], [excited]…) makes another piece of the same words.
    */
-  function keyFor(p, voice, line, { feeling = 'neutral' } = {}) {
+  function keyFor(p, voice, line, { feeling = 'neutral', emotion = '' } = {}) {
     const s = d.settings();
     const mood = moodOf(s.voiceMood);
-    const tone = p === 'audar' ? '' : p === 'gemini' ? geminiStyle({ custom: s.voiceStyle, mood, feeling }) : `${mood}/${feeling}`;
+    const tone = p === 'audar' || p === 'audarcloud' ? audarTag(line, emotion) : p === 'gemini' ? geminiStyle({ custom: s.voiceStyle, mood, feeling }) : `${mood}/${feeling}`;
     const rate = s.voiceRate ?? -5;
-    return audioKey(p, voice, tone, p === 'azure' || p === 'offline' ? rate : '', line);
+    return audioKey(p, voice, tone, p === 'azure' || p === 'offline' ? rate : p === 'audarcloud' ? audarSpeed(rate) : '', line);
   }
 
   /**
@@ -261,7 +288,8 @@ export function createVoiceRouter(d) {
    * @param {{feeling?: string}} [opts] 3.19: his emotion now (the sentence's colour)
    */
   async function speak(text, want = {}, opts = {}) {
-    const p = want.provider || provider();
+    let p = want.provider || provider();
+    if (p === 'edge') p = standIn(); // 5.17: asked for sound itself: the voice that steps in for it
     if (p === 'windows' || !available[p]?.()) return { ok: false, error: 'local' };
     const voice = want.voice || voiceFor(p);
     const s = d.settings();
@@ -272,10 +300,11 @@ export function createVoiceRouter(d) {
     const rate = s.voiceRate ?? -5;
     const line = String(text || '').trim();
     if (!line) return { ok: false, error: 'empty' };
-    const key = keyFor(p, voice, line, { feeling });
+    const emotion = String(opts.feeling || '');
+    const key = keyFor(p, voice, line, { feeling, emotion });
     // 5.7: a sentence he says often was made ahead in a calm tone: played at once in that tone
     const hit = await d.cache?.get(key).catch?.(() => null)
-      || (feeling !== 'neutral' && p !== 'audar' ? await d.cache?.get(keyFor(p, voice, line)).catch?.(() => null) : null);
+      || (feeling !== 'neutral' ? await d.cache?.get(keyFor(p, voice, line)).catch?.(() => null) : null);
     if (hit) return { ok: true, audio: hit, format: 'wav', provider: p, voice, cached: true };
     let res;
     if (p === 'offline') {
@@ -286,10 +315,11 @@ export function createVoiceRouter(d) {
     }
     if (p === 'audar') {
       // 5.2 trial: while its engine warms up, or a sentence is too slow, his offline voice says it
-      res = await d.audar.speak(line, { voice });
+      res = await d.audar.speak(audarLine(line, emotion), { voice });
       if (res.ok) {
-        await d.cache?.put(key, res.audio).catch?.(() => {});
-        return { ok: true, audio: res.audio, format: 'wav', provider: p, voice };
+        const audio = levelWav(res.audio); // 5.17: every piece at the same loudness
+        await d.cache?.put(key, audio).catch?.(() => {});
+        return { ok: true, audio, format: 'wav', provider: p, voice };
       }
       if (res.error !== 'warming') log('voice failed', p, res.error);
       if (!want.provider && offlineOn()) {
@@ -305,20 +335,38 @@ export function createVoiceRouter(d) {
       const model = await findGeminiModel();
       res = model ? await speakGemini({ key: d.secrets.geminiKey, model, voice, style }, line, { fetchFn, sleep: d.sleep }) : { ok: false, error: 'no_model' };
       if (res.error === 'no_model') geminiModel = null; // looked up again next time
+    } else if (p === 'audarcloud') {
+      const model = pace.model();
+      const ask = () => speakAudarCloud({ key: d.secrets.audarKey, voice, model, speed: audarSpeed(rate) }, audarLine(line, emotion), { fetchFn, sleep: d.sleep });
+      res = await ask();
+      const own = AUDAR_OWN_SAMPLE;
+      if (res.error === 'no_voice' && voice === own.voice) { // his own voice is not in the account yet: added once, then asked again
+        const added = await addAudarVoice(d.secrets.audarKey, { name: voice, text: own.text, wav: await d.sample?.(own.file).catch(() => null) }, { fetchFn });
+        log('voice: audar cloud, his own voice added', added.ok ? 'ok' : added.error);
+        if (added.ok) res = await ask();
+      }
+      if (res.ok) {
+        res.audio = levelWav(res.audio);
+        log('voice: audar cloud', model, `${line.length} letters in ${res.ms} ms`);
+        if (pace.took(res.ms)) log('voice: audar cloud was slow, next pieces from', pace.model());
+      }
     } else {
       res = await speakEleven({ key: d.secrets.eleven.key, voice }, line, { fetchFn, sleep: d.sleep, settings: elevenSettings({ mood, feeling }) });
     }
     if (!res.ok) {
       log('voice failed', p, res.error);
       // 3.25: no internet / no credit mid-lesson → his offline voice says it, and the next minute too
-      if (!want.provider && offlineOn() && res.error !== 'empty') {
-        cloudDownUntil = now() + CLOUD_REST_MS;
+      // 5.17: Audar's cloud gives way to the online voice of Edge first: the page says the piece with it (`far`)
+      const far = p === 'audarcloud' && edgeOn();
+      if (!want.provider && res.error !== 'empty' && (offlineOn() || far)) {
+        cloudDownUntil = now() + (res.error === 'no_credit' || res.error === 'bad_key' ? KEY_REST_MS : CLOUD_REST_MS);
+        if (far) return { ...res, provider: p, far: true, fellBack: p, why: res.error };
         const alt = await speak(line, { provider: 'offline' }, opts);
         if (alt.ok) return { ...alt, fellBack: p, why: res.error };
       }
       return { ...res, provider: p };
     }
-    await d.cache?.put(keyFor(p, res.voice, line, { feeling }), res.audio).catch?.(() => {});
+    await d.cache?.put(keyFor(p, res.voice, line, { feeling, emotion }), res.audio).catch?.(() => {});
     return { ok: true, audio: res.audio, format: 'wav', provider: p, voice: res.voice, ...(res.timing ? { timing: res.timing } : {}) };
   }
 
@@ -333,6 +381,7 @@ export function createVoiceRouter(d) {
     if (elevenOn()) out.push({ provider: 'elevenlabs', voice: voiceFor('elevenlabs') });
     if (offlineOn()) out.push({ provider: 'offline', voice: voiceFor('offline') });
     if (audarOn()) out.push({ provider: 'audar', voice: voiceFor('audar') });
+    if (audarCloudOn()) out.push({ provider: 'audarcloud', voice: voiceFor('audarcloud') });
     return out.slice(0, 5);
   }
 
@@ -350,7 +399,7 @@ export function createVoiceRouter(d) {
 
   /** Common short phrases made ahead of time, so they play at once and always sound the same. */
   async function prerender(lines, { gapMs = 400, sleep = pause } = {}) {
-    if (provider() === 'windows') return 0;
+    if (provider() === 'windows' || provider() === 'edge') return 0; // (the online voice starts at once: nothing to make ahead)
     let made = 0;
     for (const line of lines) {
       const r = await speak(line);
@@ -369,7 +418,7 @@ export function createVoiceRouter(d) {
   let warmedAt = -Infinity;
   function warm() {
     // 5.7: Audar's engine (if it was closed while idle) starts loading while he is still talking
-    if (d.settings().voiceProvider === 'audar' && d.audar?.ready && !d.audar.status?.().working) {
+    if (provider() === 'audar' && d.settings().voiceProvider === 'audar' && d.audar?.ready && !d.audar.status?.().working) {
       d.audar.warm?.().catch?.(() => {});
       return 'audar';
     }
@@ -377,7 +426,8 @@ export function createVoiceRouter(d) {
     const p = provider();
     const url = p === 'azure' && d.secrets.azure?.region ? `https://${d.secrets.azure.region}.tts.speech.microsoft.com/cognitiveservices/v1`
       : p === 'elevenlabs' ? 'https://api.elevenlabs.io/v1/models'
-        : p === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta/models' : null;
+        : p === 'audarcloud' ? AUDAR_API
+          : p === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta/models' : null;
     if (!url) return null;
     warmedAt = now();
     Promise.resolve().then(() => fetchFn(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) })).then((r) => r?.body?.cancel?.()).catch(() => {});
@@ -394,7 +444,7 @@ export function createVoiceRouter(d) {
   async function learnAhead({ limit = 6, busy = () => false, sleep = pause, gapMs = 300 } = {}) {
     const out = { made: 0, ready: 0, wanted: 0 };
     const p = provider();
-    if (!d.phrases || p === 'windows' || !d.cache) return out;
+    if (!d.phrases || p === 'windows' || p === 'edge' || !d.cache) return out;
     const voice = voiceFor(p);
     const list = d.phrases.top(80, { minTimes: p === 'audar' || p === 'offline' ? 2 : 3 }); // a cloud voice spends his free characters: only the really frequent
     out.wanted = list.length;
@@ -423,8 +473,9 @@ export function createVoiceRouter(d) {
   }
 
   return {
-    provider, voiceFor, speak, speakTurn, mineOn, compare, candidates, prerender, warm, learnAhead, keyFor,
+    provider, voiceFor, speak, wake: () => { cloudDownUntil = 0; }, audarModel: () => pace.model(), speakTurn, mineOn, compare, candidates, prerender, warm, learnAhead, keyFor,
     // 5.7: first: how long the first piece of a reply may be (a short first piece is heard sooner on a slow local voice)
-    info: () => ({ provider: provider(), max: CHUNK_MAX[provider()] || 0, first: firstMax(provider()), mine: mineOn() }),
+    // 5.17: far: the online voice is his choice; max and first are then those of the voice that steps in for it
+    info: () => { const p = provider(); const q = p === 'edge' ? standIn() : p; return { provider: p, far: d.settings().voiceProvider === 'edge', sound: q !== 'windows', max: CHUNK_MAX[q] || 0, first: firstMax(q), mine: mineOn() }; },
   };
 }

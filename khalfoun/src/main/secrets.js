@@ -3,6 +3,7 @@
 // gets a key back: it only learns whether one is set.
 
 import { AZURE_REGION_RE } from './cloud.js';
+import { AUDAR_KEY_RE } from '../core/audar-cloud.js';
 
 /** 5.2: the shape of a Hugging Face access token. */
 export const HF_TOKEN_RE = /^hf_[A-Za-z0-9]{30,60}$/;
@@ -18,6 +19,7 @@ export const DEFAULT_CLOUD = {
   deepseek: '', // encrypted, base64 (4.4: his DeepSeek key, a mind for his own work only)
   kimi: '', // encrypted, base64 (4.4: his Kimi key, a mind for his own work only)
   hfToken: '', // encrypted, base64 (5.2: his free Hugging Face read token, used once to download the Audar voice's sound decoder)
+  audar: '', // encrypted, base64 (5.17: his Audar key, the cloud voices)
   use: { hear: true, brain: true, voice: true },
   usage: { day: '', wakeSeconds: 0, seconds: 0 },
 };
@@ -80,6 +82,9 @@ export class CloudSecrets {
   /** 5.2: his Hugging Face read token, or ''. Only the Audar install uses it (passed in the environment). */
   get hfToken() { return this.decrypt(this.data.hfToken); }
 
+  /** 5.17: his Audar key (the cloud voices), or ''. */
+  get audarKey() { return this.decrypt(this.data.audar); }
+
   get azure() {
     const key = this.decrypt(this.data.azureKey);
     return key && this.data.azureRegion ? { key, region: this.data.azureRegion } : null;
@@ -98,6 +103,7 @@ export class CloudSecrets {
       deepseek: Boolean(this.data.deepseek),
       kimi: Boolean(this.data.kimi),
       hf: Boolean(this.data.hfToken),
+      audar: Boolean(this.data.audar),
       use: { ...this.data.use },
       encryption: this.safe.isEncryptionAvailable(),
     };
@@ -149,6 +155,11 @@ export class CloudSecrets {
       const k = String(p.hfToken).trim();
       if (k && !HF_TOKEN_RE.test(k)) return 'bad_hf_token';
       this.data.hfToken = this.encrypt(k);
+    }
+    if (p.audarKey !== undefined) {
+      const k = String(p.audarKey).trim();
+      if (k && !AUDAR_KEY_RE.test(k)) return 'bad_audar_key';
+      this.data.audar = this.encrypt(k);
     }
     if (p.azureRegion !== undefined) {
       const r = String(p.azureRegion).trim().toLowerCase().replace(/\s+/g, '');

@@ -2,7 +2,7 @@ name: Khalfoun pilot (Windows, quick)
 # Only the pilot's own checks on a real Windows machine, a minute or two after a push to its branch.
 on:
   push:
-    branches: ['claude/khalfoon-freefly', 'claude/khalfoon-5.11', 'claude/khalfoon-5.11-eye', 'claude/khalfoon-fly2']
+    branches: ['claude/khalfoon-freefly', 'claude/khalfoon-5.11', 'claude/khalfoon-5.11-eye', 'claude/khalfoon-fly2', 'claude/khalfoon-joined']
     paths:
       - 'khalfoun/**'
       - '.github/workflows/khalfoun-pilot.yml'

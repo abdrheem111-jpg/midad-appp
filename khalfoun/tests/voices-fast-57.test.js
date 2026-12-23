@@ -208,11 +208,10 @@ test('the voice cache keeps his frequent sentences when it prunes', async () => 
   assert.equal(await c.has('nope'), false);
 });
 
-test('Audar and the Omani Azure voices are plain choices, no «trial»', async () => {
+test('the voices are plain choices, no «trial»', async () => {
   const html = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /Audar[^<]*تجربة/);
-  assert.match(html, /<option value="audar">Audar خليجي/);
-  assert.match(html, /<option value="azure">Azure عُماني \(عبدالله أو عائشة\)/); // 5.8: one of the two voices left
+  assert.match(html, /<option value="edge">عبدالله، عُماني أونلاين ★/); // 5.17
   assert.doesNotMatch(speedNote(2, 6), /تجربة/);
   const src = await readFile(new URL('../src/main/voice/audar-voice.js', import.meta.url), 'utf8');
   assert.match(src, /IDLE_STOP_MS = 45 \* 60 \* 1000/, 'the engine stays loaded through a lesson');

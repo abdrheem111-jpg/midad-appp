@@ -1,0 +1,74 @@
+name: Khalfoun joined (ear, voice and hands together)
+# 5.12.0: the new ear and the online voice in one app: does he hear himself, what they cost, what stays behind.
+on:
+  push:
+    branches: ['claude/khalfoon-joined']
+    paths:
+      - 'khalfoun/src/**'
+      - 'khalfoun/tools/**'
+      - '.github/khalfoun-joined/**'
+      - '.github/workflows/khalfoun-joined.yml'
+concurrency:
+  group: khalfoun-joined
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  clips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: python3 -m pip install -q sherpa-onnx soundfile soxr numpy
+      - run: |
+          curl -sSL -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
+          tar xjf m.tar.bz2
+          python3 .github/khalfoun-joined/clips.py sherpa-onnx-supertonic-3-tts-int8-2026-05-11 clips/joined
+          python3 .github/khalfoun-ears-cmd/commands.py sherpa-onnx-supertonic-3-tts-int8-2026-05-11 clips khalfoun/src/core/ear-bench.js 0/1
+      - uses: actions/upload-artifact@v4
+        with: { name: clips, path: clips, retention-days: 1 }
+  self-hear:
+    # his real voice comes back into the microphone, as loud as in a small room and louder
+    needs: clips
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { echo: [15, 35] }
+    defaults: { run: { working-directory: khalfoun } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: khalfoun/package-lock.json }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: clips, path: khalfoun/clips }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils xvfb dbus-x11
+          pulseaudio --start --exit-idle-time=-1; sleep 1; pactl unload-module module-suspend-on-idle || true
+          xvfb-run -a -s "-screen 0 1400x900x24" dbus-launch --exit-with-session node tools/self-hear-check.mjs clips/joined
+        env: { ECHO: '${{ matrix.echo }}' }
+  windows:
+    needs: clips
+    name: windows (${{ matrix.what }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: together, run: 'node tools/joined-check.mjs clips/joined' }
+          - { what: ear, run: 'node tools/ear-app-check.mjs clips/cmd' }
+          - { what: voice, run: 'node tools/edge-voice-check.mjs app' }
+    defaults: { run: { working-directory: khalfoun } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: khalfoun/package-lock.json }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: clips, path: khalfoun/clips }
+      - run: ${{ matrix.run }}

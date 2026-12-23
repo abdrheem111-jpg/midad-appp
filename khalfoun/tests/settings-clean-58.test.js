@@ -26,37 +26,37 @@ const sse = (chunks) => new Response(new ReadableStream({
   },
 }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 
-test('5.8: the settings offer two voices, Azure (Abdullah or Aysha) and Audar', () => {
-  assert.deepEqual([...SETTINGS_VOICE_PROVIDERS], ['azure', 'audar']);
+test('5.8/5.17: the settings offer a few voices only: عبدالله online, his own without the internet, and Audar', () => {
+  assert.deepEqual([...SETTINGS_VOICE_PROVIDERS], ['edge', 'offline', 'audar']);
   for (const p of SETTINGS_VOICE_PROVIDERS) assert.ok(PROVIDERS.includes(p), `${p} is a service the router knows`);
   const options = [...html.matchAll(/<select id="voice-provider">(.*?)<\/select>/gs)][0][1];
-  assert.deepEqual([...options.matchAll(/value="([^"]+)"/g)].map((m) => m[1]), ['azure', 'audar']);
+  assert.deepEqual([...options.matchAll(/value="([^"]+)"/g)].map((m) => m[1]), ['edge', 'offline', 'audar']);
   assert.deepEqual([...OMANI_VOICE_IDS], ['ar-OM-AbdullahNeural', 'ar-OM-AyshaNeural']);
-  assert.match(overlay, /OMANI_VOICES\.map/, 'the Azure list is the two Omani voices');
   // main accepts no other service from the page
   assert.match(read('src/main/main.js'), /SETTINGS_VOICE_PROVIDERS\.includes\(patch\.voiceProvider\)/);
 });
 
-test('5.8: his saved voice moves once to Azure or Audar; «صوتي» is switched off', () => {
-  for (const was of [undefined, 'auto', 'gemini', 'elevenlabs', 'offline', 'windows', 'azure']) assert.equal(settingsVoice(was), 'azure', String(was));
-  assert.equal(settingsVoice('audar'), 'audar');
+test('5.8/5.17: he starts once on عبدالله online; «صوتي» is switched off; what he picks later is his', () => {
+  for (const was of [undefined, 'auto', 'gemini', 'elevenlabs', 'windows', 'azure']) assert.equal(settingsVoice(was), 'edge', String(was));
+  for (const p of SETTINGS_VOICE_PROVIDERS) assert.equal(settingsVoice(p), p);
   assert.equal(omaniVoice('ar-SA-HamedNeural'), 'ar-OM-AbdullahNeural');
   assert.equal(omaniVoice('ar-OM-AyshaNeural'), 'ar-OM-AyshaNeural');
   assert.deepEqual(trimSettings({ voiceProvider: 'gemini', voiceName: 'ar-KW-FahedNeural', myVoice: true }),
-    { settingsTrim: SETTINGS_TRIM_VERSION, voiceProvider: 'azure', voiceName: 'ar-OM-AbdullahNeural', myVoice: false });
-  assert.equal(trimSettings({ voiceProvider: 'audar' }).voiceProvider, 'audar');
-  assert.equal(trimSettings({ settingsTrim: SETTINGS_TRIM_VERSION, voiceProvider: 'gemini' }), null, 'once only: a later choice is his');
+    { settingsTrim: SETTINGS_TRIM_VERSION, voiceProvider: 'edge', voiceName: 'ar-OM-AbdullahNeural', myVoice: false });
+  assert.equal(trimSettings({ settingsTrim: 1, voiceProvider: 'audar' }).voiceProvider, 'edge', 'from 5.8 to 5.11 «audar» meant the slow one on his PC');
+  assert.equal(trimSettings({ settingsTrim: SETTINGS_TRIM_VERSION, voiceProvider: 'offline' }), null, 'once only: a later choice is his');
 });
 
 test('5.8: what left the settings is gone from the page, and the page still finds what it needs', () => {
   for (const id of ['voice-clip', 'voice-lab', 'voice-lab-go', 'gemini-voice', 'voice-style', 'cl-eleven', 'cl-eleven-voice', 'cl-groq',
-    'cg-install', 'cg-signin', 'myvoice-row', 'k3-voiceowner', 'k3-metrics', 'k3-teach-export', 'offline-auto', 'offline-try']) {
+    'cg-install', 'cg-signin', 'myvoice-row', 'k3-voiceowner', 'k3-metrics', 'k3-teach-export', 'offline-auto', 'offline-try',
+    'voice-choice', 'voice-mood', 'audar-token', 'audar-install']) { // (the last four: 5.17)
     assert.ok(!html.includes(`id="${id}"`), `${id} is out of the settings`);
   }
   const brains = [...html.matchAll(/name="md-brain" value="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(brains, ['auto', 'claude', 'gemini', 'local']);
   // kept: the classroom, the brain, the voice he uses, the books, the moves, the remote, the maths writing
-  for (const id of ['md-install', 'cl-gemini', 'cl-azure', 'audar-row', 'offline-voice', 'voice-choice', 'k3-motions-import', 'rm-learn', 'mt-digits', 'st-speak', 'pron-row']) {
+  for (const id of ['md-install', 'cl-gemini', 'cl-azure', 'audar-row', 'offline-voice', 'voice-provider', 'voice-rate', 'voice-try', 'k3-motions-import', 'rm-learn', 'mt-digits', 'st-speak', 'pron-row']) {
     assert.ok(html.includes(`id="${id}"`), `${id} stays`);
   }
   // every element the page reaches without «?.» is still in the page (or the code checks it first)

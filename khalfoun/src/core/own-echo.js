@@ -1,0 +1,45 @@
+// Khalfoon 5.17: the online voice is spoken by Edge, so the app's echo canceller does not know its
+// sound: what the microphone heard while he talked can hold his own words. He knows what he said,
+// so his words are taken off the start of what was heard; what is left is the teacher's.
+import { normalize } from './arabic.js';
+
+const wordsOf = (t) => normalize(String(t || '')).split(' ').filter(Boolean);
+
+/** Nearly the same word (one letter in three may differ: it came back through a room). */
+function same(a, b) {
+  if (a === b) return true;
+  const n = Math.max(a.length, b.length);
+  if (n < 3 || Math.abs(a.length - b.length) > n / 3) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length] <= n / 3;
+}
+
+/**
+ * What was heard, without his own words at its start.
+ * @param {string} heard a sentence that began while he was talking
+ * @param {string} said his last words, up to where he had got
+ * @returns {string} '' when it was only him
+ */
+export function withoutOwnWords(heard, said) {
+  const raw = String(heard || '').trim().split(/\s+/).filter((w) => wordsOf(w).length);
+  const h = raw.map((w) => wordsOf(w).join(''));
+  const s = wordsOf(said).slice(-Math.max(12, Math.ceil(h.length * 1.5)));
+  if (!h.length || !s.length) return String(heard || '').trim();
+  let cut = 0;
+  let row = new Array(s.length + 1).fill(0); // the longest run of his words, in order, in the first i heard
+  for (let i = 1; i <= h.length; i += 1) {
+    const next = [0];
+    for (let j = 1; j <= s.length; j += 1) next[j] = same(h[i - 1], s[j - 1]) ? row[j - 1] + 1 : Math.max(row[j], next[j - 1]);
+    if (next[s.length] > row[s.length] && next[s.length] / i >= 0.7) cut = i;
+    row = next;
+  }
+  if (cut === 1 && h.length > 1) cut = 0; // one common word proves nothing
+  // the end of his echo may have come back broken: two words or fewer after a long echo are his too
+  if (cut >= 4 && h.length - cut <= Math.floor(cut / 4)) cut = h.length;
+  return raw.slice(cut).join(' ');
+}

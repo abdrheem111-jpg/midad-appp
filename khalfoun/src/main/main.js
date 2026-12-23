@@ -75,6 +75,10 @@ import { createEarBench } from './voice/ear-bench-run.js';
 import { createRoomEar } from './voice/room-ear-model.js';
 import { createLocalVoice, LOCAL_VOICE_IDS } from './voice/local-voice.js';
 import { createAudarVoice } from './voice/audar-voice.js';
+import { audarBalance } from './voice/audar-cloud.js';
+import { createEdgeVoice } from './voice/edge-voice.js';
+import { edgeRate } from '../core/edge-voices.js';
+import { AUDAR_CLOUD_VOICE_IDS, AUDAR_CLOUD_VOICES, audarCloudVoice, creditLine } from '../core/audar-cloud.js';
 import { SETTINGS_VOICE_PROVIDERS, trimSettings } from '../core/settings-trim.js';
 import { HF_PAGES, catchHfToken } from '../core/audar-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
@@ -162,6 +166,8 @@ let settings = { ...DEFAULT_SETTINGS };
 let voice = null; // the speaking-voice router (main/voice/providers.js)
 let voicePrint = null; // 3.39 «بصمة صوتك» (main/voice/voice-print-model.js)
 let myVoice = null; // «صوتي»: his own voice made on this PC (main/voice/my-voice.js)
+let edgeFollows = () => {}; // 5.17: opens or closes the online voice after a change in settings
+let edgeVoice = null; // 5.17: the online voice in the Edge on this PC (main/voice/edge-voice.js)
 let audarVoice = null; // 5.2 trial: the Audar Gulf voice made on this PC (main/voice/audar-voice.js)
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
 // 3.32: whisper-server keeps the speech model in memory (whisper-cli stays the fallback)
@@ -955,12 +961,13 @@ function sanitizeSettingsPatch(patch) {
   if ('chatgptPriority' in patch) out.chatgptPriority = patch.chatgptPriority === true; // 4.2 ChatGPT's own «Fast» tier (uses more of his plan)
   if ('digits' in patch && ['arabic', 'latin'].includes(patch.digits)) out.digits = patch.digits;
   if ('voiceName' in patch && VOICE_IDS.includes(patch.voiceName)) out.voiceName = patch.voiceName;
-  // 5.8: the settings offer two voice services (Azure's Omani voices and Audar); the router keeps the rest as fallbacks
+  // 5.17: the settings offer عبدالله online, his own voice of before and (with his key) Audar; the router keeps the rest as fallbacks
   if ('voiceProvider' in patch && SETTINGS_VOICE_PROVIDERS.includes(patch.voiceProvider) && VOICE_PROVIDERS.includes(patch.voiceProvider)) out.voiceProvider = patch.voiceProvider;
   if ('myVoice' in patch) out.myVoice = patch.myVoice === true;
   if ('myVoiceAuto' in patch) out.myVoiceAuto = patch.myVoiceAuto !== false;
   if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
   if ('offlineVoice' in patch && LOCAL_VOICE_IDS.includes(patch.offlineVoice)) out.offlineVoice = patch.offlineVoice;
+  if ('audarCloudVoice' in patch && AUDAR_CLOUD_VOICE_IDS.includes(patch.audarCloudVoice)) out.audarCloudVoice = patch.audarCloudVoice; // 5.17
   if ('offlineVoiceAuto' in patch && typeof patch.offlineVoiceAuto === 'boolean') out.offlineVoiceAuto = patch.offlineVoiceAuto;
   if ('voiceMood' in patch && VOICE_MOODS.includes(patch.voiceMood)) out.voiceMood = patch.voiceMood; // 3.19
   if ('voiceStyle' in patch) out.voiceStyle = String(patch.voiceStyle || '').replace(/[\u0000-\u001f<>{}]/g, ' ').trim().slice(0, 300);
@@ -1010,18 +1017,41 @@ function setupIpc(stores, executor) {
     if (patch && patch.geminiKey !== undefined) mind?.brains?.clear('gemini'); // 5.6 the Gemini mind too
     diag.write('cloud settings', { ...secrets.status(), error: err || undefined });
     send('hear', hearInfo());
+    edgeFollows(); // 5.17: the cloud switch, or his Audar key
     if (!err) setTimeout(() => voice?.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).catch(() => {}), 3000).unref?.();
     return err ? { ok: false, error: err, status: secrets.status() } : { ok: true, status: secrets.status() };
+  });
+  // 5.17: his Audar key and what is left of its free credit (asked at most every five minutes)
+  let audarCredit = null; // {at, r}
+  async function audarCheck() {
+    if (audarCredit && Date.now() - audarCredit.at < 5 * 60 * 1000) return audarCredit.r;
+    const r = await audarBalance(secrets.audarKey, { fetchFn: (u, i) => net.fetch(u, i) });
+    audarCredit = { at: Date.now(), r };
+    return r;
+  }
+  ipcMain.handle('audarcloud:status', async (event) => {
+    if (!fromApp(event)) return null;
+    const key = Boolean(secrets.audarKey);
+    const r = key ? await audarCheck() : null;
+    return { key, voice: audarCloudVoice(settings.audarCloudVoice), voices: AUDAR_CLOUD_VOICES, ok: r?.ok === true, error: r?.ok === false ? r.error : '', credit: creditLine(r?.balance, voice.audarModel()) };
+  });
+  ipcMain.handle('audarcloud:preview', async (event, id) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (!secrets.audarKey) return { ok: false, error: 'not_configured' };
+    return voice.speak(prepareForTTS(AUDAR_SAMPLE), { provider: 'audarcloud', voice: audarCloudVoice(id) });
   });
   async function cloudTest() {
     const out = {};
     if (secrets.data.claude || secrets.data.gemini) Object.assign(out, await getAgent().verifyAll());
     if (secrets.azure) out.azure = await verifyAzure(secrets.azure);
+    if (secrets.audarKey) { audarCredit = null; out.audar = await audarCheck(); } // 5.17
     for (const id of Object.keys(KEY_MINDS)) if (secrets.mindKey(id)) out[id] = await checkKey(id, secrets.mindKey(id), { fetchFn: (u, i) => net.fetch(u, i) }); // 4.4
     diag.write('cloud test', out);
     return out;
   }
   ipcMain.handle('cloud:test', async (event) => (fromApp(event) ? cloudTest() : null));
+  /** 5.17: a new Audar key: «Audar» becomes a choice in the settings (his voice does not change by itself). */
+  function useAudarKey() { audarCredit = null; voice?.wake(); }
   // 4.8 «جيب المفتاح»: open the service's own key page, then catch the key from the clipboard when he copies it
   let keyCatch = null;
   const stopCatch = () => { if (keyCatch) { clearInterval(keyCatch.timer); keyCatch = null; } };
@@ -1046,6 +1076,7 @@ function setupIpc(stores, executor) {
       agent = null; geminiEars = null;
       if (KEY_MINDS[id] || id === 'gemini') mind?.brains?.clear(id);
       diag.write('key caught', id, err || 'saved');
+      if (id === 'audar' && !err) await useAudarKey(); // 5.17
       if (err) { send('cloud-key', { id, ok: false, error: err }); return; }
       const test = await cloudTest().catch(() => ({}));
       send('cloud-key', { id, ok: true, masked: maskKey(got.key), test: test[id === 'eleven' ? 'eleven' : id] || null, status: secrets.status() });
@@ -1104,6 +1135,7 @@ function setupIpc(stores, executor) {
   localVoice.check().catch(() => {});
   // 5.2 «صوت Audar الخليجي»: a Gulf voice made on this PC, copying his offline voice
   const audarEngine = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Khalfoun3', 'audar-voice');
+  const voiceSample = async (file) => new Uint8Array(await readFile(join(ROOT, 'assets', 'voice', file))); // 5.17: the voices that come with him
   audarVoice = createAudarVoice({
     engineDir: audarEngine, dataDir: join(app.getPath('userData'), 'audar-voice'),
     workerScript: () => placeWorker(join(ROOT, 'src', 'main', 'voice', 'audar_worker.py'), audarEngine, 'khalfoun_audar_voice.py'),
@@ -1116,9 +1148,21 @@ function setupIpc(stores, executor) {
   });
   // 5.7 «ذاكرة الكلام»: the sentences he says often, made ahead in the voice in use (core/phrase-memory.js)
   const phrases = openPhraseMemory(join(app.getPath('userData'), 'voice-phrases.json'), { log: (...a) => diag.write(...a) });
-  app.on('before-quit', () => { localVoice.close(); audarVoice?.stop(); ears?.stop(); whisperServer?.stop(); phrases.save().catch(() => {}); });
+  // 5.17 «صوت أونلاين»: عبدالله through the Edge that comes with Windows, no key. Opened with Khalfoun, so his first sentence does not wait for it
+  edgeVoice = createEdgeVoice({
+    dir: join(app.getPath('userData'), 'edge-voice'), log: (...a) => diag.write(...a), voice: () => voice?.voiceFor('edge'),
+    onEvent: (e) => { send('edge-voice', { e }); if (e.t === 'error' && !['empty', 'not_ready'].includes(e.why)) voiceFellBack('edge', edgeVoice.online ? e.why : 'offline'); },
+  });
+  ipcMain.handle('edge-voice:say', (event, id, text) => {
+    if (!fromApp(event) || !Number.isSafeInteger(id)) return false;
+    lastSpokeAt = Date.now(); voiceBusyAt = lastSpokeAt;
+    return edgeVoice.say(id, String(text || ''), { voice: voice.voiceFor('edge'), rate: edgeRate(settings.voiceRate) });
+  });
+  ipcMain.handle('edge-voice:ready', (event) => fromApp(event) && edgeVoice.ready);
+  ipcMain.handle('edge-voice:hush', (event) => { if (fromApp(event)) edgeVoice.hush(); });
+  app.on('before-quit', () => { edgeVoice?.stop(); localVoice.close(); audarVoice?.stop(); ears?.stop(); whisperServer?.stop(); phrases.save().catch(() => {}); });
   voice = createVoiceRouter({
-    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice, phrases,
+    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice, edge: edgeVoice, phrases, sample: voiceSample,
     log: (...a) => diag.write(...a),
     saveVoice: (provider, name) => {
       if (provider !== 'azure' || !VOICE_IDS.includes(name)) return;
@@ -1129,7 +1173,9 @@ function setupIpc(stores, executor) {
   });
   ipcMain.handle('voice:speak', async (event, text, turn, opts) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (voice.provider() === 'windows' && !voice.mineOn()) return { ok: false, error: 'not_configured' };
+    const p = voice.provider();
+    if (p === 'windows' && !voice.mineOn()) return { ok: false, error: 'not_configured' };
+    if (p === 'edge' && opts?.far === true) return { ok: false, error: 'use_far', far: true }; // 5.17: the online voice says it, no sound is needed
     const feeling = /^[a-z]{2,16}$/.test(String(opts?.feeling || '')) ? opts.feeling : ''; // 3.19: his emotion colours the voice
     lastSpokeAt = Date.now(); voiceBusyAt = lastSpokeAt;
     const r = await voice.speakTurn(String(text || '').slice(0, 6000), Number.isSafeInteger(turn) ? turn : undefined, { feeling });
@@ -1144,11 +1190,22 @@ function setupIpc(stores, executor) {
     if (why === 'warming' || why === 'slow' || why === 'busy') return; // Audar loading or a slow sentence: normal, no note
     if (Date.now() - (fellBackTold.get(from) || 0) < 15 * 60 * 1000) return;
     fellBackTold.set(from, Date.now());
-    const name = { azure: 'صوت Azure', gemini: 'صوت Gemini', elevenlabs: 'صوت ElevenLabs', audar: 'صوت Audar' }[from] || 'الصوت اللي اخترته';
-    const reason = why === 'quota' ? 'خلص رصيده' : why === 'offline' || why === 'timeout' ? 'ما فيه إنترنت' : why === 'bad_key' ? 'المفتاح ما اشتغل' : 'ما رد';
+    const name = { edge: 'صوت عبدالله الأونلاين', azure: 'صوت Azure', gemini: 'صوت Gemini', elevenlabs: 'صوت ElevenLabs', audar: 'صوت Audar', audarcloud: 'صوت Audar' }[from] || 'الصوت اللي اخترته';
+    const reason = why === 'quota' || why === 'no_credit' ? 'خلص رصيده' : why === 'offline' || why === 'timeout' ? 'ما فيه إنترنت' : why === 'bad_key' ? 'المفتاح ما اشتغل' : 'ما رد';
     diag.write('voice: fell back to the offline voice', from, why || '');
+    // 5.17: Audar's free credit is given once: said plainly, with who speaks from now on
+    if (from === 'audarcloud') { send('notice', { text: `${name} ${reason}، فبكمل بصوت ${voice.provider() === 'edge' ? 'عبدالله' : 'خلفون العادي'}${why === 'no_credit' ? '. تقدر تغيّر الصوت من الإعدادات.' : ' شوي وبعدين أرجع له.'}` }); return; }
     send('notice', { text: `${name} ${reason}، فبكمل بصوتي العادي شوي وبعدين أرجع له.` });
   }
+  /** 5.17: Edge is open only while its voice may be needed: he talks, and it is chosen or stands by for Audar's cloud. */
+  let talks = false;
+  edgeFollows = (speaks = talks) => {
+    talks = speaks;
+    const p = settings.voiceProvider;
+    const on = !SMOKE && talks && secrets.data?.use?.voice !== false && (p === 'edge' || (p === 'audar' && Boolean(secrets.audarKey)));
+    if (on) edgeVoice.start().catch(() => {}); else edgeVoice.sleep();
+  };
+  setTimeout(async () => { const m = await stores.memory.read().catch(() => null); edgeFollows(Boolean(m?.speak)); }, 1500).unref?.();
   // 5.7 «ذاكرة الكلام»: every few minutes, when nothing is being said, the sentences he says often are
   // made ahead in the voice in use (a few at a time), so next time they play at once
   setInterval(() => {
@@ -1257,8 +1314,9 @@ function setupIpc(stores, executor) {
   setTimeout(async () => { if (settings.myVoice === true && !SMOKE) await myVoice.want((await myVoiceLibrary()).join('\n'), 1).catch(() => {}); }, 60000).unref?.();
   ipcMain.handle('voice:info', (event) => (fromApp(event) ? voice.info() : null));
   // ----- 3.25: the offline voice in settings (download, progress, a sample)
+  const AUDAR_SAMPLE = 'هلا والله يا شباب! اليوم عندنا مسألة حلوة. خمسة زائد سبعة، كم يطلع؟ لا تستعجلوا، فكروا شوي.'; // 5.17
   const OFFLINE_SAMPLE = 'هلا يا شباب! أنا خلفون، وهذا صوتي الجديد. ثلاثة زائد أربعة يساوي سبعة، صح؟';
-  ipcMain.handle('localvoice:status', (event) => (fromApp(event) ? { ...localVoice.status(), voice: voice.voiceFor('offline'), auto: settings.offlineVoiceAuto !== false } : null));
+  ipcMain.handle('localvoice:status', (event) => (fromApp(event) ? { ...localVoice.status(), voice: voice.voiceFor('offline'), copies: voice.voiceFor('audar'), auto: settings.offlineVoiceAuto !== false } : null));
   ipcMain.handle('localvoice:install', (event) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     localVoice.install().then((r) => { if (r.ok) win?.webContents.send('localvoice:ready'); }).catch(() => {});
@@ -1338,11 +1396,11 @@ function setupIpc(stores, executor) {
   });
   setInterval(() => audarVoice.tick(), 60000).unref?.();
   // chosen as his voice: the engine starts a little after Khalfoun opens, so the first lesson is ready
-  setTimeout(() => { if (!SMOKE && settings.voiceProvider === 'audar') audarVoice.warm().catch(() => {}); }, 20000).unref?.();
-  // a teacher with no cloud voice gets his natural voice on the first day, without a button:
+  setTimeout(() => { if (!SMOKE && voice.provider() === 'audar') audarVoice.warm().catch(() => {}); }, 20000).unref?.();
+  // his voice on this PC comes on the first day, without a button:
   // downloaded quietly once (off in settings for a slow or metered connection)
   setTimeout(async () => {
-    if (SMOKE || settings.offlineVoiceAuto === false || secrets.azure) return;
+    if (SMOKE || settings.offlineVoiceAuto === false) return; // (5.17: with an Azure key too: this voice stands in when the internet goes)
     if (await localVoice.check()) return;
     diag.write('local voice: downloading the natural voice');
     const r = await localVoice.install();
@@ -1377,6 +1435,7 @@ function setupIpc(stores, executor) {
     // Permission settings live in the main process only.
     delete clean.level; delete clean.kidsMode; delete clean.onboarded;
     await stores.memory.write(clean);
+    if (typeof clean.speak === 'boolean') edgeFollows(clean.speak); // 5.17
     return true;
   });
 
@@ -1568,9 +1627,10 @@ function setupIpc(stores, executor) {
     }
     const providerChanged = (next.provider || 'subscription') !== (settings.provider || 'subscription');
     if (next.offlineVoice !== settings.offlineVoice) audarVoice?.forgetReferences().catch(() => {}); // 5.2 Audar copies the new voice
-    if (next.voiceProvider === 'audar' && settings.voiceProvider !== 'audar') audarVoice?.warm().catch(() => {});
+    if (next.voiceProvider === 'audar' && settings.voiceProvider !== 'audar' && !secrets.audarKey) audarVoice?.warm().catch(() => {});
     const prev = settings;
     settings = next;
+    if (next.voiceProvider !== prev.voiceProvider) edgeFollows(); // 5.17
     await stores.settings.write(settings);
     liveEye?.apply().catch(() => {}); // 5.15
     if (providerChanged) { mind?.close(); diag.write('provider →', settings.provider); }
@@ -2543,10 +2603,10 @@ async function start() {
     settings = { ...settings, direct: DIRECT_VERSION, yellowCountdown: false, askFirst: false, level: settings.onboarded && !settings.kidsMode ? Math.max(3, Number(settings.level) || 0) : settings.level };
     await stores.settings.write(settings);
   }
-  // 5.8 «إعدادات أبسط», once: a voice taken out of the settings moves to Azure's Omani voice (core/settings-trim.js)
+  // 5.8 «إعدادات أبسط», once after each change of the voices: he starts on the default one (core/settings-trim.js)
   const trimmed = trimSettings(settings);
   if (trimmed && !SMOKE) {
-    diag.write('settings: voices trimmed to Azure/Audar', settings.voiceProvider || 'auto', '→', trimmed.voiceProvider);
+    diag.write('settings: his voice', settings.voiceProvider || 'auto', '→', trimmed.voiceProvider);
     settings = { ...settings, ...trimmed };
     await stores.settings.write(settings);
   }
@@ -2916,6 +2976,7 @@ function setupStudy() {
       render: async (text) => {
         if (!voice || voice.provider() === 'windows') return { ok: false };
         const p = voice.provider(); const v = voice.voiceFor(p);
+        if (p === 'edge') return { ok: true, keys: [], made: 0 }; // 5.17: the online voice starts at once: nothing to make ahead
         const keys = []; let made = 0;
         for (const piece of studyPieces(text)) {
           const r = await voice.speak(piece);

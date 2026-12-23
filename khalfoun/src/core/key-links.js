@@ -10,12 +10,15 @@
 //
 // Pure: no Electron. main/main.js opens the page and polls the clipboard with these helpers.
 
+import { AUDAR_KEY_RE } from './audar-cloud.js';
+
 /** The official key page of each service, and the cloud:set field its key goes into. */
 export const KEY_PAGES = Object.freeze({
   groq: { name: 'Groq', url: 'https://console.groq.com/keys', field: 'groqKey', free: true, steps: 'سجّل دخول بحساب Google، اضغط «Create API Key» ثم «Copy».' },
   gemini: { name: 'Gemini', url: 'https://aistudio.google.com/apikey', field: 'geminiKey', free: true, steps: 'سجّل دخول بحساب Google، اضغط «Create API key» ثم انسخه.' },
   azure: { name: 'Azure Speech', url: 'https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices', field: 'azureKey', free: true, steps: 'سوّ خدمة Speech بالخطة المجانية F0 ومنطقة uaenorth، بعدين من «Keys and Endpoint» انسخ Key 1.' },
   eleven: { name: 'ElevenLabs', url: 'https://elevenlabs.io/app/settings/api-keys', field: 'elevenKey', free: true, steps: 'سجّل دخول، اضغط «Create API Key» ثم انسخه.' },
+  audar: { name: 'Audar', url: 'https://account.audarai.com', field: 'audarKey', free: true, steps: 'سجّل دخول أو سوّ حساب مجاني، من «API & Usage» افتح «API Keys» واضغط «Create API Key» (النوع secret) ثم انسخ المفتاح.' }, // 5.17
   deepseek: { name: 'DeepSeek', url: 'https://platform.deepseek.com/api_keys', field: 'deepseekKey', free: false, steps: 'سجّل دخول، اضغط «Create new API key» ثم انسخه. (مدفوع من رصيدك عندهم)' },
   kimi: { name: 'Kimi', url: 'https://platform.moonshot.ai/console/api-keys', field: 'kimiKey', free: false, steps: 'سجّل دخول، اضغط «Create API Key» ثم انسخه. (مدفوع من رصيدك عندهم)' },
   claude: { name: 'Claude API', url: 'https://console.anthropic.com/settings/keys', field: 'claudeKey', free: false, steps: 'سجّل دخول، اضغط «Create Key» ثم انسخه. (مدفوع؛ اشتراكك العادي ما يحتاج مفتاح)' },
@@ -32,6 +35,7 @@ const SHAPES = [
   ['groq', /^gsk_[A-Za-z0-9]{20,120}$/],
   ['gemini', /^(AIza[0-9A-Za-z_-]{30,45}|AQ\.[0-9A-Za-z_.-]{20,200})$/],
   ['eleven', /^sk_[0-9a-f]{40,64}$/],
+  ['audar', AUDAR_KEY_RE], // 5.17
   ['sk', /^sk-[A-Za-z0-9_-]{20,160}$/], // DeepSeek and Kimi look alike: the page he opened decides
   ['azure', /^([0-9a-f]{32}|[0-9A-Za-z]{84})$/],
 ];

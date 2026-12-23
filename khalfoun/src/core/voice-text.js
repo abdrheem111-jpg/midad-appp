@@ -225,10 +225,10 @@ export function voiceChunks(text, { max = 1500, firstAlone = true, firstMax = FI
 }
 
 /** How much one request may carry, by voice service. */
-export const CHUNK_MAX = { azure: 1500, gemini: 4000, elevenlabs: 2500, offline: 240, audar: 200 }; // offline: a sentence or two at a time, so the first is heard at once
+export const CHUNK_MAX = { azure: 1500, gemini: 4000, elevenlabs: 2500, offline: 240, audar: 200, audarcloud: 300 }; // offline: a sentence or two at a time, so the first is heard at once
 /**
  * 5.7: the longest first piece of a reply, by voice service (0: the usual 120). A voice made on this
  * PC takes time in proportion to the words, so a short first piece is heard sooner while the rest
  * is made during it. The cloud voices answer in about the same time whatever the length.
  */
-export const FIRST_MAX = { audar: 60, offline: 90 };
+export const FIRST_MAX = { audar: 60, offline: 90, audarcloud: 90 }; // 5.17: Audar's cloud makes sound in proportion to the words too

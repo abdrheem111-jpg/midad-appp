@@ -29,7 +29,7 @@ parentPort.on('message', (m) => {
       st.acceptWaveform({ samples: s, sampleRate: m.rate });
       st.inputFinished();
       if (!engine.isReady(st)) continue;
-      out.push(Array.from(engine.compute(st)));
+      out.push(Array.from(engine.compute(st, false))); // (false: inside Electron the engine may not lend its own memory, «External buffers are not allowed»)
     }
     parentPort.postMessage({ id: m.id, ok: true, vectors: out, ms: Date.now() - t0 });
   } catch (err) {
