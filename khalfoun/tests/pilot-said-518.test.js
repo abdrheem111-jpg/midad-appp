@@ -15,6 +15,11 @@ test('the thing first, then the verb', () => {
   assert.deepEqual(steps('خلاص من التيمز سكره وشغل الزوم'), [{ op: 'window', do: 'close', name: 'teams' }, { op: 'program', name: 'zoom' }]);
 });
 
+test('«الصوت واطي زيده» is up, whatever the first words say', () => {
+  assert.deepEqual(one('الصوت واطي واجد زيده'), { op: 'local', text: 'زيد الصوت' });
+  assert.deepEqual(one('الخط صغير كبره'), { op: 'format', fmt: 'grow' });
+});
+
 test('windows, in all his ways', () => {
   for (const t of ['وخر هالنافذة', 'وخر هالنافذه نزلها تحت', 'شيل النافذة هذي من قدامي', 'ابعد هالنافذة']) assert.deepEqual(one(t), { op: 'window', do: 'minimize' }, t);
   for (const t of ['خلي الكروم ماخذ الشاشة كلها', 'خلي المتصفح طول الشاشة', 'كبر المتصفح على كامل الشاشة']) assert.deepEqual(one(t), { op: 'window', do: 'maximize', app: 'browser' }, t);
@@ -36,6 +41,8 @@ test('the video, the page, the browser, the last thing undone', () => {
 
 test('his own files and folders, sites and settings', () => {
   assert.deepEqual(one('افتح مجلد الصف التاسع'), { op: 'file', query: 'الصف التاسع', kind: 'folder' });
+  for (const c of ['تاسع أ', 'سابع أول', 'ثامن ٣']) assert.equal(one(`افتح مجلد ${c}`).op, 'file', c);
+  assert.equal(one('افتح المجلد الثاني').op, 'press');
   assert.deepEqual(one('هات الإكسل مال درجات الصف التاسع'), { op: 'file', query: 'درجات الصف التاسع', kind: 'excel' });
   assert.equal(one('شوف لي في قوقل موعد إجازة نص السنة').query, 'موعد إجازة نص السنة');
   assert.equal(one('ودني البوابة التعليمية لو سمحت').op, 'search');

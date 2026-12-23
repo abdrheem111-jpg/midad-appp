@@ -48,6 +48,9 @@ public static class KWin {
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool f);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint t);
+  [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize; public int flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref GUITHREADINFO i);
   [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int n, IntPtr[] list);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
   /* 5.18: the keyboard's language in the window in front: one he has, or the standard one of that language */
@@ -57,7 +60,16 @@ public static class KWin {
     IntPtr h = IntPtr.Zero;
     for (int i = 0; i < n; i++) if ((all[i].ToInt64() & 0x3FF) == want) { h = all[i]; break; }
     if (h == IntPtr.Zero) h = LoadKeyboardLayout(arabic ? "00000401" : "00000409", 0);
-    return h != IntPtr.Zero && PostMessage(GetForegroundWindow(), 0x0050, IntPtr.Zero, h);
+    if (h == IntPtr.Zero) return false;
+    IntPtr w = GetForegroundWindow(); uint pid; uint tid = GetWindowThreadProcessId(w, out pid);
+    GUITHREADINFO g = new GUITHREADINFO(); g.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    IntPtr at = GetGUIThreadInfo(tid, ref g) && g.hwndFocus != IntPtr.Zero ? g.hwndFocus : w;
+    /* asked, looked at, and if the program did not take it, asked for the next one until it is there */
+    for (int i = 0; i < 8; i++) {
+      PostMessage(at, 0x0050, (IntPtr)(i < 2 ? 0 : 2), h);
+      for (int k = 0; k < 6; k++) { System.Threading.Thread.Sleep(25); if ((GetKeyboardLayout(tid).ToInt64() & 0x3FF) == want) return true; }
+    }
+    return false;
   }
   public static List<string> List() {
     var o = new List<string>();
@@ -830,7 +842,8 @@ function Pc-Set($a) {
     }
     'language' {
       if ([string]$a.value -notin @('ar', 'en')) { throw 'bad_value' }
-      return [KWin]::Language([string]$a.value -eq 'ar')
+      if (-not [KWin]::Language([string]$a.value -eq 'ar')) { throw 'no_language' }
+      return $a.value
     }
     default { throw 'bad_value' }
   }
@@ -1090,7 +1103,7 @@ while ($true) {
   } catch {
     if ($acts) { [KUia]::Mark() }
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_key|bad_value|no_brightness|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_key|bad_value|no_brightness|no_language|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

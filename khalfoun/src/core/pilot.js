@@ -498,6 +498,7 @@ function parseClause(w, raw, env) {
     const p = findPlace(toName(strip(r, TO)).join(' ')) || findPlace(rest);
     if (p) return [p];
     const w1 = siteStep(rest); if (w1) return w1;
+    if (CLASS_NAME.test(rest)) { const f = fileStep(rest); if (f) return f; }
     const t = parseTarget(rest);
     // «افتح الملف الثاني»: a place in the window
     // (but «آخر ملف» is the newest one, wherever it is: the mind looks)
@@ -524,12 +525,14 @@ function siteStep(rest) {
 }
 
 const KIND_SAID = [[/وورد|مستند/, 'word'], [/اكسل|جدول/, 'excel'], [/بوربوينت|عرض/, 'powerpoint'], [/pdf|بي دي اف/, 'pdf'], [/صوره/, 'picture'], [/فيديو/, 'video'], [/مجلد|فولدر/, 'folder']];
+/** «تاسع أ», «سابع أول»: the name of a class, though it has numbers in it. */
+const CLASS_NAME = /(?:^| )(?:خامس|سادس|سابع|ثامن|تاسع|عاشر|حادي عشر|ثاني عشر|احدعش|اثنعش) (?:ا|ب|ج|د|ه|و|اول|ثاني|ثالث|رابع|خامس|\d{1,2})$/;
 /** «ملف الكسور», «الإكسل مال درجات التاسع», «مجلد الصف العاشر»: one of his own files or folders, by its name. */
 function fileStep(rest) {
   rest = rest.replace(/ (?:اللي |الي )?(?:علي|في) (?:ال)?(?:سطح المكتب|ديسكتوب|مستندات|تنزيلات)$/, '');
   const m = /^(?:علي |لي |ل)?(ملف|بي دي اف|pdf|عرض|بوربوينت|مستند|مجلد|فولدر) (?:بي دي اف |حق |مال |درس |اسمه |باسم )?(.{3,40})$/.exec(rest)
     || /^(?:علي |لي |ل)?((?:ال)?(?:ملف|وورد|اكسل|بوربوينت|عرض|مستند|مجلد|فولدر|بي دي اف|pdf)) (?:مال|حق|حقت|مالت|اسمه|باسم|اللي اسمه|اللي فيه) (.{3,40})$/.exec(rest);
-  if (!m || m[2].split(' ').length > 5 || /(?:جديد|جديده|ثاني|اول|اخير|فاضي|فاضيه|امس|اليوم|اخر|هذا|هذي)(?: |$)|\sو/.test(`${m[2]} `.replace(/^(?:ال)?صف (?:ال)?\S+ /, '')) || /(?:^| )اللي /.test(m[2])) return null;
+  if (!m || m[2].split(' ').length > 5 || /(?:جديد|جديده|ثاني|اول|اخير|فاضي|فاضيه|امس|اليوم|اخر|هذا|هذي)(?: |$)|\sو/.test(`${m[2].replace(CLASS_NAME, '')} `.replace(/^(?:ال)?صف (?:ال)?\S+ /, '')) || /(?:^| )اللي /.test(m[2])) return null;
   const kind = (/pdf|بي دي/.test(rest) ? 'pdf' : KIND_SAID.find(([re]) => re.test(m[1]))?.[1]);
   return [{ op: 'file', query: m[2], ...(kind && !(m[1] === 'مستند') ? { kind } : {}) }];
 }

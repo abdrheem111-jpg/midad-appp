@@ -134,7 +134,9 @@ export function turnRound(all, head) {
     const thing = all.slice(from, k).map((x) => ({ ...x, stop: false }));
     // «اللي طلعت قدامي ما أبغاها» only says which one: this one
     const which = thing.findIndex((x) => x.n === 'اللي');
-    const kept = which > 0 && !/^(?:محدد|محدده|حددته|مظلل|كتبته|كتبتها|رسمته|رسمتها)$/.test(thing[which + 1]?.n || '') ? thing.slice(0, which) : thing;
+    // «الصوت واطي واجد زيده», «الشاشة معتمة ارفع سطوعها»: how it is now is only why
+    const how = thing.findIndex((x, i) => i > 0 && /^(?:واطي|عالي|ضعيف|خفيف|قوي|منخفض|مرتفع|صغير|صغيره|كبير|كبيره|واجد|وايد|مره|زياده)$/.test(x.n));
+    const kept = how > 0 ? thing.slice(0, how) : which > 0 && !/^(?:محدد|محدده|حددته|مظلل|كتبته|كتبتها|رسمته|رسمتها)$/.test(thing[which + 1]?.n || '') ? thing.slice(0, which) : thing;
     const verb = { ...all[k], n: h.v, raw: h.v, say: h.v, stop: false };
     if (!all.slice(k + 1).length || all[k].stop) kept[kept.length - 1] = { ...kept[kept.length - 1], stop: Boolean(all[k].stop) };
     return [verb, ...kept, ...all.slice(k + 1)];
