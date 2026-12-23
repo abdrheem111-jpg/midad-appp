@@ -131,3 +131,21 @@ test('the door waits for a last step that comes after the answer', async () => {
   const got = []; const r = await d.plan({ text: 'x' }, (s) => got.push(s)); assert.equal(r.ok, true); assert.equal(got.length, 1);
   assert.equal(planDoor({}).plan, null);
 });
+
+test('the PC\'s dials, folders and files: only fixed values reach Windows', async () => {
+  const { validateAction, createExecutor } = await import('../src/main/actions/index.js');
+  for (const p of [{ what: 'volume', value: 60 }, { what: 'brightness', value: 'up' }, { what: 'brightness', value: 0 }, { what: 'screens', value: 'duplicate' }, { what: 'language', value: 'en' }]) assert.equal(validateAction({ type: 'pc_set', params: p }), null, JSON.stringify(p));
+  for (const p of [{ what: 'volume', value: 101 }, { what: 'volume', value: 'up' }, { what: 'screens', value: '/clone & calc' }, { what: 'language', value: 'fr' }, { what: 'registry', value: 1 }, {}]) assert.ok(validateAction({ type: 'pc_set', params: p }), JSON.stringify(p));
+  for (const name of ['..', 'a/b', 'a\\b', 'c:x', '', '.x', 'x.']) assert.ok(validateAction({ type: 'new_folder', params: { folder: 'desktop', name } }), name);
+  assert.equal(validateAction({ type: 'new_folder', params: { folder: 'desktop', name: 'تاسع أ' } }), null); assert.ok(validateAction({ type: 'new_folder', params: { folder: 'C:\\Windows', name: 'x' } }));
+  const { mkdtemp, mkdir, writeFile, utimes } = await import('node:fs/promises'); const { join } = await import('node:path'); const { tmpdir } = await import('node:os');
+  const root = await mkdtemp(join(tmpdir(), 'kh518-')); await mkdir(join(root, 'أوراق', 'الصف التاسع'), { recursive: true });
+  for (const [f, t] of [['old.pdf', 1000], ['new.pdf', 3000], ['run.exe', 9000]]) { await writeFile(join(root, f), 'x'); await utimes(join(root, f), t, t); }
+  const opened = []; const ex = createExecutor({ platform: { openPath: async (p) => { opened.push(p); return ''; }, folderPath: () => root }, getSettings: () => ({ level: 3 }), fileRoots: [root] });
+  assert.equal((await ex.run({ type: 'find_files', params: { newest: true, folder: 'downloads' } })).data[0].name, 'new.pdf');
+  const d = await ex.run({ type: 'find_files', params: { query: 'الصف التاسع', kind: 'folder' } }); assert.equal(d.data[0].name, 'الصف التاسع');
+  assert.equal((await ex.run({ type: 'open_file', params: { path: d.data[0].path, folder: true } })).ok, true);
+  assert.equal((await ex.run({ type: 'open_file', params: { path: join(root, 'run.exe'), folder: true } })).ok, false); // a program is not a folder
+  assert.equal((await ex.run({ type: 'open_file', params: { path: tmpdir(), folder: true } })).ok, false); // nor one outside his own
+  assert.equal(opened.length, 1);
+});

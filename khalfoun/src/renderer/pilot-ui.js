@@ -26,12 +26,13 @@ const WHY = {
   needs_yes: 'هالزر يرسل أو يحذف شي وما ينرد، فما أضغطه بالأمر السريع. اضغطه بنفسك لو متأكد.',
   not_found: 'ما لقيته في النافذة اللي قدام 🤔', no_file: 'ما لقيت هالملف.', not_opened: 'البرنامج ما انفتح للحين، فما كملت.',
   not_sure: 'طلعت نافذة، بس مو متأكد إنها اللي تبيها، فما كتبت فيها.', lost_window: 'نافذة ثانية طلعت قدام، فما كتبت.',
+  no_brightness: 'سطوع هالشاشة من أزرارها هي، ما أقدر أغيره من هني.', already_there: 'فيه مجلد بهالاسم من قبل، فما سويت ثاني.',
   not_installed: 'هالبرنامج مو مثبت.', app_not_found: 'ما لقيت هالبرنامج.', no_window: 'ما فيه نافذة أشتغل عليها.',
   nothing_there: 'ما فيه شي كتبته على الشاشة أغيّره.',
 };
 /** Steps that close something: in «اسأل قبل» mode he is asked first (by the mind, as before). */
 const asks = (s) => s.op === 'close' || (s.op === 'window' && s.do === 'close') || (s.op === 'key' && s.key === 'close_tab') || (s.op === 'combo' && keysNeedConsent(s.keys));
-const OPENS = new Set(['open', 'program', 'url', 'folder', 'settings', 'search', 'file', 'focus']);
+const OPENS = new Set(['open', 'program', 'url', 'folder', 'settings', 'search', 'file', 'newest', 'focus']);
 /** Said by someone else already (main tells the page itself), or nothing to say. */
 const QUIET = new Set(['teacher_mouse', 'loop', 'cancelled']);
 

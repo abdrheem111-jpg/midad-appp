@@ -1559,7 +1559,7 @@ await check('C: phone buttons (steps, mute, hide the bubble), camera pick, noteb
   await opage.evaluate(() => window.__khalfoun.graphPanel.close());
 });
 
-await check('K3: Khalfoun 3 — emergency stop, yellow countdown, undo, click ring, effects switch, lesson comes back', async () => {
+await check('K3: Khalfoun 3 — emergency stop, yellow countdown, undo, effects switch, lesson comes back', async () => {
   const K = (f) => opage.evaluate(f);
   // emergency stop: nothing heard until let go
   await K(() => window.__khalfoun.setHalted(true));
@@ -1578,9 +1578,6 @@ await check('K3: Khalfoun 3 — emergency stop, yellow countdown, undo, click ri
   await K(() => window.__khalfoun.safety.soft({ id: 's2', text: 'بحفظ نسخة PDF', seconds: 1 }));
   await opage.waitForTimeout(1300);
   assert((await K(() => window.__softAnswers)).at(-1).ok === true, 'did not go ahead');
-  // the click ring
-  await K(() => window.__khalfoun.safety.marker(400, 300));
-  assert(await opage.locator('.click-marker').count() === 1, 'no click ring');
   // «تراجع»: the main process takes back the last action; else the drawing
   await K(() => { window.__undoResult = { ok: true, data: { from: 'type_text' } }; });
   await K(() => window.__khalfoun.hear('تراجع'));

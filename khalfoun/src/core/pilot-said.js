@@ -25,7 +25,28 @@ const press = (name, roles = null) => [{ op: 'press', target: { roles, roleWord:
 const jump = (dir) => (m) => { const s = /ثانيتين/.test(m[0]) ? 2 : num(m[1]) ?? 10; const x = /دقيق/.test(m[0]) ? (/دقيقتين/.test(m[0]) ? 120 : 60) : s; return x >= 1 && x <= 120 ? [{ op: 'combo', keys: dir, times: Math.min(20, Math.max(1, Math.round(x / 5))) }] : null; };
 
 const re = (s) => new RegExp(`^(?:${s})$`);
+const SCREEN2 = '(?:ال)?(?:بروجكتر|بروجيكتر|داتا شو|شاشه الثانيه|سبوره الذكيه)';
+const LETTER = { اي: 'A', ايه: 'A', بي: 'B', سي: 'C', دي: 'D', اف: 'F', جي: 'G', اتش: 'H', كي: 'K', ال: 'L', ام: 'M', ان: 'N' };
+const pc = (what, value) => [{ op: 'pc', what, value }];
+const LEVEL = { نص: 50, النص: 50, نصف: 50, كامل: 100, الكامل: 100, الاخر: 100, اخر: 100, اخره: 100, لاخر: 100, للاخر: 100, لاخره: 100, اعلي: 100, الاعلي: 100, اقصي: 100, اقل: 10, الاقل: 10 };
+/** «٦٠», «ستين بالمية», «النص», «الآخر» → 0 to 100, or null. */
+const level = (w) => { const x = String(w || '').replace(/^(?:علي|الي|لين|ل) /, '').replace(/ (?:ب|في)?(?:ال)?(?:ميه|مئه|100|٪|%)$/, '').replace(/ (?:حد|شي)$/, ''); const n = LEVEL[x] ?? num(x); return Number.isInteger(n) && n >= 0 && n <= 100 ? n : null; };
 const SAID = [
+  // the PC's own dials
+  [re('(?:خل|خلي|حط|سو|ارفع|نزل|علي|قصر|وطي|زيد)(?: لي)? (?:ال)?صوت (?:(?:علي|الي|لين|ل) )?(\\S+(?: (?:بالميه|في الميه|بالمئه|حد))?)'), (m) => { const v = level(m[1]); return v === null ? undefined : pc('volume', v); }],
+  [re('(?:ارفع|زيد|علي|زود|قوي|كبر)(?: لي)? (?:ال)?(?:سطوع|اضاءه|انوار|نور)(?: (?:ال)?(?:شاشه|لابتوب|جهاز))?(?: (?:شوي|بعد))*'), (m, prev, sure) => (sure || /سطوع|شاشه/.test(m[0]) ? pc('brightness', 'up') : undefined)],
+  [re('(?:نزل|قلل|خفف|وطي|قصر|خفض|اخفض|نقص)(?: لي)? (?:ال)?(?:سطوع|اضاءه|انوار|نور)(?: (?:ال)?(?:شاشه|لابتوب|جهاز))?(?: (?:شوي|بعد))*'), (m, prev, sure) => (sure || /سطوع|شاشه/.test(m[0]) ? pc('brightness', 'down') : undefined)],
+  [re('(?:خل|خلي|حط|سو|ارفع|نزل|زيد)(?: لي)? (?:ال)?(?:سطوع|اضاءه)(?: (?:ال)?شاشه)? (?:(?:علي|الي|لين|ل) )?(\\S+(?: (?:بالميه|في الميه|بالمئه|حد))?)'), (m) => { const v = level(m[1]); return v === null ? undefined : pc('brightness', v); }],
+  [re(`(?:خل|خلي|سو|حط|شغل|عطني)(?: لي)? ${SCREEN2} (?:(?:تكرار|مكرر|مرايه)(?: (?:ال)?شاشه)?|(?:يعرض |يطلع )?(?:نفس|مثل) (?:ال)?(?:شاشه|شاشتي|لابتوب|جهاز|كمبيوتر|اللي عندي)(?: (?:ال)?(?:جهاز|لابتوب))?)|(?:كرر|سو تكرار|كرر لي) (?:ال)?شاشه(?: علي ${SCREEN2})?`), () => pc('screens', 'duplicate')],
+  [re(`(?:مد|مدد|وسع) (?:لي )?(?:ال)?شاشه(?: علي ${SCREEN2})?|(?:خل|خلي|سو) ${SCREEN2} (?:شاشه (?:ثانيه|زياده|منفصله)|امتداد|توسيع|تمديد)`), () => pc('screens', 'extend')],
+  [re('(?:غير|حول|بدل|قلب|اقلب|خل|خلي|حط|رد|رجع)(?: لي)? (?:ال)?(?:كيبورد|لغه الكيبورد|لوحه المفاتيح|لغه الكتابه) (?:الي |علي |ل|لل|بال)?(?:ال)?(انجليزي|انجليزيه|انقليزي|انكليزي|عربي|عربيه)'), (m) => pc('language', /^عرب/.test(m[1]) ? 'ar' : 'en')],
+  // his newest file, an empty folder, a page, a place in Excel
+  [re('(?:افتح|شغل|هات|عطني|طلع|ورني|وريني|جيب)(?: لي)? (?:ال)?(?:اخر|احدث) (?:شي|ملف|واحد|حاجه|تنزيل|(?:ال)?ملف) ?(?:(?:اللي )?(?:نزلته|نزلناه|نزل|حملته|انحمل|تنزل|جاني)|(?:في )?(?:ال)?تنزيلات)(?: (?:توي|اليوم|قبل شوي))?'), () => [{ op: 'newest', folder: 'downloads' }]],
+  [re('(?:سو|سوي|سويلي|اعمل|انشي|افتح|ضيف|اضف)(?: لي)? (?:مجلد|فولدر) (?:جديد )?(?:(?:في|علي|ب) ?(?:ال)?(سطح المكتب|ديسكتوب|مستندات|تنزيلات) )?(?:جديد )?(?:باسم|اسمه|وسمه|وسميه|سمه|بعنوان) (.{2,60}?)(?: (?:في|علي) (?:ال)?(سطح المكتب|ديسكتوب|مستندات|تنزيلات))?'), (m, prev, sure, says) => { const where = m[1] || m[3] || ''; const n = m[2].split(' ').length; const tail = m[3] ? m[3].split(' ').length + 1 : 0; const words = says?.length ? says.slice(says.length - tail - n, says.length - tail).join(' ') : m[2]; return [{ op: 'mkdir', name: words.replace(/[.،,؛;:!؟?"«»]+/g, '').trim(), folder: /مستند/.test(where) ? 'documents' : /تنزيل/.test(where) ? 'downloads' : 'desktop' }]; }],
+  [re('(?:روح|ودني|وديني|انتقل|افتح|سير|حدد|وقف|قف|ارجع)(?: لي)? ?(?:علي |في |ل|لل|الي )?(?:ال)?(?:خليه|خانه) ([a-z]|[ء-ي]{2,4}) ?(\\d{1,5}|[ء-ي]+)'), (m) => { const c = /^[a-z]$/.test(m[1]) ? m[1].toUpperCase() : LETTER[m[1]]; const n = num(m[2]); return c && Number.isInteger(n) && n >= 1 && n <= 9999 ? [{ op: 'cell', ref: `${c}${n}` }] : undefined; }],
+  [re('(?:روح|ودني|وديني|انتقل|سير|وده|افتح)(?: لي)? ?(?:علي |ل|لل|الي )?(?:ال)?صفحه (?:رقم )?(\\S+)(?: (?:في|من|حق) ?(?:ال)?(?:بي دي اف|pdf|ملف|كتاب|مستند|وورد))'), (m) => { const n = num(m[1]); return Number.isInteger(n) && n >= 1 && n <= 2000 ? [{ op: 'page', n }] : undefined; }],
+  [re('(?:ابدا|شغل|كمل) (?:ال)?عرض من (?:هال|هذي ال|ال)?(?:شريحه|سلايد)(?: (?:هذي|اللي انا فيها|الحاليه))?|(?:ابدا|شغل) (?:ال)?عرض من (?:هني|هنا|عند هال?شريحه)'), (m) => (/من (?:ال)?(?:شريحه|سلايد)$/.test(m[0]) ? undefined : [{ op: 'combo', keys: 'shift+f5', times: 1 }])],
+  [re('(?:رجع|ارجع|رد|استرجع)(?: لي)? (?:ال)?(?:تبويب|تاب|صفحه) (?:اللي )?(?:سكرته|سكرتها|تسكر|تسكرت|انغلق|انغلقت|راح|راحت|قفلته|بندته)(?: (?:بالغلط|توي))?'), key('reopen_tab')],
   // the last thing undone
   [re(`(?:رجع|ارجع|رجعلي|رجعه|رد|رده|الغ|الغي|الغيه|كنسل|امحي|شيل) (?:لي )?(?:اللي |الي |علي |عن )*(?:كان|كانت|قبل|سويته|سويناه|كتبته|مسحته|حذفته|صار|اخر شي|اخر حركه|اخر خطوه|اخر تعديل|مثل اول|مثل ما كان|مثل قبل|زي اول|زي ما كان|الخطوه|خطوه)(?: (?:قبل|سويته|سويناه|انا سويته|كتبته|صار|ورا|وحده|بالغلط|غلط|اللي سويته))*`), key('undo')],
   [re('(?:غلطت|غلط) (?:رجع|رجعه|رجعها|ارجع|تراجع)|(?:رجع|ارجع) (?:لي )?(?:ال)?(?:كلام|نص|سطر|صوره) (?:اللي )?(?:انحذف|انمسح|راح|مسحته|حذفته)|تراجع عن (?:اللي )?(?:سويته|كتبته|هذا)'), key('undo')],
@@ -67,12 +88,13 @@ const scroll = (dir, said) => {
  * One part of an order, said another way.
  * @param {string} said its normalized words  @param {object|null} prev the step before it
  * @param {boolean} [sure] said to Khalfoun for sure («انسخ السؤال» in class may be for a pupil)
+ * @param {string[]} [says] the same words as he wants them written
  * @returns {object[]|null|undefined} undefined: nothing here
  */
-export function saidStep(said, prev = null, sure = false) {
+export function saidStep(said, prev = null, sure = false, says = []) {
   // «روح لثاني نتيجة» after looking for a word: the next one
   if (prev?.op === 'find' && /^(?:روح|ودني|وديني|شوف|انتقل|هات|عطني) ?(?:علي |ل|لل)? ?(?:(?:ال)?(?:ثاني|ثانيه|بعدها|بعده)(?: نتيجه| وحده| كلمه)?|ثاني نتيجه|اللي (?:بعده|بعدها|عقبه|عقبها))$/.test(said)) return [{ op: 'combo', keys: 'enter', times: 1 }];
-  for (const [r, f] of SAID) { const m = r.exec(said); if (m) { const s = f(m, prev, sure); if (s !== undefined) return s; } }
+  for (const [r, f] of SAID) { const m = r.exec(said); if (m) { const s = f(m, prev, sure, says); if (s !== undefined) return s; } }
   return undefined;
 }
 
@@ -112,7 +134,7 @@ export function turnRound(all, head) {
     const thing = all.slice(from, k).map((x) => ({ ...x, stop: false }));
     // «اللي طلعت قدامي ما أبغاها» only says which one: this one
     const which = thing.findIndex((x) => x.n === 'اللي');
-    const kept = which > 0 && !/^(?:محدد|محدده|حددته|مظلل)$/.test(thing[which + 1]?.n || '') ? thing.slice(0, which) : thing;
+    const kept = which > 0 && !/^(?:محدد|محدده|حددته|مظلل|كتبته|كتبتها|رسمته|رسمتها)$/.test(thing[which + 1]?.n || '') ? thing.slice(0, which) : thing;
     const verb = { ...all[k], n: h.v, raw: h.v, say: h.v, stop: false };
     if (!all.slice(k + 1).length || all[k].stop) kept[kept.length - 1] = { ...kept[kept.length - 1], stop: Boolean(all[k].stop) };
     return [verb, ...kept, ...all.slice(k + 1)];

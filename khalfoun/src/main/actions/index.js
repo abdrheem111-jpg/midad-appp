@@ -19,6 +19,7 @@ import { SETTINGS_PAGES } from '../../core/pilot.js';
 
 const APP_IDS = new Set(APPS.filter((a) => a.kind === 'app').map((a) => a.id));
 const URLS = new Set(APPS.filter((a) => a.kind === 'url').map((a) => a.url));
+const FILE_KINDS = new Set(['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video']);
 const FOLDERS = new Set(['downloads', 'documents', 'pictures', 'desktop']);
 const CLOSABLE = new Set([...APP_IDS, ...FOLDERS]);
 /** Khalfoun's own windows: the maths whiteboard and the AI notebook. */
@@ -55,6 +56,12 @@ export function validateAction(action) {
     case 'find_on_screen': return str(p.text, 60) ? null : 'bad_text';
     case 'open_download': return str(p.name, 255) && !/[\\/]|^\.\.?$/.test(p.name) && OPENABLE.has(extname(p.name).toLowerCase()) ? null : 'bad_file';
     case 'volume': return ['up', 'down', 'mute'].includes(p.direction) ? null : 'bad_volume';
+    case 'pc_set':
+      if (p.what === 'brightness') return ['up', 'down'].includes(p.value) || (Number.isInteger(p.value) && p.value >= 0 && p.value <= 100) ? null : 'bad_value';
+      if (p.what === 'volume') return Number.isInteger(p.value) && p.value >= 0 && p.value <= 100 ? null : 'bad_value';
+      if (p.what === 'screens') return ['duplicate', 'extend', 'pc', 'projector'].includes(p.value) ? null : 'bad_value';
+      return p.what === 'language' && ['ar', 'en'].includes(p.value) ? null : 'bad_value';
+    case 'new_folder': return FOLDERS.has(p.folder) && str(p.name, 80) && !/[\\/:*?"<>|\u0000-\u001f]|^\.|\.$/.test(p.name) ? null : 'bad_folder';
     case 'screenshot': return null;
     case 'type_text': return str(p.text, 2000) && (p.here === undefined || typeof p.here === 'boolean') ? null : 'bad_text';
     case 'mouse_click':
@@ -71,9 +78,10 @@ export function validateAction(action) {
       if (blockedKeys(p.keys)) return 'blocked_keys';
       return p.times === undefined || (Number.isInteger(p.times) && p.times >= 1 && p.times <= 50) ? null : 'bad_key';
     case 'find_files':
-      return str(p.query, 120) && (p.kind === undefined || ['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video'].includes(p.kind)) ? null : 'bad_text';
+      if (p.newest === true) return FOLDERS.has(p.folder) && (p.kind === undefined || FILE_KINDS.has(p.kind)) ? null : 'bad_text';
+      return str(p.query, 120) && (p.kind === undefined || p.kind === 'folder' || FILE_KINDS.has(p.kind)) ? null : 'bad_text';
     case 'open_file':
-      return typeof p.path === 'string' && p.path.length <= 600 && isAbsolute(p.path) && OPENABLE.has(extname(p.path).toLowerCase()) ? null : 'bad_file';
+      return typeof p.path === 'string' && p.path.length <= 600 && isAbsolute(p.path) && (p.folder === true || OPENABLE.has(extname(p.path).toLowerCase())) ? null : 'bad_file';
     case 'window_list': return null;
     case 'ui_list':
       if ((p.quick !== undefined && typeof p.quick !== 'boolean') || (p.fresh !== undefined && typeof p.fresh !== 'boolean')) return 'bad_window';
@@ -287,7 +295,11 @@ export function createExecutor(deps) {
         case 'mouse_drag': deps.beforeClick?.({ x: p.x1, y: p.y1 }); return await hands('drag', { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 });
         case 'mouse_scroll': deps.beforeClick?.(p); return await hands('scroll', { x: p.x, y: p.y, direction: p.direction, amount: p.amount });
         case 'key_combo': return await hands('keys', { keys: p.keys, times: p.times || 1 });
-        case 'find_files': return { ok: true, data: await findFiles(deps.fileRoots || [], String(p.query || ''), { kind: p.kind }) };
+        case 'pc_set': return p.what === 'screens' ? await platform.screens(p.value) : await hands('pc', { what: p.what, value: p.value });
+        case 'new_folder': return await platform.newFolder(p.folder, p.name);
+        case 'find_files':
+          if (p.newest) { const dir = platform.folderPath(p.folder); return { ok: true, data: dir ? await findFiles([dir], '', { kind: p.kind, depth: 0, max: 3 }) : [] }; }
+          return { ok: true, data: await findFiles(deps.fileRoots || [], String(p.query || ''), { kind: p.kind }) };
         case 'open_file': {
           // Only a document inside his own folders, checked again with links resolved.
           if (!(await insideRoots(deps.fileRoots || [], p.path))) return { ok: false, error: 'no_file' };

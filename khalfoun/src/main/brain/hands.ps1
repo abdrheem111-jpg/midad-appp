@@ -48,6 +48,17 @@ public static class KWin {
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool f);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int n, IntPtr[] list);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+  /* 5.18: the keyboard's language in the window in front: one he has, or the standard one of that language */
+  public static bool Language(bool arabic) {
+    int want = arabic ? 0x01 : 0x09;
+    IntPtr[] all = new IntPtr[32]; int n = GetKeyboardLayoutList(all.Length, all);
+    IntPtr h = IntPtr.Zero;
+    for (int i = 0; i < n; i++) if ((all[i].ToInt64() & 0x3FF) == want) { h = all[i]; break; }
+    if (h == IntPtr.Zero) h = LoadKeyboardLayout(arabic ? "00000401" : "00000409", 0);
+    return h != IntPtr.Zero && PostMessage(GetForegroundWindow(), 0x0050, IntPtr.Zero, h);
+  }
   public static List<string> List() {
     var o = new List<string>();
     EnumWindows((h, l) => {
@@ -795,6 +806,35 @@ function Win-List {
   }
   return ($lines -join "`n")
 }
+# 5.18: the screen's brightness, the exact volume and the keyboard's language: fixed things only.
+function Pc-Set($a) {
+  switch ([string]$a.what) {
+    'brightness' {
+      $now = $null
+      try { $now = Get-WmiObject -Namespace 'root/WMI' -Class WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1 } catch { throw 'no_brightness' }
+      if ($null -eq $now) { throw 'no_brightness' }
+      $v = [int]$now.CurrentBrightness
+      switch ([string]$a.value) { 'up' { $v += 20 } 'down' { $v -= 20 } default { $v = [int]$a.value } }
+      $v = [Math]::Max(5, [Math]::Min(100, $v))
+      $m = Get-WmiObject -Namespace 'root/WMI' -Class WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1
+      if ($null -eq $m) { throw 'no_brightness' }
+      [void]$m.WmiSetBrightness(0, [byte]$v)
+      return $v
+    }
+    'volume' {
+      # each press of the volume keys is two of a hundred: all the way down, then up to the number
+      $n = [Math]::Max(0, [Math]::Min(100, [int]$a.value))
+      for ($i = 0; $i -lt 50; $i++) { [K.H]::keybd_event(0xAE, 0, 0, [UIntPtr]::Zero); [K.H]::keybd_event(0xAE, 0, 2, [UIntPtr]::Zero) }
+      for ($i = 0; $i -lt [Math]::Round($n / 2); $i++) { [K.H]::keybd_event(0xAF, 0, 0, [UIntPtr]::Zero); [K.H]::keybd_event(0xAF, 0, 2, [UIntPtr]::Zero) }
+      return $n
+    }
+    'language' {
+      if ([string]$a.value -notin @('ar', 'en')) { throw 'bad_value' }
+      return [KWin]::Language([string]$a.value -eq 'ar')
+    }
+    default { throw 'bad_value' }
+  }
+}
 function Win-Do($a) {
   if ([string]$a.hwnd -notmatch '^\d{1,20}$') { throw 'bad_window' }
   $w = [IntPtr][long]$a.hwnd
@@ -1031,6 +1071,7 @@ while ($true) {
       'keys' { Press ([string]$a.keys) ([int]$a.times) }
       'win_list' { $data = Win-List }
       'win_do' { $data = Win-Do $a }
+      'pc' { $data = Pc-Set $a }
       # 5.13 the pilot: the window in front and how many times Esc was pressed twice (watched while he works)
       'front' { $e = [KWin]::EscStops; if ($a.arm) { $e = [KWin]::Arm([Math]::Max(500, [Math]::Min(60000, [int]$a.arm))) }; $data = "$e`n" + [KWin]::Front() + "`n" + [KUia]::Stamp() }
       # 5.15 «عين حية»: {on, own, programs, titles, browserTitles, browsers} turns it on or off, {soon: ms} says an order is near; answers with its numbers
@@ -1049,7 +1090,7 @@ while ($true) {
   } catch {
     if ($acts) { [KUia]::Mark() }
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_key|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_key|bad_value|no_brightness|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

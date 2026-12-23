@@ -54,3 +54,11 @@ test('to the pupils, in class: none of it is an order', () => {
     assert.equal(parseOrder(t, { named: false }), null, t);
   assert.equal(parseOrder('وين كلمة السر', { named: true }), null);
 });
+
+test('5.18: the PC\'s dials, the projector, Excel, a PDF page, the newest file, a folder', () => {
+  const want = { 'خل الصوت على ستين بالمية': { op: 'pc', what: 'volume', value: 60 }, 'ارفع السطوع شوي': { op: 'pc', what: 'brightness', value: 'up' }, 'خل البروجكتر نفس شاشة الجهاز': { op: 'pc', what: 'screens', value: 'duplicate' }, 'غير الكيبورد للانجليزي': { op: 'pc', what: 'language', value: 'en' },
+    'افتح آخر ملف نزلته': { op: 'newest', folder: 'downloads' }, 'سو مجلد جديد في سطح المكتب باسم تاسع أ': { op: 'mkdir', name: 'تاسع أ', folder: 'desktop' }, 'روح صفحة ٨٩ في البي دي اف': { op: 'page', n: 89 }, 'ابدا العرض من هالشريحة': { op: 'combo', keys: 'shift+f5', times: 1 } };
+  for (const [t, s] of Object.entries(want)) assert.deepEqual(one(t), s, t);
+  assert.deepEqual(steps('روح الخلية بي أربعة وحط فيها تسعة وعشرين'), [{ op: 'cell', ref: 'B4' }, { op: 'type', text: '29' }]);
+  assert.equal(steps('خفف الإضاءة', false), null); // the lights of the classroom
+});

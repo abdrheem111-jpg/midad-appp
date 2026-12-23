@@ -16,7 +16,7 @@ const MARGIN = 28;
 
 /**
  * @param {{ink: object, digits: () => string, screenState?: (o: object) => Promise<any>, find?: (text: string) => Promise<{x:number,y:number,w:number,h:number}[]>,
- *   pen?: (hex: string) => void, now?: () => number, later?: Function, note?: (t: string) => void}} d
+ *   penSet?: (s: {color?: string, wide?: number}) => void, pen?: (hex: string) => void, now?: () => number, later?: Function, note?: (t: string) => void}} d
  *   find: a word's places on the screen; pen: Khalfoun takes his marker in this colour
  */
 export function createInkOrders(d) {
@@ -122,6 +122,8 @@ export function createInkOrders(d) {
       case 'size': return changed(d.ink.resizeItems(s.which, s.factor));
       case 'move': return changed(d.ink.moveItems(s.which, s.at === 'mouse' && d.ink.pointer ? d.ink.pointer : s.at, Boolean(s.step)));
       case 'erase': return changed(d.ink.erase(s.which));
+      case 'back': return changed(d.ink.bringBack());
+      case 'pen': d.penSet?.(s); return { ok: true };
       default: return { ok: false, handOff: true, why: 'bad_step' };
     }
   }

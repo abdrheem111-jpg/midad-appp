@@ -330,6 +330,21 @@ export function createPlatform(deps) {
     return err ? { ok: false, error: err } : { ok: true };
   }
 
+  /** 5.18 «سو مجلد جديد على سطح المكتب باسم…»: an empty folder; one of that name that is there already is left as it is. */
+  async function newFolder(folder, name) {
+    const dir = deps.paths[folder];
+    if (!dir) return { ok: false, error: 'unknown_folder' };
+    try { await mkdir(join(dir, name)); return { ok: true, data: join(dir, name) }; } catch (e) { return { ok: false, error: e?.code === 'EEXIST' ? 'already_there' : 'failed' }; }
+  }
+  /** 5.18 «خل البروجكتر نفس الشاشة»: Windows' own switch, one of its four ways. */
+  async function screens(way) {
+    const arg = { duplicate: '/clone', extend: '/extend', pc: '/internal', projector: '/external' }[way];
+    if (platform !== 'win32' || !arg) return { ok: false, error: 'unsupported' };
+    const r = await run(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'DisplaySwitch.exe'), [arg]);
+    return r.ok ? { ok: true } : { ok: false, error: 'failed' };
+  }
+  const folderPath = (folder) => deps.paths[folder] || null;
+
   /** One page of Windows' settings («افتح إعدادات الواي فاي»); the page comes from a fixed list. */
   async function openSettings(page) {
     if (platform !== 'win32' || !/^[a-z-]{3,40}$/.test(page)) return { ok: false, error: 'unsupported' };
@@ -460,5 +475,5 @@ export function createPlatform(deps) {
     return { helperOn: Boolean(deps.keysHost?.available) && !hands.off, helper: { count: hands.host.n, avgMs: avg(hands.host) }, oneOff: { count: hands.oneOff.n, avgMs: avg(hands.oneOff) } };
   }
 
-  return { platform, quickStats, warmQuick, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, openSettings, search, volume, typeText, screenshot };
+  return { platform, quickStats, warmQuick, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, newFolder, folderPath, screens, openSettings, search, volume, typeText, screenshot };
 }

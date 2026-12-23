@@ -293,6 +293,11 @@ function markClause(v, r, says, env) {
   if (!word && (!p.screen || !w.length || PART.test(w[0]))) return undefined;
   if (word && !/^(?:ال)?(?:رقم|حرف|عدد|اسم)$/.test(w[0])) { w = w.slice(1); s = s.slice(1); } else if (word) { w = w.slice(1); s = s.slice(1); }
   while (/^بـ?دايره$|^ب?خط$/.test(w[w.length - 1] || '') && w.length > 1) { w = w.slice(0, -1); s = s.slice(0, -1); }
+  // «حوط كلمة المحيط بدايرة حمرا»
+  const by = w.findIndex((x, i) => i > 0 && /^ب(?:ال)?(?:دايره|حلقه|خط|لون|قلم)$/.test(x));
+  if (by > 0) { const c = w.length > by + 1 ? readColour(w.slice(by + 1)) : null; if (w.length > by + 1 && !(c && c.used === w.length - by - 1)) return null; if (c) hex = c.hex; w = w.slice(0, by); s = s.slice(0, by); }
+  // «ظلل الجملة الأولى أصفر مثل…»: which sentence, and how: not a word to look for
+  if (w.some((x, i) => (i === 0 && /^ال(?:اول|اولي|ثاني|ثانيه|ثالث|ثالثه|اخير|اخيره)$/.test(x)) || (i > 0 && x === 'مثل'))) return null;
   if (!w.length || w.length > 5 || /^(?:اللي|ال)?(?:مهم|مهمه|مهمات|غلط|صح|صعبه)$/.test(w[0])) return null; // which words are important: the mind reads
   return [ink({ do: 'mark', mark, text: env.written(s).replace(/^[«"“]|[»"”]$/g, '').slice(0, 60), color: hex })];
 }
@@ -305,9 +310,9 @@ export function colourOfWords(w, says) {
   return null;
 }
 
-const DO = new Set(['write', 'shape', 'mark', 'colour', 'size', 'move', 'erase']);
+const DO = new Set(['write', 'shape', 'mark', 'colour', 'size', 'move', 'erase', 'back', 'pen']);
 const AT = /^(?:mouse|under|center|(?:top|bottom)(?:-(?:left|right))?|left|right)$/;
-const WHICH = /^(?:all|last|text|shape|mark|stroke|#[0-9A-F]{6})$/;
+const WHICH = new RegExp(`^(?:all|last|first|text|shape|mark|stroke|#[0-9A-F]{6}|${Object.keys(SHAPES).join('|')})$`);
 /** The same step with only its own fields, or null (the pilot's cleanStep calls it). */
 export function cleanInk(s) {
   if (!DO.has(s?.do)) return null;
@@ -319,12 +324,13 @@ export function cleanInk(s) {
   if (hex) o.color = hex;
   if (s.many === true) o.many = true;
   if (s.do === 'shape') { if (!Object.hasOwn(SHAPES, s.shape)) return null; o.shape = s.shape; if (Number.isInteger(s.count) && s.count > 1 && s.count <= 12) o.count = s.count; }
-  if (s.do === 'mark') o.mark = ['circle', 'underline', 'highlight'].includes(s.mark) ? s.mark : 'circle';
+  if (s.do === 'mark') o.mark = ['circle', 'underline', 'highlight', 'strike', 'tick'].includes(s.mark) ? s.mark : 'circle';
   if (num(s.size, 0.2, 300)) { o.size = s.size; if (s.px === true) o.px = true; }
   if (AT.test(s.at || '')) o.at = s.at;
   if (['colour', 'size', 'move', 'erase'].includes(s.do)) o.which = WHICH.test(s.which || '') ? s.which : 'last';
   if (s.do === 'colour') { if (s.shade && ['light', 'dark', 'vivid'].includes(s.shade.way)) o.shade = { way: s.shade.way, much: num(s.shade.much, 0.1, 2) || 0.65 }; if (!hex && !o.many && !o.shade) return null; }
   if (s.do === 'size') { const f = num(s.factor, 0.2, 5); if (!f) return null; o.factor = f; }
+  if (s.do === 'pen') { if (!hex && ![0.5, 2].includes(s.wide)) return null; if (s.wide) o.wide = s.wide; }
   if (s.do === 'move') { if (!o.at) return null; if (s.step === true) o.step = true; }
   return { op: 'ink', ...o };
 }
@@ -336,10 +342,12 @@ export function inkText(s) {
   switch (s.do) {
     case 'write': return `أكتب على الشاشة «${cut(s.text)}»`;
     case 'shape': return `أرسم ${s.count > 1 ? `${s.count} ` : ''}${SHAPE_AR(s.shape)}`;
-    case 'mark': return `${{ circle: 'أحوّط', underline: 'أحط خط تحت', highlight: 'أظلل' }[s.mark]} «${cut(s.text)}»`;
+    case 'mark': return `${{ circle: 'أحوّط', underline: 'أحط خط تحت', highlight: 'أظلل', strike: 'أشطب', tick: 'أحط صح على' }[s.mark]} «${cut(s.text)}»`;
     case 'colour': return 'أغيّر اللون';
     case 'size': return s.factor > 1 ? 'أكبّرها' : 'أصغّرها';
     case 'move': return 'أحرّكها';
+    case 'back': return 'أرجّع اللي انمسح';
+    case 'pen': return 'أغيّر القلم';
     default: return 'أمسحها من الشاشة';
   }
 }

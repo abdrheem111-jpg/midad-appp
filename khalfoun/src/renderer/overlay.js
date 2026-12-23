@@ -608,6 +608,7 @@ const inkOrders = createInkOrders({
   ink, digits: mathDigits, note: (t) => bridge.note?.(t), screenState: bridge.screen?.state ? (o) => bridge.screen.state(o) : null,
   find: async (text) => { const r = await bridge.runAction({ type: 'find_on_screen', params: { text } }); return r?.ok ? r.data?.boxes || [] : []; },
   pen: (hex) => { character.setPenColor(hex); animator.play('write'); },
+  penSet: (s) => { if (s.color) character.setPenColor(s.color); ink.setStyle({ color: s.color || null, width: s.wide ? Math.max(2, Math.round((ink.style?.width || 5) * s.wide)) : null }); },
 });
 const quickDoor = planDoor(bridge.pilot);
 const pilotUi = bridge.pilot ? createPilotUi({

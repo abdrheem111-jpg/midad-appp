@@ -35,6 +35,8 @@ export const ACTION_RISK = {
   open_app: 'open',
   open_url: 'open',
   open_folder: 'open',
+  pc_set: 'system', // brightness, exact volume, projector mode, keyboard language (5.18)
+  new_folder: 'modify', // an empty folder on his desktop or in his documents (5.18)
   open_settings: 'open', // one page of Windows' settings, from a fixed list (5.13)
   open_installed: 'open', // only programs already on the Start menu
   open_download: 'open', // a file that just arrived in the Downloads folder

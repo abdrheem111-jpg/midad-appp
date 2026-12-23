@@ -16,7 +16,7 @@ import { normalize, parseNumberToken } from './arabic.js';
 import { APPS, recognize } from './intents.js';
 import { KNOWN_APP_WORDS } from './app-match.js';
 import { KEYS, keyFor } from './keys.js';
-import { colourValue, readColour } from './colours.js';
+import { colourValue, findColour, readColour } from './colours.js';
 import { saidStep, windowSaid, whereWord, turnRound } from './pilot-said.js';
 import { inkClause, cleanInk, inkText, colourOfWords } from './ink-orders.js';
 import { parseTarget } from './ui-resolve.js';
@@ -56,7 +56,7 @@ const FOR_THE_MIND = set('سو سوي سويلي جهز جهزلي اشرح تر
 const FOR_THE_PEN = set('حوط حوطي ظللي اشر علملي خطط غمق فتح اصبغ صبغ لونلي نظف شل ازل دير كتبلي رسملي ارسمي ارسملي حرك كنسل');
 /** «و» before these is often part of the words themselves («وغير ذلك», «وحل»…): inside a text they are only words. */
 /** Said only in a few ways of saying one step (core/pilot-said.js); alone they start nothing. */
-const RARE = set('ملي تخط تخطي تخطا طوف سكب تجاوز عدي جدد نعش رفرش الغ الغي كنسل امحي غلطت قلب مش امش خزن سيف ثبت لم كوبي');
+const RARE = set('زود قوي خفف كرر مد مدد وسع استرجع انشي قف ورني ملي تخط تخطي تخطا طوف سكب تجاوز عدي جدد نعش رفرش الغ الغي كنسل امحي غلطت قلب مش امش خزن سيف ثبت لم كوبي');
 const SOFT = set('غير حل دور قص صور كمل وقف نزل رد سير حضر قرب شوف قول خذ قدم عيد');
 /** Words that only join two orders. */
 const THEN = set('ثم وبعدين بعدين وبعدها بعدها وبعده وعقب عقب وعقبها عقبها وثم');
@@ -136,6 +136,9 @@ export const SETTINGS_PAGES = Object.freeze({
   mousetouchpad: ['الماوس'],
   dateandtime: ['الوقت', 'التاريخ', 'الساعه'],
   project: ['البروجكتر', 'العرض علي البروجكتر'],
+  colors: ['الالوان', 'الوضع الداكن', 'الوضع الغامق', 'الوضع الليلي', 'الثيم'],
+  notifications: ['الاشعارات', 'التنبيهات'],
+  nightlight: ['الضوء الليلي', 'الاضاءه الليليه'],
 });
 const PAGES = new Map();
 for (const [id, names] of Object.entries(SETTINGS_PAGES)) for (const n of names) { PAGES.set(normalize(n), id); PAGES.set(bare(normalize(n)), id); }
@@ -296,11 +299,14 @@ function parseClause(w, raw, env) {
     return side ? [{ op: 'window', do: side }] : null;
   }
 
+  // «روح للخلية بي خمسة وحط فيها ٢٩»
+  if (prev?.op === 'cell' && PUT.has(v) && /^في(?:ها|ه)$/.test(r[0] || '') && r.length > 1) { const parts = r.slice(1).map((x) => parseNumberToken(x.replace(/^و(?=..)/, ''))); const n = parts.every(Number.isInteger) && parts.length <= 3 ? parts.reduce((a, b) => a + b, 0) : null; return [{ op: 'type', text: n !== null ? String(n) : written(sayRest.slice(1)) }]; }
+
   // ---- a key or a shortcut he calls by name («احفظ», «انسخ», «الشريحة الجاية»)
   if (GROW.has(v) && THIS_WINDOW.test(rest)) return [{ op: 'window', do: 'maximize' }];
   const key = keyFor(said) || keyFor(said.replace(/ (?:هذا|هذي|هال\S+|الملف|المستند|الكلام|النص|المحدد|الكلام المحدد)$/, '')) || KEY_SAID.find(([re]) => re.test(said))?.[1];
   if (key) return [{ op: 'key', key }];
-  const other = saidStep(said, prev, Boolean(ctx.named || ctx.recent || prev));
+  const other = saidStep(said, prev, Boolean(ctx.named || ctx.recent || prev), (env.says || raw).slice(0, w.length));
   if (other !== undefined) return other;
   const ws = windowSaid(said);
   if (ws) {
@@ -339,6 +345,8 @@ function parseClause(w, raw, env) {
     const end = p && p.words > 0 ? from + p.words : r.length;
     // «اكتب مرحبا باللون الأحمر»: the colour is how, not what (5.18)
     const c = colourOfWords(r.slice(from, end), sayRest.slice(from, end));
+    // «اكتب أحسنتم بالذهبي وعريضة واجد»: how it should look is in the middle of the words: the quick plan sorts it out
+    if (!c) { const f = findColour(r.slice(from + 1, end)); if (f?.hex && /^(?:بال|بلون|باللون|ولون)/.test(r[from + 1 + f.from] || '')) return null; }
     const step = { op: 'type', text: written(c ? c.says : sayRest.slice(from, end)), ...(c ? { color: c.hex } : {}) };
     return p && p.words > 0 ? [focusOf(p.place), step] : [step];
   }
@@ -570,6 +578,7 @@ function searchStep(v, r, says, prev) {
 }
 
 function formatStep(said, w) {
+  if (/(?:كتبت|رسمت|مسحت)(?:ه|ها)?(?: |$)/.test(said)) return null; // what the pen wrote on the screen, not a document's words
   w = w.filter((x, i) => i === 0 || !/^(?:شوي|شويه|اللي|المحدد|محدد|محدده|المحدده|حددته|هذا|هذي|يجي|يصير|يكون|تصير|تكون|درجه|درجتين|اكثر|زياده|ب|في)$/.test(x) || (x === 'في' && /^(?:ال)?(?:نص|وسط)$/.test(w[i + 1] || '')));
   if (!/^(?:خل|خلي|سو|سوي|اجعل|حط|لون|وسط|كبر|صغر|غير)$/.test(w[0]) || w.length < 2 || w.length > 6) return null;
   said = w.join(' ');
@@ -719,6 +728,9 @@ export function parseOrder(text, ctx = {}) {
   return { steps, rest };
 }
 
+/** Whether a word is an order for the computer or the pen. */
+export const orderIn = (x) => { const h = headOf(x); return Boolean(h && !h.mind && !keyFor(x)); };
+
 /** One order word with its «و»: {v, it, mind, and}, or null. */
 function headOf(x) {
   const o = orderWord(x);
@@ -747,17 +759,17 @@ function readOrder(all, ctx, before, depth) {
       // «افتح الإكسل وخله كبير»: the window, not the writing on the screen
       const pen = SECRET.test(ws.join(' ')) || (h.it && isWindowStep(before)) ? undefined : inkClause(h.v, ws.slice(skip), env.says.slice(skip, to), { it: h.it, prev: before, ctx, theirs, written });
       if (pen !== undefined) return pen;
-      if (h.pen || h.rare) return h.it ? null : saidStep(ws.filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before)) || null;
+      if (h.pen || h.rare) return h.it ? null : saidStep(ws.filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before), env.says.slice(0, to)) || null;
       // «شوف لي في قوقل موعد الإجازة», «طلع لي من النت صور مثلثات»
       if (/^(?:شوف|طلع|هات|جيب|عطني)$/.test(h.v) && /^(?:في|من)$/.test(ws[skip] || '') && engineOf(ws[skip + 1]) && ws.length > skip + 2) return parseClause(['ابحث', 'في', ...ws.slice(skip + 1)], ['ابحث', 'في', ...raws(to).slice(skip + 1)], { ...env, says: ['ابحث', 'في', ...env.says.slice(skip + 1, to)] });
     }
-    if (h?.mind) return h.it ? null : saidStep(words(to).filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before)) || madeStep(words(to));
+    if (h?.mind) return h.it ? null : saidStep(words(to).filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before), env.says.slice(0, to)) || madeStep(words(to));
     if (h && VERBS.has(h.v)) return parseClause(words(to), raws(to), env);
     // «اضغط ملف ثم حفظ باسم ثم موافق»: names alone go on pressing; «ثم انتر» is the key
     const combo = keyCombo(words(to));
     if (combo) return [{ op: 'combo', ...combo }];
     if (before?.op === 'press' && !before.button && to <= 4) return pressStep(words(to), {});
-    return keyFor(words(to).join(' ')) ? parseClause(words(to), raws(to), env) : saidStep(words(to).filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before)) || null;
+    return keyFor(words(to).join(' ')) ? parseClause(words(to), raws(to), env) : saidStep(words(to).filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before), env.says.slice(0, to)) || null;
   };
   const after = (k, prev) => (k < all.length ? readOrder(all.slice(k), ctx, prev, depth + 1) : { steps: [], rest: [] });
   const join = (mine, next) => ({ steps: tidy([...mine, ...next.steps]), rest: next.rest });
@@ -865,6 +877,11 @@ export function stepText(s) {
     case 'shot': return 'آخذ صورة للشاشة';
     case 'slide': return `أروح للشريحة ${s.n}`;
     case 'back': return 'أرجع للصفحة اللي قبل';
+    case 'page': return `أروح لصفحة ${s.n}`;
+    case 'cell': return `أروح للخلية ${s.ref}`;
+    case 'pc': return s.what === 'volume' ? `الصوت ${s.value}` : s.what === 'brightness' ? 'سطوع الشاشة' : s.what === 'language' ? `الكيبورد ${s.value === 'ar' ? 'عربي' : 'إنجليزي'}` : { duplicate: 'البروجكتر نفس الشاشة', extend: 'البروجكتر شاشة ثانية', pc: 'شاشة الجهاز بس', projector: 'البروجكتر بس' }[s.value];
+    case 'newest': return `أفتح آخر ملف في ${APP_AR[s.folder]}`;
+    case 'mkdir': return `مجلد جديد «${cut(s.name)}»`;
     case 'wait': return 'أستنى شوي';
     case 'ink': return inkText(s);
     case 'local': return cut(s.text);
@@ -923,6 +940,17 @@ export function cleanStep(s) {
     case 'find': return text(s.text, 100) ? { op: 'find', text: s.text } : null;
     case 'format': return ['bold', 'italic', 'underline', 'center', 'grow', 'shrink'].includes(s.fmt) ? { op: 'format', fmt: s.fmt, ...onTyped(s) } : s.fmt === 'color' && colourValue(s.value) ? { op: 'format', fmt: 'color', value: colourValue(s.value), ...onTyped(s) } : s.fmt === 'size' && int(s.value, 6, 120) ? { op: 'format', fmt: 'size', value: s.value, ...onTyped(s) } : null;
     case 'slide': return int(s.n, 1, 999) ? { op: 'slide', n: s.n } : null;
+    // 5.18: a page of a PDF or a Word file, a place in Excel, the PC's own dials, his newest file, an empty folder
+    case 'page': return int(s.n, 1, 5000) ? { op: 'page', n: s.n } : null;
+    case 'cell': return typeof s.ref === 'string' && /^(?:[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?|[A-Z]{1,3}:[A-Z]{1,3}|[1-9]\d{0,6}:[1-9]\d{0,6})$/.test(s.ref) ? { op: 'cell', ref: s.ref } : null;
+    case 'pc': {
+      const v = s.value;
+      if (s.what === 'volume') return int(v, 0, 100) !== null ? { op: 'pc', what: 'volume', value: v } : null;
+      if (s.what === 'brightness') return ['up', 'down'].includes(v) || int(v, 0, 100) !== null ? { op: 'pc', what: 'brightness', value: v } : null;
+      return (s.what === 'screens' && ['duplicate', 'extend', 'pc', 'projector'].includes(v)) || (s.what === 'language' && ['ar', 'en'].includes(v)) ? { op: 'pc', what: s.what, value: v } : null;
+    }
+    case 'newest': return FOLDER_IDS.has(s.folder || 'downloads') ? { op: 'newest', folder: s.folder || 'downloads', ...(['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video'].includes(s.kind) ? { kind: s.kind } : {}) } : null;
+    case 'mkdir': { const name = (text(s.name, 80) || '').trim(); return name && !/[\\/:*?"<>|]|^\.|\.$/.test(name) && FOLDER_IDS.has(s.folder || 'desktop') ? { op: 'mkdir', name, folder: s.folder || 'desktop' } : null; }
     case 'shot': case 'back': return { op: s.op };
     case 'ink': return cleanInk(s);
     case 'wait': return { op: 'wait', ms: Math.max(100, Math.min(60000, Math.round(Number(s.ms) || 1000))) };
@@ -932,7 +960,7 @@ export function cleanStep(s) {
 
 // ---------------------------------------------------------------- the mind's steps (its «fly» tool)
 
-export const FLY_DO = Object.freeze(['open', 'go', 'folder', 'settings', 'file', 'site', 'search', 'press', 'right_click', 'double_click', 'type', 'keys', 'find', 'window', 'scroll', 'format', 'slide', 'back', 'wait']);
+export const FLY_DO = Object.freeze(['open', 'go', 'folder', 'settings', 'file', 'site', 'search', 'press', 'right_click', 'double_click', 'type', 'keys', 'find', 'window', 'scroll', 'format', 'slide', 'back', 'wait', 'page', 'cell', 'volume', 'brightness', 'screens', 'keyboard', 'newest_file', 'new_folder']);
 
 /**
  * A step the mind asked for → the pilot's step, or null when it is not one.
@@ -962,6 +990,14 @@ export function flyStep(a) {
     case 'format': { const size = /^\d{1,3}$/.test(what); const c = size ? null : colourValue(what); return cleanStep(c ? { op: 'format', fmt: 'color', value: c } : size ? { op: 'format', fmt: 'size', value: Number(what) } : { op: 'format', fmt: what }); }
     case 'slide': return cleanStep({ op: 'slide', n: Number(what) });
     case 'back': return { op: 'back' };
+    case 'page': return cleanStep({ op: 'page', n: Number(what) });
+    case 'cell': return cleanStep({ op: 'cell', ref: what.toUpperCase().replace(/\s+/g, '').replace(/^([A-Z]{1,3})$/, '$1:$1').replace(/^(\d{1,7})$/, '$1:$1') });
+    case 'volume': return cleanStep({ op: 'pc', what: 'volume', value: Number(what) });
+    case 'brightness': return cleanStep({ op: 'pc', what: 'brightness', value: /^\d+$/.test(what) ? Number(what) : what });
+    case 'screens': return cleanStep({ op: 'pc', what: 'screens', value: what });
+    case 'keyboard': return cleanStep({ op: 'pc', what: 'language', value: what });
+    case 'newest_file': return cleanStep({ op: 'newest', folder: place?.op === 'folder' ? place.folder : 'downloads', ...(words ? { kind: words } : {}) });
+    case 'new_folder': return cleanStep({ op: 'mkdir', name: words || what, folder: words && place?.op === 'folder' ? place.folder : 'desktop' });
     case 'wait': return cleanStep({ op: 'wait', ms: (Number(what) || 1) * 1000 });
     default: return null;
   }

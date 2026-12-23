@@ -31,6 +31,8 @@ export const PROGRAM = {
   calculator: { process: /^(?:calculatorapp|calc|win32calc)$/i, title: /calculator|الحاسبة/i },
   settings: { process: /^systemsettings$/i, title: /^(?:settings|الإعدادات)$/i },
 };
+/** The box with the page's number on a PDF reader's bar. */
+const PAGE_BOX = /page ?number|^page$|رقم الصفحة|^الصفحة/i;
 const BROWSER = PROGRAM.browser.process;
 /** Word and Excel start on a page of templates: this is the empty one. */
 const BLANK = /^(?:blank document|blank workbook|مستند فارغ|مصنف فارغ)$/i;
@@ -315,6 +317,17 @@ export function createPilot(d) {
     if (s.op === 'close') return act({ type: 'close_app', params: { app: s.app } }, g);
     if (s.op === 'shot') { const r = await act({ type: 'screenshot', params: {} }, g); if (r.ok && r.data?.file) { await clipboard; await d.copyImage?.(r.data.file); } return r; } // («…والصقها في الوورد»)
     if (s.op === 'wait') { const until = now() + s.ms; while (now() < until) { await wait(Math.min(200, until - now())); check(g); await front(g); } return done(); }
+    if (s.op === 'pc') return act({ type: 'pc_set', params: { what: s.what, value: s.value } }, g);
+    if (s.op === 'mkdir') return act({ type: 'new_folder', params: { folder: s.folder, name: s.name } }, g);
+    if (s.op === 'newest') {
+      const was = await front(g); const had = await idsNow(g);
+      const f = await d.run({ type: 'find_files', params: { newest: true, folder: s.folder, ...(s.kind ? { kind: s.kind } : {}) } }); check(g);
+      const a = f?.ok && Array.isArray(f.data) ? f.data[0] : null;
+      if (!a) return pass('no_file');
+      const r = await act({ type: 'open_file', params: { path: a.path } }, g);
+      if (r.ok) opened(null, was, had, null, String(a.path).split(/[\\/]/).pop().replace(/\.[^.]+$/, ''));
+      return r;
+    }
     if (s.op === 'file') {
       const was = await front(g); const had = await idsNow(g);
       const f = await d.run({ type: 'find_files', params: { query: s.query, ...(s.kind ? { kind: s.kind } : {}) } });
@@ -323,8 +336,8 @@ export function createPilot(d) {
       const [a, b] = list;
       if (!a) return pass('no_file');
       if (b && !(a.score >= 0.99 && b.score < a.score)) return pass('ambiguous');
-      const r = await act({ type: 'open_file', params: { path: a.path } }, g);
-      if (r.ok) opened(null, was, had, null, String(a.path).split(/[\\/]/).pop().replace(/\.[^.]+$/, ''));
+      const r = await act({ type: 'open_file', params: { path: a.path, ...(s.kind === 'folder' ? { folder: true } : {}) } }, g);
+      if (r.ok) opened(s.kind === 'folder' ? PROGRAM.explorer : null, was, had, null, String(a.path).split(/[\\/]/).pop().replace(/\.[^.]+$/, ''));
       return r;
     }
     if (s.op === 'focus') {
@@ -383,6 +396,33 @@ export function createPilot(d) {
         const r = await act({ type: 'office_format', params: { op: s.fmt, ...(s.value !== undefined ? { value: s.value } : {}) } }, g);
         if (sel) await act({ type: 'key_combo', params: { keys: 'end' } }, g);
         return r;
+      }
+      // «روح صفحة ٨٩»: Word has its own box for it, a PDF in Edge, Chrome or Acrobat shows one on its bar
+      case 'page': {
+        const w = st.win || (await front(g));
+        if (matches(PROGRAM.word, w || {})) {
+          const k = await act({ type: 'key_combo', params: { keys: 'ctrl+g' } }, g); if (!k.ok) return k;
+          await wait(350); check(g); await clipboard;
+          const t = await act({ type: 'type_text', params: { text: String(s.n), here: true } }, g); if (!t.ok) return t;
+          const e = await act({ type: 'key_combo', params: { keys: 'enter' } }, g); if (!e.ok) return e;
+          return act({ type: 'key_combo', params: { keys: 'escape' } }, g);
+        }
+        const l = await items(g);
+        const box = l?.els.find((e) => ['Edit', 'Spinner', 'ComboBox'].includes(e.type) && PAGE_BOX.test(e.name));
+        if (!box) return pass('not_found');
+        const r = await act({ type: 'ui_do', params: { index: box.id, op: 'focus', ...(l.gen !== null ? { gen: l.gen } : {}) } }, g); if (!r.ok) return r;
+        await act({ type: 'key_combo', params: { keys: 'ctrl+a' } }, g); await clipboard;
+        const t = await act({ type: 'type_text', params: { text: String(s.n), here: true } }, g);
+        return t.ok ? act({ type: 'key_combo', params: { keys: 'enter' } }, g) : t;
+      }
+      // «روح للخلية بي خمسة»: Excel's «Go To»
+      case 'cell': {
+        const w = st.win || (await front(g));
+        if (!matches(PROGRAM.excel, w || {})) return pass('no_office');
+        const k = await act({ type: 'key_combo', params: { keys: 'ctrl+g' } }, g); if (!k.ok) return k;
+        await wait(350); check(g); await clipboard;
+        const t = await act({ type: 'type_text', params: { text: s.ref, here: true } }, g);
+        return t.ok ? act({ type: 'key_combo', params: { keys: 'enter' } }, g) : t;
       }
       case 'slide': return act({ type: 'slide', params: { action: 'goto', n: s.n } }, g);
       case 'back': { const w = await front(g); return BROWSER.test(w?.process || '') ? act({ type: 'key_combo', params: { keys: 'alt+left' } }, g) : act({ type: 'key_combo', params: { keys: 'pageup' } }, g); }

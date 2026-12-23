@@ -261,3 +261,23 @@ test('5.18 «اكتب مرحبا باللون الأحمر»: coloured in Word a
   await p.pilot.step({ op: 'open', app: 'notepad' }); const q = await p.pilot.step(red);
   assert.equal(q.ok && !q.ink && p.acts().some((a) => a.type === 'type_text'), true);
 });
+
+test('5.18: a place in Excel, a page of a PDF, his newest file, a folder, the PC\'s own dials', async () => {
+  const EXCEL = { hwnd: '40', process: 'EXCEL', title: 'Book1 - Excel' };
+  const x = pc({ front: EXCEL });
+  assert.equal((await x.pilot.step({ op: 'cell', ref: 'B5' })).ok, true);
+  assert.deepEqual(x.acts().map((a) => a.params.keys || a.params.text), ['ctrl+g', 'B5', 'enter']);
+  assert.equal((await pc({ front: NOTE }).pilot.step({ op: 'cell', ref: 'B5' })).handOff, true); // not Excel: nothing is typed anywhere
+  const EDGE = { hwnd: '50', process: 'msedge', title: 'book.pdf - Edge' };
+  const e = pc({ front: EDGE, lists: { 50: [{ type: 'Edit', name: 'Address and search bar', flags: 'v' }, { type: 'Edit', name: 'Page number', flags: 'v' }] } });
+  assert.equal((await e.pilot.step({ op: 'page', n: 89 })).ok, true);
+  assert.equal(e.acts()[0].params.index, 1); assert.deepEqual(e.acts().slice(1).map((a) => a.params.keys || a.params.text), ['ctrl+a', '89', 'enter']);
+  assert.equal((await pc({ front: EDGE }).pilot.step({ op: 'page', n: 89 })).why, 'not_found');
+  const n = pc({ front: DESK, files: [{ path: 'C:\\d\\new.pdf', score: 1 }] });
+  assert.equal((await n.pilot.step({ op: 'newest', folder: 'downloads' })).ok, true);
+  assert.deepEqual(n.did.find((a) => a.type === 'find_files').params, { newest: true, folder: 'downloads' }); assert.equal(n.did.find((a) => a.type === 'open_file').params.path, 'C:\\d\\new.pdf');
+  await n.pilot.step({ op: 'mkdir', name: 'تاسع أ', folder: 'desktop' }); await n.pilot.step({ op: 'pc', what: 'volume', value: 60 });
+  assert.deepEqual(n.did.slice(-2).map((a) => [a.type, a.params]), [['new_folder', { folder: 'desktop', name: 'تاسع أ' }], ['pc_set', { what: 'volume', value: 60 }]]);
+  const f = pc({ front: DESK, files: [{ path: 'C:\\d\\الصف التاسع', score: 1 }] }); await f.pilot.step({ op: 'file', query: 'الصف التاسع', kind: 'folder' });
+  assert.equal(f.did.find((a) => a.type === 'open_file').params.folder, true);
+});

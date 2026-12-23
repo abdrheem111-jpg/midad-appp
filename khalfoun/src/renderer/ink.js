@@ -236,6 +236,7 @@ export class InkLayer {
   }
 
   clear() {
+    if (this.items.length) this.gone = this.items.filter((it) => !it.transient);
     this.items = [];
     this.groups.clear();
     this.nextY = 0.18;
@@ -595,6 +596,19 @@ export class InkLayer {
       ctx.moveTo(x0, y + rnd() * 2);
       ctx.quadraticCurveTo((x0 + x1) / 2, y + 3 + rnd() * 2, x1, y + rnd() * 2);
       this.strokeSeen(ctx.lineWidth, m.color);
+    } else if (m.mark === 'strike') {
+      ctx.strokeStyle = m.color; ctx.lineWidth = Math.max(3, m.h * 0.14);
+      const x0 = m.x + m.w + 6; const y = m.y + m.h / 2;
+      ctx.beginPath(); ctx.moveTo(x0, y + rnd() * 2); ctx.lineTo(x0 - (m.w + 12) * m.reveal, y + rnd() * 2);
+      this.strokeSeen(ctx.lineWidth, m.color);
+    } else if (m.mark === 'tick') {
+      // a tick in the margin after the words (they end on the left), or before them when there is no room
+      const h = Math.max(26, m.h * 1.1); const left = m.x - h * 1.5 > 4; const x = left ? m.x - h * 1.4 : m.x + m.w + h * 0.4; const y = m.y + m.h / 2 - h / 2;
+      const p = [[x, y + h * 0.55], [x + h * 0.38, y + h * 0.95], [x + h, y]]; const k = m.reveal * 2;
+      ctx.strokeStyle = m.color; ctx.lineWidth = Math.max(4, h * 0.16); ctx.beginPath(); ctx.moveTo(...p[0]);
+      ctx.lineTo(p[0][0] + (p[1][0] - p[0][0]) * Math.min(1, k), p[0][1] + (p[1][1] - p[0][1]) * Math.min(1, k));
+      if (k > 1) ctx.lineTo(p[1][0] + (p[2][0] - p[1][0]) * (k - 1), p[1][1] + (p[2][1] - p[1][1]) * (k - 1));
+      this.strokeSeen(ctx.lineWidth, m.color);
     } else {
       // An oval a little bigger than the words, drawn in one go like a teacher's pen.
       ctx.strokeStyle = m.color;
@@ -702,6 +716,9 @@ export class InkLayer {
     const list = this.items.filter((it) => !it.transient && it.tool !== 'eraser');
     if (which === 'all') return list;
     if (which[0] === '#') return list.filter((it) => it.color && !it.many && sameFamily(it.color, which));
+    // «الدايرة اللي رسمتها»: the last circle, whatever came after it
+    if (list.some((it) => it.kind === 'shape' && it.shape === which)) { const s = list.filter((it) => it.kind === 'shape' && it.shape === which).at(-1); return list.filter((it) => it === s || (s.batch && it.batch === s.batch)); }
+    if (which === 'first') { const f = list[0]; return f ? list.filter((it) => it === f || (f.batch && it.batch === f.batch) || (f.group && it.group === f.group)) : []; }
     const kinds = { text: ['text', 'math'], shape: ['shape', 'sketch'], mark: ['mark'], stroke: ['stroke'] }[which];
     const last = (kinds ? list.filter((it) => kinds.includes(it.kind)) : list).at(-1);
     if (!last) return [];
@@ -755,10 +772,19 @@ export class InkLayer {
   /** @returns {number} how many went */
   erase(which) {
     const gone = new Set(this.pick(which));
+    if (gone.size) this.gone = [...gone];
     this.items = this.items.filter((it) => !gone.has(it));
     this.redraw();
     if (!this.items.length && !this.pen) this.canvas.classList.remove('on');
     return gone.size;
+  }
+
+  /** «رجع اللي مسحته»: what the last «امسح» took. @returns {number} */
+  bringBack() {
+    const back = (this.gone || []).filter((it) => !this.items.includes(it));
+    this.gone = null; this.items.push(...back);
+    if (back.length) { this.show(); this.redraw(); }
+    return back.length;
   }
 
   /** The place items take, in overlay pixels. */
