@@ -98,7 +98,7 @@ function page({ plan, step = async () => ({ ok: true }), learned = store() } = {
   const gate = { live: (id) => live.has(id), begin: (n, fn) => { const id = ++jobs; live.clear(); live.add(id); Promise.resolve(fn(id)); return { act: 'run', id }; } };
   const ui = createPilotUi({ pilot: { step: async (s) => { if (s.op !== 'land') seen.did.push(s); return s.op === 'land' ? { ok: true } : step(s); }, begin() {}, stop() {}, done: (l) => seen.told.push(l) }, gate, steps: (p) => seen.steps.push(p), show: (t) => seen.shown.push(t), local: (t) => seen.did.push({ op: 'local', text: t }),
     toMind: (t, o) => seen.mind.push(t), mindOn: () => true, plan, learned, ink: async (s) => { seen.ink.push(s); return { ok: true }; } });
-  return { ui, seen, learned, settle: () => new Promise((r) => { setTimeout(r, 30); }) };
+  return { ui, seen, learned, settle: () => new Promise((r) => { setTimeout(r, 120); }) }; // (a timer of 0 is up to 16 ms on Windows, and an order may be tried three times)
 }
 const says = (steps, end = 'done') => async (o, on) => { for (const s of steps) { await null; on(s); } return { ok: end === 'done', end, steps: steps.length }; };
 
