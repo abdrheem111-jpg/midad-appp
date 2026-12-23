@@ -177,6 +177,11 @@ export const BARGE = Object.freeze({
   warmMs: 400, // the first time, learn the echo this long before trusting it
   minOut: 0.01,
   minMic: 0.004,
+  // 5.17: a voice whose output cannot be measured (the online voice in Edge, the Windows voice): the
+  // echo canceller does not know it either. Its LOUD moments are learned: up fast, down slowly
+  noRefMargin: 1.6,
+  noRefUp: 0.3,
+  noRefDown: 0.01,
 });
 
 export class BargeIn {
@@ -197,6 +202,7 @@ export class BargeIn {
     this.candMs = 0;
     this.peakMs = 0;
     this.fired = false;
+    this.over = []; // (no output level) louder frames that may still turn out to be his own
   }
 
   /**
@@ -219,19 +225,23 @@ export class BargeIn {
     const warm = this[learnedKey] >= this.o.warmMs && this[key] !== null;
     // a frame where the mic is clearly louder than his echo could be, and it is a voice
     const minMic = Math.max(this.o.minMic, floor * 2);
-    const louder = outActive ? r > this.o.margin * this[key] : mic > Math.max(minMic, this.o.margin * this[key] * outMax);
+    const louder = noRef ? r > this.o.noRefMargin * this[key] : outActive ? r > this.o.margin * this[key] : mic > Math.max(minMic, this.o.margin * this[key] * outMax);
     const cand = warm && prob >= this.o.prob && mic >= minMic && louder;
     // learning: frames that sound like his echo (a voice, his output playing, not the teacher)
     if (voiced && outActive && !cand) {
       if (this[key] === null) this[key] = r;
       else {
-        const a = warm ? 0.05 : 0.25;
+        const a = noRef ? (r > this[key] ? this.o.noRefUp : this.o.noRefDown) : warm ? 0.05 : 0.25;
         this[key] += a * (r - this[key]);
       }
       this[learnedKey] += F;
     }
     this.candMs = cand ? this.candMs + F : Math.max(0, this.candMs - F / 2);
     this.peakMs = Math.max(this.peakMs, this.candMs);
+    if (noRef) { // a louder moment that passed at once was his own voice: learned as well
+      if (cand) this.over.push(r);
+      else if (this.candMs === 0 && this.over.length) { for (const x of this.over) this[key] += this.o.noRefUp * (x - this[key]); this.over = []; }
+    }
     if (!this.fired && this.candMs >= this.o.needMs) { this.fired = true; return true; }
     return false;
   }

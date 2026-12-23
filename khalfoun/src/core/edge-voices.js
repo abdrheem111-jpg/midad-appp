@@ -1,15 +1,16 @@
-// Khalfoon 5.17: the natural Arabic voices Microsoft Edge gives web pages, for his online voice
-// (main/voice/edge-voice.js). The first is the one he starts with. `names`: Edge writes the name in
-// Arabic or in English letters, depending on the computer. `rate`: the pace that suits a class.
+// Khalfoon 5.17: the natural Omani voices Microsoft Edge gives web pages, for his online voice
+// (main/voice/edge-voice.js). The ids are Azure's (the same two voices). `names`: Edge writes the name
+// in Arabic or in English letters, depending on the computer. `rate`: 1 is how the teacher heard them.
 export const EDGE_VOICES = Object.freeze([
-  { id: 'hamdan', lang: 'ar-AE', names: ['حمدان', 'Hamdan'], label: 'حمدان (إماراتي) ★', rate: 1.12 },
-  { id: 'hamed', lang: 'ar-SA', names: ['حامد', 'Hamed'], label: 'حامد (سعودي)', rate: 1.1 },
-  { id: 'fahed', lang: 'ar-KW', names: ['فهد', 'Fahed'], label: 'فهد (كويتي)', rate: 1.12 },
-  { id: 'moaz', lang: 'ar-QA', names: ['معاذ', 'Moaz'], label: 'معاذ (قطري)', rate: 1.12 },
-  { id: 'abdullah', lang: 'ar-OM', names: ['عبدالله', 'عبد الله', 'Abdullah'], label: 'عبدالله (عُماني)', rate: 1 },
-  { id: 'aysha', lang: 'ar-OM', names: ['عائشة', 'Aysha'], label: 'عائشة (عُمانية)', rate: 1 },
+  { id: 'ar-OM-AbdullahNeural', lang: 'ar-OM', names: ['عبدالله', 'عبد الله', 'Abdullah'], rate: 1 },
+  { id: 'ar-OM-AyshaNeural', lang: 'ar-OM', names: ['عائشة', 'Aysha'], rate: 1 },
 ].map((v) => Object.freeze({ ...v, names: Object.freeze(v.names) })));
-export const EDGE_VOICE_IDS = Object.freeze(EDGE_VOICES.map((v) => v.id));
 
-/** The voice of an id (the first for anything else). */
+/** The voice of an id (Abdullah for anything else). */
 export function edgeVoice(id) { return EDGE_VOICES.find((v) => v.id === id) || EDGE_VOICES[0]; }
+
+/** His pace setting (−14…6, −5 «هادئ» is the usual) as Edge's speed: the usual is the voice's own pace. */
+export function edgeRate(voiceRate = -5) {
+  const r = Number.isFinite(Number(voiceRate)) ? Number(voiceRate) : -5;
+  return Math.min(1.3, Math.max(0.75, 1 + (r + 5) / 100));
+}

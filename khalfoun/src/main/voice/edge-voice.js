@@ -6,8 +6,11 @@
 //
 //   • the page is served on 127.0.0.1 only, under a secret made for this run;
 //   • no Microsoft address is touched here and nothing pretends to be Edge: it is Edge;
-//   • Edge missing, no internet, or a piece that does not start in time: «ready» turns false for a
-//     while, the usual voices carry on, and it is tried again by itself.
+//   • «ready» is said only after a silent word has really been spoken: the first sentence of the
+//     lesson does not pay for opening the line (1 to 1.5 s, measured), and a voice that cannot come
+//     is never waited for;
+//   • Edge missing, no internet, or a piece that does not start in time: «ready» turns false, his
+//     voice on this PC carries on, and this one is tried again by itself.
 
 import { createServer } from 'node:http';
 import { spawn as realSpawn } from 'node:child_process';
@@ -20,7 +23,9 @@ import { edgeVoice } from '../../core/edge-voices.js';
 const PAGE_DIR = fileURLToPath(new URL('../../edge/', import.meta.url));
 const FILES = { 'voice.html': 'text/html; charset=utf-8', 'voice.js': 'text/javascript; charset=utf-8' };
 const READY_MS = 15000; // a cold Edge on a slow laptop
-const START_MS = 5000; // a piece that has not started by then is given to another voice
+const START_MS = 3000; // a piece that has not started by then is given to another voice (usual: 0.3 to 0.5 s; Edge's own «no internet» can take 9 s)
+const PROBE_MS = 8000; // the silent word, when nobody is waiting
+const PROBE = 'أهلا'; // the silent word
 const REST_MS = [8000, 30000, 120000, 600000]; // after a failure, longer each time
 
 /** Where Edge is installed, or null. */
@@ -40,7 +45,8 @@ export function edgeArgs({ url, dir }) {
 
 /**
  * @param {{dir: string, exe?: string|null, find?: () => Promise<string|null>, spawn?: typeof realSpawn,
- *   onEvent?: (e: object) => void, log?: Function, now?: () => number, readyMs?: number, startMs?: number, extraArgs?: string[]}} o
+ *   onEvent?: (e: object) => void, voice?: () => string, log?: Function, now?: () => number, readyMs?: number, startMs?: number,
+ *   probeMs?: number, extraArgs?: string[]}} o   voice: the voice he uses now (core/edge-voices.js), for the silent word
  *   onEvent: {t: 'ready', ok} | {t: 'start'|'end', id} | {t: 'word', id, i, n} | {t: 'error', id, why}
  */
 export function createEdgeVoice(o) {
@@ -49,7 +55,7 @@ export function createEdgeVoice(o) {
   const tell = (e) => { try { o.onEvent?.(e); } catch { /* the page is closing */ } };
   let exe = o.exe ?? null; let looked = o.exe !== undefined;
   let http = null; let child = null; let line = null; let opening = null; let ok = false; let stopped = false;
-  let restUntil = 0; let bad = 0; let current = null; let again = null;
+  let restUntil = 0; let bad = 0; let current = null; let again = null; let asleep = false; let probing = null; let net = true;
 
   async function look() {
     if (!looked) { exe = await (o.find || findEdge)().catch(() => null); looked = true; log('edge voice', exe ? 'Edge found' : 'no Edge on this computer'); }
@@ -65,7 +71,32 @@ export function createEdgeVoice(o) {
     log('edge voice rests', why, `${Math.round(ms / 1000)} s`);
     setReady(false);
     clearTimeout(again);
-    again = setTimeout(() => { if (!stopped) start(); }, ms + 50); again.unref?.();
+    again = setTimeout(() => { if (!stopped && !asleep) start(); }, ms + 50); again.unref?.();
+  }
+
+  const send = (m) => { try { line?.write(`data: ${JSON.stringify(m)}\n\n`); return Boolean(line); } catch { return false; } };
+
+  /** A silent word: true once Edge has really begun to say it (the line to its service is open). */
+  function probe() {
+    if (probing) return probing.done;
+    if (!line || !net) return Promise.resolve(false);
+    let finish; const done = new Promise((r) => { finish = r; });
+    const p = { done, end: (good) => { if (probing !== p) return; probing = null; clearTimeout(p.timer); if (!current) send({ t: 'stop' }); finish(good); } };
+    p.timer = setTimeout(() => p.end(false), o.probeMs ?? PROBE_MS); p.timer.unref?.();
+    probing = p;
+    const v = edgeVoice(o.voice?.());
+    send({ t: 'say', id: -1, text: PROBE, voice: { lang: v.lang, names: v.names }, rate: 1, volume: 0 });
+    return done;
+  }
+
+  function onNet(on) {
+    if (net === on) return;
+    net = on;
+    log('edge voice', on ? 'the internet is back' : 'the internet went');
+    if (on) { restUntil = 0; bad = 0; if (!asleep) start(); return; }
+    probing?.end(false);
+    if (!current) setReady(false); // (a piece being said may still end well: its own answer decides)
+    else current.cut = true;
   }
 
   function shut() {
@@ -79,11 +110,14 @@ export function createEdgeVoice(o) {
   function settle(e) { // the piece being said is over
     const c = current; if (!c || c.id !== e.id) return false;
     clearTimeout(c.timer); current = null; tell(e);
+    if (c.cut && !net) setReady(false);
     return true;
   }
 
   function onSaid(m) {
-    if (m.t === 'ready' || !current || m.id !== current.id) return;
+    if (m.t === 'net') { onNet(Boolean(m.on)); return; }
+    if (m.id === -1) { if (m.t === 'start' || m.t === 'word') probing?.end(true); else if (m.t === 'error') probing?.end(false); return; }
+    if (!current || m.id !== current.id) return;
     if (m.t === 'start') { clearTimeout(current.timer); current.started = true; bad = 0; tell({ t: 'start', id: m.id }); } else if (m.t === 'word') tell({ t: 'word', id: m.id, i: Number(m.i) || 0, n: Number(m.n) || 0 });
     else if (m.t === 'end') settle({ t: 'end', id: m.id });
     else if (m.t === 'error') { const why = String(m.why || 'failed').slice(0, 60); settle({ t: 'error', id: m.id, why }); rest(why); }
@@ -91,10 +125,14 @@ export function createEdgeVoice(o) {
 
   /** Opens the page once; true when it can speak. */
   function start() {
+    if (ok && line) return Promise.resolve(true);
     if (opening) return opening;
-    if (stopped) return Promise.resolve(false);
-    if (now() < restUntil) return Promise.resolve(false);
-    if (http && line) { setReady(true); return Promise.resolve(true); } // it only rested: the page is still there
+    if (stopped || now() < restUntil) return Promise.resolve(false);
+    asleep = false;
+    if (http && line) { // it only rested: the page is still there
+      if (!net) return Promise.resolve(false); // it will say when the internet is back
+      return probe().then((good) => { if (stopped || asleep || !line) return false; if (good) setReady(true); else if (net) rest('its voice does not answer'); return good; });
+    }
     opening = (async () => {
       if (!(await look())) return false;
       const t0 = now(); const secret = randomBytes(18).toString('hex');
@@ -106,14 +144,14 @@ export function createEdgeVoice(o) {
         if (q.method === 'GET' && name === 'line' && !line) {
           s.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); s.write(': \n\n');
           line = s;
-          q.on('close', () => { if (line !== s) return; line = null; onReady(false); if (stopped || http !== server) return; const c = current; if (c) settle({ t: 'error', id: c.id, why: 'closed' }); shut(); if (ok) rest('its page closed'); });
+          q.on('close', () => { if (line !== s) return; line = null; onReady(false); if (stopped || http !== server) return; const c = current; if (c) settle({ t: 'error', id: c.id, why: 'closed' }); shut(); if (!asleep) rest('its page closed'); });
           return;
         }
         if (q.method === 'POST' && name === 'said') {
           let b = ''; for await (const c of q) { b += c; if (b.length > 4000) break; }
           s.writeHead(204).end();
           let m; try { m = JSON.parse(b); } catch { return; }
-          if (m.t === 'ready') { log('edge voice page', m.ok ? `${m.voices} Arabic voices` : 'no online voices'); onReady(Boolean(m.ok)); return; }
+          if (m.t === 'ready') { log('edge voice page', m.ok ? `${m.voices} Arabic voices` : 'no online voices'); net = m.net !== false; onReady(Boolean(m.ok)); return; }
           if (http === server) onSaid(m);
           return;
         }
@@ -129,6 +167,8 @@ export function createEdgeVoice(o) {
       if (stopped || http !== server) return false;
       opening = null;
       if (!good) { shut(); rest('did not get ready'); return false; }
+      if (!net) { log('edge voice', 'no internet yet'); setReady(false); return false; }
+      if (!(await probe())) { if (!stopped && !asleep && http === server) rest('its voice does not answer'); return false; }
       log('edge voice ready', `${now() - t0} ms`);
       setReady(true);
       return true;
@@ -138,6 +178,8 @@ export function createEdgeVoice(o) {
 
   return {
     look, start,
+    /** The PC has internet (as Edge sees it). */
+    get online() { return net; },
     /** It can speak right now. */
     get ready() { return ok && Boolean(line); },
     /**
@@ -146,18 +188,20 @@ export function createEdgeVoice(o) {
      */
     say(id, text, s = {}) {
       const words = String(text || '').trim().slice(0, 3000);
-      if (!ok || !line || !words) { tell({ t: 'error', id, why: words ? 'not_ready' : 'empty' }); return false; }
+      if (!ok || !line || !words || !net) { tell({ t: 'error', id, why: words ? 'not_ready' : 'empty' }); return false; }
       if (current) { clearTimeout(current.timer); current = null; }
+      probing?.end(false);
       const v = edgeVoice(s.voice);
       const c = { id, started: false, timer: null };
-      c.timer = setTimeout(() => { if (current === c && !c.started) { settle({ t: 'error', id, why: 'late' }); try { line?.write(`data: ${JSON.stringify({ t: 'stop' })}\n\n`); } catch { /* closing */ } rest('a piece did not start in time'); } }, o.startMs ?? START_MS);
+      c.timer = setTimeout(() => { if (current === c && !c.started) { settle({ t: 'error', id, why: 'late' }); send({ t: 'stop' }); rest('a piece did not start in time'); } }, o.startMs ?? START_MS);
       c.timer.unref?.();
       current = c;
-      line.write(`data: ${JSON.stringify({ t: 'say', id, text: words, voice: { lang: v.lang, names: v.names }, rate: Math.min(1.6, Math.max(0.6, (Number(s.rate) || 1) * v.rate)), volume: Math.min(1, Math.max(0, Number(s.volume ?? 1))) })}\n\n`);
-      return true;
+      return send({ t: 'say', id, text: words, voice: { lang: v.lang, names: v.names }, rate: Math.min(1.6, Math.max(0.6, (Number(s.rate) || 1) * v.rate)), volume: Math.min(1, Math.max(0, Number(s.volume ?? 1))) });
     },
     /** Silence now. */
-    hush() { if (current) { clearTimeout(current.timer); current = null; } try { line?.write(`data: ${JSON.stringify({ t: 'stop' })}\n\n`); } catch { /* closed */ } },
+    hush() { if (current) { clearTimeout(current.timer); current = null; } send({ t: 'stop' }); },
+    /** Another voice was chosen: Edge is closed until start(). */
+    sleep() { if (asleep) return; asleep = true; clearTimeout(again); restUntil = 0; bad = 0; probing?.end(false); if (current) { clearTimeout(current.timer); current = null; } setReady(false); shut(); },
     stop() { stopped = true; clearTimeout(again); ok = false; shut(); },
   };
 }

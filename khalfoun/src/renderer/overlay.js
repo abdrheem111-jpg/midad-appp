@@ -18,6 +18,8 @@ import { decide } from '../core/permissions.js';
 import { toArabicDigits } from '../core/arabic.js';
 import { DesktopWatcher } from '../core/desktop.js';
 import { VoiceOut } from './voice-out.js';
+import { EdgeSynth } from './edge-synth.js'; // 5.17
+import { withoutOwnWords } from '../core/own-echo.js'; // 5.17
 import { getBridge } from './bridge.js';
 import { SoundPlayer, ANIMATION_SOUND } from './sounds.js';
 import { Effects } from './effects.js';
@@ -49,7 +51,6 @@ import { isShowcaseAsk } from '../core/showcase.js';
 import { ShowcasePlayer } from './showcase-player.js';
 import { parseStageRequest } from '../core/stage-intents.js';
 import { catalogScript, galleryScript } from '../core/anim-catalog.js';
-import { AUDAR_SAMPLES, HF_STEPS, audarSample, audarStatusText, speedNote } from '../core/audar-voice.js';
 import { AUDAR_CLOUD_ERRORS, AUDAR_CLOUD_STEPS } from '../core/audar-cloud.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
@@ -102,7 +103,7 @@ import { waitTimeMs } from '../core/spontaneous.js';
 import { createBackchannel } from '../core/listen-backchannel.js';
 import { remoteKeyFrom, REMOTE_REFUSAL } from '../core/remote-keys.js';
 import { stripTashkeel } from '../core/speech-text.js';
-import { OMANI_VOICES, omaniVoice, settingsVoice } from '../core/settings-trim.js';
+import { settingsVoice } from '../core/settings-trim.js';
 import { bubbleLabel } from '../core/bubble-pref.js';
 import { KEY_PAGES, catchHint } from '../core/key-links.js';
 import { memoryVoice } from './memory-voice.js';
@@ -392,7 +393,7 @@ function handle(reply) {
     case 'game:hide': startHide(); break;
     case 'speak:on':
       voiceOut.setEnabled(true);
-      if (!voiceOut.available) { voiceOut.setEnabled(false); brain.memory.set({ speak: false }); setTimeout(() => handle(brain.reply('speak_missing')), 1800); }
+      if (!voiceOut.available && !voiceOut.far) { voiceOut.setEnabled(false); brain.memory.set({ speak: false }); setTimeout(() => handle(brain.reply('speak_missing')), 1800); }
       else voiceOut.speak(reply.say);
       break;
     case 'speak:off': voiceOut.setEnabled(false); break;
@@ -460,7 +461,7 @@ const screenFx = new ScreenFx(document.body, { celebrate: (kind) => { if (kind =
 let turn = null;
 const canBargeIn = () => brain?.memory?.data?.bargeIn !== false && (phoneLive() || ear?.mode === 'on' || Boolean(turn?.ready));
 voiceOut.onStart = () => { turn?.begin(); setStatus('speaking'); if ((wake.active || wake.external) && !canBargeIn()) wake.pause(); };
-voiceOut.onEnd = () => { character.setTalk?.(0); if (statusNow === 'speaking') setStatus('idle'); if ((wake.active || wake.external) && wake.paused) wake.resume(); };
+voiceOut.onEnd = () => { character.setTalk?.(0); if (statusNow === 'speaking') setStatus('idle'); if (voiceOut.farWords(Date.now() - 4000)) wake.restartSegment?.(); if ((wake.active || wake.external) && wake.paused) wake.resume(); };
 // lip sync: the mouth follows the loudness of his real voice
 let lipCtx = null;
 voiceOut.lipSync = (audio) => {
@@ -486,7 +487,12 @@ voiceOut.onLevel = (v) => character.setTalk?.(v);
 // to start on onText, which only speak() calls and before the audio has come: the mind's streamed
 // replies (queue()) never got their [gesture:…]/[look:…] or their cue, and the rest came early.
 voiceOut.feelingNow = () => character.emotion?.emotion || ''; // 3.19: the feeling on his face colours the voice
-voiceOut.onCloudFail = (err) => bridge.note?.(`cloud voice failed (${err}): the rest of this reply stays in the bubble`);
+voiceOut.onCloudFail = (err) => bridge.note?.(`voice failed (${err}): another voice carries on, or the rest of this reply stays in the bubble`);
+// 5.17 «صوت أونلاين»: عبدالله, said by Edge (main/voice/edge-voice.js); main says when he can speak
+if (bridge.edgeVoice) {
+  voiceOut.far = new EdgeSynth({ say: (id, text) => bridge.edgeVoice.say(id, text), hush: () => bridge.edgeVoice.hush(), onReady: () => { applyCloud(); if (panelsOpen()) renderVoiceService(); } });
+  bridge.edgeVoice.ready().then((ok) => voiceOut.far.event({ t: 'ready', ok })).catch(() => {});
+}
 // 3.13: the mouth shapes come from the words he says (core/visemes-ar.js) × loudness, for every voice
 voiceOut.onViseme = (w) => character.setViseme?.(w, 0.2);
 // 3.13: the time from the end of the teacher's sentence to his first sound, in the latency log
@@ -2711,7 +2717,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
   // Did the ear hear his name during this sentence (or just before it)?
   // 3.31: the clock starts when he stopped talking, not when the silence after it was long enough
   const cutAt = Date.now();
-  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut) };
+  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut), echo: voiceOut.farWords(cutAt - (ms || 3000) - 1000) };
   times = new SentenceTimes(meta.t0);
   times.mark('cut', cutAt);
   if (voiceOut.speaking) {
@@ -2805,6 +2811,12 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     return;
   }
   if (!res?.ok || !res.text) return;
+  if (meta.echo) { // 5.17: his online voice is not in the echo canceller: his own words are taken off what was heard
+    const text = withoutOwnWords(res.text, meta.echo);
+    if (text !== res.text.trim()) bridge.note?.(`hearing: his own words taken off, ${text ? `left «${text}»` : 'nothing left'}`);
+    if (!text) return;
+    res = { ...res, text };
+  }
   // (a student called «خلفان» wakes him only if his own ear heard his name too)
   const wakeOpts = { students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(meta.earHit) };
   let hit = findWakeWord(res.text, wakeOpts);
@@ -3026,7 +3038,8 @@ function applyCloud() {
   // main decides the voice service (Azure, Gemini, ElevenLabs or none) and how much one request carries
   bridge.voiceInfo?.().then((v) => {
     if (!v) return;
-    voiceOut.remote = (v.provider !== 'windows' || v.mine) && typeof bridge.speak === 'function' ? (line, turn, o) => bridge.speak(line, turn, o) : null;
+    voiceOut.farFirst = v.far !== false; // 5.17
+    voiceOut.remote = ((v.sound ?? v.provider !== 'windows') || v.mine) && typeof bridge.speak === 'function' ? (line, turn, o) => bridge.speak(line, turn, o) : null;
     voiceOut.maxChunk = v.max || 1500;
     voiceOut.firstMax = v.first || 0; // 5.7: a short first piece on a slow local voice
   }).catch(() => {});
@@ -3328,7 +3341,7 @@ function keyCaught(ev) {
   if (!ev.ok) { $('cl-result').textContent = `لقطت مفتاح ${name} بس ما انحفظ: ${CLOUD_ERRORS[ev.error] || ev.error}`; return; }
   if (ev.status) cloudInfo = ev.status;
   applyCloud(); renderCloud();
-  if (ev.id === 'audar') { voiceSettings.voiceProvider = 'audar'; $('ac-steps').hidden = true; renderVoiceService(); } // 5.17
+  if (ev.id === 'audar') { $('ac-steps').hidden = true; renderVoiceService(); } // 5.17: a third choice in «صوته»; his voice does not change by itself
   // 5.8: a Gemini key caught from the clipboard is a mind too (as when it is typed in): the smart mind switches on
   if (ev.id === 'gemini' && cloudInfo?.gemini && brain?.memory.data.mind !== 'claude') setMindSetting({ mind: 'claude' }).catch(() => {});
   const t = ev.test;
@@ -3367,44 +3380,35 @@ async function renderLearned() {
 $('learned-box').addEventListener('toggle', () => { if ($('learned-box').open) renderLearned(); });
 
 // ---------------------------------------------------------------- choosing his voice
+// 5.17: عبدالله online (Edge), his voice of before without the internet, and Audar's cloud once his key is there
+// (core/settings-trim.js); main keeps the rest as quiet fallbacks
+let voiceSettings = {};
+const VOICE_TRY = 'هلا والله يا شباب! اليوم عندنا مسألة حلوة. خمسة زائد سبعة، كم يطلع؟ لا تستعجلوا، فكروا شوي.';
 function renderVoiceChoice() {
-  const sel = $('voice-choice');
-  if (!sel.options.length) sel.replaceChildren(...OMANI_VOICES.map((v) => new Option(v.label, v.id)));
-  sel.value = omaniVoice(sysVoice);
   $('voice-rate').value = String(brain.memory.data.voiceRate ?? -5);
   $('pron-row').hidden = !brain.memory.data.speak;
   renderVoiceService();
 }
-// ---- 5.8: two voices only, Azure's Omani voices and Audar (core/settings-trim.js); main keeps the rest as quiet fallbacks
-let voiceSettings = {};
 function renderVoiceService() {
   const p = settingsVoice(voiceSettings.voiceProvider);
+  const audar = $('voice-provider').querySelector('option[value="audar"]');
+  audar.hidden = audar.disabled = !cloudInfo?.audar && p !== 'audar';
   $('voice-provider').value = p;
-  if ($('voice-mood')) $('voice-mood').value = voiceSettings.voiceMood || 'calm';
-  $('voice-mood-wrap').hidden = p !== 'azure'; // Audar copies a voice: the style does not change it
-  $('voice-row').hidden = p !== 'azure';
-  $('voice-azure-note').hidden = p !== 'azure' || Boolean(cloudInfo?.azure);
-  $('audar-row').hidden = p !== 'audar';
-  if (p === 'audar') { renderAudarCloud(); renderOffline(); renderAudar(); }
+  $('voice-note').textContent = p === 'offline' ? ''
+    : cloudInfo?.use?.voice === false ? 'أصوات السحابة مقفلة تحت في «السحابة»، فيتكلم بصوته اللي بدون نت.'
+      : p === 'edge' && !voiceOut.farReady ? 'عبدالله يحتاج إنترنت ومتصفح Edge اللي يجي مع ويندوز. لين يجهز، يتكلم بصوته اللي بدون نت.'
+        : p === 'edge' ? 'لو انقطع النت، يكمل بصوته اللي بدون نت.' : '';
+  renderOffline();
+  renderAudarCloud();
 }
 async function saveVoiceSettings(patch) {
   const r = await bridge.updateSettings?.(patch).catch(() => null);
   voiceSettings = { ...voiceSettings, ...(r?.settings || patch) };
-  if (patch.voiceName) sysVoice = patch.voiceName;
   voiceOut.stop();
   applyCloud();
   renderVoiceService();
 }
-$('voice-provider')?.addEventListener('change', async () => {
-  const p = $('voice-provider').value;
-  await saveVoiceSettings({ voiceProvider: p });
-  if (p === 'azure' && !cloudInfo?.azure) return; // the note under it says what is missing
-  if (p === 'azure') tryVoice();
-});
-// 3.19: هادئ / حماسي / قصصي (core/prosody.js), said once so the teacher hears it
-$('voice-mood')?.addEventListener('change', async () => { await saveVoiceSettings({ voiceMood: $('voice-mood').value }); voiceOut.speak('هلا يا شباب، هذا أسلوبي الجديد. شو رايكم؟'); });
-// 3.25 «صوت خلفون»: the offline voice (main/voice/local-voice.js). 5.8: no longer a choice of its own: it is the
-// voice Audar copies (picked in Audar's box) and the quiet fallback when Azure or the internet is missing
+$('voice-provider')?.addEventListener('change', async () => { await saveVoiceSettings({ voiceProvider: $('voice-provider').value }); tryVoice(); });
 let offlineTimer = null;
 function playWav(bytes) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
@@ -3412,6 +3416,24 @@ function playWav(bytes) {
   a.onended = () => URL.revokeObjectURL(url);
   a.play().catch(() => URL.revokeObjectURL(url));
 }
+/** «جرّب»: a class sentence in the voice he chose. */
+async function tryVoice() {
+  voiceOut.stop();
+  const p = settingsVoice(voiceSettings.voiceProvider);
+  if (p === 'edge') {
+    if (!voiceOut.farReady) renderVoiceService(); // the note under it says what is missing
+    else if (!voiceOut.enabled || !voiceOut.speak(VOICE_TRY)) voiceOut.far.speak(VOICE_TRY, {});
+    return;
+  }
+  const status = p === 'audar' ? $('ac-status') : $('offline-status');
+  if (p === 'audar') status.textContent = 'لحظة…';
+  const r = await (p === 'audar' ? bridge.audarCloud?.preview($('ac-voice').value) : bridge.localVoice?.preview($('offline-voice').value))?.catch(() => null);
+  if (r?.ok && r.audio) playWav(r.audio);
+  if (p === 'audar') await renderAudarCloud();
+  if (!r?.ok) status.textContent = p === 'audar' ? AUDAR_CLOUD_ERRORS[r?.error] || 'ما قدرت أجيب الصوت الحين.' : 'هالصوت ما نزل بعد على جهازك.';
+}
+$('voice-try')?.addEventListener('click', tryVoice);
+// 3.25 «صوت خلفون»: the offline voice (main/voice/local-voice.js)
 async function renderOffline() {
   const lv = bridge.localVoice;
   if (!lv || !$('offline-row')) return;
@@ -3419,38 +3441,20 @@ async function renderOffline() {
   if (!st) return;
   const bar = $('offline-progress');
   $('offline-install').hidden = st.installed || st.installing;
-  const copies = $('offline-voice'); // 5.17: the human-sounding samples first, then his offline voices
-  if (!audarSample(copies.options[0]?.value)) copies.prepend(...AUDAR_SAMPLES.map((s) => new Option(s.label, s.id)));
-  for (const o of copies.options) o.hidden = o.disabled = !audarSample(o.value) && !st.installed;
+  $('offline-voice-wrap').hidden = !st.installed || settingsVoice(voiceSettings.voiceProvider) !== 'offline';
   bar.hidden = !st.installing;
   bar.value = st.progress || 0;
-  copies.value = st.copies || AUDAR_SAMPLES[0].id;
+  $('offline-voice').value = st.voice || 'boy';
   $('offline-status').textContent = st.installed ? ''
-    : st.installing ? `ينزل الصوت الاحتياطي… ${Math.round((st.progress || 0) * 100)}٪`
-      : `الصوت الاحتياطي يتكلم لما يتأخر Audar (حوالي ${st.sizeMB} ميجا، مرة وحدة).${st.error ? ' ما كمل التنزيل آخر مرة، جرّب مرة ثانية.' : ''}`;
+    : st.installing ? `ينزل… ${Math.round((st.progress || 0) * 100)}٪`
+      : `حوالي ${st.sizeMB} ميجا، مرة وحدة.${st.error ? ' ما كمل التنزيل آخر مرة، جرّب مرة ثانية.' : ''}`;
   clearTimeout(offlineTimer);
   if (st.installing) offlineTimer = setTimeout(renderOffline, 1000);
 }
 $('offline-install')?.addEventListener('click', async () => { await bridge.localVoice?.install().catch(() => null); renderOffline(); });
-// the voice Audar copies: heard in Audar's voice when Audar is installed
-$('offline-voice')?.addEventListener('change', async () => { const v = $('offline-voice').value; await saveVoiceSettings({ audarSample: v, ...(audarSample(v) ? {} : { offlineVoice: v }) }); if (!$('audar-try').hidden) $('audar-try').click(); });
+$('offline-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ offlineVoice: $('offline-voice').value }); tryVoice(); });
 bridge.localVoice?.onReady?.(() => { applyCloud(); renderOffline(); });
-// 5.2 «صوت Audar الخليجي» (main/voice/audar-voice.js): his free token, install, hear it
-let audarTimer = null;
-async function renderAudar() {
-  const av = bridge.audarVoice;
-  if (!av || !$('audar-row')) return;
-  const st = await av.status().catch(() => null);
-  if (!st) return;
-  $('audar-status').textContent = audarStatusText(st);
-  $('audar-token').hidden = st.unsupported || st.installed;
-  $('audar-token').textContent = st.hf ? '🔑 غيّر مفتاح Hugging Face' : '🔑 جيب مفتاح Hugging Face (مجاني)';
-  $('audar-install').hidden = st.unsupported || st.installed || st.installing || !st.hf;
-  $('audar-try').hidden = !st.installed;
-  clearTimeout(audarTimer);
-  if (st.installing || st.warming) audarTimer = setTimeout(renderAudar, 2000);
-}
-// 5.17 «صوت كأنه إنسان»: Audar's cloud voices (core/audar-cloud.js): his key, a voice, hear it, what is left
+// Audar's cloud (core/audar-cloud.js): his key, a voice, what is left of the free credit
 async function renderAudarCloud() {
   const ac = bridge.audarCloud;
   if (!ac || !$('ac-status')) return;
@@ -3459,11 +3463,12 @@ async function renderAudarCloud() {
   const sel = $('ac-voice');
   if (!sel.options.length) sel.replaceChildren(...st.voices.map((v) => new Option(v.label, v.id)));
   sel.value = st.voice;
-  $('ac-voice-wrap').hidden = !st.key;
-  $('ac-try').hidden = !st.key;
+  const p = settingsVoice(voiceSettings.voiceProvider);
+  $('ac-voice-wrap').hidden = !st.key || p !== 'audar';
   $('ac-key').textContent = st.key ? '🔑 غيّر مفتاح Audar' : '🔑 جيب مفتاح Audar (مجاني)';
-  $('ac-status').textContent = !st.key ? 'أقرب صوت لإنسان، من خدمة Audar نفسها. يحتاج مفتاح من حسابك المجاني عندهم.'
-    : st.error ? AUDAR_CLOUD_ERRORS[st.error] || `ما قدرت أوصل لـ Audar الحين (${st.error}).` : `شغّال ✓ ${st.credit}`;
+  $('ac-status').textContent = !st.key ? 'صوت أونلاين من شركة Audar، برصيد مجاني مرة وحدة. حط مفتاحك فيطلع لك خيار في «صوته».'
+    : st.error ? AUDAR_CLOUD_ERRORS[st.error] || `ما قدرت أوصل لـ Audar الحين (${st.error}).`
+      : `المفتاح شغّال ✓ ${st.credit}${p === 'audar' ? '' : ' اختره من «صوته» فوق.'}`;
 }
 $('ac-key')?.addEventListener('click', async () => {
   const r = await bridge.cloud?.catchKey('audar').catch(() => null);
@@ -3471,47 +3476,7 @@ $('ac-key')?.addEventListener('click', async () => {
   $('ac-steps').hidden = !r?.ok;
   if (!r?.ok) $('ac-status').textContent = 'ما قدرت أفتح الصفحة.';
 });
-async function tryAudarCloud() {
-  voiceOut.stop();
-  $('ac-status').textContent = 'لحظة…';
-  const r = await bridge.audarCloud?.preview($('ac-voice').value).catch(() => null);
-  if (r?.ok && r.audio) playWav(r.audio);
-  await renderAudarCloud();
-  if (!r?.ok) $('ac-status').textContent = AUDAR_CLOUD_ERRORS[r?.error] || 'ما قدرت أجيب الصوت الحين.';
-}
-$('ac-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ audarCloudVoice: $('ac-voice').value }); tryAudarCloud(); });
-$('ac-try')?.addEventListener('click', tryAudarCloud);
-function audarToken(ev) {
-  if (ev.timeout) { $('audar-status').textContent = 'ما وصلني مفتاح Hugging Face. اضغط الزر مرة ثانية لما تكون جاهز.'; return; }
-  if (!ev.ok) { $('audar-status').textContent = 'لقطت المفتاح بس ما انحفظ. تأكد إنه يبدأ بـ hf_ وانسخه مرة ثانية.'; return; }
-  $('audar-steps').hidden = true;
-  renderAudar().then(() => { $('audar-status').textContent = `لقطت مفتاح Hugging Face (${ev.masked}) وحفظته مشفّر ✓ اضغط «ركّب صوت Audar».`; });
-}
-$('audar-token')?.addEventListener('click', async () => {
-  const ol = $('audar-steps');
-  ol.replaceChildren(...HF_STEPS.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
-  ol.hidden = false;
-  await bridge.audarVoice?.catchToken().catch(() => null);
-});
-$('audar-install')?.addEventListener('click', async () => {
-  const r = await bridge.audarVoice?.install().catch(() => null);
-  if (r && !r.ok) showBubble(r.error === 'no_token' ? 'أحتاج مفتاح Hugging Face أول.' : 'ما قدرت أبدأ التركيب.', 'sorry');
-  renderAudar();
-});
-$('audar-try')?.addEventListener('click', async () => {
-  voiceOut.stop();
-  $('audar-status').textContent = 'لحظة، يشغّل محرك Audar (أول مرة ياخذ وقت)…';
-  const r = await bridge.audarVoice?.preview().catch(() => null);
-  if (r?.ok && r.audio) {
-    playWav(r.audio);
-    const note = speedNote(r.audio_s, r.took_s);
-    if (note) { $('audar-speed').textContent = note; $('audar-speed').hidden = false; }
-  } else {
-    showBubble(r?.error === 'no_local_voice' ? 'Audar يقلّد صوت خلفون، فنزّل «صوت خلفون» أول.' : 'ما قدرت أشغّل صوت Audar الحين. خلفون بيكمل بصوته العادي.', 'sorry');
-  }
-  renderAudar();
-});
-renderAudar();
+$('ac-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ audarCloudVoice: $('ac-voice').value }); tryVoice(); });
 $('voice-rate')?.addEventListener('change', async () => {
   const v = Number($('voice-rate').value);
   await bridge.updateSettings?.({ voiceRate: v });
@@ -3523,22 +3488,6 @@ $('pron-say')?.addEventListener('click', () => {
   if (!t) return;
   if (!voiceOut.speak(t)) showBubble('شغّل صوتي أول.', 'calm');
 });
-let sysVoice = null;
-$('voice-choice').addEventListener('change', async () => {
-  sysVoice = $('voice-choice').value;
-  await bridge.updateSettings?.({ voiceName: sysVoice });
-  tryVoice();
-});
-async function tryVoice() {
-  voiceOut.stop();
-  const r = await bridge.previewVoice?.($('voice-choice').value).catch(() => null);
-  if (!r?.ok || !r.audio) { showBubble('ما قدرت أجرب الصوت الحين.', 'sorry'); return; }
-  const url = URL.createObjectURL(new Blob([r.audio], { type: 'audio/wav' }));
-  const a = new Audio(url);
-  a.onended = () => URL.revokeObjectURL(url);
-  a.play().catch(() => URL.revokeObjectURL(url));
-}
-$('voice-try').addEventListener('click', tryVoice);
 
 $('st-speak').addEventListener('change', () => {
   handle(brain.hear($('st-speak').checked ? 'تكلم' : 'لا تتكلم'));
@@ -3790,7 +3739,6 @@ async function start() {
   applyCloud();
   renderCloud();
   remoteKey = loaded?.settings?.remoteKey || null;
-  sysVoice = loaded?.settings?.voiceName || null;
   voiceSettings = { voiceProvider: loaded?.settings?.voiceProvider, geminiVoice: loaded?.settings?.geminiVoice, voiceStyle: loaded?.settings?.voiceStyle, voiceMood: loaded?.settings?.voiceMood };
   const memoryData = { ...(loaded?.memory || {}), ...(loaded?.settings || {}) };
   let saveTimer = null;
@@ -3906,8 +3854,7 @@ async function start() {
       case 'click-marker': safety.marker(ev.x, ev.y, ev.label || ''); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
-      case 'audar-token': audarToken(ev); break; // 5.2
-      case 'audar-ready': renderAudar(); showBubble('صوت Audar الخليجي تركّب ✓ اضغط «اسمعه» في الإعدادات تجرّبه.', 'happy'); break;
+      case 'edge-voice': voiceOut.far?.event(ev.e); break; // 5.17
       case 'motions-progress': if ($('k3-motions-note')) $('k3-motions-note').textContent = `أحوّل الحركات لجسمي… ${ev.done} من ${ev.total}`; break; // 5.0
       // 5.12 «يتأكد بعينه»: he did it, looked, and did not see it happen: he says so plainly
       case 'verify-miss':

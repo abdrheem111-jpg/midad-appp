@@ -7,6 +7,7 @@
 // Pure helpers: no requests, tested in tests/human-voice-517.test.js.
 
 import { mood } from './alive/sense.js';
+import { AUDAR_REF_TEXT } from './audar-voice.js';
 
 export const AUDAR_API = 'https://api.audarai.com/v1';
 /** What his secret key looks like. */
@@ -14,11 +15,11 @@ export const AUDAR_KEY_RE = /^ak_[A-Za-z0-9_-]{16,200}$/;
 
 /**
  * The voices offered here, by the name the service knows (men first: he is a boy). «own» is
- * Khalfoun's own invented voice: the sample the Audar on his PC copies is added once to the
- * teacher's account (private to it), so he sounds the same from the cloud and from the PC.
+ * Khalfoun's own voice, the one the Audar on his PC copied and the teacher liked: a short sample of
+ * it (made by a machine, nobody's recording) is added once to the teacher's account, private to it.
  */
 export const AUDAR_CLOUD_VOICES = Object.freeze([
-  Object.freeze({ id: 'Khalfoon', label: 'نفس صوته على جهازك ★', own: true }),
+  Object.freeze({ id: 'Khalfoon', label: 'خلفون نفسه ★', own: true }),
   Object.freeze({ id: 'Fahad', label: 'فهد (خليجي، حيوي)' }),
   Object.freeze({ id: 'Zain', label: 'زين (إماراتي)' }),
   Object.freeze({ id: 'Rashid', label: 'راشد (إماراتي)' }),
@@ -30,10 +31,8 @@ export const AUDAR_CLOUD_VOICES = Object.freeze([
 ]);
 export const AUDAR_CLOUD_VOICE_IDS = Object.freeze(AUDAR_CLOUD_VOICES.map((v) => v.id));
 export const audarCloudVoice = (id) => (AUDAR_CLOUD_VOICE_IDS.includes(id) ? id : AUDAR_CLOUD_VOICE_IDS[0]);
-/** The name the service gets: his own voice carries the sample it is made from («Khalfoon-kid»). */
-export const cloudName = (id, sample) => (audarCloudVoice(id) === 'Khalfoon' ? `Khalfoon-${sample}` : audarCloudVoice(id));
-/** The shipped sample behind a name, or '' for one of the service's own voices. */
-export const ownSample = (name) => /^Khalfoon-([a-z]{2,12})$/.exec(String(name))?.[1] || '';
+/** The sample his own voice in the cloud is made from (assets/voice), and exactly what it says. */
+export const AUDAR_OWN_SAMPLE = Object.freeze({ voice: 'Khalfoon', file: 'khalfoon.wav', text: AUDAR_REF_TEXT });
 
 /** The models, the most natural first; a slow answer steps down one (see createPace). */
 export const AUDAR_CLOUD_MODELS = Object.freeze(['Audar-TTS-v1.2-Pro', 'Audar-TTS-v1.2-Turbo', 'Audar-TTS-v1.2-Flash']);
@@ -108,7 +107,7 @@ export function creditLine(balance, model = AUDAR_CLOUD_MODELS[0]) {
   if (!balance) return '';
   const hours = (balance.left / (PRICE[model] || PRICE[AUDAR_CLOUD_MODELS[0]])) * 1000 / 13 / 3600;
   const left = `${Math.round(balance.left * 100) / 100} ${balance.currency === 'USD' ? 'دولار' : balance.currency}`;
-  if (balance.left <= 0) return 'خلص الرصيد المجاني. أكمل بصوتي اللي على جهازك.';
+  if (balance.left <= 0) return 'خلص الرصيد المجاني، فخلفون يتكلم بصوت عبدالله.';
   return `باقي من الرصيد المجاني ${left}، تكفي حوالي ${hours >= 1 ? `${Math.round(hours)} ساعة كلام` : 'أقل من ساعة كلام'}.`;
 }
 

@@ -38,6 +38,9 @@ line.onmessage = (e) => {
   else if (m.t === 'stop') { now = null; T.cancel(); }
   else if (m.t === 'bye') { T.cancel(); line.close(); window.close(); }
 };
+// the internet went or came back: told at once, so nobody waits for a voice that cannot come
+addEventListener('offline', () => tell({ t: 'net', on: false }));
+addEventListener('online', () => tell({ t: 'net', on: true }));
 // Khalfoon is gone (closed or crashed): nothing of this stays behind
 let lost = 0;
 line.onerror = () => { lost ||= setTimeout(() => window.close(), 6000); };
@@ -45,5 +48,5 @@ line.onopen = async () => {
   clearTimeout(lost); lost = 0;
   for (let i = 0; i < 100 && !T.getVoices().some(online); i += 1) await new Promise((r) => { setTimeout(r, 100); });
   const have = T.getVoices().filter((v) => online(v) && v.lang.startsWith('ar')).map((v) => `${v.lang} ${v.name}`);
-  tell({ t: 'ready', ok: have.length > 0, voices: have.length });
+  tell({ t: 'ready', ok: have.length > 0, voices: have.length, net: navigator.onLine !== false });
 };
