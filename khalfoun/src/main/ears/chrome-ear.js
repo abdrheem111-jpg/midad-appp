@@ -135,7 +135,7 @@ export function createChromeEar(o) {
     if (!ok || !page) return null;
     if (current) { send(JSON.stringify({ t: 'cancel' })); current.fail('replaced'); }
     const t0 = now(); const id = ids += 1;
-    let done = null; let heard = '';
+    let done = null; let heard = ''; let given = 0; // samples
     let finish; const end = new Promise((r) => { finish = r; });
     const settle = (r) => { if (done) return; done = { ...r, ms: now() - t0, service: 'chrome' }; if (current === me) current = null; finish(done); };
     const me = {
@@ -153,8 +153,9 @@ export function createChromeEar(o) {
     return {
       service: 'chrome',
       /** @param {Float32Array} samples 16 kHz, -1..1 */
-      push(samples) { if (!done) send(Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength)); },
-      async end(waitMs = 2200) {
+      push(samples) { given += samples.length; if (!done) send(Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength)); },
+      // Chrome listens at the speed of speech: what was kept while it opened is still to be played
+      async end(waitMs = 2200 + Math.max(0, given / 16 - (now() - t0))) {
         if (!done) {
           send(JSON.stringify({ t: 'end', id }));
           const t = setTimeout(() => me.fail('timeout'), waitMs);

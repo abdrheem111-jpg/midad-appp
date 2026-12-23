@@ -177,6 +177,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) { Write-Host "release $tag already there"; exit 0 }
           $files = @(Get-ChildItem dist\*.exe, dist\*.exe.blockmap, dist\latest.yml | ForEach-Object { $_.FullName })
           # the Arabic notes are written by node (UTF-8 for sure), not typed on the Windows command line
-          node -e "require('fs').writeFileSync('release-notes.md', 'خلفون ' + process.argv[1] + '\n\nنزّل ملف Khalfoun3-Setup-' + process.argv[1] + '.exe وثبّته. النسخ المثبتة من ٣.٢١ وطالع تتحدث لحالها، وتتثبت لما تسكّر خلفون.\n' + (require('fs').existsSync('docs/release/' + process.argv[1] + '.md') ? '\n' + require('fs').readFileSync('docs/release/' + process.argv[1] + '.md', 'utf8') : ''))" $version
+          node -e "require('fs').writeFileSync('release-notes.md', 'خلفون ' + process.argv[1] + '\n\nنزّل ملف Khalfoun3-Setup-' + process.argv[1] + '.exe وثبّته.\n' + (require('fs').existsSync('docs/release/' + process.argv[1] + '.md') ? '\n' + require('fs').readFileSync('docs/release/' + process.argv[1] + '.md', 'utf8') : ''))" $version
           gh release create $tag @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Khalfoun $version" --notes-file release-notes.md
           if ($LASTEXITCODE -ne 0) { exit 1 }

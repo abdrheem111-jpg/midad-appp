@@ -78,8 +78,9 @@ export class LiveEar {
     const st = this.now;
     if (!st || st.over) return;
     st.over = true; st.dropped = true; st.buf = null;
-    if (st.live) { st.live = false; this.stt.streamCancel(); }
-    st.sent?.();
+    // (5.18: still opening: open() ends it when the answer comes, and only then may the next one start.
+    // Else its cancel would arrive after the next sentence had begun, and end that one)
+    if (st.live) { st.live = false; this.stt.streamCancel(); st.sent?.(); }
   }
 
   /** Forget the sentence. */

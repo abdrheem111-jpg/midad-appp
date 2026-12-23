@@ -200,6 +200,18 @@ test('5.16: the next sentence never takes the words of the one before it, even w
   assert.deepEqual(log, ['start', 1, 'end', 'start', 2, 'end']);
 });
 
+test('5.18: he is interrupted: the sentence starts again twice in a moment, and the dropped one never cancels the new one', async () => {
+  // the main process as it is: one stream at a time, a cancel ends whichever is open
+  let open = null; let n = 0; const later = (v) => new Promise((r) => { setTimeout(() => r(v), 4); });
+  const stt = { streamStart: () => { n += 1; open = { id: n, got: 0 }; return later({ ok: true }); }, streamPush: (f) => { if (open) open.got += f.length; },
+    streamEnd: () => { const s = open; open = null; return later(s ? { ok: true, text: `«${s.got}»` } : { ok: false, error: 'none' }); }, streamCancel: () => { open = null; } };
+  const ear = new LiveEar({ stt });
+  ear.begin(new Float32Array(1)); await wait(12); ear.frame(new Float32Array(2)); // over his own voice
+  ear.begin(new Float32Array(10)); await null; ear.begin(new Float32Array(10)); // his voice stops: two restarts
+  ear.frame(new Float32Array(20)); await wait(25); ear.frame(new Float32Array(30));
+  assert.deepEqual(await ear.take().words, { ok: true, text: '«60»' });
+});
+
 test('5.16: a sentence that is not for him stops going out, and one kept for his own ear never starts', async () => {
   const log = [];
   const stt = { streamStart: async () => { log.push('start'); return { ok: true }; }, streamPush: () => log.push('push'), streamEnd: async () => { log.push('end'); return { ok: true, text: 'x' }; }, streamCancel: () => log.push('cancel') };
@@ -231,6 +243,18 @@ test('5.16: a recogniser that ends early starts again and keeps the words before
   h.end(); await wait(90);
   assert.deepEqual(said.at(-1), { t: 'last', text: 'اكتب على السبورة السؤال الثاني', error: '' });
   assert.deepEqual(cues, ['go', 'wait', 'go', 'drain']);
+});
+
+test('5.18: a whole recording is played at the speed of speech: its last words are waited for from its end, not from the moment it was given', async () => {
+  const said = []; let rec = null;
+  const h = new Hearing({ make: () => { rec = { start() { setTimeout(() => rec.onaudiostart()); }, stop() { rec.onresult({ results: [Object.assign([{ transcript: 'شغل المؤقت خمس دقائق' }], { isFinal: true })] }); rec.onend(); }, abort() {} }; return rec; },
+    track: {}, lang: 'ar-OM', go: () => {}, drain: () => { setTimeout(() => h.drained(), 300); }, tell: (o) => said.push(o), later: (f, ms) => setTimeout(f, ms / 10), never: clearTimeout }); // (its waits ten times shorter)
+  h.start(); await wait(5);
+  rec.onresult({ results: [Object.assign([{ transcript: 'شغل المؤ' }], { isFinal: false })] });
+  h.end(); await wait(250);
+  assert.notEqual(said.at(-1).t, 'last'); // still playing
+  await wait(90);
+  assert.deepEqual(said.at(-1), { t: 'last', text: 'شغل المؤقت خمس دقائق', error: '' });
 });
 
 /** A stand-in for the ws server, and a Chrome that answers like the page. */

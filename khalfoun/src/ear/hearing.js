@@ -7,7 +7,8 @@
 // again and what was heard before stays.
 
 const OPEN_MS = 700; // the sound does not wait longer than this for «I'm listening»
-const LAST_MS = 1800; // …and the last words not longer than this after the end
+const LAST_MS = 1800; // …and the last words not longer than this after the end of the sound
+const STUCK_MS = 35000; // the sound itself never ended (a whole recording is at most 25 s long)
 const TAIL_MS = 60;
 
 export class Hearing {
@@ -57,12 +58,17 @@ export class Hearing {
   end() {
     if (this.over || this.closing) return;
     this.closing = true;
+    this.last = this.later(() => this.finish(), STUCK_MS);
     this.o.drain();
-    this.last = this.later(() => this.finish(), LAST_MS);
   }
 
   /** Everything he said has been played to the recogniser. */
-  drained() { if (this.closing && !this.over) this.later(() => { try { this.rec.stop(); } catch { this.finish(); } }, TAIL_MS); }
+  drained() {
+    if (!this.closing || this.over) return;
+    this.never(this.last);
+    this.last = this.later(() => this.finish(), LAST_MS);
+    this.later(() => { try { this.rec.stop(); } catch { this.finish(); } }, TAIL_MS);
+  }
 
   finish() {
     if (this.over) return;

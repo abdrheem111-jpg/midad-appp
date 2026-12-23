@@ -1120,3 +1120,5 @@ while ($true) {
     Send-Answer $id $false $null $msg
   }
 }
+# Khalfoun is gone (its line closed): this helper goes too, whatever the reader beside it or the eye still has open
+[Environment]::Exit(0)

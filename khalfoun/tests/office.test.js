@@ -411,6 +411,10 @@ test('office host: one PowerShell, requests and answers matched by id, restarts 
     // The script is copied out of the app archive for PowerShell.
     assert.match(await readFile(join(dir, 'khalfoun-office-host.ps1'), 'utf8'), /Send-Answer/);
     host.stop();
+    // stopped for being idle, the next request starts it again; closed with Khalfoun, nothing starts it, not even a start on its way
+    assert.equal((await host.call('ping')).ok, true); assert.equal(children.length, 3);
+    host.stop(); const late = host.call('ping'); host.close();
+    assert.match((await late).error, /closing/); assert.equal((await host.call('ping')).error, 'closing'); assert.equal(children.length, 3);
     assert.equal((await new OfficeHost({ tempDir: dir, platform: 'linux' }).call('ping')).error, 'unsupported');
   } finally {
     await rm(dir, { recursive: true, force: true });

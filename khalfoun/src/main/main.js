@@ -2938,9 +2938,9 @@ if (!app.requestSingleInstanceLock()) {
     mathEngine.close();
     globalShortcut.unregisterAll();
     if (fgHelper) { try { fgHelper.child.kill(); } catch { /* gone */ } }
-    officeHost?.stop();
-    handsHost?.stop();
-    keysHost?.stop();
+    officeHost?.close();
+    handsHost?.close();
+    keysHost?.close();
     phoneMic?.stop();
     mind?.close();
     memoryDb?.flush().catch(() => {});

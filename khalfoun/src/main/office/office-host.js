@@ -49,6 +49,7 @@ export class OfficeHost {
     // PowerShell cannot run a script from inside the app's archive, so it gets its own copy.
     const file = join(this.tempDir, this.copyName);
     await writeFile(file, `﻿${script}`, 'utf8');
+    if (this.over) throw new Error('closing');
     const child = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...(this.sta ? ['-STA'] : []), '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => this.onData(d));
@@ -86,6 +87,7 @@ export class OfficeHost {
   /** Sends one request; resolves {ok, data} or {ok:false, error}. */
   async call(op, args = {}, timeoutMs = this.timeoutMs) {
     if (!this.available) return { ok: false, error: 'unsupported' };
+    if (this.over) return { ok: false, error: 'closing' };
     let child;
     try { child = await this.start(); } catch (err) { return { ok: false, error: `host_start: ${err?.message || err}` }; }
     const id = this.nextId;
@@ -109,6 +111,9 @@ export class OfficeHost {
       try { child.stdin.write(`${line}\n`); } catch { clearTimeout(timer); this.waiting.delete(id); resolve({ ok: false, error: 'host_write' }); }
     });
   }
+
+  /** Khalfoun is closing: it goes for good, and a request that comes a moment later starts no new one. */
+  close() { this.over = true; this.stop(); }
 
   stop() {
     clearTimeout(this.idleTimer);
