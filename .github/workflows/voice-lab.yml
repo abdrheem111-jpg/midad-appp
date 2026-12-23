@@ -1,0 +1,54 @@
+name: Voice lab (samples only)
+on:
+  push:
+    branches: ['claude/khalfoon-voice-lab']
+    paths: ['voice-lab/*.py', '.github/workflows/voice-lab.yml']
+permissions:
+  contents: read
+concurrency:
+  group: voice-lab
+  cancel-in-progress: true
+jobs:
+  make:
+    # the model's code runs here, with a token that can only read
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q omnivoice==0.2.1 faster-whisper soundfile
+      - run: python voice-lab/make.py
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clips
+          path: voice-lab/out
+          retention-days: 3
+  keep:
+    # only adds the sound files and the score sheet to this same branch; runs nothing it was given
+    needs: make
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: clips
+          path: /tmp/clips
+      - run: |
+          mkdir -p "voice-lab/out-$GITHUB_RUN_NUMBER"
+          cd /tmp/clips && find . -type f \( -name '*.flac' -o -name '*.json' \) -size -4M -exec cp --parents {} "$GITHUB_WORKSPACE/voice-lab/out-$GITHUB_RUN_NUMBER/" \;
+          cd "$GITHUB_WORKSPACE"
+          git config user.name Claude && git config user.email noreply@anthropic.com
+          git add voice-lab && git commit -qm "Voice lab: clips from run $GITHUB_RUN_NUMBER" && git push -q origin HEAD:claude/khalfoon-voice-lab
