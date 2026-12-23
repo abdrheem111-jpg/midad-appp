@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { cleanHeard } from '../src/core/heard-fix.js';
 import { EAR_WORDS } from '../src/core/ear-words.js';
 import { findWakeWord } from '../src/core/wake.js';
+import { recognize } from '../src/core/intents.js';
 import { createEars, wavSamples } from '../src/main/ears/index.js';
 import { createGeminiEar, setupMessage, closeReason, pcm64, GEMINI_EAR_LANGS } from '../src/main/ears/gemini-ear.js';
 import { createChromeEar, chromeArgs, findChrome } from '../src/main/ears/chrome-ear.js';
@@ -33,7 +34,14 @@ test('5.16: what the ears write by habit is put right, and nothing else is touch
   assert.equal(cleanHeard('يخلفون كم الساعة.'), 'يا خلفون كم الساعة.');
   assert.equal(cleanHeard('لو سمحت يخلفون ارفع الصوت'), 'لو سمحت يا خلفون ارفع الصوت');
   assert.equal(cleanHeard('خلفونمسح سبورة'), 'خلفون امسح سبورة');
+  assert.equal(cleanHeard('خلف ونمسح السبوره'), 'خلفون امسح السبورة');
+  assert.equal(cleanHeard('وقف خلف وناظر الباب'), 'وقف خلف وناظر الباب');
   assert.equal(cleanHeard('يا خلفونكتب الأحمر'), 'يا خلفون اكتب الأحمر');
+  assert.equal(cleanHeard('خلفون يفتح الآلة الحاسبة'), 'خلفون افتح الآلة الحاسبة');
+  assert.equal(cleanHeard('يا خلفوني ارسم مثلث'), 'يا خلفون ارسم مثلث');
+  assert.equal(cleanHeard('زين يا خلفون شغلي المؤقت'), 'زين يا خلفون شغل المؤقت');
+  assert.equal(cleanHeard('الطالب يفتح الكتاب'), 'الطالب يفتح الكتاب');
+  assert.equal(cleanHeard('اكتبي يا سارة'), 'اكتبي يا سارة');
   assert.equal(cleanHeard('يا خلفون افتح الحاسبة'), 'يا خلفون افتح الحاسبة');
   assert.equal(cleanHeard('الطلاب يخلفون المواعيد'), 'الطلاب يخلفون المواعيد');
   assert.equal(cleanHeard('مساحة المثلث 5 في 10'), 'مساحة المثلث 5 في 10');
@@ -50,6 +58,13 @@ test('5.16: what goes into his documents is spelled right, and «his» stays «h
   // his notebook, his hand, write it, the clock's alarm, and words already right
   for (const t of ['اللي يخلص يجيب دفتره', 'يرفع يده', 'امسح اللي كتبته', 'المنبه', 'بسم الله', 'الوجه الثاني', 'الاتجاه', 'مساحة المثلث', 'سكرها']) assert.equal(cleanHeard(t), t);
   assert.equal(cleanHeard('سكرها النافذه'), 'سكرها النافذة');
+});
+
+test('5.16: «شغل المؤقت خمس دقايق» is the timer, not a program called «المؤقت خمس دقايق»', () => {
+  for (const t of ['شغل المؤقت خمس دقايق', 'شغل المؤقت خمس دقائق', 'حط المؤقت 5 دقائق', 'مؤقت خمس دقايق']) {
+    const r = recognize(cleanHeard(t)); assert.equal(r.intent, 'timer', t); assert.equal(r.slots.minutes, 5);
+  }
+  assert.notEqual(recognize('وقف المؤقت').intent, 'timer');
 });
 
 test('5.16: his name alone, cut short by the ear, still wakes him; a pupil called خلف does not', () => {

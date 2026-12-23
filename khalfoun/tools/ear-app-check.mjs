@@ -36,7 +36,7 @@ await sleep(at / 16 + 22000);
 const log = read(join(data, 'khalfoun-log.txt'));
 app.kill(); try { execFileSync('taskkill', ['/IM', 'CalculatorApp.exe', '/F'], { stdio: 'ignore' }); } catch { /* none */ }
 await sleep(3000);
-const lines = log.split('\n').filter((l) => /hearing|chrome ear|voice|vad|session|action|ears|mic|wake/.test(l));
+const lines = log.split('\n').filter((l) => /hearing|chrome ear|voice|vad|session|action|ears|mic|wake|heard/.test(l));
 console.log(lines.map((l) => `     ${l.slice(0, 260)}`).join('\n'));
 const where = (re) => lines.findIndex((l) => re.test(l));
 say(where(/hearing with chrome/) >= 0, 'he hears with Chrome, and says so in his log');
@@ -44,7 +44,8 @@ say(where(/voice session started/) > where(/chrome ear ready/) && where(/voice s
 const hour = where(/voice \(live, chrome.*الساع/); const calc = where(/voice \(live, chrome.*الحاسب/); const timer = where(/voice \(live, chrome.*المؤقت/);
 say(hour >= 0 && calc > hour && timer > calc, 'the three sentences came live, in the order they were said');
 say(where(/action open_app .*calculator.*ok/) >= 0, 'the order after his name is done: the calculator opened');
-say(!lines.slice(0, Math.max(0, where(/voice session started/))).some((l) => /action /.test(l)), 'nothing was done for what was said to the class');
+say(where(/heard .*(?:timer|مؤقت).*(?:timer|start_timer)/) >= 0 || where(/action .*timer/) >= 0 || !lines.some((l) => /action open_installed .*المؤقت/.test(l)), 'the timer is not taken for a program');
+say(!lines.slice(0, Math.max(0, where(/voice session started/))).some((l) => /Z action /.test(l)), 'nothing was done for what was said to the class');
 let left = '?'; try { left = execFileSync('powershell', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*chrome-ear*' }).Count"], { encoding: 'utf8' }).trim(); } catch { /* unknown */ }
 say(left === '0', `no Chrome of his stays behind (${left})`);
 process.exit(bad ? 1 : 0);
