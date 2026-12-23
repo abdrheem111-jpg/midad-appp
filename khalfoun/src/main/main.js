@@ -42,6 +42,12 @@ import { createGeminiBrain, GEMINI } from './brain/gemini-brain.js';
 import { LatencyMeter } from '../core/latency.js';
 import { createMathEngine } from './math/engine.js';
 import { createStreamSession } from './stream-stt.js';
+import WebSocket, { WebSocketServer } from 'ws';
+import { createEars } from './ears/index.js'; // 5.16: the free ears, best first
+import { createChromeEar } from './ears/chrome-ear.js';
+import { createGeminiEar } from './ears/gemini-ear.js';
+import { EAR_WORDS } from '../core/ear-words.js';
+import { encodeWav } from '../renderer/wav.js';
 import { weeklyReport } from '../core/report.js';
 import { Inbox } from '../core/inbox.js';
 import { buildXlsx } from './office/xlsx.js';
@@ -170,6 +176,8 @@ async function startWhisperServer() {
   whisperServer = createWhisperServer({ program, model: whisper.model, threads, log: (...a) => diag.write(...a) });
   whisperServer.start().catch(() => {});
 }
+/** A free ear hears him: the heavy model leaves the memory (it starts again when no ear answers). */
+function restWhisper() { try { whisperServer?.stop(); } catch { /* gone */ } whisperServer = null; }
 let watcher = null;
 let downloadsDirForSmoke = '';
 let officeHost = null; // the PowerShell that writes and draws inside Office (Windows)
@@ -247,14 +255,31 @@ const toolWindows = {};
 let secrets = { status: () => ({}), data: { use: {} }, azure: null, allowWake: () => false };
 let agent = null;
 let saveUsageTimer = null;
-// Hearing in the cloud: Azure when its key is set, else Gemini (its key is for the voice only).
-// Khalfoun 3: always-on hearing counts Azure only (speech is a speech service).
-const cloudHears = () => Boolean(secrets.data.use?.hear && secrets.azure);
-let geminiEars = null;
-function cloudTranscribe(bytes, isWake) {
-  if (secrets.azure) return transcribeAzure(secrets.azure, bytes, { timeoutMs: isWake ? 6000 : 8000 }).then((r) => ({ ...r, service: 'azure' }));
-  if (!geminiEars) geminiEars = new GeminiAgent({ key: secrets.geminiKey, fetchFn: (url, init) => net.fetch(url, init) });
-  return geminiEars.transcribe(bytes, { timeoutMs: isWake ? 7000 : 9000 }).then((r) => ({ ...r, service: 'gemini' }));
+// Hearing (5.16): Chrome's free ear, then Gemini's with his key, then Azure's with his key; whisper on the
+// computer only when none of them answers (main/ears/index.js).
+let ears = null;
+const cloudHears = () => Boolean(ears?.any);
+let geminiEars = null; // the slower way of asking Gemini, kept for the hearing test and the reading check
+/** A sentence costs his Azure hours only when Azure hears. */
+const azureCounts = () => ears?.name === 'azure';
+/** What the page may know about hearing: which ear, and whether his name can be listened for freely. */
+const hearInfo = () => ({ on: secrets.data.use?.hear !== false, now: ears?.name || (whisper.available ? 'whisper' : ''), free: Boolean(ears?.free), list: ears?.list() || [] });
+let streamSdk = null;
+function makeEars() {
+  const log = (...a) => diag.write(...a);
+  const told = () => { send('hear', hearInfo()); if (cloudHears()) restWhisper(); };
+  const chrome = process.env.KHALFOUN_NO_CHROME_EAR || (SMOKE && !process.env.KHALFOUN_CHROME_EAR) ? null : createChromeEar({ dir: join(app.getPath('userData'), 'chrome-ear'), Server: WebSocketServer, log, onChange: told });
+  const gemini = createGeminiEar({
+    WebSocket, log, words: () => EAR_WORDS,
+    // Google's free key is not for pupils: not in the kids' mode
+    key: () => (settings.kidsMode ? '' : secrets.geminiKey),
+  });
+  const azure = {
+    usable: () => Boolean(secrets.azure),
+    session: (s) => (streamSdk && secrets.azure ? createStreamSession({ ...secrets.azure, sdk: streamSdk, log, ...s }) : null),
+    batch: (wav, { wake }) => (secrets.azure ? transcribeAzure(secrets.azure, wav, { timeoutMs: wake ? 6000 : 8000 }) : Promise.resolve({ ok: false, error: 'no_key' })),
+  };
+  return createEars({ chrome, gemini, azure, on: () => secrets.data.use?.hear !== false && net.isOnline(), log });
 }
 // Khalfoun has one mind only: Claude (subscription or API key, provider.js). The old second minds
 // (Ollama on this PC, Gemini answering with the person's key) were removed in 4.1; Gemini stays for
@@ -932,7 +957,7 @@ function setupIpc(stores, executor) {
     const memory = await stores.memory.read();
     return {
       memory: Object.keys(memory).length ? memory : null, settings,
-      voice: { available: whisper.available || cloudHears(), cloud: cloudHears() },
+      voice: { available: whisper.available || cloudHears(), cloud: cloudHears() }, hear: hearInfo(),
       cloud: secrets.status(), platform: process.platform,
     };
   });
@@ -948,6 +973,7 @@ function setupIpc(stores, executor) {
     for (const id of Object.keys(KEY_MINDS)) if (patch && patch[`${id}Key`] !== undefined) mind?.brains?.clear(id); // 4.4 a new key: try it at once
     if (patch && patch.geminiKey !== undefined) mind?.brains?.clear('gemini'); // 5.6 the Gemini mind too
     diag.write('cloud settings', { ...secrets.status(), error: err || undefined });
+    send('hear', hearInfo());
     if (!err) setTimeout(() => voice?.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).catch(() => {}), 3000).unref?.();
     return err ? { ok: false, error: err, status: secrets.status() } : { ok: true, status: secrets.status() };
   });
@@ -1054,7 +1080,7 @@ function setupIpc(stores, executor) {
   });
   // 5.7 «ذاكرة الكلام»: the sentences he says often, made ahead in the voice in use (core/phrase-memory.js)
   const phrases = openPhraseMemory(join(app.getPath('userData'), 'voice-phrases.json'), { log: (...a) => diag.write(...a) });
-  app.on('before-quit', () => { localVoice.close(); audarVoice?.stop(); whisperServer?.stop(); phrases.save().catch(() => {}); });
+  app.on('before-quit', () => { localVoice.close(); audarVoice?.stop(); ears?.stop(); whisperServer?.stop(); phrases.save().catch(() => {}); });
   voice = createVoiceRouter({
     secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice, phrases,
     log: (...a) => diag.write(...a),
@@ -1369,18 +1395,18 @@ function setupIpc(stores, executor) {
     if (meter.note(m.kind, m.ms)) { diag.write('latency', m.kind, `${Math.round(m.ms)} ms`); metricsDirty = true; }
   });
   ipcMain.handle('metrics:report', (event) => (fromApp(event) ? { report: meter.report(), lines: meter.lines() } : null));
-  // ----- hearing while he talks (Azure streaming): the words are ready when he stops
-  let streamSdk = null; let stream = null; let streamSamples = 0;
+  // ----- hearing while he talks: the words are ready when he stops (5.16: the best free ear that works now)
+  let stream = null; let streamSamples = 0;
   ipcMain.handle('stt:stream-start', async (event) => {
     if (!fromApp(event)) return { ok: false };
     handsReady();
     if (!cloudHears() || settings.streamStt === false) return { ok: false, error: 'off' };
     try {
-      streamSdk ??= (await import('microsoft-cognitiveservices-speech-sdk')).default;
+      if (secrets.azure) streamSdk ??= (await import('microsoft-cognitiveservices-speech-sdk')).default;
       stream?.cancel();
       streamSamples = 0;
-      stream = createStreamSession({ ...secrets.azure, sdk: streamSdk, onPartial: (text) => send('stt-partial', { text }), log: (...a) => diag.write(...a) });
-      return { ok: true };
+      stream = ears.stream({ onPartial: (text) => send('stt-partial', { text }), wav: (samples) => encodeWav(samples, 16000) });
+      return stream ? { ok: true, service: stream.service } : { ok: false, error: 'not_ready' };
     } catch (err) { diag.write('stream stt could not start', String(err?.message || err)); stream = null; return { ok: false, error: 'failed' }; }
   });
   ipcMain.on('stt:stream-push', (event, samples) => {
@@ -1390,15 +1416,15 @@ function setupIpc(stores, executor) {
   });
   const countStream = () => {
     const seconds = streamSamples / 16000; streamSamples = 0;
-    if (seconds > 0) { secrets.count(seconds, false); clearTimeout(saveUsageTimer); saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000); }
+    if (seconds > 0 && azureCounts()) { secrets.count(seconds, false); clearTimeout(saveUsageTimer); saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000); }
     return seconds;
   };
   ipcMain.handle('stt:stream-end', async (event) => {
     if (!fromApp(event) || !stream) return { ok: false, error: 'none' };
     const s = stream; stream = null;
-    const r = await s.end(1500);
-    const seconds = countStream();
-    diag.write(`voice (streamed, ${seconds.toFixed(1)} s) →`, r.ok ? `«${r.text}» ready ${r.ms} ms after start` : `failed: ${r.error}`);
+    const seconds = countStream(); const t0 = Date.now();
+    const r = await s.end();
+    diag.write(`voice (live, ${r.service || s.service}, ${seconds.toFixed(1)} s) →`, r.ok ? `«${r.text}» ${Date.now() - t0} ms after he stopped` : `failed: ${r.error}`);
     return r;
   });
   ipcMain.on('stt:stream-cancel', (event) => { if (fromApp(event)) { stream?.cancel(); if (stream) countStream(); stream = null; } });
@@ -1871,29 +1897,34 @@ function setupIpc(stores, executor) {
     try {
       // The cloud first when the person set it up: about a second instead of many on a slow PC.
       // Gemini's free tier counts requests per day, so always-on listening gets a smaller share there.
-      if (isWake && cloudHears() && !secrets.allowWake(secrets.azure ? undefined : 3 * 60)) {
+      const limited = isWake && !ears?.free; // Azure alone: his free hours are few
+      if (limited && cloudHears() && !secrets.allowWake()) {
         // Today's listening time for «يا خلفون» is used up. The PC's own recogniser takes 25-45 s
         // a sentence on the teacher's laptop (seen in his log) and made everything crawl, so the
         // name is not checked locally: he is told once, and the button still works.
         if (!wakeHeard.limitTold) { wakeHeard.limitTold = true; diag.write('voice (wake) daily cloud time used up: name checks paused until tomorrow'); send('wake-limit', {}); }
         return { ok: true, text: '' };
       }
-      if (cloudHears() && (!isWake || secrets.allowWake(secrets.azure ? undefined : 3 * 60))) {
-        const cloud = await cloudTranscribe(bytes, isWake);
+      if (cloudHears()) {
+        const t0 = Date.now();
+        const cloud = await ears.batch(bytes, { wake: isWake });
         if (cloud.ok) {
-          secrets.count(wavSeconds(bytes), isWake);
-          clearTimeout(saveUsageTimer);
-          saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000);
-          if (!isWake) diag.write(`voice (command, ${bytes.length} bytes) → «${cloud.text}» (${(cloud.ms / 1000).toFixed(1)} s, ${cloud.service})`);
+          if (cloud.service === 'azure') {
+            secrets.count(wavSeconds(bytes), isWake);
+            clearTimeout(saveUsageTimer);
+            saveUsageTimer = setTimeout(() => secrets.save().catch(() => {}), 5000);
+          }
+          if (!isWake) diag.write(`voice (command, ${bytes.length} bytes) → «${cloud.text}» (${((Date.now() - t0) / 1000).toFixed(1)} s, ${cloud.service})`);
           else noteWake(cloud.text);
           return { ...cloud, model: cloud.service };
         }
-        diag.write(`voice (${isWake ? 'wake' : 'command'}) ${cloud.service} failed: ${cloud.error}${cloud.detail ? ` (${cloud.detail})` : ''}${whisper.available && !isWake ? ' → whisper' : ''}`);
+        diag.write(`voice (${isWake ? 'wake' : 'command'}) ${cloud.service || 'the ears'} failed: ${cloud.error}${cloud.detail ? ` (${cloud.detail})` : ''}${whisper.available && !isWake ? ' → whisper' : ''}`);
         if (isWake) wakeHeard.failed += 1;
         // Always-on listening skips the sentence instead of making the PC crawl with whisper.
         if (isWake) return { ok: true, text: '' };
         if (!whisper.available) return { ok: false, error: `stt_failed: ${cloud.error}` };
       }
+      if (!whisperServer) startWhisperServer().catch(() => {}); // no free ear answers: the model stays in the memory from now
       // Use most cores for a command (faster answer), fewer for wake-word checks running in the background.
       const cores = Math.max(1, cpus().length);
       const threads = isWake ? Math.min(4, Math.max(2, cores - 2)) : Math.min(8, Math.max(2, cores - 1));
@@ -1903,7 +1934,7 @@ function setupIpc(stores, executor) {
       }
       const res = await transcribe(whisper, bytes, { purpose: isWake ? 'wake' : 'command', threads, words, fast: sttFast, server: whisperServer });
       if (!isWake && res.ok) {
-        if (res.model !== whisper.model || res.ms > 15000) sttFast = Boolean(whisper.wakeModel && whisper.wakeModel !== whisper.model);
+        if (res.model !== whisper.model || res.ms > 9000) sttFast = Boolean(whisper.wakeModel && whisper.wakeModel !== whisper.model);
         else if (res.ms < 5000) sttFast = false;
       }
       if (!isWake || !res.ok) {
@@ -2058,7 +2089,7 @@ function setupIpc(stores, executor) {
     try {
       await setupVoice({ dir: voiceDirs[0], pack: packId, fetchFn: (url, init) => net.fetch(url, init), signal: controller.signal, onProgress: progress('voice') });
       whisper = await findWhisper({ dirs: voiceDirs });
-      startWhisperServer();
+      if (!cloudHears()) startWhisperServer();
       send('voice-ready', { available: whisper.available });
       diag.write('voice setup', packId, '→', whisper.available ? 'ready' : 'files missing after download');
       return { ok: whisper.available, error: whisper.available ? undefined : 'not_found', text: whisper.available ? undefined : setupErrorText('') };
@@ -2498,7 +2529,9 @@ async function start() {
     app.exit(1);
   });
   whisper = await findWhisper({ dirs: voiceDirs });
-  if (!SMOKE) startWhisperServer();
+  ears = makeEars();
+  await ears.look(); // is Chrome here? (the page asks at once whether he can hear)
+  if (!SMOKE && !cloudHears()) startWhisperServer();
   diag.write('start', { version: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged, level: settings.level, kidsMode: settings.kidsMode, onboarded: settings.onboarded, voice: whisper.available ? { bin: whisper.bin, model: whisper.model } : 'not installed' });
 
   let downloadsDir = app.getPath('downloads');

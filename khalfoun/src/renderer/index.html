@@ -62,7 +62,7 @@
     </div>
     <label class="check"><input id="ob-kids" type="checkbox"> وضع الأطفال: لا تعديل للملفات، ومواقع آمنة فقط</label>
     <button id="ob-go" type="button" class="primary">تفضل يا خلفون</button>
-    <p class="fine">تقدر تغيّر هذا كله بعدين من الإعدادات. كلامك ومعلوماتك تبقى على جهازك.</p>
+    <p class="fine">تقدر تغيّر هذا كله بعدين من الإعدادات. معلوماتك تبقى على جهازك، وصوتك لما تكلمني يروح لخدمة السمع عشان ينكتب (تقدر تطفيها).</p>
   </section>
 
   <section id="settings" class="panel" hidden aria-labelledby="st-title">
@@ -297,7 +297,8 @@
         <button id="cl-forget" type="button" class="ghost danger">امسح المفاتيح</button>
       </div>
       <p id="cl-result" class="fine" role="status" aria-live="polite"></p>
-      <label class="check"><input id="cl-use-hear" type="checkbox"> يسمعني بالسحابة (Azure، أو Gemini إذا ما فيه Azure)</label>
+      <label class="check"><input id="cl-use-hear" type="checkbox"> يسمعني بالإنترنت (أدق وأسرع، ومجاني)</label>
+      <p class="fine"><span id="hear-now"></span> كلامك يروح لخدمة السمع وهو يطلع منك ويرجع مكتوب: في كروم وGemini عند Google، وفي Azure عند Microsoft. ولما «يا خلفون» شغال: قبل ما تناديه تروح أول كلمات كل جملة بس، يدور فيها اسمه.</p>
       <label class="check"><input id="cl-use-voice" type="checkbox"> صوته من السحابة (الخدمة اللي اخترتها في «خلفون يتكلم»)</label>
       <label class="check"><input id="st-session" type="checkbox"> جلسة صوتية: بعد «يا خلفون» أسمع أوامرك ورا بعض بدون ما تعيد اسمي، لين تقول «خلاص»</label>
     </section>

@@ -148,3 +148,18 @@ export class NeuralVad {
   /** Resolves once all the sound pushed so far has been looked at. */
   idle() { return this.chain; }
 }
+
+/**
+ * 5.16: for the microphone button — one sentence, over when he really stopped (a longer wait than the
+ * always-on listener: he pressed to say something), however loud the class is.
+ * @param {{prob: Function, reset?: Function}} model a voice model of its own (it keeps a state)
+ */
+export function pressVad(model, { endMs = 900, minMs = 200 } = {}) {
+  const v = { spoke: false, ended: false };
+  const n = new NeuralVad({ model, endpointer: { endMs }, onEvent: (ev) => {
+    if (ev.type === 'start') v.spoke = true;
+    else if (ev.voicedMs >= minMs) v.ended = true;
+    else v.spoke = false; // a knock: still waiting for him
+  } });
+  return Object.assign(v, { push: (s) => n.push(s), extend: (ms) => n.extend(ms), idle: () => n.idle() });
+}
