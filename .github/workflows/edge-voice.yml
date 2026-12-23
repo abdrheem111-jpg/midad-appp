@@ -17,15 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { set: oman, names: 'عبدالله,عائشة', mode: window, more: only }
-          - { set: saudi, names: 'حامد,زارية', mode: window, more: only }
-          - { set: uae, names: 'حمدان,فاطمة', mode: window, more: only }
-          - { set: north, names: 'فهد,معاذ,علي', mode: window, more: only }
-          - { set: multi1, names: 'Andrew Multilingual,Brian Multilingual', mode: window, more: only }
-          - { set: multi2, names: 'Ava Multilingual,Emma Multilingual,William Multilingual', mode: window, more: only }
-          - { set: lively1, names: 'عبدالله|1.08|1.1,عبدالله|1.1|1.2', mode: window, more: only }
-          - { set: lively2, names: 'عبدالله|1.12|1,حامد|1.1|1.1', mode: window, more: only }
-          - { set: headless, names: 'عبدالله', mode: headless, more: warm }
+          - { set: hamdan, names: 'حمدان|1.12|1,حمدان|1.2|1', mode: window, more: only }
+          - { set: north, names: 'فهد|1.12|1,معاذ|1.12|1', mode: window, more: only }
+          - { set: andrew, names: 'Andrew Multilingual', mode: window, more: only }
+          - { set: brian, names: 'Brian Multilingual', mode: window, more: only }
+          - { set: hamed, names: 'حامد,علي|1.12|1', mode: window, more: only }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }

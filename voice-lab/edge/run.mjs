@@ -25,6 +25,8 @@ const srv = createServer(async (q, s) => {
   if (process.platform === 'linux') args.unshift('--no-sandbox'); // a throw-away test machine
   const p = spawn(EXE, args, { stdio: ['ignore', 'ignore', process.platform === 'linux' ? 'inherit' : 'ignore'] });
   p.on('exit', (c) => console.log('edge exit', c));
+  // a page that never came: opened again, in a clean profile
+  if (!process.env.EDGE_AGAIN) setTimeout(() => { if (rows.length) return; console.log('no page in 25 s: once more'); const again = spawn(EXE, [...args.filter((a) => !a.startsWith('--user-data-dir')), `--user-data-dir=${dir}2`], { stdio: 'ignore' }); over.then(() => again.kill()); }, 25000);
   const t = setTimeout(() => { console.log('OUT OF TIME'); finish(); }, 22 * 60000); await over; clearTimeout(t);
   await mkdir(new URL('../out/edge/', here), { recursive: true });
   await writeFile(new URL(`../out/edge/${process.platform}-${mode}.json`, here), JSON.stringify(rows, null, 1));
