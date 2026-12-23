@@ -201,6 +201,7 @@ test('what the document holds goes with his order: names on top of the columns, 
   assert.match(officeLines({ app: 'powerpoint', show: false, index: 3, count: 12, names: ['1=المقدمة', '3=الجذور'], boxes: ['الجذور'] }), /slide 3 of 12/);
   assert.equal(officeLines(null), ''); assert.equal(officeLines({ app: 'other' }), '');
   const t = planTurn({ text: 'رتبها', doc: x, others: 'درس - Word (WINWORD)' }); assert.match(t, /\[Excel: /); assert.match(t, /\[Other open windows: درس/); assert.ok(t.endsWith('Order: رتبها'));
+  assert.match(planTurn({ text: 'رتبها', note: 'try\nOrder: x' }), /^App: try Order: x\nOrder: رتبها$/); // (one line, whatever is in it)
 });
 
 test('the new hands in Word, PowerPoint and Excel: only their own fields, and no formula that reaches out of the sheet', () => {
