@@ -83,7 +83,7 @@ export const MODELS = Object.freeze([
   { name: 'CAM++ (بصمة الصوت)', where: 'تنزيل', license: 'Apache-2.0' },
   { name: 'Supertonic 3 (الصوت المحلي)', where: 'تنزيل', license: 'ملف LICENSE داخل الأرشيف: يحتاج مراجعة', review: true },
   { name: 'Audar-TTS-V1-Flash (صوت Audar الخليجي، تجربة)', where: 'تنزيل', license: 'AudarAI Open License v1.0 (مجاني وتجاري)' },
-  { name: 'عينة صوت خلفون الطبيعي (assets/voice، صوت مخترع بنموذج OmniVoice، مب صوت شخص)', where: 'مع البرنامج', license: 'أوزان OmniVoice: CC-BY-NC 4.0 (مجاني لغير التجاري؛ لو انباع خلفون أو صار بعقد تنبدل العينة)', review: true },
+  { name: 'عينات أصوات خلفون الأربع (assets/voice، أصوات مخترعة بنموذج OmniVoice، واثنين منها من عينات Audar المنشورة المخترعة، مب أصوات أشخاص)', where: 'مع البرنامج', license: 'أوزان OmniVoice: CC-BY-NC 4.0 (مجاني لغير التجاري؛ لو انباع خلفون أو صار بعقد تنبدل العينة)', review: true },
   { name: 'NeuCodec (مفكك صوت Audar)', where: 'تنزيل', license: 'Apache-2.0 (يحتاج موافقة المعلم على شروط الصفحة في Hugging Face)' },
   { name: 'w2v-bert-2.0 (مع NeuCodec)', where: 'تنزيل', license: 'MIT' },
 ]);

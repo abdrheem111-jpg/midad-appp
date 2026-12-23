@@ -221,10 +221,12 @@ test('5.17: his own invented voice is added to the account once, when the servic
     return known ? answer(200, tone(0.3)) : answer(404, '{"code":404}');
   };
   const x = router({ fetchFn });
-  assert.equal(x.r.voiceFor('audarcloud'), 'Khalfoon-natural', 'the same voice as on his PC unless he picks another');
+  assert.equal(x.r.voiceFor('audarcloud'), 'Khalfoon-young', 'the same voice as on his PC unless he picks another');
   assert.equal((await x.r.speak('هلا يا شباب.')).ok, true);
   assert.equal((await x.r.speak('يلا نبدا.')).ok, true);
-  assert.deepEqual(seen, [['say', 'Khalfoon-natural'], ['add', 'Khalfoon-natural', 'هلا والله', 4, true], ['say', 'Khalfoon-natural'], ['say', 'Khalfoon-natural']]);
+  assert.deepEqual(seen, [['say', 'Khalfoon-young'], ['add', 'Khalfoon-young', 'هلا والله', 4, true], ['say', 'Khalfoon-young'], ['say', 'Khalfoon-young']]);
+  assert.equal(router({ settings: { audarSample: 'kid' } }).r.voiceFor('audarcloud'), 'Khalfoon-kid', 'the sample he picks is his voice in the cloud too');
+  assert.equal(router({ settings: { audarSample: 'man' } }).r.voiceFor('audarcloud'), 'Khalfoon-young', 'an old machine voice is never sent there');
   // a voice of the service's own is never added
   const y = router({ fetchFn: async (u) => { assert.ok(!u.endsWith('/speakers')); return answer(404, '{}'); }, settings: { audarCloudVoice: 'Aisha' } });
   assert.equal((await y.r.speak('هلا', { provider: 'audarcloud', voice: 'Aisha' })).error, 'no_voice');

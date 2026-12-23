@@ -24,7 +24,7 @@ import { LOCAL_VOICE_IDS } from './local-voice.js';
 import { speakAudarCloud, addAudarVoice } from './audar-cloud.js';
 import { levelWav } from './level.js';
 import { audarCopies, audarSample } from '../../core/audar-voice.js';
-import { AUDAR_API, audarCloudVoice, audarLine, audarTag, audarSpeed, createPace, ownSample } from '../../core/audar-cloud.js';
+import { AUDAR_API, cloudName, audarLine, audarTag, audarSpeed, createPace, ownSample } from '../../core/audar-cloud.js';
 
 export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'offline', 'audar', 'audarcloud', 'windows'];
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -210,7 +210,7 @@ export function createVoiceRouter(d) {
     if (p === 'azure') return VOICE_IDS.includes(s.voiceName) ? s.voiceName : VOICE_IDS[0];
     if (p === 'gemini') return GEMINI_VOICE_IDS.includes(s.geminiVoice) ? s.geminiVoice : GEMINI_VOICE_IDS[0];
     if (p === 'elevenlabs') return d.secrets.eleven?.voice || '';
-    if (p === 'audarcloud') return audarCloudVoice(s.audarCloudVoice);
+    if (p === 'audarcloud') return cloudName(s.audarCloudVoice, audarCopies(s.audarSample));
     if (p === 'audar') return audarCopies(s.audarSample, LOCAL_VOICE_IDS); // 5.17: a human-sounding sample unless he chose an offline voice
     if (p === 'offline') return LOCAL_VOICE_IDS.includes(s.offlineVoice) ? s.offlineVoice : LOCAL_VOICE_IDS[0];
     return '';
@@ -277,7 +277,7 @@ export function createVoiceRouter(d) {
   async function speak(text, want = {}, opts = {}) {
     const p = want.provider || provider();
     if (p === 'windows' || !available[p]?.()) return { ok: false, error: 'local' };
-    const voice = want.voice || voiceFor(p);
+    const voice = p === 'audarcloud' && want.voice ? cloudName(want.voice, audarCopies(d.settings().audarSample)) : want.voice || voiceFor(p);
     const s = d.settings();
     // 3.19: the voice style (هادئ/حماسي/قصصي) and the feeling on his face shape every request
     const mood = moodOf(s.voiceMood);

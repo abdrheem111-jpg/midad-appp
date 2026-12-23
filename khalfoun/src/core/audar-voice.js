@@ -27,8 +27,12 @@ export const AUDAR_REF_TEXT = 'هلا والله يا شباب، أنا خلفو
  * it now copies one of these. Nobody recorded them: a voice model invented each voice from a short
  * description, so they are no real person's voice. `text` is exactly what the sample says.
  */
+const SAMPLE_TEXT = 'هلا والله يا شباب! أنا خلفون. جاهزين؟ اليوم بنلعب بالأرقام، وبتشوفوا إن الرياضيات أسهل مما تتخيلون!';
 export const AUDAR_SAMPLES = Object.freeze([
-  Object.freeze({ id: 'natural', label: 'خلفون الطبيعي ★', file: 'khalfoun-natural.wav', text: 'هلا والله! أنا خلفون، صاحبكم في الصف. اليوم عندنا درس حلو، وبنضحك ونتعلم مع بعض. يلا، جاهزين؟' }),
+  Object.freeze({ id: 'young', label: 'شاب مرح ★', file: 'young.wav', text: SAMPLE_TEXT }),
+  Object.freeze({ id: 'teen', label: 'شاب صغير', file: 'teen.wav', text: SAMPLE_TEXT }),
+  Object.freeze({ id: 'kid', label: 'ولد', file: 'kid.wav', text: SAMPLE_TEXT }),
+  Object.freeze({ id: 'calm', label: 'رجّال على مهله', file: 'calm.wav', text: SAMPLE_TEXT }),
 ]);
 export const audarSample = (id) => AUDAR_SAMPLES.find((s) => s.id === id) || null;
 /** What Audar copies for a saved choice: one of the samples, or (kept from before) an offline voice. */

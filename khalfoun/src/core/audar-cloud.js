@@ -18,7 +18,7 @@ export const AUDAR_KEY_RE = /^ak_[A-Za-z0-9_-]{16,200}$/;
  * teacher's account (private to it), so he sounds the same from the cloud and from the PC.
  */
 export const AUDAR_CLOUD_VOICES = Object.freeze([
-  Object.freeze({ id: 'Khalfoon-natural', label: 'خلفون الطبيعي ★', own: 'natural' }),
+  Object.freeze({ id: 'Khalfoon', label: 'نفس صوته على جهازك ★', own: true }),
   Object.freeze({ id: 'Fahad', label: 'فهد (خليجي، حيوي)' }),
   Object.freeze({ id: 'Zain', label: 'زين (إماراتي)' }),
   Object.freeze({ id: 'Rashid', label: 'راشد (إماراتي)' }),
@@ -29,9 +29,11 @@ export const AUDAR_CLOUD_VOICES = Object.freeze([
   Object.freeze({ id: 'Fatima', label: 'فاطمة (خليجية)' }),
 ]);
 export const AUDAR_CLOUD_VOICE_IDS = Object.freeze(AUDAR_CLOUD_VOICES.map((v) => v.id));
-/** The shipped sample a voice of his own is made from, or ''. */
-export const ownSample = (id) => AUDAR_CLOUD_VOICES.find((v) => v.id === id)?.own || '';
 export const audarCloudVoice = (id) => (AUDAR_CLOUD_VOICE_IDS.includes(id) ? id : AUDAR_CLOUD_VOICE_IDS[0]);
+/** The name the service gets: his own voice carries the sample it is made from («Khalfoon-kid»). */
+export const cloudName = (id, sample) => (audarCloudVoice(id) === 'Khalfoon' ? `Khalfoon-${sample}` : audarCloudVoice(id));
+/** The shipped sample behind a name, or '' for one of the service's own voices. */
+export const ownSample = (name) => /^Khalfoon-([a-z]{2,12})$/.exec(String(name))?.[1] || '';
 
 /** The models, the most natural first; a slow answer steps down one (see createPace). */
 export const AUDAR_CLOUD_MODELS = Object.freeze(['Audar-TTS-v1.2-Pro', 'Audar-TTS-v1.2-Turbo', 'Audar-TTS-v1.2-Flash']);
