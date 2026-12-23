@@ -77,7 +77,7 @@ export function routeOffice(b, r, raw, now) {
     case 'screen_pen':
       if (s.color || s.width) {
         b.emotions.feel('curious', now);
-        const r = s.color ? b.reply('pen_color', { vars: { color: COLORS[s.color]?.ar || '' } }) : b.reply(s.width >= 8 ? 'pen_thick' : 'pen_thin');
+        const r = s.color ? b.reply('pen_color', { vars: { color: COLORS[s.color]?.ar || s.said || '' } }) : b.reply(s.width >= 8 ? 'pen_thick' : 'pen_thin');
         return { ...r, pen: true, penStyle: { color: s.color || null, width: s.width || null } };
       }
       b.emotions.feel(s.on ? 'curious' : 'success', now);

@@ -246,3 +246,18 @@ test('his hands are still starting: the step waits for them, and «وقف» mean
   assert.equal((await second).why, 'stopped');
   assert.equal(p.acts().length, 1);
 });
+
+test('5.18 «اكتب مرحبا باللون الأحمر»: coloured in Word and Excel, on the screen itself when no Office is in front', async () => {
+  const red = { op: 'type', text: 'مرحبا', color: '#E63946' };
+  const w = pc({ front: WORD }); assert.equal((await w.pilot.step(red)).ok, true);
+  const list = w.acts().map((a) => (a.type === 'office_format' ? `${a.params.op}:${a.params.value}` : a.type === 'key_combo' ? a.params.keys : a.type));
+  assert.deepEqual(list, ['type_text', 'ctrl+shift+up', 'color:red', 'end']);
+  const x = pc({ front: { hwnd: '40', process: 'EXCEL', title: 'Book1' } }); await x.pilot.step(red);
+  assert.deepEqual(x.acts().map((a) => a.type), ['office_format', 'type_text']); // the cell first: a cell being written in takes no colour
+  const n = pc({ front: { hwnd: '50', process: 'msedge', title: 'كتاب' } }); const r = await n.pilot.step(red);
+  assert.deepEqual([r.ok, r.ink?.do, r.ink?.color, n.acts().length], [true, 'write', '#E63946', 0]);
+  // «افتح المفكرة واكتب … بالأحمر»: Notepad has no colours, the words still go where he said
+  const p = pc({ front: DESK, opens: { notepad: [100, NOTE] }, lists: { 20: [{ type: 'Document', name: 'x', flags: 'v' }] } });
+  await p.pilot.step({ op: 'open', app: 'notepad' }); const q = await p.pilot.step(red);
+  assert.equal(q.ok && !q.ink && p.acts().some((a) => a.type === 'type_text'), true);
+});

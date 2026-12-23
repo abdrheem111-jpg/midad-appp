@@ -1,7 +1,8 @@
 // A printable page (HTML) from a checked plan, for «... في PDF»: Electron prints it to a PDF,
 // so Arabic shaping, right-to-left and fonts are exactly as in the app. Diagrams are drawn as SVG.
 
-import { layoutDiagram, COLORS, textOn } from '../../core/office-plan.js';
+import { layoutDiagram, textOn } from '../../core/office-plan.js';
+import { hexOf } from '../../core/colours.js';
 import { toArabicDigitsAll } from '../../core/office-math.js';
 import { THEME, arabicDate } from './theme.js';
 
@@ -15,7 +16,7 @@ function diagramSvg(plan) {
   const parts = [`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="diagram"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#${THEME.inkSoft}"/></marker></defs>`];
   for (const a of arrows) parts.push(`<line x1="${a.from.x * W}" y1="${a.from.y * H}" x2="${a.to.x * W}" y2="${a.to.y * H}" stroke="#${THEME.inkSoft}" stroke-width="3" marker-end="url(#ah)"/>`);
   for (const b of boxes) {
-    const fill = COLORS[b.color]?.hex || THEME.primary;
+    const fill = (hexOf(b.color)?.slice(1) || THEME.primary);
     parts.push(`<rect x="${(b.x - b.w / 2) * W}" y="${(b.y - b.h / 2) * H}" width="${b.w * W}" height="${b.h * H}" rx="16" fill="#${fill}"/>`);
     parts.push(`<text x="${b.x * W}" y="${b.y * H}" fill="#${textOn(fill)}" font-size="26" font-weight="700" text-anchor="middle" dominant-baseline="central">${esc(b.text)}</text>`);
   }

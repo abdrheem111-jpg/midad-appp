@@ -7,6 +7,7 @@
 
 import { normalize } from './arabic.js';
 import { splitApp, splitAppAnywhere, leadingKind, parseShape, colorFromWord, COLORS, KINDS } from './office-plan.js';
+import { colourValue, readColour } from './colours.js';
 import { spokenMath, looksLikeMath } from './office-math.js';
 
 const S = (list) => new Set(list.map(normalize));
@@ -79,15 +80,20 @@ const SLIDE_NEW = S(['شريحه جديده', 'سلايد جديد', 'ضيف ش�
 const EXPORT_PDF = S(['حوله pdf', 'حوله بي دي اف', 'حولها pdf', 'حولها بي دي اف', 'احفظه pdf', 'احفظه بي دي اف', 'احفظها pdf', 'احفظها بي دي اف', 'صدره pdf', 'صدره بي دي اف', 'طلع منه pdf', 'طلعه pdf', 'طلعه بي دي اف', 'حول الملف pdf', 'حول الملف بي دي اف', 'سو منه pdf', 'سو منه بي دي اف', 'احفظ الملف pdf', 'احفظ كبي دي اف', 'صدر pdf', 'صدر بي دي اف']);
 
 // «لون القلم أخضر», «خلي القلم أحمر», «غير لون القلم للأزرق», «قلم أصفر», «قلم عريض», «القلم رفيع».
-const PEN_COLOR = /^(?:(?:خلي|خل|غير|بدل|حط|اختار|اختر|ابي|ابغي|ابغا|اريد|سو|سوي)\s+)?(?:لون\s+)?(?:ال)?قلم\s+(?:(?:لونه|لون|الي|علي|عل|يكون|يصير)\s+)?(?:اللون\s+)?(\S+)$/u;
+const PEN_COLOR = /^(?:(?:خلي|خل|غير|بدل|حط|اختار|اختر|ابي|ابغي|ابغا|اريد|سو|سوي)\s+)?(?:لون\s+)?(?:ال)?قلم\s+(?:(?:لونه|لون|الي|علي|عل|يكون|يصير)\s+)?(?:اللون\s+)?(\S+(?:\s+\S+){0,4})$/u;
 const PEN_WIDTH = { عريض: 10, اعرض: 12, غليظ: 12, ثخين: 12, سميك: 12, كبير: 10, رفيع: 3, ارفع: 2, رقيق: 3, دقيق: 3, صغير: 3, عادي: 5, وسط: 6 };
 function penStyleOf(text) {
   const m = PEN_COLOR.exec(text);
   if (!m) return null;
-  const word = m[1].replace(/^(?:بال|لل|ال|ب|ل)(?=\S{3,})/u, '');
-  if (PEN_WIDTH[word]) return { width: PEN_WIDTH[word] };
-  const color = colorFromWord(word) || colorFromWord(m[1]);
-  return color ? { color } : null;
+  const words = m[1].split(' ');
+  const bare = words[0].replace(/^(?:بال|لل|ال|ب|ل)(?=\S{3,})/u, '');
+  if (words.length === 1 && PEN_WIDTH[bare]) return { width: PEN_WIDTH[bare] };
+  // 5.18: any colour, of one word or more («قلم فستقي», «القلم أزرق غامق»), and its width after it
+  for (const first of [bare, words[0]]) {
+    const c = readColour([first, ...words.slice(1)]); const rest = c ? words.slice(c.used) : [];
+    if (c && rest.length <= 1 && (!rest.length || PEN_WIDTH[rest[0].replace(/^ال/, '')])) return { color: colourValue(c.hex), said: words.slice(0, c.used).join(' ').replace(/^(?:بال|لل|ال)/, ''), ...(rest.length ? { width: PEN_WIDTH[rest[0].replace(/^ال/, '')] } : {}) };
+  }
+  return null;
 }
 
 // Finding a word on the screen and marking it where it is:
@@ -113,8 +119,8 @@ function screenFindOf(text, raw) {
 
 /** «لون الخط احمر», «خلي الكلام ازرق», «لونه اخضر» → {op:'color', value}; «حجم الخط ٢٠» → {op:'size'}. */
 function formatValue(text) {
-  const color = /^(?:خلي\s+)?(?:لون\s+)?(?:الخط|الكلام|النص|الكتابه|لونه|لونها|خليه|خليها|لون)\s+(?:لونه\s+|لون\s+|باللون\s+)?(\S+)$/u.exec(text);
-  if (color && colorFromWord(color[1].replace(/^ال/, ''))) return { op: 'color', value: colorFromWord(color[1].replace(/^ال/, '')) };
+  const color = /^(?:خلي\s+)?(?:لون\s+)?(?:الخط|الكلام|النص|الكتابه|لونه|لونها|خليه|خليها|لون)\s+(?:لونه\s+|لون\s+|باللون\s+)?(\S+(?:\s+\S+){0,3})$/u.exec(text);
+  if (color && colorFromWord(color[1])) return { op: 'color', value: colorFromWord(color[1]) };
   const size = /^(?:خلي\s+)?(?:حجم\s+)?(?:الخط|الكلام|النص)\s+(?:حجمه\s+|حجم\s+|مقاس\s+)?(\d{1,3}|[٠-٩]{1,3})$/u.exec(text);
   if (size) {
     const n = numOf(size[1]);

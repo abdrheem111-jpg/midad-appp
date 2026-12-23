@@ -4,6 +4,7 @@
 // diagrams. Used by the brain (understanding) and the main process (building files).
 
 import { normalize } from './arabic.js';
+import { COLORS, colourValue, readColour } from './colours.js';
 
 export const OFFICE_APPS = ['word', 'powerpoint', 'excel', 'pdf'];
 export const APP_LABEL = { word: 'الوورد', powerpoint: 'البوربوينت', excel: 'الإكسل', pdf: 'ملف PDF' };
@@ -90,25 +91,9 @@ const SHAPE_INDEX = [];
 for (const [id, s] of Object.entries(SHAPES)) for (const n of s.names) SHAPE_INDEX.push([normalize(n), id]);
 SHAPE_INDEX.sort((a, b) => b[0].length - a[0].length);
 
-/** Colours in Arabic (masculine, feminine and Gulf forms) → hex. */
-export const COLORS = {
-  red: { ar: 'أحمر', hex: 'E63946', names: ['احمر', 'حمرا', 'حمراء', 'حمره', 'أحمر'] },
-  blue: { ar: 'أزرق', hex: '1D70B8', names: ['ازرق', 'زرقا', 'زرقاء', 'زرقه'] },
-  green: { ar: 'أخضر', hex: '2A9D5C', names: ['اخضر', 'خضرا', 'خضراء', 'خضره'] },
-  yellow: { ar: 'أصفر', hex: 'F4C430', names: ['اصفر', 'صفرا', 'صفراء', 'صفره'] },
-  orange: { ar: 'برتقالي', hex: 'F4842A', names: ['برتقالي', 'برتقاليه', 'برتقالي اللون'] },
-  purple: { ar: 'بنفسجي', hex: '8E44AD', names: ['بنفسجي', 'بنفسجيه', 'موف', 'ليلكي'] },
-  pink: { ar: 'وردي', hex: 'F06292', names: ['وردي', 'ورديه', 'زهري', 'زهريه', 'بمبي'] },
-  black: { ar: 'أسود', hex: '222222', names: ['اسود', 'سودا', 'سوداء'] },
-  white: { ar: 'أبيض', hex: 'FFFFFF', names: ['ابيض', 'بيضا', 'بيضاء'] },
-  gray: { ar: 'رمادي', hex: '8A8F98', names: ['رمادي', 'رماديه', 'رصاصي', 'سكني'] },
-  brown: { ar: 'بني', hex: '8B5A2B', names: ['بني', 'بنيه', 'قهوائي'] },
-  gold: { ar: 'ذهبي', hex: 'C9962C', names: ['ذهبي', 'ذهبيه'] },
-  sky: { ar: 'سماوي', hex: '4FC3F7', names: ['سماوي', 'سماويه', 'لبني'] },
-};
-const COLOR_INDEX = new Map();
-for (const [id, c] of Object.entries(COLORS)) for (const n of c.names) COLOR_INDEX.set(normalize(n), id);
-export const colorFromWord = (w) => COLOR_INDEX.get(normalize(w)) || null;
+/** Colours: the 13 with an id, and (5.18) any other he names, as '#RRGGBB'. */
+export { COLORS };
+export const colorFromWord = (w) => (String(w || '').trim() ? colourValue(w) : null);
 
 const COUNT_WORDS = { واحد: 1, وحده: 1, اثنين: 2, ثنتين: 2, ثلاث: 3, ثلاثه: 3, اربع: 4, اربعه: 4, خمس: 5, خمسه: 5, ست: 6, سته: 6, سبع: 7, سبعه: 7, ثمان: 8, ثمانيه: 8, تسع: 9, تسعه: 9, عشر: 10, عشره: 10 };
 const toNum = (w) => {
@@ -117,6 +102,7 @@ const toNum = (w) => {
   return COUNT_WORDS[normalize(w)] || null;
 };
 
+const SIZE_OR_PLACE = new Set(['لون', 'كبير', 'كبيره', 'صغير', 'صغيره', 'كبار', 'صغار', 'في', 'النص', 'الوسط', 'بالنص', 'بالوسط']);
 /**
  * Reads a simple drawing request: «دايرة حمرا», «٣ نجوم صفرا», «مربع ازرق مكتوب فيه مرحبا».
  * @returns {{shape: string, color: string|null, count: number, text: string} | null}
@@ -136,13 +122,14 @@ export function parseShape(text) {
   }
   if (!shape) return null;
   let color = null;
-  for (const word of t.split(' ')) {
-    const c = colorFromWord(word.replace(/^(?:لون|لونه|لونها|باللون|ال)/, ''));
-    if (c) { color = c; break; }
+  const left = [];
+  const words = t.split(' ').filter(Boolean);
+  for (let i = 0; i < words.length;) {
+    const c = readColour([words[i].replace(/^(?:باللون|بلون|لونه|لونها|اللون)$/, 'لون').replace(/^بال(?=..)/, ''), ...words.slice(i + 1)]);
+    if (c && !color) { color = colourValue(c.hex); i += c.used; } else { left.push(words[i]); i += 1; }
   }
   // Anything else left over (other than colour words and «كبير/صغير») means it was not a plain shape.
-  const leftover = t.split(' ').filter((x) => x && !colorFromWord(x.replace(/^(?:لون|لونه|لونها|باللون|ال)/, '')) && !['لون', 'لونه', 'لونها', 'باللون', 'كبير', 'كبيره', 'صغير', 'صغيره', 'كبار', 'صغار', 'في', 'النص', 'الوسط', 'بالنص', 'بالوسط'].includes(x));
-  if (leftover.length) return null;
+  if (left.some((x) => !SIZE_OR_PLACE.has(x))) return null;
   return { shape, color, count, text: written.slice(0, 80) };
 }
 
@@ -274,7 +261,7 @@ export function cleanPlan(kind, raw) {
   }
   if (kind === 'diagram') {
     const nodes = (Array.isArray(j.nodes) ? j.nodes : []).slice(0, 10).map((n, i) => ({
-      id: clean(n?.id, 20) || `n${i}`, text: clean(n?.text, 40), color: COLORS[n?.color] ? n.color : null,
+      id: clean(n?.id, 20) || `n${i}`, text: clean(n?.text, 40), color: n?.color ? colourValue(String(n.color).slice(0, 30)) : null,
     })).filter((n) => n.text);
     const ids = new Set(nodes.map((n) => n.id));
     const links = (Array.isArray(j.links) ? j.links : []).slice(0, 16).map((l) => ({ from: clean(l?.from, 20), to: clean(l?.to, 20), label: clean(l?.label, 30) })).filter((l) => ids.has(l.from) && ids.has(l.to) && l.from !== l.to);

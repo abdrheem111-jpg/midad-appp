@@ -2,6 +2,7 @@
 // graph labels) or as an inline SVG (the question board, the quiz, the panels). One layout, two
 // painters, so the screen and the boards always show the same maths.
 
+import { edgeFor } from '../core/colours.js';
 import { parseDisplay, layout, diffSteps, isMathy, mathPlain } from '../core/math-layout.js';
 
 export const MATH_FONT = "'Tajawal', 'Segoe UI', 'Cambria Math', Tahoma, sans-serif";
@@ -79,13 +80,13 @@ export function drawCanvas(ctx, box, x, y, { color = '#1D70B8', halo = true, rev
         ctx.font = `700 ${Math.round(it.size * 100) / 100}px ${MATH_FONT}`;
         ctx.direction = it.rtl ? 'rtl' : 'ltr';
         const cx = x + it.x + it.w / 2; const cy = y + it.y;
-        if (pass === 'halo') { ctx.lineWidth = Math.max(3, it.size / 7); ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.strokeText(it.s, cx, cy); } else { ctx.fillStyle = c; ctx.fillText(it.s, cx, cy); }
+        if (pass === 'halo') { ctx.lineWidth = Math.max(3, it.size / 7); ctx.strokeStyle = edgeFor(c); ctx.strokeText(it.s, cx, cy); } else { ctx.fillStyle = c; ctx.fillText(it.s, cx, cy); }
       } else if (it.k === 'r') {
-        if (pass === 'halo') { ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fillRect(x + it.x - 2, y + it.y - 2, it.w + 4, it.h + 4); } else { ctx.fillStyle = c; ctx.fillRect(x + it.x, y + it.y, it.w, it.h); }
+        if (pass === 'halo') { ctx.fillStyle = edgeFor(c); ctx.fillRect(x + it.x - 2, y + it.y - 2, it.w + 4, it.h + 4); } else { ctx.fillStyle = c; ctx.fillRect(x + it.x, y + it.y, it.w, it.h); }
       } else if (it.k === 'p') {
         ctx.beginPath();
         it.pts.forEach(([px, py], i) => (i ? ctx.lineTo(x + px, y + py) : ctx.moveTo(x + px, y + py)));
-        if (pass === 'halo') { ctx.lineWidth = it.lw + Math.max(3, box.size / 9); ctx.strokeStyle = 'rgba(255,255,255,0.92)'; } else { ctx.lineWidth = it.lw; ctx.strokeStyle = c; }
+        if (pass === 'halo') { ctx.lineWidth = it.lw + Math.max(3, box.size / 9); ctx.strokeStyle = edgeFor(c); } else { ctx.lineWidth = it.lw; ctx.strokeStyle = c; }
         ctx.stroke();
       }
     }

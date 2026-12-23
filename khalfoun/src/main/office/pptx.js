@@ -8,7 +8,8 @@ import { createRequire } from 'node:module';
 // CommonJS; its CommonJS build loads everywhere.
 const PptxGenJS = createRequire(import.meta.url)('pptxgenjs');
 import { THEME } from './theme.js';
-import { layoutDiagram, COLORS, SHAPES, textOn } from '../../core/office-plan.js';
+import { layoutDiagram, SHAPES, textOn } from '../../core/office-plan.js';
+import { hexOf } from '../../core/colours.js';
 import { toArabicDigitsAll } from '../../core/office-math.js';
 
 const W = 13.333; // 16:9, inches
@@ -85,7 +86,7 @@ export function drawDiagram(pptx, s, plan) {
     if (a.label) s.addText(a.label, { ...RTL, x: (x1 + x2) / 2 - 1, y: (y1 + y2) / 2 - 0.25, w: 2, h: 0.4, fontSize: 12, color: THEME.inkSoft, align: 'center' });
   }
   for (const b of boxes) {
-    const fill = COLORS[b.color]?.hex || THEME.primary;
+    const fill = (hexOf(b.color)?.slice(1) || THEME.primary);
     s.addText(b.text, {
       ...RTL, shape: pptx.ShapeType.roundRect, rectRadius: 0.18,
       x: X(b.x - b.w / 2), y: Y(b.y - b.h / 2), w: b.w * area.w, h: b.h * area.h,
@@ -98,7 +99,7 @@ export function drawDiagram(pptx, s, plan) {
 /** One simple shape («دايرة حمرا») on a slide, centred, `count` of them in a row. */
 export function drawShapes(pptx, s, { shape, color, count = 1, text = '' }) {
   const spec = SHAPES[shape] || SHAPES.circle;
-  const fill = COLORS[color]?.hex || THEME.primary;
+  const fill = (hexOf(color)?.slice(1) || THEME.primary);
   const n = Math.max(1, Math.min(12, count));
   const size = Math.min(2.6, (W - 2) / n - 0.3);
   const startX = (W - (n * size + (n - 1) * 0.3)) / 2;

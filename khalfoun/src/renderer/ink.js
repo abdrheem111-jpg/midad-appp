@@ -2,7 +2,8 @@
 // words and maths in a marker hand, draws shapes and circles, and in pen mode the teacher
 // draws with the mouse (colours, highlighter, eraser, undo). Everything stays until cleared.
 
-import { SHAPES, COLORS } from '../core/office-plan.js';
+import { SHAPES } from '../core/office-plan.js';
+import { hexOf, edgeFor, brightness, sameFamily, RAINBOW } from '../core/colours.js';
 import { mathRuns, tickText, MARK } from '../core/math-sketch.js';
 import { mathBox, drawCanvas, looksTypesettable, mathPrefs } from './math-render.js';
 import { shapesBox } from '../core/board-model.js';
@@ -95,6 +96,8 @@ export class InkLayer {
   }
 
   get hasInk() { return this.items.length > 0; }
+  /** When something was last written, drawn or changed here (ms since 1970). */
+  usedAt = -1e9;
 
   resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -116,10 +119,10 @@ export class InkLayer {
    * Writes on the screen. `at` {x, y}: the top-right corner of the text (Arabic starts on the
    * right), in overlay pixels — the Claude mind places writing exactly there.
    */
-  write(text, { color = '#1D70B8', size = 0, at = null, anchor = 'right', raw = '' } = {}) {
+  write(text, { color = '#1D70B8', size = 0, at = null, anchor = 'right', raw = '', many = false } = {}) {
     const t = String(text || '').trim().slice(0, 300);
     if (!t) return null;
-    const hex = COLORS[color] ? `#${COLORS[color].hex}` : (/^#[0-9a-f]{6}$/i.test(color) ? color : '#1D70B8');
+    const hex = hexOf(color, '#1D70B8');
     const src = String(raw || t).trim().slice(0, 300);
     if (looksTypesettable(src)) return this.writeMath(src, { color: hex, size, at, anchor });
     const fontSize = size || Math.max(36, Math.min(72, Math.round(this.w / (Math.max(8, t.length) * 0.9))));
@@ -138,7 +141,7 @@ export class InkLayer {
       this.nextY = this.nextY + (fontSize * 1.5) / this.h;
       if (this.nextY > 0.8) this.nextY = 0.18;
     }
-    const item = { kind: 'text', text: t, x, y, size: fontSize, color: hex, reveal: 0 };
+    const item = { kind: 'text', text: t, x, y, size: fontSize, color: hex, reveal: 0, ...(many ? { many: true } : {}) };
     this.items.push(item);
     this.show();
     this.animate(item);
@@ -172,8 +175,8 @@ export class InkLayer {
    * Draws shapes in a hand-drawn style. `at`: 'pointer' puts it where the mouse is
    * (a circle «على هذا»), otherwise the middle of the screen.
    */
-  draw({ shape = 'circle', color = 'red', count = 1, text = '', at = null, outline = false, box = null }) {
-    const hex = `#${COLORS[color]?.hex || COLORS.red.hex}`;
+  draw({ shape = 'circle', color = 'red', count = 1, text = '', at = null, outline = false, box = null, scale = 1 }) {
+    const hex = hexOf(color, '#E63946');
     if (box && box.w > 0 && box.h > 0) {
       // A shape exactly in a box the Claude mind chose.
       const item = { kind: 'shape', shape: SHAPES[shape] ? shape : 'circle', x: box.x + box.w / 2, y: box.y + box.h / 2, size: Math.min(box.w, box.h), color: hex, text, outline, seed: Math.floor(Math.random() * 1e6), reveal: 0 };
@@ -183,14 +186,15 @@ export class InkLayer {
       return [item];
     }
     const n = Math.max(1, Math.min(12, count));
-    const size = Math.min(220, (this.w * 0.7) / n);
-    const cy = at === 'pointer' && this.pointer ? this.pointer.y : this.h * 0.5;
-    const cx0 = at === 'pointer' && this.pointer ? this.pointer.x : this.w / 2;
+    const size = Math.min(220 * scale, (this.w * 0.7) / n, this.h * 0.8);
+    const spot = at === 'pointer' ? this.pointer : at && Number.isFinite(at.x) && Number.isFinite(at.y) ? at : null;
+    const cy = spot ? spot.y : this.h * 0.5;
+    const cx0 = spot ? spot.x : this.w / 2;
     const span = n * size * 1.15;
     const added = [];
     for (let i = 0; i < n; i += 1) {
       const cx = n === 1 ? cx0 : cx0 + span / 2 - (i + 0.5) * size * 1.15; // right to left
-      const item = { kind: 'shape', shape: SHAPES[shape] ? shape : 'circle', x: cx, y: cy, size: at === 'pointer' ? 140 : size, color: hex, text, outline: outline || at === 'pointer', seed: Math.floor(Math.random() * 1e6), reveal: 0 };
+      const item = { kind: 'shape', shape: SHAPES[shape] ? shape : 'circle', x: cx, y: cy, size: at === 'pointer' ? 140 * scale : size, color: hex, text, outline: outline || at === 'pointer', seed: Math.floor(Math.random() * 1e6), reveal: 0 };
       this.items.push(item);
       added.push(item);
       this.animate(item);
@@ -204,7 +208,7 @@ export class InkLayer {
    * a line under them, or a highlighter stroke over them. Boxes are in overlay pixels.
    */
   mark(boxes, { mark = 'circle', color = 'red' } = {}) {
-    const hex = `#${COLORS[color]?.hex || COLORS.red.hex}`;
+    const hex = hexOf(color, '#E63946');
     const added = [];
     for (const b of (boxes || []).slice(0, 8)) {
       if (!(b.w > 0 && b.h > 0)) continue;
@@ -223,7 +227,7 @@ export class InkLayer {
    */
   sketch(shapes, { color = 'blue' } = {}) {
     if (!Array.isArray(shapes) || !shapes.length) return null;
-    const hex = COLORS[color] ? `#${COLORS[color].hex}` : (/^#[0-9a-f]{6}$/i.test(color) ? color : `#${COLORS.blue.hex}`);
+    const hex = hexOf(color, '#1D70B8');
     const item = { kind: 'sketch', shapes, color: hex, reveal: 0 };
     this.items.push(item);
     this.animate(item, Math.min(2200, 350 + shapes.length * 220));
@@ -317,7 +321,8 @@ export class InkLayer {
 
   /** «لون القلم أزرق», «قلم عريض»: the pen changes by voice; the toolbar shows the choice. */
   setStyle({ color, width } = {}) {
-    if (color && COLORS[color]) { this.color = `#${COLORS[color].hex}`; this.tool = 'pen'; if (this.width > 12) this.width = 5; }
+    const hex = hexOf(color);
+    if (hex) { this.color = hex; this.tool = 'pen'; if (this.width > 12) this.width = 5; }
     if (width) this.width = Math.max(2, Math.min(40, width));
     if (this.bar) { this.bar.remove(); this.bar = null; if (this.pen) this.toolbar(); }
   }
@@ -398,7 +403,7 @@ export class InkLayer {
     const { ctx } = this;
     const n = item.shapes.length;
     const shown = item.reveal * n;
-    const colorOf = (sh) => (COLORS[sh.color] ? `#${COLORS[sh.color].hex}` : (/^#[0-9a-f]{6}$/i.test(sh.color || '') ? sh.color : item.color));
+    const colorOf = (sh) => (item.own ? item.color : hexOf(sh.color, item.color)); // own: he asked for one colour for all of it
     const font = (size) => `700 ${Math.round(size)}px 'Tajawal', 'Segoe UI', 'Cambria Math', sans-serif`;
     const label = (text, x, y, size, color) => {
       if (!text) return;
@@ -407,7 +412,7 @@ export class InkLayer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = Math.max(3, size / 7);
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = edgeFor(color);
       ctx.fillStyle = color;
       ctx.lineJoin = 'round';
       paintMath(ctx, text, x, y, size, (tt, xx, yy) => { ctx.strokeText(tt, xx, yy); ctx.fillText(tt, xx, yy); });
@@ -589,7 +594,7 @@ export class InkLayer {
       ctx.beginPath();
       ctx.moveTo(x0, y + rnd() * 2);
       ctx.quadraticCurveTo((x0 + x1) / 2, y + 3 + rnd() * 2, x1, y + rnd() * 2);
-      ctx.stroke();
+      this.strokeSeen(ctx.lineWidth, m.color);
     } else {
       // An oval a little bigger than the words, drawn in one go like a teacher's pen.
       ctx.strokeStyle = m.color;
@@ -604,7 +609,7 @@ export class InkLayer {
         const x = cx + Math.cos(a) * rx * wob; const y = cy + Math.sin(a) * ry * wob;
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
-      ctx.stroke();
+      this.strokeSeen(ctx.lineWidth, m.color);
     }
     ctx.restore();
   }
@@ -644,11 +649,129 @@ export class InkLayer {
     ctx.rect(t.x + width / 2 + 10 - (width + 20) * t.reveal, t.y - t.size, (width + 20) * t.reveal, t.size * 2);
     ctx.clip();
     ctx.lineWidth = Math.max(6, t.size / 7);
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.strokeStyle = edgeFor(t.color);
     ctx.lineJoin = 'round';
     ctx.fillStyle = t.color;
-    paintMath(ctx, t.text, t.x, t.y, t.size, (tt, xx, yy) => { ctx.strokeText(tt, xx, yy); ctx.fillText(tt, xx, yy); });
+    if (t.many) this.paintWords(t, width);
+    else paintMath(ctx, t.text, t.x, t.y, t.size, (tt, xx, yy) => { ctx.strokeText(tt, xx, yy); ctx.fillText(tt, xx, yy); });
     ctx.restore();
+  }
+
+  /** 5.18 «كل كلمة بلون»: each word in the next colour (one long word: each word is all there is, so its own). */
+  paintWords(t, width) {
+    const { ctx } = this;
+    const words = t.text.split(/\s+/).filter(Boolean);
+    const rtl = /\p{Script=Arabic}/u.test(t.text);
+    const gap = words.length > 1 ? (width - words.reduce((n, w) => n + ctx.measureText(w).width, 0)) / (words.length - 1) : 0;
+    let at = rtl ? t.x + width / 2 : t.x - width / 2;
+    ctx.textAlign = 'center';
+    words.forEach((w, i) => {
+      const ww = ctx.measureText(w).width; const hex = RAINBOW[i % RAINBOW.length];
+      const x = rtl ? at - ww / 2 : at + ww / 2;
+      ctx.strokeStyle = edgeFor(hex); ctx.fillStyle = hex;
+      ctx.strokeText(w, x, t.y); ctx.fillText(w, x, t.y);
+      at += (rtl ? -1 : 1) * (ww + gap);
+    });
+  }
+
+  /** A pale line (yellow, beige, white…) gets a thin dark edge, so it shows on a white page too. */
+  strokeSeen(width, color) {
+    const { ctx } = this;
+    if (brightness(color) > 0.5) { ctx.save(); ctx.lineWidth = width + 2.5; ctx.strokeStyle = 'rgba(24,28,36,0.55)'; ctx.stroke(); ctx.restore(); }
+    ctx.stroke();
+  }
+
+  // ------------------------------------------------------------ 5.18: changing what is there
+
+  /**
+   * The things one order put on the screen belong together («خلها حمرا» changes all of them).
+   * @param {boolean} [more] the mind's lines come one by one: soon after each other they are one thing
+   */
+  bind(items, more = false) {
+    const t = performance.now();
+    if (!(more && this.boundMore && t - this.boundAt < 4000)) this.batch = (this.batch || 0) + 1;
+    this.boundAt = t; this.boundMore = more; this.usedAt = Date.now();
+    for (const it of items || []) if (it) it.batch = this.batch;
+  }
+
+  /**
+   * What he is talking about: 'all', 'last' (what the last order wrote or drew), 'text', 'shape', 'mark',
+   * 'stroke' (the last of that kind), or '#RRGGBB' (everything in about that colour).
+   */
+  pick(which = 'last') {
+    const list = this.items.filter((it) => !it.transient && it.tool !== 'eraser');
+    if (which === 'all') return list;
+    if (which[0] === '#') return list.filter((it) => it.color && !it.many && sameFamily(it.color, which));
+    const kinds = { text: ['text', 'math'], shape: ['shape', 'sketch'], mark: ['mark'], stroke: ['stroke'] }[which];
+    const last = (kinds ? list.filter((it) => kinds.includes(it.kind)) : list).at(-1);
+    if (!last) return [];
+    return list.filter((it) => it === last || (last.batch && it.batch === last.batch) || (last.group && it.group === last.group));
+  }
+
+  /** @param {string|((hex: string) => string)|null} color null: a colour for each word @returns {number} how many changed */
+  recolor(which, color) {
+    const items = this.pick(which);
+    for (const it of items) {
+      if (color === null) { if (it.kind === 'text') it.many = true; continue; }
+      const hex = typeof color === 'function' ? color(it.color) : hexOf(color);
+      if (!hex) continue;
+      it.color = hex; delete it.many;
+      if (it.kind === 'sketch') it.own = true; // the whole drawing, whatever its parts were
+    }
+    this.redraw();
+    return items.length;
+  }
+
+  /** «كبرها»، «صغرها»: around their own middle, never out of the screen. */
+  resizeItems(which, factor) {
+    const items = this.pick(which).filter((it) => ['text', 'math', 'shape', 'mark'].includes(it.kind));
+    if (!items.length) return 0;
+    const box = this.boxOf(items); const cx = box.x + box.w / 2; const cy = box.y + box.h / 2;
+    const f = Math.max(0.3, Math.min(factor, (this.w - 16) / box.w, (this.h - 16) / box.h));
+    for (const it of items) {
+      it.x = cx + (it.x - cx) * f; it.y = cy + (it.y - cy) * f;
+      if (it.size) it.size = Math.max(10, it.size * f);
+      if (it.w) { it.w *= f; it.h *= f; }
+    }
+    this.keepIn(items); this.redraw();
+    return items.length;
+  }
+
+  /** «حطها فوق»، «نزلها شوي»: to a side of the screen, or a step that way. */
+  moveItems(which, dir, step = false) {
+    const items = this.pick(which);
+    if (!items.length) return 0;
+    const b = this.boxOf(items); const m = 24;
+    let dx = 0; let dy = 0;
+    if (step) { dx = /right/.test(dir) ? this.w * 0.12 : /left/.test(dir) ? -this.w * 0.12 : 0; dy = /bottom/.test(dir) ? this.h * 0.12 : /top/.test(dir) ? -this.h * 0.12 : 0; } else if (typeof dir === 'object') { dx = dir.x - (b.x + b.w / 2); dy = dir.y - (b.y + b.h / 2); } else {
+      if (/right/.test(dir)) dx = this.w - m - (b.x + b.w); else if (/left/.test(dir)) dx = m - b.x; else if (dir === 'center') dx = this.w / 2 - (b.x + b.w / 2);
+      if (/top/.test(dir)) dy = m - b.y; else if (/bottom/.test(dir)) dy = this.h - m - (b.y + b.h); else if (dir === 'center') dy = this.h / 2 - (b.y + b.h / 2);
+    }
+    for (const it of items) shift(it, dx, dy);
+    this.keepIn(items); this.redraw();
+    return items.length;
+  }
+
+  /** @returns {number} how many went */
+  erase(which) {
+    const gone = new Set(this.pick(which));
+    this.items = this.items.filter((it) => !gone.has(it));
+    this.redraw();
+    if (!this.items.length && !this.pen) this.canvas.classList.remove('on');
+    return gone.size;
+  }
+
+  /** The place items take, in overlay pixels. */
+  boxOf(items) {
+    const f = this.itemsBox(items, 0);
+    return f ? { x: f.x * this.w, y: f.y * this.h, w: Math.max(1, f.w * this.w), h: Math.max(1, f.h * this.h) } : { x: 0, y: 0, w: this.w, h: this.h };
+  }
+
+  keepIn(items) {
+    const b = this.boxOf(items);
+    const dx = b.x < 4 ? 4 - b.x : b.x + b.w > this.w - 4 ? this.w - 4 - (b.x + b.w) : 0;
+    const dy = b.y < 4 ? 4 - b.y : b.y + b.h > this.h - 4 ? this.h - 4 - (b.y + b.h) : 0;
+    if (dx || dy) for (const it of items) shift(it, dx, dy);
   }
 
   drawShape(s) {
@@ -672,7 +795,7 @@ export class InkLayer {
     }
     if (s.reveal >= 1 && !SHAPES[s.shape]?.line && s.shape !== 'arrow') ctx.closePath();
     if (s.reveal >= 1 && !s.outline && !SHAPES[s.shape]?.line) ctx.fill();
-    ctx.stroke();
+    this.strokeSeen(ctx.lineWidth, s.color);
     if (s.text && s.reveal >= 1) {
       ctx.font = `700 ${Math.max(18, r / 3)}px 'Tajawal', 'Segoe UI', sans-serif`;
       ctx.direction = 'rtl';
@@ -682,6 +805,17 @@ export class InkLayer {
       ctx.fillText(s.text, s.x, s.y);
     }
     ctx.restore();
+  }
+}
+
+/** Moves one thing on the screen (a pen stroke and a drawing are made of points). */
+function shift(it, dx, dy) {
+  if (Number.isFinite(it.x)) { it.x += dx; it.y += dy; }
+  if (it.kind === 'stroke') it.points = it.points.map(([x, y]) => [x + dx, y + dy]);
+  if (it.kind === 'sketch') for (const s of it.shapes) {
+    for (const k of ['x', 'x1', 'x2']) if (Number.isFinite(s[k])) s[k] += dx;
+    for (const k of ['y', 'y1', 'y2']) if (Number.isFinite(s[k])) s[k] += dy;
+    if (Array.isArray(s.points)) s.points = s.points.map((p) => (Array.isArray(p) ? [p[0] + dx, p[1] + dy] : { ...p, x: p.x + dx, y: p.y + dy }));
   }
 }
 

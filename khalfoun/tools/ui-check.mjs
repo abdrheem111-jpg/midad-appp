@@ -2942,6 +2942,63 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
   await tpage.close();
 }
 
+// ------------------------------------------------------------------ 5.18: the pen on the screen, in any colour; no arrow before a press
+{
+  const kpage = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
+  kpage.on('pageerror', (e) => problems.push(`5.18 page error: ${e.message}`));
+  kpage.on('console', (m) => { if (m.type() === 'error') problems.push(`5.18 console: ${m.text()}`); });
+  await kpage.addInitScript(() => {
+    window.__flown = [];
+    window.__khalfounPilot = { step: (s) => { if (s.op !== 'land') window.__flown.push(s.op); return Promise.resolve(s.op === 'type' && s.color ? { ok: true, ink: { op: 'ink', do: 'write', text: s.text, color: s.color } } : { ok: true, ms: 1 }); }, begin() {}, stop() {}, done() {} };
+  });
+  await kpage.goto(`${base}?fakevoice=1`);
+  await kpage.evaluate(() => { localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false })); localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'شاهر' })); });
+  await kpage.reload();
+  await kpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  const K = (fn, a) => kpage.evaluate(fn, a);
+  const say = async (t, ms = 700) => { await K((x) => window.__khalfoun.hear(x, { typed: true }), t); await kpage.waitForTimeout(ms); };
+  const items = () => K(() => { const ink = window.__khalfoun.ink; return ink.items.map((i) => ({ k: i.kind, t: i.text || i.src || '', c: i.color, x: Math.round(i.x), y: Math.round(i.y), s: Math.round(i.size || 0), many: Boolean(i.many) })); });
+  /** The colours really on the canvas in a box (how many points are near a colour). */
+  const painted = (hex) => K((h) => { const c = window.__khalfoun.ink.canvas; const g = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const [r, gg, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); let n = 0; for (let i = 0; i < g.length; i += 4) if (g[i + 3] > 200 && Math.abs(g[i] - r) < 12 && Math.abs(g[i + 1] - gg) < 12 && Math.abs(g[i + 2] - b) < 12) n += 1; return n; }, hex);
+
+  await check('5.18: «اكتب على الشاشة … بلون فستقي» is written here at once, in that very colour, and the next line goes under it', async () => {
+    const t0 = Date.now(); await K((x) => window.__khalfoun.hear(x, { typed: true }), 'اكتب على الشاشة السلام عليكم بلون فستقي');
+    await kpage.waitForFunction(() => window.__khalfoun.ink.items.length === 1, null, { timeout: 2000 }); const ms = Date.now() - t0;
+    await kpage.waitForTimeout(1500);
+    let l = await items(); assert(l[0].t === 'السلام عليكم' && l[0].c === '#93C572', JSON.stringify(l)); assert(ms < 1200, `${ms} ms`);
+    assert(await painted('#93C572') > 400, `the colour is not on the screen: ${await painted('#93C572')}`);
+    await say('اكتب على الشاشة أهلا وسهلا باللون العنابي', 1500); l = await items();
+    assert(l.length === 2 && l[1].c === '#7B1E3A' && l[1].y > l[0].y + 20, JSON.stringify(l));
+    await kpage.screenshot({ path: `${outDir}/ink-any-colour.png` });
+  });
+  await check('5.18: «خلها حمرا»، «أغمق»، «كبرها»، «حطها فوق يمين»، «امسحها» change what was written last, and only that', async () => {
+    await say('خلها حمرا'); let l = await items(); assert(l[1].c === '#E63946' && l[0].c === '#93C572', JSON.stringify(l));
+    await say('خلها أغمق'); const d = (await items())[1].c; assert(d !== '#E63946' && parseInt(d.slice(1, 3), 16) < 0xe6, d);
+    await say('كبرها'); assert((await items())[1].s > l[1].s, JSON.stringify(await items()));
+    await say('حطها فوق يمين'); const m = (await items())[1]; assert(m.x > 900 && m.y < 200, JSON.stringify(m));
+    await kpage.screenshot({ path: `${outDir}/ink-moved.png` });
+    await say('امسحها'); l = await items(); assert(l.length === 1 && l[0].t === 'السلام عليكم', JSON.stringify(l));
+    await say('غير الأخضر لبنفسجي فاتح'); l = await items(); assert(l[0].c !== '#93C572', JSON.stringify(l));
+  });
+  await check('5.18: a word for each colour, shapes in any colour, a word marked where it is, and maths', async () => {
+    await say('امسح كل شي على الشاشة'); assert(!(await items()).length, JSON.stringify(await items()));
+    await say('اكتب على الشاشة ممنوع الكلام أثناء الشرح كل كلمة بلون', 1800); let l = await items(); assert(l[0].many && l[0].t === 'ممنوع الكلام أثناء الشرح', JSON.stringify(l));
+    assert(await painted('#E63946') > 100 && await painted('#2A9D5C') > 100, 'the words are not in different colours');
+    await say('ارسم ٣ نجوم بلون ذهبي تحت يسار الشاشة', 1200); l = await items(); assert(l.filter((i) => i.k === 'shape').length === 3 && l[1].c === '#C9962C' && l[1].y > 450, JSON.stringify(l));
+    await K(() => { window.__fakeWords = [{ x: 500, y: 330, w: 130, h: 44, text: 'الكسور' }]; });
+    await say('حوط كلمة الكسور بالتركواز', 1000); l = await items(); const mk = l.at(-1); assert(mk.k === 'mark' && mk.c === '#17A2B0' && mk.x === 500, JSON.stringify(mk));
+    await say('اكتب على الشاشة ٢س + ٣ = ١١ بالأصفر', 1500); l = await items(); assert(l.at(-1).k === 'math' && l.at(-1).c === '#F4C430', JSON.stringify(l.at(-1)));
+    await kpage.screenshot({ path: `${outDir}/ink-all.png` });
+  });
+  await check('5.18: «اكتب مرحبا بالأحمر» with no Office in front goes on the screen; no arrow and no ring before a press', async () => {
+    await say('امسح كل شي على الشاشة'); await K(() => { window.__flown = []; });
+    await say('اكتب مرحبا بالأحمر', 900); const l = await items(); assert(l.length === 1 && l[0].t === 'مرحبا' && l[0].c === '#E63946', JSON.stringify(l));
+    await say('اضغط على إدراج', 300); assert((await K(() => window.__flown)).includes('press'), 'not pressed');
+    assert(await kpage.locator('.ai-cursor, .click-marker').count() === 0, 'something pointed at the place');
+  });
+  await kpage.close();
+}
+
 await browser.close();
 server.close();
 if (problems.length) {

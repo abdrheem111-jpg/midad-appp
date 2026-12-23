@@ -3,6 +3,8 @@
 // coordinate axes, number lines, curves, ✓ and ✗. And the small conversion that makes typed
 // maths look like maths (x^2 → x², sqrt → √, * → ×, >= → ≥ …).
 
+import { colourValue } from './colours.js';
+
 export const SKETCH_TYPES = ['point', 'line', 'circle', 'rect', 'polygon', 'angle', 'text', 'math', 'fraction', 'axes', 'numberline', 'curve', 'check', 'cross'];
 
 const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '-': '⁻', '+': '⁺', n: 'ⁿ', x: 'ˣ', '٢': '²', '٣': '³' };
@@ -85,7 +87,7 @@ export function cleanSketch(items, map) {
   for (const it of (Array.isArray(items) ? items : []).slice(0, 60)) {
     if (!it || !SKETCH_TYPES.includes(it.type)) continue;
     const P = (x, y) => (num(x) === null || num(y) === null ? null : map.pt(num(x), num(y)));
-    const base = { type: it.type, digits: map.digits || 'latin', color: str(it.color, 12) || null, dashed: Boolean(it.dashed), width: num(it.width) ? Math.max(1, Math.min(12, num(it.width))) : null };
+    const base = { type: it.type, digits: map.digits || 'latin', color: colourValue(str(it.color, 40)), dashed: Boolean(it.dashed), width: num(it.width) ? Math.max(1, Math.min(12, num(it.width))) : null };
     switch (it.type) {
       case 'point': case 'check': case 'cross': {
         const p = P(it.x, it.y);

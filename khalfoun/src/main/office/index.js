@@ -10,6 +10,7 @@ import { buildXlsx, planAsTable } from './xlsx.js';
 import { planHtml } from './html.js';
 import { fileTitle, THEME } from './theme.js';
 import { SHAPES, COLORS, KINDS, layoutDiagram, planText, textOn, OFFICE_APPS } from '../../core/office-plan.js';
+import { hexOf } from '../../core/colours.js';
 import { linearMath } from '../../core/office-math.js';
 
 /** Office colours are blue-green-red numbers. */
@@ -24,7 +25,7 @@ export const appOfProcess = (name) => PROCESS_APP[String(name || '').toUpperCase
 /** Shapes for the COM host: fractions of the drawing area, colours as numbers. */
 export function shapeItems({ shape, color, count = 1, text = '' }) {
   const spec = SHAPES[shape] || SHAPES.circle;
-  const fill = COLORS[color]?.hex || THEME.primary;
+  const fill = (hexOf(color)?.slice(1) || THEME.primary);
   const n = Math.max(1, Math.min(12, count));
   const gap = 0.03;
   const size = Math.min(0.3, (0.9 - gap * (n - 1)) / n);
@@ -45,7 +46,7 @@ export function diagramItems(plan) {
   return [
     ...arrows.map((a) => ({ kind: 'arrow', x1: a.from.x, y1: a.from.y, x2: a.to.x, y2: a.to.y, line: bgr(THEME.inkSoft) })),
     ...boxes.map((b) => {
-      const fill = COLORS[b.color]?.hex || THEME.primary;
+      const fill = (hexOf(b.color)?.slice(1) || THEME.primary);
       return { kind: 'shape', type: SHAPES.rounded.ppt, x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h, fill: bgr(fill), line: bgr(fill), text: b.text, textColor: bgr(textOn(fill)) };
     }),
   ];
@@ -129,7 +130,7 @@ export function createOfficeActions(deps) {
 
   const KEY_FALLBACK = { bold: 'bold', italic: 'italic', underline: 'underline', center: 'align_center', grow: 'zoom_in', shrink: 'zoom_out' };
   async function format({ op, value }) {
-    const rgb = op === 'color' ? bgr(COLORS[value]?.hex) : undefined;
+    const rgb = op === 'color' ? bgr(hexOf(value)?.slice(1)) : undefined;
     if (deps.host.available) {
       const t = await target(null);
       const res = await deps.host.call('format', { ...t, op, value, rgb }, 15000);

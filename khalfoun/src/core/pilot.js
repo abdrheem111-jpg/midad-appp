@@ -16,7 +16,8 @@ import { normalize, parseNumberToken } from './arabic.js';
 import { APPS, recognize } from './intents.js';
 import { KNOWN_APP_WORDS } from './app-match.js';
 import { KEYS, keyFor } from './keys.js';
-import { COLORS } from './office-plan.js';
+import { colourValue, readColour } from './colours.js';
+import { inkClause, cleanInk, inkText, colourOfWords } from './ink-orders.js';
 import { parseTarget } from './ui-resolve.js';
 import { isFast } from './fast-layer.js';
 import { BLOCKED_PROGRAM, blockedKeys } from './shell-guard.js';
@@ -50,6 +51,8 @@ const OTHER = set('انسخ انسخي انسخه انسخها قص قصه قص�
 const VERBS = new Set([set('علم وريني بعد ظهر'), OPEN, GO, BRING, CLOSE, PRESS, CHOOSE, TYPE, SEARCH, SHRINK, GROW, PUT, SCROLL, MEDIA_ON, MEDIA_OFF, WAIT, OTHER].flatMap((x) => [...x]));
 /** Orders only the mind can do: they end the part before them, and the sentence goes to it from there. */
 const FOR_THE_MIND = set('سو سوي سويلي جهز جهزلي اشرح ترجم لخص احسب حل ارسم اقرا علمني قول قولي حضر اعمل صمم رتب ضيف اضف عدل صلح ارسل شوف سم سمي احذف امسح شيل وصل قدم سرع عيد كرر نقص');
+/** 5.18: said only about the pen on the screen (core/ink-orders.js); alone in the middle of a sentence they start nothing. */
+const FOR_THE_PEN = set('حوط حوطي ظللي اشر علملي خطط غمق فتح اصبغ صبغ لونلي نظف شل ازل دير كتبلي رسملي ارسمي ارسملي حرك كنسل');
 /** «و» before these is often part of the words themselves («وغير ذلك», «وحل»…): inside a text they are only words. */
 const SOFT = set('غير حل دور قص صور كمل وقف نزل رد سير حضر قرب شوف قول خذ قدم عيد');
 /** Words that only join two orders. */
@@ -94,8 +97,9 @@ function orderWord(x) {
   if (VERBS.has(x)) return { v: x, it: false };
   if (keyFor(x)) return { v: x, it: false };
   if (FOR_THE_MIND.has(x)) return { v: x, it: false, mind: true };
+  if (FOR_THE_PEN.has(x)) return { v: x, it: false, pen: true };
   const m = PRONOUN.exec(x);
-  if (m) for (const stem of [m[1], `${m[1]}ي`]) { if (VERBS.has(stem)) return { v: stem, it: true }; if (FOR_THE_MIND.has(stem)) return { v: stem, it: true, mind: true }; }
+  if (m) for (const stem of [m[1], `${m[1]}ي`]) { if (VERBS.has(stem)) return { v: stem, it: true }; if (FOR_THE_MIND.has(stem)) return { v: stem, it: true, mind: true }; if (FOR_THE_PEN.has(stem)) return { v: stem, it: true, pen: true }; }
   return null;
 }
 
@@ -306,8 +310,11 @@ function parseClause(w, raw, env) {
     if (TO_SOMEONE.test(what)) return null;
     if (!what || /^في(?:\s|$)/.test(what) || NOT_THE_WORDS.test(what) || COMPOSE.test(what)) return null;
     const p = placeAtEnd(r.slice(from));
-    if (p && p.words > 0) return [focusOf(p.place), { op: 'type', text: written(sayRest.slice(from, from + p.words)) }];
-    return [{ op: 'type', text: written(sayRest.slice(from)) }];
+    const end = p && p.words > 0 ? from + p.words : r.length;
+    // «اكتب مرحبا باللون الأحمر»: the colour is how, not what (5.18)
+    const c = colourOfWords(r.slice(from, end), sayRest.slice(from, end));
+    const step = { op: 'type', text: written(c ? c.says : sayRest.slice(from, end)), ...(c ? { color: c.hex } : {}) };
+    return p && p.words > 0 ? [focusOf(p.place), step] : [step];
   }
 
   // ---- pressing
@@ -527,12 +534,18 @@ function formatStep(said, w) {
   const size = /^(?:خل|خلي|سو|سوي|اجعل|حط|كبر|صغر|غير) (?:حجم |مقاس )?(?:ال)?(?:خط|كلام) (?:حجم |مقاس |حجمه |الي |ل)?(\S+)$/.exec(said);
   if (size) { const n = parseNumberToken(size[1]); if (Number.isInteger(n) && n >= 6 && n <= 120) return { op: 'format', fmt: 'size', value: n }; }
   if (!/(?:الخط|الكلام|العنوان|النص|الكتابه)/.test(said)) return null;
+  // any colour, of one word or more: «خلي الخط أحمر», «لون العنوان أزرق غامق», «خط بلون عنابي»
+  for (let n = Math.min(5, w.length - 2); n >= 1; n -= 1) {
+    const words = w.slice(-n); words[0] = words[0].replace(/^(?:باللون|بلون|اللون|لونه|لونها)$/, 'لون').replace(/^(?:بال|لل)(?=..)/, '').replace(/^ب(?=ال)/, '');
+    if (words.length === 1 && /^(?:غامق|عريض|لون)$/.test(words[0])) continue;
+    const c = readColour(words);
+    if (c && c.used === words.length) return { op: 'format', fmt: 'color', value: colourValue(c.hex) };
+  }
   const last = w[w.length - 1];
   if (/^(?:ال|ب)?(?:خط )?(?:عريض|عريضه|غامق|بولد)$/.test(last)) return { op: 'format', fmt: 'bold' };
   if (/^(?:ال)?مايل$/.test(last)) return { op: 'format', fmt: 'italic' };
   if (/تحته خط|^حط خط تحت/.test(said)) return { op: 'format', fmt: 'underline' };
   if (/في (?:النص|الوسط)$|^وسط /.test(said)) return { op: 'format', fmt: 'center' };
-  for (const [id, c] of Object.entries(COLORS)) if (c.names.some((n) => normalize(n) === last || normalize(n) === bare(last.replace(/^ب(?=ال)/, '')))) return { op: 'format', fmt: 'color', value: id };
   if (/^كبر (?:الخط|الكلام|الكتابه)$/.test(said)) return { op: 'format', fmt: 'grow' };
   if (/^صغر (?:الخط|الكلام|الكتابه)$/.test(said)) return { op: 'format', fmt: 'shrink' };
   return null;
@@ -541,7 +554,9 @@ function formatStep(said, w) {
 // ---------------------------------------------------------------- the whole order
 
 const FREE_TEXT = new Set(['search', 'find', 'file']);
-const typed = (steps) => steps?.some((s) => s.op === 'type');
+/** Words for a pupil, or that the mind has to find («اكتب الجواب»). */
+const theirs = (t) => TO_SOMEONE.test(t) || COMPOSE.test(t) || NOT_THE_WORDS.test(t);
+const typed = (steps) => steps?.some((s) => s.op === 'type' || (s.op === 'ink' && s.do === 'write'));
 
 /** Steps that may start from live words, before he has finished: opening and going somewhere. */
 export const EARLY_OPS = new Set(['open', 'program', 'folder', 'settings', 'focus', 'url']);
@@ -598,7 +613,7 @@ function trimPolite(all) {
   // the reason after a complete order goes, but never out of words he wants written or looked for
   const why = list.findIndex((x, i) => i >= 2 && (BECAUSE.test(x.n) && (x.n !== 'قبل' || /^(?:لا|ما)$/.test(list[i + 1]?.n || '')) && (x.n !== 'عن' || /^[يت]/.test(list[i + 1]?.n || ''))));
   if (why > 0 && !list.slice(0, why).some((x) => { const h = headOf(x.n); return h && (TYPE.has(h.v) || SEARCH.has(h.v) || h.mind); })) list = list.slice(0, why);
-  for (let m = null; list.length > 2 && (m = THANKS.exec(list.map((x) => x.n).join(' '))); ) { const n = m[0].trim().split(' ').length; if (n >= list.length || (m[0].trim() === 'شوي' && /^(?:تحت|فوق)$/.test(list[list.length - 2].n))) break; list = list.slice(0, -n); }
+  for (let m = null; list.length > 2 && (m = THANKS.exec(list.map((x) => x.n).join(' '))); ) { const n = m[0].trim().split(' ').length; if (n >= list.length || (m[0].trim() === 'شوي' && /^(?:تحت|فوق|يمين|يسار|اغمق|افتح|اكبر|اصغر|كبير\S*|صغير\S*|غامق|فاتح)$/.test(list[list.length - 2].n))) break; list = list.slice(0, -n); }
   return list;
 }
 
@@ -655,6 +670,12 @@ function readOrder(all, ctx, before, depth) {
   const raws = (to) => all.slice(0, to).map((x, i) => (i === 0 && h ? h.v : x.raw));
   env.says = all.map((x) => x.say);
   const known = (to) => {
+    if (h) {
+      const ws = words(to); const skip = ws.length - strip(ws.slice(1), FOR_ME).length;
+      const pen = SECRET.test(ws.join(' ')) ? undefined : inkClause(h.v, ws.slice(skip), env.says.slice(skip, to), { it: h.it, prev: before, ctx, theirs, written });
+      if (pen !== undefined) return pen;
+      if (h.pen) return null;
+    }
     if (h?.mind) return h.it ? null : madeStep(words(to));
     if (h && VERBS.has(h.v)) return parseClause(words(to), raws(to), env);
     // «اضغط ملف ثم حفظ باسم ثم موافق»: names alone go on pressing; «ثم انتر» is the key
@@ -769,6 +790,7 @@ export function stepText(s) {
     case 'slide': return `أروح للشريحة ${s.n}`;
     case 'back': return 'أرجع للصفحة اللي قبل';
     case 'wait': return 'أستنى شوي';
+    case 'ink': return inkText(s);
     case 'local': return cut(s.text);
     default: return 'أسوي الخطوة';
   }
@@ -817,15 +839,16 @@ export function cleanStep(s) {
       if (!name.trim() && ordinal === null) return null;
       return { op: 'press', target: { roles, roleWord: String(t.roleWord || '').slice(0, 20), name, ordinal }, ...(s.button === 'right' ? { button: 'right' } : {}), ...(s.clicks === 2 ? { clicks: 2 } : {}) };
     }
-    case 'type': return text(s.text, 2000) ? { op: 'type', text: s.text, ...(text(s.field, 40) ? { field: s.field } : {}) } : null;
+    case 'type': return text(s.text, 2000) ? { op: 'type', text: s.text, ...(text(s.field, 40) ? { field: s.field } : {}), ...(s.color && colourValue(s.color) ? { color: colourValue(s.color) } : {}) } : null;
     case 'key': return Object.hasOwn(KEYS, s.key) ? { op: 'key', key: s.key } : null;
     case 'combo': return typeof s.keys === 'string' && /^[a-z0-9]+(?:\+[a-z0-9]+){0,3}$/.test(s.keys) && !blockedKeys(s.keys) ? { op: 'combo', keys: s.keys, times: int(s.times, 1, 20) || 1 } : null;
     case 'scroll': return ['up', 'down'].includes(s.dir) ? { op: 'scroll', dir: s.dir, amount: int(s.amount, 1, 30) || 5 } : null;
     case 'search': return text(s.query, 300) && ['google', 'youtube'].includes(s.engine) ? { op: 'search', engine: s.engine, query: s.query } : null;
     case 'find': return text(s.text, 100) ? { op: 'find', text: s.text } : null;
-    case 'format': return ['bold', 'italic', 'underline', 'center', 'grow', 'shrink'].includes(s.fmt) ? { op: 'format', fmt: s.fmt, ...onTyped(s) } : s.fmt === 'color' && COLORS[s.value] ? { op: 'format', fmt: 'color', value: s.value, ...onTyped(s) } : s.fmt === 'size' && int(s.value, 6, 120) ? { op: 'format', fmt: 'size', value: s.value, ...onTyped(s) } : null;
+    case 'format': return ['bold', 'italic', 'underline', 'center', 'grow', 'shrink'].includes(s.fmt) ? { op: 'format', fmt: s.fmt, ...onTyped(s) } : s.fmt === 'color' && colourValue(s.value) ? { op: 'format', fmt: 'color', value: colourValue(s.value), ...onTyped(s) } : s.fmt === 'size' && int(s.value, 6, 120) ? { op: 'format', fmt: 'size', value: s.value, ...onTyped(s) } : null;
     case 'slide': return int(s.n, 1, 999) ? { op: 'slide', n: s.n } : null;
     case 'shot': case 'back': return { op: s.op };
+    case 'ink': return cleanInk(s);
     case 'wait': return { op: 'wait', ms: Math.max(100, Math.min(60000, Math.round(Number(s.ms) || 1000))) };
     default: return null;
   }
@@ -860,7 +883,7 @@ export function flyStep(a) {
     case 'find': return cleanStep({ op: 'find', text: words || what });
     case 'window': { const p = words ? windowed(findPlace(normalize(words))) : null; return !words || isProgram(p) ? cleanStep({ op: 'window', do: what, ...(p ? whose(p) : {}) }) : null; }
     case 'scroll': return cleanStep({ op: 'scroll', dir: what === 'up' ? 'up' : 'down', amount: Number(words) || 7 });
-    case 'format': { const c = Object.keys(COLORS).find((k) => k === what); return cleanStep(c ? { op: 'format', fmt: 'color', value: c } : /^\d+$/.test(what) ? { op: 'format', fmt: 'size', value: Number(what) } : { op: 'format', fmt: what }); }
+    case 'format': { const size = /^\d{1,3}$/.test(what); const c = size ? null : colourValue(what); return cleanStep(c ? { op: 'format', fmt: 'color', value: c } : size ? { op: 'format', fmt: 'size', value: Number(what) } : { op: 'format', fmt: what }); }
     case 'slide': return cleanStep({ op: 'slide', n: Number(what) });
     case 'back': return { op: 'back' };
     case 'wait': return cleanStep({ op: 'wait', ms: (Number(what) || 1) * 1000 });

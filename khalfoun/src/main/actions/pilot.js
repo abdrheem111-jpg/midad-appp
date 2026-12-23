@@ -11,6 +11,7 @@
 import { resolveTarget, parseUiLines, listGen, opFor } from '../../core/ui-resolve.js';
 import { targetRisk } from '../../core/target-risk.js';
 import { cleanStep } from '../../core/pilot.js';
+import { hexOf } from '../../core/colours.js';
 
 export const POLL_MS = 60;
 /** How long a program may take to come to the front, and a button to show up. */
@@ -245,6 +246,7 @@ export function createPilot(d) {
       }
     }
     await clipboard;
+    if (s.color) return colour(s, g, ready);
     if (ready) { // another window jumped in front meanwhile: his words must not go into it
       const w = await front(g);
       if (w && !w.own && w.process !== ready.process) return pass('lost_window');
@@ -252,6 +254,23 @@ export function createPilot(d) {
     const r = await act({ type: 'type_text', params: { text: s.text, here: true, quick: true } }, g);
     if (r.data?.restored) clipboard = Promise.resolve(r.data.restored).catch(() => {});
     return r.ok ? done() : r;
+  }
+
+  /**
+   * 5.18 «اكتب مرحبا باللون الأحمر»: in Word, PowerPoint and Excel the words get the colour; in a program
+   * just opened that has no colours they are only written; else they go on the screen itself (the page does it).
+   */
+  async function colour(s, g, ready) {
+    const w = ready || (await front(g));
+    const excel = matches(PROGRAM.excel, w || {});
+    if (!excel && !matches(PROGRAM.word, w || {}) && !matches(PROGRAM.powerpoint, w || {})) {
+      return ready ? perform({ op: 'type', text: s.text }, g) : done({ ink: { op: 'ink', do: 'write', text: s.text, color: hexOf(s.color) } });
+    }
+    const paint = () => perform({ op: 'format', fmt: 'color', value: s.color, ...(excel ? {} : { on: 'typed' }) }, g);
+    if (excel) { const c = await paint(); if (!c.ok) return c; }
+    const t = await perform({ op: 'type', text: s.text }, g);
+    if (t.ok && !excel) await paint(); // (the words are there: a colour that failed does not write them again)
+    return t;
   }
 
   async function press(s, g, after) {

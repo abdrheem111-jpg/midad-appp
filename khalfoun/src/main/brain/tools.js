@@ -48,6 +48,7 @@ import { PhraseBank, PHRASE_KINDS, exitTicket, tallyVotes, fistToFive, lessonSur
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
+import { colourValue, hexOf } from '../../core/colours.js';
 import { OFFICE_FORMATS } from '../actions/index.js';
 import { screenData, screenField } from '../../core/mind-rules.js';
 import { APPS } from '../../core/intents.js';
@@ -97,6 +98,9 @@ const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
 const fail = (t) => ({ content: [{ type: 'text', text: String(t) }], isError: true });
 const SHAPE_IDS = Object.keys(SHAPES);
 const COLOR_IDS = Object.keys(COLORS);
+/** 5.18: any colour he names: an id, his own words («فستقي», «أزرق غامق»), an English name or #RRGGBB. */
+const COLOUR = z.string().max(40).describe('any colour: an id, the teacher\'s own words («عنابي», «أزرق فاتح»), an English name or #RRGGBB');
+const inkColour = (c, otherwise) => colourValue(c) || otherwise;
 const APP_LIST = APPS.filter((a) => a.kind === 'app').map((a) => a.id);
 
 /** Why an action failed, said plainly to Claude so it can try another way. */
@@ -342,7 +346,7 @@ export function khalfounTools(ctx) {
         target: z.string().min(1).max(80),
         style: z.enum(['highlight', 'underline', 'circle', 'box', 'glow', 'arrow', 'spotlight', 'zoom']),
         seconds: z.number().min(1).max(30).optional(),
-        color: z.enum(COLOR_IDS).optional(),
+        color: COLOUR.optional(),
       },
       handler: async ({ target, style, seconds, color }) => {
         if (!ctx.resolve) return fail('ما أقدر أقرأ الشاشة هني.');
@@ -352,7 +356,7 @@ export function khalfounTools(ctx) {
         const where = `${hit.ids?.length ? hit.ids.join('-') : ''} «${String(hit.text || '').split('\n')[0].slice(0, 60)}»`;
         if (['highlight', 'underline', 'circle'].includes(style)) {
           const box = ctx.screen.boxToOverlay(r);
-          await ctx.ui('ink', { op: 'mark', boxes: [box], mark: style, color: color || (style === 'highlight' ? 'yellow' : 'red') });
+          await ctx.ui('ink', { op: 'mark', boxes: [box], mark: style, color: inkColour(color, style === 'highlight' ? 'yellow' : 'red') });
         } else if (style === 'zoom') {
           const shot = await ctx.snap?.(r);
           if (!shot?.ok) return fail('ما قدرت آخذ صورة لهالجزء من الشاشة.');
@@ -757,10 +761,10 @@ export function khalfounTools(ctx) {
     {
       name: 'screen_write',
       description: 'Write text ON the screen itself (a transparent board over everything, like a smart pen). THE DEFAULT for answers, solutions and notes: «حل», «اكتب الجواب», «وضح». Maths («2x/3 + 1 = 5», «x^2», «sqrt(13)») is typeset like the Omani book: stacked fractions, raised powers, Arabic digits, right to left. Several lines: separate them with a new line (up to 8). PLACE: leave x,y out and give near = what it answers (a screen_state id like "q3", or the teacher\'s words «السؤال الثالث», «المعادلة»): Khalfoun reads the screen and writes in the nearest empty space beside it (left of it on an Arabic page, else under, right, above), never over the page\'s text or his own drawings, smaller if the space is tight; the next write for the same question goes under the last one. Without near either, it goes next to the selected text or the only exercise, else in empty space at the top. x,y (picture pixels, the CENTRE) only when the teacher names an exact place («اكتب هنا» = the mouse). size = letter height in picture pixels (default about 40).',
-      schema: { text: z.string().min(1).max(300), near: z.string().max(60).optional(), x: z.number().optional(), y: z.number().optional(), size: z.number().min(12).max(160).optional(), color: z.enum(COLOR_IDS).optional() },
+      schema: { text: z.string().min(1).max(300), near: z.string().max(60).optional(), x: z.number().optional(), y: z.number().optional(), size: z.number().min(12).max(160).optional(), color: COLOUR.optional() },
       handler: async (a) => {
         const scale = ctx.screen.pictureScale();
-        const color = a.color || 'blue';
+        const color = inkColour(a.color, 'blue');
         const write = (line, at, size) => ctx.ui('ink', { op: 'write', text: mathText(line, { digits: digitsNow() }), raw: line, at, anchor: 'center', size: size ? Math.round(size * scale) : null, color });
         if (a.x !== undefined && a.y !== undefined) {
           await write(a.text, ctx.screen.toOverlay(a.x, a.y), a.size);
@@ -801,11 +805,11 @@ export function khalfounTools(ctx) {
       name: 'screen_draw',
       description: `Draw maths and diagrams ON the screen (over a PDF, a slide, anything) in ONE call, like a teacher at the board. items: a list, each {type, ...} in picture pixels:
 point {x,y,label?} · line {x1,y1,x2,y2,arrow?:'end'|'both'|'start',dashed?,label?} · circle {x,y,r,label?} · rect {x,y,w,h} · polygon {points:[[x,y],...],labels?:['أ','ب','ج']} (triangles, shapes) · angle {x,y (vertex),from,to (degrees, 0 = right, counter-clockwise),r?,right?:true for a right-angle square,label?} · text {x,y (centre),text,size?} · math {x,y (centre),expr,size?} (a typeset maths line: write it plainly, e.g. "(x+1)/3 = 2", "x^2 - 9", "sqrt(13)": fractions come out stacked, powers raised) · fraction {x,y (centre),top,bottom,size?} (stacked) · axes {x,y (origin),left,right,up,down,step} (coordinate plane with numbered ticks) · numberline {x1,x2,y,from,to,step?,marks?:[values]} · curve {points:[[x,y],...]} (a smooth graph) · check {x,y,size?} ✓ · cross {x,y,size?} ✗.
-Any item may have color (${COLOR_IDS.join(', ')}) and width. Write maths the Omani way: Arabic digits ٠١٢٣٤٥٦٧٨٩ and the unknowns س ص ع. Powers as ^ (س^٢ shows a small raised ٢), sqrt → √, * → ×, >= → ≥. Western digits and x y z are converted automatically.
+Any item may have color (any colour: ${COLOR_IDS.join(', ')}, another name, or #RRGGBB) and width. Write maths the Omani way: Arabic digits ٠١٢٣٤٥٦٧٨٩ and the unknowns س ص ع. Powers as ^ (س^٢ shows a small raised ٢), sqrt → √, * → ×, >= → ≥. Western digits and x y z are converted automatically.
 PLACE (5.9): draw it where it makes sense in your coordinates; if that would cover the page's text, a question or your earlier drawings, Khalfoun moves the WHOLE drawing (same size and shape) to the nearest empty space. near = what it belongs to (a screen_state id like "q3", or «السؤال الثالث»): it goes beside that. fixed: true only when the teacher points at an exact place («ارسم هنا»).`,
       schema: {
         items: z.array(z.object({ type: z.enum(SKETCH_TYPES) }).passthrough()).min(1).max(60),
-        color: z.enum(COLOR_IDS).optional(),
+        color: COLOUR.optional(),
         near: z.string().max(60).optional(),
         fixed: z.boolean().optional(),
       },
@@ -829,7 +833,7 @@ PLACE (5.9): draw it where it makes sense in your coordinates; if that would cov
         }
         const shapes = cleanSketch(items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() });
         if (!shapes.length) return fail('ما فهمت الرسم: تأكد من الأنواع والإحداثيات.');
-        await ctx.ui('ink', { op: 'sketch', shapes, color: color || 'blue' });
+        await ctx.ui('ink', { op: 'sketch', shapes, color: inkColour(color, 'blue') });
         const where = place?.moved ? ` (حركته لمكان فاضي${place.side !== 'free' ? ` ${placeWords({ ...place, scale: 1, target: null })}` : ''} عشان ما يغطي الصفحة)` : '';
         return text(`رسمت ${shapes.length} ${shapes.length === 1 ? 'شي' : 'أشياء'} على الشاشة${where}${shapes.length < items.length ? ` (تركت ${items.length - shapes.length} ناقصة)` : ''}.`);
       },
@@ -837,10 +841,10 @@ PLACE (5.9): draw it where it makes sense in your coordinates; if that would cov
     {
       name: 'screen_mark',
       description: 'Mark something ON the screen where it is: circle, underline or highlight a box (picture pixels, usually from find_text).',
-      schema: { x: z.number(), y: z.number(), w: z.number().min(1), h: z.number().min(1), kind: z.enum(['circle', 'underline', 'highlight']), color: z.enum(COLOR_IDS).optional() },
+      schema: { x: z.number(), y: z.number(), w: z.number().min(1), h: z.number().min(1), kind: z.enum(['circle', 'underline', 'highlight']), color: COLOUR.optional() },
       handler: async (a) => {
         const box = ctx.screen.boxToOverlay(a);
-        await ctx.ui('ink', { op: 'mark', boxes: [box], mark: a.kind, color: a.color || (a.kind === 'highlight' ? 'yellow' : 'red') });
+        await ctx.ui('ink', { op: 'mark', boxes: [box], mark: a.kind, color: inkColour(a.color, a.kind === 'highlight' ? 'yellow' : 'red') });
         return text('علّمت عليه.');
       },
     },
@@ -854,7 +858,7 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
         effect: z.enum(['crumple', 'shatter', 'burn', 'plane', 'flip', 'zoom', 'spotlight', 'shake', 'pop', 'melt', 'confetti', 'fireworks', 'balloons', 'stars', 'hearts', 'bubbles', 'snow', 'rain', 'lanterns', 'national', 'numbers', 'emoji', 'gold', 'claps', 'thumbs', 'hundred', 'oman', 'shooting_stars', 'ripple', 'rainbow', 'sparkle_burst', 'party']),
         x: z.number().optional(), y: z.number().optional(), w: z.number().optional(), h: z.number().optional(),
         text: z.string().max(80).optional(), hold: z.number().min(1).max(60).optional(), keep: z.boolean().optional(),
-        color: z.enum(COLOR_IDS).optional(),
+        color: COLOUR.optional(),
       },
       handler: async ({ effect, x, y, w, h, text: label, hold, keep, color }) => {
         if (!['crumple', 'shatter', 'burn', 'plane', 'flip', 'zoom', 'spotlight', 'shake', 'pop', 'melt'].includes(effect)) {
@@ -864,7 +868,7 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
         if (![x, y, w, h].every(Number.isFinite) || w < 8 || h < 8) return fail('حدد مكان الشي في الشاشة (x,y,w,h) من صورة الشاشة.');
         const shot = await ctx.snap?.({ x, y, w, h });
         if (!shot?.ok) return fail('ما قدرت آخذ صورة لهالجزء من الشاشة.');
-        await ctx.ui('fx', { op: 'region', effect, rect: shot.rect, image: shot.image, text: label || '', hold, keep: Boolean(keep), color: color ? COLORS[color] || color : undefined });
+        await ctx.ui('fx', { op: 'region', effect, rect: shot.rect, image: shot.image, text: label || '', hold, keep: Boolean(keep), color: color ? hexOf(color) || undefined : undefined });
         return text(keep ? 'سويتها، وبيبقى مخفي لين تمسح الشاشة.' : 'سويتها!');
       },
     },
@@ -872,7 +876,7 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
       name: 'graph',
       description: `Draw live graphs of functions on a board beside the lesson («ارسم ص = ٢س + ١»). functions: up to 5, each {expr} written like "2x+1", "x^2-4", "sin(x)", "a x^2" (x is س; parameters a b c k m; × ÷ √ ² allowed). x / y: the ranges [min, max] (y is found by itself if left out). roots: true marks where the graph crosses the س axis. points: [{x,y,label?}]. animate: {param:"a", from, to, seconds} moves a parameter so the class sees what it changes («غيّر الميل»). place: right (default), left, center.`,
       schema: {
-        functions: z.array(z.object({ expr: z.string().min(1).max(80), color: z.enum(COLOR_IDS).optional(), label: z.string().max(60).optional() })).min(1).max(5),
+        functions: z.array(z.object({ expr: z.string().min(1).max(80), color: COLOUR.optional(), label: z.string().max(60).optional() })).min(1).max(5),
         x: z.array(z.number()).length(2).optional(), y: z.array(z.number()).length(2).optional(),
         params: z.record(z.string().regex(/^[abcdkmn]$/), z.number()).optional(),
         animate: z.object({ param: z.string().regex(/^[abcdkmn]$/), from: z.number(), to: z.number(), seconds: z.number().min(1).max(20).optional() }).optional(),
@@ -882,7 +886,7 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
       },
       handler: async (g) => {
         for (const f of g.functions) { try { parseExpr(f.expr); } catch (err) { return fail(`ما فهمت الدالة «${f.expr}»: ${err.message}`); } }
-        const r = await ctx.ui('graph', { ...g, functions: g.functions.map((f) => ({ ...f, color: f.color ? `#${COLORS[f.color]?.hex || '1D70B8'}` : undefined })), digits: digitsNow() });
+        const r = await ctx.ui('graph', { ...g, functions: g.functions.map((f) => ({ ...f, color: f.color ? hexOf(f.color, '#1D70B8') : undefined })), digits: digitsNow() });
         return r?.ok ? text(`رسمت ${g.functions.length === 1 ? 'الدالة' : `${g.functions.length} دوال`}${g.animate ? ' وأحرّك الرسم' : ''}.`) : fail(`ما قدرت أرسم: ${r?.error || ''}`);
       },
     },
@@ -1148,10 +1152,10 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
     },
     {
       name: 'on_screen',
-      description: `Explain ON the textbook page or slide itself (3.20, display only, nothing is clicked or typed): a transparent layer over the screen where Khalfoun circles, underlines, highlights, draws arrows, numbers steps and writes small notes right on the real page, one step after another, walking to and pointing at each target while saying its line. Targets are screen_state item ids (q3, m1, f1, t1, p2) — never pixels; the teacher's words («السؤال الثالث», «الشكل») work too. steps (in order, 1-12): {op: ${ON_SCREEN_OPS.join('|')}, target, to? (connect: the second item), text? (a SHORT note, ≤ 8 words, put in a free margin by Khalfoun; in the book's glyphs), color? (${Object.keys(ON_SCREEN_COLORS).join('|')}), say? (one short sentence said with this step)}. Good order: focus/circle the exercise → underline the givens with a note → arrow to the figure → number the solving steps with notes. op clear: removes it. Call screen_state first.`,
+      description: `Explain ON the textbook page or slide itself (3.20, display only, nothing is clicked or typed): a transparent layer over the screen where Khalfoun circles, underlines, highlights, draws arrows, numbers steps and writes small notes right on the real page, one step after another, walking to and pointing at each target while saying its line. Targets are screen_state item ids (q3, m1, f1, t1, p2) — never pixels; the teacher's words («السؤال الثالث», «الشكل») work too. steps (in order, 1-12): {op: ${ON_SCREEN_OPS.join('|')}, target, to? (connect: the second item), text? (a SHORT note, ≤ 8 words, put in a free margin by Khalfoun; in the book's glyphs), color? (${Object.keys(ON_SCREEN_COLORS).join('|')}, or any other), say? (one short sentence said with this step)}. Good order: focus/circle the exercise → underline the givens with a note → arrow to the figure → number the solving steps with notes. op clear: removes it. Call screen_state first.`,
       schema: {
         op: z.enum(['show', 'clear']).optional(),
-        steps: z.array(z.object({ op: z.enum(ON_SCREEN_OPS), target: z.string().min(1).max(60), to: z.string().max(60).optional(), text: z.string().max(140).optional(), color: z.enum(Object.keys(ON_SCREEN_COLORS)).optional(), say: z.string().max(240).optional() })).max(12).optional(),
+        steps: z.array(z.object({ op: z.enum(ON_SCREEN_OPS), target: z.string().min(1).max(60), to: z.string().max(60).optional(), text: z.string().max(140).optional(), color: COLOUR.optional(), say: z.string().max(240).optional() })).max(12).optional(),
       },
       handler: async ({ op, steps }) => {
         if (op === 'clear') { const r = await ctx.ui('onscreen', { op: 'clear' }); return r?.ok ? text('مسحت الشرح من الصفحة.') : fail('ما فيه شرح على الصفحة.'); }
@@ -1174,7 +1178,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
       schema: {
         title: z.string().max(60).optional(),
         steps: z.array(z.object({ items: z.array(z.object({ type: z.enum(SKETCH_TYPES) }).passthrough()).max(30).optional(), say: z.string().max(200).optional() })).min(1).max(20),
-        color: z.enum(COLOR_IDS).optional(),
+        color: COLOUR.optional(),
       },
       handler: async ({ title, steps, color }) => {
         const scale = ctx.screen.pictureScale();
@@ -1182,7 +1186,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
           shapes: s.items?.length ? cleanSketch(s.items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() }) : [],
           say: s.say ? mathText(s.say, { digits: digitsNow() }).replace(/[\uE000-\uE003]/g, '') : '',
         }));
-        const r = await ctx.ui('steps', { title: title || '', color: color || 'blue', steps: deck });
+        const r = await ctx.ui('steps', { title: title || '', color: inkColour(color, 'blue'), steps: deck });
         return r?.ok ? text(`جهزت ${deck.length} خطوات، والأولى طالعة. المعلم يكمل بالريموت أو الجوال أو «كمل».`) : fail('ما قدرت أعرض الخطوات.');
       },
     },
@@ -1669,14 +1673,14 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
     },
     {
       name: 'office_format',
-      description: `Format the selected text in Word/PowerPoint/Excel: ${[...OFFICE_FORMATS].join(', ')}. value: size in points for "size", a colour id for "color" (${COLOR_IDS.join(', ')}). Select the text first (click, drag or ctrl+a).`,
+      description: `Format the selected text in Word/PowerPoint/Excel: ${[...OFFICE_FORMATS].join(', ')}. value: size in points for "size", any colour for "color" (${COLOR_IDS.join(', ')}, «عنابي», #RRGGBB…). Select the text first (click, drag or ctrl+a).`,
       schema: { op: z.enum([...OFFICE_FORMATS]), value: z.union([z.number(), z.string()]).optional() },
       handler: async ({ op, value }) => act({ type: 'office_format', params: { op, ...(value !== undefined ? { value: op === 'size' ? Math.round(Number(value)) : value } : {}) } }, 'نسّقته.'),
     },
     {
       name: 'office_draw',
       description: `Draw shapes into the open Word/PowerPoint/Excel: ${SHAPE_IDS.join(', ')}.`,
-      schema: { shape: z.enum(SHAPE_IDS), color: z.enum(COLOR_IDS).optional(), count: z.number().int().min(1).max(12).optional(), text: z.string().max(80).optional() },
+      schema: { shape: z.enum(SHAPE_IDS), color: COLOUR.optional(), count: z.number().int().min(1).max(12).optional(), text: z.string().max(80).optional() },
       handler: async (a) => act({ type: 'office_draw', params: { app: null, shape: a.shape, color: a.color || null, count: a.count || 1, text: a.text || '' } }, 'رسمت في المستند.'),
     },
     {

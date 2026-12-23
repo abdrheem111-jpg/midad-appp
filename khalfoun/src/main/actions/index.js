@@ -5,7 +5,8 @@
 import { decide, colorOf, undoFor } from '../../core/permissions.js';
 import { APPS } from '../../core/intents.js';
 import { access, mkdir, writeFile } from 'node:fs/promises';
-import { OFFICE_APPS, KINDS, SHAPES, COLORS, cleanPlan } from '../../core/office-plan.js';
+import { OFFICE_APPS, KINDS, SHAPES, cleanPlan } from '../../core/office-plan.js';
+import { hexOf } from '../../core/colours.js';
 import { join } from 'node:path';
 import { organizeFolder, undoMoves } from './organize.js';
 import { KEY_IDS } from '../../core/keys.js';
@@ -108,13 +109,13 @@ export function validateAction(action) {
     }
     case 'office_draw':
       if (p.app !== null && p.app !== undefined && !['word', 'powerpoint', 'excel'].includes(p.app)) return 'bad_office';
-      if (!SHAPES[p.shape] || (p.color !== null && p.color !== undefined && !COLORS[p.color])) return 'bad_office';
+      if (!SHAPES[p.shape] || (p.color !== null && p.color !== undefined && !hexOf(p.color))) return 'bad_office';
       if (!Number.isInteger(p.count) || p.count < 1 || p.count > 12) return 'bad_office';
       return typeof p.text === 'string' && p.text.length <= 80 ? null : 'bad_office';
     case 'office_format':
       if (!OFFICE_FORMATS.has(p.op)) return 'bad_office';
       if (p.op === 'size') return Number.isInteger(p.value) && p.value >= 6 && p.value <= 120 ? null : 'bad_office';
-      if (p.op === 'color') return COLORS[p.value] ? null : 'bad_office';
+      if (p.op === 'color') return hexOf(p.value) ? null : 'bad_office';
       return null;
     case 'office_slide': return p.title === undefined || (typeof p.title === 'string' && p.title.length <= 120) ? null : 'bad_office';
     case 'office_equation':

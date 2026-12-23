@@ -93,7 +93,8 @@ import { setMathPrefs, mathHTML } from './math-render.js';
 import { GUIDE } from '../core/guide.js';
 import { STAR_MILESTONES as STAR_STEPS } from '../core/classfun.js';
 import { InkLayer } from './ink.js';
-import { COLORS } from '../core/office-plan.js';
+import { hexOf } from '../core/colours.js';
+import { createInkOrders } from './ink-orders.js';
 import { normalize } from '../core/arabic.js';
 import { MindClient, FEELING_LOOK, yesNo } from './mind-ui.js';
 import { createRoomEarLoop } from './room-ear-loop.js';
@@ -413,10 +414,10 @@ function handle(reply) {
   // He picks up his marker when he writes or draws (on the screen or into a document).
   const writing = (reply.ink && !reply.ink.clear) || /^office_(put|equation|draw|circle)$/.test(reply.action?.type || '');
   if (writing) {
-    character.setPenColor(reply.ink?.marks || reply.ink?.shape ? `#${COLORS[reply.ink.color]?.hex || COLORS.red.hex}` : '#1D70B8');
+    character.setPenColor(reply.ink?.marks || reply.ink?.shape ? hexOf(reply.ink.color, '#E63946') : hexOf(reply.ink?.color, '#1D70B8'));
     animator.play('write');
   }
-  if (reply.penStyle?.color) character.setPenColor(`#${COLORS[reply.penStyle.color]?.hex || '1D70B8'}`);
+  if (reply.penStyle?.color) character.setPenColor(hexOf(reply.penStyle.color, '#1D70B8'));
   if (reply.ink) {
     if (reply.ink.clear) { ink.clear(); screenFx.clear(); screenUi.clear(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); bodyMath.close(); } // «امسح الشاشه»: all he drew, the 3D card and the graph too
     else if (reply.ink.marks) ink.mark(reply.ink.marks, reply.ink);
@@ -602,7 +603,14 @@ const safety = new SafetyUi(document.body, {
 });
 // 5.13 «الطيّار»: orders for the computer understood here are done here, and may start while he talks
 const pilotOn = () => Boolean(bridge.pilot) && bridge.platform === 'win32' && brain?.memory?.data?.pilot !== false;
+// 5.18: the pen's own orders («اكتب على الشاشة … بلون فستقي»، «خلها أغمق»، «حطها فوق»)
+const inkOrders = createInkOrders({
+  ink, digits: mathDigits, note: (t) => bridge.note?.(t), screenState: bridge.screen?.state ? (o) => bridge.screen.state(o) : null,
+  find: async (text) => { const r = await bridge.runAction({ type: 'find_on_screen', params: { text } }); return r?.ok ? r.data?.boxes || [] : []; },
+  pen: (hex) => { character.setPenColor(hex); animator.play('write'); },
+});
 const pilotUi = bridge.pilot ? createPilotUi({
+  ink: (s) => inkOrders.do(s), inkState: () => ({ there: ink.hasInk, at: ink.usedAt }),
   pilot: bridge.pilot, gate, steps: (p) => safety.steps(p), note: (t) => bridge.note?.(t),
   show: (t, mood, long) => showBubble(t === 'تم 👍' && heldCard() ? 'تم 👍 والشرح واقف، قول «كمل» لما تجهز.' : t, mood, long),
   away: () => holdCard(),
@@ -3794,7 +3802,7 @@ async function start() {
       return r;
     },
     note: (t) => bridge.note?.(t),
-    colorHex: (c) => (COLORS[c] ? `#${COLORS[c].hex}` : null),
+    colorHex: (c) => hexOf(c),
     showChoices, hideChoices,
     onSetup: (e) => renderMind(e),
     periodNow,

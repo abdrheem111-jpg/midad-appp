@@ -506,15 +506,15 @@ export class MindClient {
 
   ink(p) {
     const { ink, character, animator } = this.d;
-    const hexOf = (c) => (c && /^[a-z]+$/.test(c) ? c : 'blue');
     if (p.op === 'clear') { ink.clear(); this.d.screenFx?.clear(); this.d.graphPanel?.close(); this.d.solidView?.close(); this.d.planeView?.close(); this.d.bookPlane?.close(); this.d.liveExplain?.close(); this.d.screenClear?.(); this.d.docView?.close(); this.d.stepsDeck?.end(); return { ok: true }; }
     const before = ink.items?.length ?? 0;
-    if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: hexOf(p.color), raw: typeof p.raw === 'string' ? p.raw.slice(0, 300) : '' });
+    if (p.op === 'write') ink.write(p.text, { at: p.at, anchor: p.anchor || 'right', size: p.size || 0, color: p.color || 'blue', raw: typeof p.raw === 'string' ? p.raw.slice(0, 300) : '' });
     else if (p.op === 'shape') ink.draw({ shape: p.shape, color: p.color, box: p.box, text: p.label || '' });
     else if (p.op === 'mark') ink.mark(p.boxes, { mark: p.mark, color: p.color });
     else if (p.op === 'sketch') ink.sketch(p.shapes, { color: p.color });
     // one drawing from Claude = one thing on the lesson board the teacher can move (marks stay on what they mark)
     if (p.op !== 'mark' && ink.items) this.d.board?.addDrawing?.(ink.items.slice(before));
+    if (ink.items) ink.bind?.(ink.items.slice(before), true); // 5.18: «خلها حمرا» right after it
     character.setPenColor?.(this.d.colorHex?.(p.color) || '#1D70B8');
     animator.play('write');
     return { ok: true };

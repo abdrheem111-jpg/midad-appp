@@ -10,6 +10,8 @@ import { keysNeedConsent } from '../core/claude-persona.js';
 
 /** For this long after a step, «انزل», «اضغط التالي»… are still about the screen he is working on. */
 export const RECENT_MS = 25000;
+/** 5.18: this long after something was written or drawn on the screen, «خلها حمرا» is about it. */
+export const INK_MS = 90000;
 
 /** Why a step was not done, in words (when there is no mind to take it from there). */
 const WHY = {
@@ -23,6 +25,7 @@ const WHY = {
   not_found: 'ما لقيته في النافذة اللي قدام 🤔', no_file: 'ما لقيت هالملف.', not_opened: 'البرنامج ما انفتح للحين، فما كملت.',
   not_sure: 'طلعت نافذة، بس مو متأكد إنها اللي تبيها، فما كتبت فيها.', lost_window: 'نافذة ثانية طلعت قدام، فما كتبت.',
   not_installed: 'هالبرنامج مو مثبت.', app_not_found: 'ما لقيت هالبرنامج.', no_window: 'ما فيه نافذة أشتغل عليها.',
+  nothing_there: 'ما فيه شي كتبته على الشاشة أغيّره.',
 };
 /** Steps that close something: in «اسأل قبل» mode he is asked first (by the mind, as before). */
 const asks = (s) => s.op === 'close' || (s.op === 'window' && s.do === 'close') || (s.op === 'key' && s.key === 'close_tab') || (s.op === 'combo' && keysNeedConsent(s.keys));
@@ -34,6 +37,7 @@ const QUIET = new Set(['teacher_mouse', 'loop', 'cancelled']);
  * @param {{pilot: {step: Function, begin: Function, stop: Function, done: Function}, gate: object,
  *   steps: (p: object|null) => void, show: (text: string, mood: string, long?: boolean) => void,
  *   local: (text: string) => void, toMind: (text: string, opts: object) => void, mindOn: () => boolean,
+ *   ink?: (step: object) => Promise<object>, inkState?: () => {there: boolean, at: number},
  *   ready?: () => void, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
  *   onDone?: (kind: 'first'|'all', opts: object) => void, now?: () => number, setTimer?: Function, clearTimer?: Function}} d
  *   ready: the page lets the mouse and the keyboard go to his program; away: the order takes him to another
@@ -46,7 +50,11 @@ export function createPilotUi(d) {
   let last = { at: -1e9, op: null };
   let cameUp = -1e9; // when a program was last brought up here, and not closed since
   let run = 0; // the order being done: a stop or a newer order moves it on
-  const ctx = (named) => { const recent = now() - last.at < RECENT_MS; return { named, recent, perched: Boolean(d.perched?.()), lastOp: recent ? last.op : null }; };
+  const ctx = (named) => {
+    const recent = now() - last.at < RECENT_MS; const pen = d.inkState?.() || { there: false, at: -1e9 };
+    const wasPen = pen.there && now() - pen.at < INK_MS && pen.at >= last.at - 1500; // (the mind's writing counts too)
+    return { named, recent: recent || wasPen, perched: Boolean(d.perched?.()), lastOp: wasPen ? 'ink' : recent ? last.op : null, ink: pen.there };
+  };
   const live = new LiveOrder({ read: (t, named) => parseOrder(t, ctx(named)) });
   /** Steps started from live words, still being done: each waits for the one before it. */
   let ahead = []; let timer = null; let chain = Promise.resolve();
@@ -104,7 +112,7 @@ export function createPilotUi(d) {
     if (!d.pilot) return false;
     // what is refused before the mind is refused here too, and «اسأل قبل» keeps asking: both go the usual way
     let order = checkRequest(t).verdict === 'ok' ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
-    if (order && order.steps.length === 1 && !order.rest && ownedElsewhere(t)) order = null;
+    if (order && order.steps.length === 1 && !order.rest && order.steps[0].op !== 'ink' && ownedElsewhere(t)) order = null;
     if (order && d.askFirst?.() && order.steps.some(asks)) order = null;
     if (!order) { if (!o.many) letGo(); return false; }
     if (o.many && order.steps.length < 2 && !order.rest) return false;
@@ -134,7 +142,8 @@ export function createPilotUi(d) {
       if (many) d.steps({ items, at: i, state: 'doing' });
       let r;
       if (waiting[i]) r = await waiting[i];
-      else if (s.op === 'local') { await chain; if (on()) d.local(s.text); r = { ok: true }; } else r = await send(s);
+      else if (s.op === 'local') { await chain; if (on()) d.local(s.text); r = { ok: true }; } else if (s.op === 'ink') { await chain; if (!on()) return; r = d.ink ? await d.ink(s).catch(() => null) : null; r ||= { ok: false, handOff: true, why: 'failed' }; } else r = await send(s);
+      if (r?.ok && r.ink && on()) r = d.ink ? await d.ink(r.ink).catch(() => ({ ok: false, handOff: true, why: 'failed' })) : r; // «اكتب مرحبا بالأحمر» with no Office in front
       if (!on()) return;
       if (r?.ok) {
         did.push(items[i]); last = { at: now(), op: s.op };
