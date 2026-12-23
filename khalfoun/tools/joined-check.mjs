@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { encodeWav } from '../src/renderer/wav.js';
+import { downsample, encodeWav } from '../src/renderer/wav.js';
 
 if (process.platform !== 'win32') { console.log('Windows only; skipped.'); process.exit(0); }
 const root = fileURLToPath(new URL('..', import.meta.url)); const electron = createRequire(import.meta.url)('electron'); const folder = resolve(process.argv[2]);
@@ -39,7 +39,9 @@ try {
   say(at.page && at.voice && at.ear, `from opening Khalfoun: on the screen ${at.page} ms, hears ${at.ear} ms, speaks with عبدالله ${at.voice} ms`);
   await sleep(20000); const m = held(); console.log(`     memory of their own: ${Object.entries(m).map(([k, v]) => `${k} ${v.mb} MB in ${v.n}`).join(', ')}; together ${Object.values(m).reduce((n, v) => n + v.mb, 0)} MB`);
   say(m.ear.n > 0 && m.voice.n > 0, 'the ear and the voice are both open');
-  const wav = (name) => `Uint8Array.from(atob('${readFileSync(join(folder, `${name}.wav`)).toString('base64')}'), (c) => c.charCodeAt(0))`;
+  // (the clips are 48 kHz, for a sound card; what the app's own microphone hands over is 16 kHz)
+  const at16 = (name) => { const b = readFileSync(join(folder, `${name}.wav`)); const x = Float32Array.from({ length: (b.length - 44) >> 1 }, (_, i) => b.readInt16LE(44 + i * 2) / 32768); return Buffer.from(encodeWav(downsample(x, b.readUInt32LE(24), 16000), 16000)).toString('base64'); };
+  const wav = (name) => `Uint8Array.from(atob('${at16(name)}'), (c) => c.charCodeAt(0))`;
   const hears = () => ev(`window.khalfoun.transcribe(${wav('timer')}, 'command').then((r) => JSON.stringify({ text: r?.text, by: r?.service, ms: r?.ms }))`); const once = await hears(); say(/مؤقت|موقت/.test(once || ''), `a recorded order is heard (${once})`);
   // «سكر المتصفح»: his own browser windows close, never the hidden Chrome and Edge that hear and speak
   spawn('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', '--new-window', 'about:blank'], { detached: true, stdio: 'ignore' }).unref(); await sleep(9000);
