@@ -15,7 +15,7 @@ import { BLOCKED_PROGRAM, blockedKeys, isShellWindow } from '../../core/shell-gu
 import { extname, isAbsolute } from 'node:path';
 import { targetRisk, targetQuestion } from '../../core/target-risk.js';
 import { parseUiLines } from '../../core/ui-resolve.js';
-import { SETTINGS_PAGES } from '../../core/pilot.js';
+import { FONT_NAME, SETTINGS_PAGES } from '../../core/pilot.js';
 
 const APP_IDS = new Set(APPS.filter((a) => a.kind === 'app').map((a) => a.id));
 const URLS = new Set(APPS.filter((a) => a.kind === 'url').map((a) => a.url));
@@ -24,7 +24,7 @@ const FOLDERS = new Set(['downloads', 'documents', 'pictures', 'desktop']);
 const CLOSABLE = new Set([...APP_IDS, ...FOLDERS]);
 /** Khalfoun's own windows: the maths whiteboard and the AI notebook. */
 export const TOOLS = new Set(['board', 'notebook', 'reading']);
-export const OFFICE_FORMATS = new Set(['bold', 'italic', 'underline', 'grow', 'shrink', 'size', 'color', 'center', 'right', 'left', 'heading', 'bullets', 'numbers', 'highlight']);
+export const OFFICE_FORMATS = new Set(['bold', 'italic', 'underline', 'grow', 'shrink', 'size', 'color', 'center', 'right', 'left', 'heading', 'bullets', 'numbers', 'highlight', 'font', 'fill']);
 const MAX_REMINDER_MIN = 7 * 24 * 60;
 /** A slide show: next, previous, go to a number, start, end (PowerPoint itself, else its keys). */
 export const SLIDE_STEPS = ['next', 'prev', 'goto', 'start', 'end'];
@@ -123,7 +123,8 @@ export function validateAction(action) {
     case 'office_format':
       if (!OFFICE_FORMATS.has(p.op)) return 'bad_office';
       if (p.op === 'size') return Number.isInteger(p.value) && p.value >= 6 && p.value <= 120 ? null : 'bad_office';
-      if (p.op === 'color') return hexOf(p.value) ? null : 'bad_office';
+      if (p.op === 'color' || p.op === 'fill') return hexOf(p.value) ? null : 'bad_office';
+      if (p.op === 'font') return typeof p.value === 'string' && FONT_NAME.test(p.value) ? null : 'bad_office';
       return null;
     case 'office_slide': return p.title === undefined || (typeof p.title === 'string' && p.title.length <= 120) ? null : 'bad_office';
     case 'office_equation':

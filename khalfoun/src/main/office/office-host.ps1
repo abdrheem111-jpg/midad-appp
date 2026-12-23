@@ -378,6 +378,8 @@ function Format-Word($w, $a) {
     'shrink' { Word-Size $f ((Word-CurrentSize $f) - 4) }
     'size' { Word-Size $f ([double]$a.value) }
     'color' { $f.Color = [int]$a.rgb }
+    'font' { $f.Name = [string]$a.value; $f.NameBi = [string]$a.value }
+    'fill' { $sel.Range.Shading.BackgroundPatternColor = [int]$a.rgb }
     'center' { $sel.ParagraphFormat.Alignment = 1 }
     'right' { $sel.ParagraphFormat.Alignment = 2 }
     'left' { $sel.ParagraphFormat.Alignment = 0 }
@@ -407,6 +409,8 @@ function Format-Ppt($pp, $a) {
     'shrink' { $tr.Font.Size = [Math]::Max(8, $tr.Font.Size - 4) }
     'size' { $tr.Font.Size = [int]$a.value }
     'color' { if ($t.shapes -and $pp.ActiveWindow.Selection.Type -eq 2 -and -not $tr.Text) { $t.shapes.Fill.ForeColor.RGB = [int]$a.rgb } else { $tr.Font.Color.RGB = [int]$a.rgb } }
+    'font' { $tr.Font.Name = [string]$a.value; $tr.Font.NameComplexScript = [string]$a.value }
+    'fill' { if (-not $t.shapes) { throw 'no_selection' }; $t.shapes.Fill.ForeColor.RGB = [int]$a.rgb }
     'center' { $tr.ParagraphFormat.Alignment = 2 }
     'right' { $tr.ParagraphFormat.Alignment = 3 }
     'left' { $tr.ParagraphFormat.Alignment = 1 }
@@ -428,6 +432,8 @@ function Format-Excel($x, $a) {
     'shrink' { $sel.Font.Size = [Math]::Max(8, $sel.Font.Size - 2) }
     'size' { $sel.Font.Size = [int]$a.value }
     'color' { $sel.Font.Color = [int]$a.rgb }
+    'font' { $sel.Font.Name = [string]$a.value }
+    'fill' { $sel.Interior.Color = [int]$a.rgb }
     'center' { $sel.HorizontalAlignment = -4108 }
     'right' { $sel.HorizontalAlignment = -4152 }
     'left' { $sel.HorizontalAlignment = -4131 }

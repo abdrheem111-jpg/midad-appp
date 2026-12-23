@@ -25,18 +25,18 @@ Steps:
 {"do":"newest_file","what":"التنزيلات"}   {"do":"new_folder","text":"its name","what":"سطح المكتب"}
 {"do":"settings","what":"bluetooth|display|sound|network-wifi|printers|personalization-background|colors|notifications|nightlight|windowsupdate|dateandtime|powersleep"}
 {"do":"volume","what":"0-100"}   {"do":"brightness","what":"up|down|0-100"}   {"do":"screens","what":"duplicate|extend|pc|projector"}   {"do":"keyboard","what":"ar|en"}
-{"do":"search","what":"google|youtube","text":"…"}   {"do":"find","text":"a word in the open page"}
+{"do":"search","what":"google|youtube","text":"…"} (also for a site you do not know)   {"do":"find","text":"a word in the open page"}
 {"do":"press|right_click|double_click","what":"the button, tab, menu item, link or file, named EXACTLY as in the list below when it is there"}
 {"do":"type","text":"the words he wants written, corrected if clearly misheard","what":"name of the box, if he named one","color":"if he named one"}
 {"do":"keys","what":"ctrl+s"}   (any shortcut you are sure of in that program: shift+f5 = the show from this slide, ctrl+shift+t = the closed tab again, ctrl+5 in Word = 1.5 lines, F12 = save as; never the Windows key)
 {"do":"scroll","what":"down|up","text":"1-30"}   {"do":"back"}   {"do":"slide","what":"5"}   {"do":"page","what":"89"} (PDF, Word)   {"do":"cell","what":"B5|C|1"} (Excel: a cell, a column, a row)   {"do":"shot"}   {"do":"wait","what":"seconds"}
-{"do":"format","what":"bold|italic|underline|center|grow|shrink|a size like 24|a colour"}   (the selected text in Office; keys ctrl+a first if he means all of it)
+{"do":"format","what":"bold|italic|underline|center|right|left|grow|shrink|heading|bullets|numbers|highlight|a size like 24|a colour"}   {"do":"format","what":"font","text":"Tahoma"}   {"do":"format","what":"fill","text":"#BDE3F7"} (behind the words or cells)   (the selected text in Office; keys ctrl+a first if he means all of it)
 {"do":"class","text":"a short order of the class helper, in Arabic: مؤقت ٥ دقايق | وقف المؤقت | اختار طالب | كم الساعة | ارفع الصوت | نزل الصوت | اكتم الصوت"}
 The helper's own pen ON the screen, over any window:
-{"do":"write","text":"…","color":"#RRGGBB","size":"big|small","at":"top|bottom|left|right|center|top-right|top-left|bottom-right|bottom-left|mouse|under"}
+{"do":"write","text":"…","color":"#RRGGBB","size":"big|small","at":"top|bottom|left|right|center|top-right|top-left|bottom-right|bottom-left|mouse|under|beside"}   (under, beside: the last thing the pen wrote)
 {"do":"draw","shape":"circle|square|rectangle|triangle|star|heart|arrow|left_arrow|up_arrow|down_arrow|line|diamond|hexagon|pentagon|cloud|sun|moon","count":1,"color":"#RRGGBB","at":"…","size":"…"}
 {"do":"mark","text":"a word that is on the screen","how":"circle|underline|highlight|strike|tick","color":"#RRGGBB"}
-{"do":"recolour|resize|move|erase","which":"last|first|all|text|a shape's name|a colour #RRGGBB","color":"#RRGGBB","size":"bigger|smaller","at":"…"}   (what the pen already wrote or drew)
+{"do":"recolour|resize|move|erase","which":"last|first|all|text|a shape's name|a colour #RRGGBB","color":"#RRGGBB","size":"bigger|smaller|double|half","at":"…","little":true}   (little: only a step that way; what the pen already wrote or drew)
 {"do":"bring_back"} (what was just erased)   {"do":"pen","color":"#RRGGBB","size":"thin|thick"} (his own pen, nothing is written)
 Write numbers and maths as signs: «س تساوي خمسة» → س = ٥, «ص تربيع» → ص².
 Then the last line: {"end":true}
@@ -65,8 +65,8 @@ Order: دون عالشاشة بخط واضح بكرة اختبار ولونه ب
 Order: ليش طلع الجواب سالب
 {"mind":true}`;
 
-const SIZE = { big: 1.7, small: 0.65, huge: 2.6, bigger: 1.5, smaller: 0.67 };
-const AT = new Set(['top', 'bottom', 'left', 'right', 'center', 'top-right', 'top-left', 'bottom-right', 'bottom-left', 'mouse', 'under']);
+const SIZE = { double: 2, half: 0.5, big: 1.7, small: 0.65, huge: 2.6, bigger: 1.5, smaller: 0.67 };
+const AT = new Set(['top', 'bottom', 'left', 'right', 'center', 'top-right', 'top-left', 'bottom-right', 'bottom-left', 'mouse', 'under', 'beside']);
 const sizeOf = (x) => (SIZE[x] ? SIZE[x] : Number.isFinite(Number(x)) && Number(x) >= 14 && Number(x) <= 300 ? { px: Number(x) } : null);
 
 /** One line of the plan → the pilot's step, or null when it is not one it may do. */
@@ -82,7 +82,7 @@ export function planStep(a) {
     case 'mark': return pen({ do: 'mark', text: String(a.text || ''), mark: a.how });
     case 'recolour': case 'recolor': return pen({ do: 'colour', which: a.which, ...(a.color === 'many' ? { many: true } : {}) });
     case 'resize': return pen({ do: 'size', which: a.which, factor: typeof size === 'number' ? size : 1.5 });
-    case 'move': return pen({ do: 'move', which: a.which });
+    case 'move': return pen({ do: 'move', which: a.which, ...(a.little === true ? { step: true } : {}) });
     case 'erase': return pen({ do: 'erase', which: a.which });
     case 'bring_back': return cleanStep({ op: 'ink', do: 'back' });
     case 'pen': return cleanStep({ op: 'ink', do: 'pen', ...(color ? { color } : {}), ...(a.size === 'thin' ? { wide: 0.5 } : a.size === 'thick' ? { wide: 2 } : {}) });

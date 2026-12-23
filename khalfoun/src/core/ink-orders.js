@@ -311,7 +311,7 @@ export function colourOfWords(w, says) {
 }
 
 const DO = new Set(['write', 'shape', 'mark', 'colour', 'size', 'move', 'erase', 'back', 'pen']);
-const AT = /^(?:mouse|under|center|(?:top|bottom)(?:-(?:left|right))?|left|right)$/;
+const AT = /^(?:mouse|under|beside|center|(?:top|bottom)(?:-(?:left|right))?|left|right)$/;
 const WHICH = new RegExp(`^(?:all|last|first|text|shape|mark|stroke|#[0-9A-F]{6}|${Object.keys(SHAPES).join('|')})$`);
 /** The same step with only its own fields, or null (the pilot's cleanStep calls it). */
 export function cleanInk(s) {

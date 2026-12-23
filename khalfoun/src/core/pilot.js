@@ -121,6 +121,9 @@ const PROGRAMS = new Map();
 for (const [ar, en] of KNOWN_APP_WORDS) for (const n of ar) { PROGRAMS.set(n, en); PROGRAMS.set(bare(n), en); }
 const OFFICE = new Set(['word', 'excel', 'powerpoint']);
 
+/** A font's name: letters, digits and spaces, nothing else. */
+export const FONT_NAME = /^[A-Za-z][A-Za-z0-9 ]{1,38}$/;
+
 /** Windows settings pages by what a teacher calls them (a fixed list: main opens nothing else). */
 export const SETTINGS_PAGES = Object.freeze({
   'network-wifi': ['الواي فاي', 'واي فاي', 'الوايفاي', 'الشبكه', 'النت', 'الانترنت'],
@@ -856,6 +859,7 @@ const nameOf = (s) => APP_AR[s.app] || APP_AR[s.folder] || s.name || 'البرن
 const WIN_AR = { minimize: 'أصغّر', maximize: 'أكبّر', restore: 'أرجّع', close: 'أسكّر', left: 'أحط يسار', right: 'أحط يمين' };
 const cut = (t, n = 26) => (String(t).length > n ? `${String(t).slice(0, n)}…` : String(t));
 
+const FMT_AR = { bold: 'أخليه عريض', italic: 'أخليه مايل', underline: 'أحط خط تحته', center: 'أوسّطه', right: 'أحطه على اليمين', left: 'أحطه على اليسار', grow: 'أكبّر الخط', shrink: 'أصغّر الخط', color: 'ألوّن الكلام', fill: 'ألوّن الخلفية', highlight: 'أظلله', heading: 'أخليه عنوان', bullets: 'أسويه نقاط', numbers: 'أرقّمه' };
 /** A step in a few Arabic words, for the list the teacher sees. */
 export function stepText(s) {
   switch (s.op) {
@@ -872,7 +876,7 @@ export function stepText(s) {
     case 'scroll': return s.dir === 'up' ? 'أطلع في الصفحة' : 'أنزل في الصفحة';
     case 'search': return `أبحث عن «${cut(s.query)}»`;
     case 'find': return `أدوّر «${cut(s.text)}» في الصفحة`;
-    case 'format': return 'أنسّق الكلام';
+    case 'format': return FMT_AR[s.fmt] || (s.fmt === 'size' ? `حجم الخط ${s.value}` : s.fmt === 'font' ? `نوع الخط ${s.value}` : 'أنسّق الكلام');
     case 'web': return 'أفتح الموقع';
     case 'shot': return 'آخذ صورة للشاشة';
     case 'slide': return `أروح للشريحة ${s.n}`;
@@ -938,7 +942,9 @@ export function cleanStep(s) {
     case 'scroll': return ['up', 'down'].includes(s.dir) ? { op: 'scroll', dir: s.dir, amount: int(s.amount, 1, 30) || 5 } : null;
     case 'search': return text(s.query, 300) && ['google', 'youtube'].includes(s.engine) ? { op: 'search', engine: s.engine, query: s.query } : null;
     case 'find': return text(s.text, 100) ? { op: 'find', text: s.text } : null;
-    case 'format': return ['bold', 'italic', 'underline', 'center', 'grow', 'shrink'].includes(s.fmt) ? { op: 'format', fmt: s.fmt, ...onTyped(s) } : s.fmt === 'color' && colourValue(s.value) ? { op: 'format', fmt: 'color', value: colourValue(s.value), ...onTyped(s) } : s.fmt === 'size' && int(s.value, 6, 120) ? { op: 'format', fmt: 'size', value: s.value, ...onTyped(s) } : null;
+    case 'format': if (s.fmt === 'font') return typeof s.value === 'string' && FONT_NAME.test(s.value) ? { op: 'format', fmt: 'font', value: s.value, ...onTyped(s) } : null;
+      if (s.fmt === 'fill') return colourValue(s.value) ? { op: 'format', fmt: 'fill', value: colourValue(s.value) } : null;
+      return ['bold', 'italic', 'underline', 'center', 'right', 'left', 'grow', 'shrink', 'heading', 'bullets', 'numbers', 'highlight'].includes(s.fmt) ? { op: 'format', fmt: s.fmt, ...onTyped(s) } : s.fmt === 'color' && colourValue(s.value) ? { op: 'format', fmt: 'color', value: colourValue(s.value), ...onTyped(s) } : s.fmt === 'size' && int(s.value, 6, 120) ? { op: 'format', fmt: 'size', value: s.value, ...onTyped(s) } : null;
     case 'slide': return int(s.n, 1, 999) ? { op: 'slide', n: s.n } : null;
     // 5.18: a page of a PDF or a Word file, a place in Excel, the PC's own dials, his newest file, an empty folder
     case 'page': return int(s.n, 1, 5000) ? { op: 'page', n: s.n } : null;
@@ -987,7 +993,7 @@ export function flyStep(a) {
     case 'find': return cleanStep({ op: 'find', text: words || what });
     case 'window': { const p = words ? windowed(findPlace(normalize(words))) : null; return !words || isProgram(p) ? cleanStep({ op: 'window', do: what, ...(p ? whose(p) : {}) }) : null; }
     case 'scroll': return cleanStep({ op: 'scroll', dir: what === 'up' ? 'up' : 'down', amount: Number(words) || 7 });
-    case 'format': { const size = /^\d{1,3}$/.test(what); const c = size ? null : colourValue(what); return cleanStep(c ? { op: 'format', fmt: 'color', value: c } : size ? { op: 'format', fmt: 'size', value: Number(what) } : { op: 'format', fmt: what }); }
+    case 'format': { if (/^(?:font|fill)$/.test(what) || (words && /^(?:font|fill) /.test(what))) return cleanStep({ op: 'format', fmt: what.split(' ')[0], value: words || what.split(' ').slice(1).join(' ') }); const size = /^\d{1,3}$/.test(what); const c = size ? null : colourValue(what); return cleanStep(c ? { op: 'format', fmt: 'color', value: c } : size ? { op: 'format', fmt: 'size', value: Number(what) } : { op: 'format', fmt: what }); }
     case 'slide': return cleanStep({ op: 'slide', n: Number(what) });
     case 'back': return { op: 'back' };
     case 'page': return cleanStep({ op: 'page', n: Number(what) });

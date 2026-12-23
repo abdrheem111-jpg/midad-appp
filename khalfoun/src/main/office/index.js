@@ -130,7 +130,7 @@ export function createOfficeActions(deps) {
 
   const KEY_FALLBACK = { bold: 'bold', italic: 'italic', underline: 'underline', center: 'align_center', grow: 'zoom_in', shrink: 'zoom_out' };
   async function format({ op, value }) {
-    const rgb = op === 'color' ? bgr(hexOf(value)?.slice(1)) : undefined;
+    const rgb = op === 'color' || op === 'fill' ? bgr(hexOf(value)?.slice(1)) : undefined;
     if (deps.host.available) {
       const t = await target(null);
       const res = await deps.host.call('format', { ...t, op, value, rgb }, 15000);
