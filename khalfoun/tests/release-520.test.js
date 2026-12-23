@@ -214,8 +214,7 @@ test('5.2: the install keeps his token out of the command line and pins the pack
   assert.match(ps, /FAIL codec/);
   assert.match(main, /if \(!token\) return \{ ok: false, error: 'no_token' \}/);
   const html = await src('src/renderer/index.html');
-  assert.match(html, /<option value="audar">Audar خليجي \(على جهازك/);
-  assert.match(html, /id="audar-row"/);
+  assert.match(html, /id="audar-row"/); // 5.17: the box is Audar's cloud now; the one on his PC is out of the settings (he found it slow)
   const pre = await src('src/main/preload.cjs');
   assert.match(pre, /audarVoice: \{/);
 });

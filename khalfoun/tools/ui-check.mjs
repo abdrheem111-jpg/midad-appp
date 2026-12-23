@@ -1232,30 +1232,48 @@ await check('W: words outside a session are only checked for his name', async ()
   assert(!types.includes('open_app'), types.join(','));
 });
 
-await check('5.8: the settings offer two voices, Azure (Omani) and Audar; «صوتي» and the other services are gone', async () => {
+await check('5.17: the settings offer عبدالله online, his voice of before, and Audar only once his key is there', async () => {
   await opage.evaluate(() => window.__khalfoun.bridge._emit({ type: 'open-settings' }));
   await opage.waitForTimeout(400);
-  const options = await opage.$$eval('#voice-provider option', (os) => os.map((o) => o.value));
-  assert(JSON.stringify(options) === '["azure","audar"]', options.join(','));
-  for (const id of ['myvoice-row', 'voice-lab-go', 'voice-clip', 'gemini-voice', 'cl-eleven', 'cl-groq', 'cg-install', 'k3-voiceowner']) {
+  const shown = () => opage.$$eval('#voice-provider option', (os) => os.filter((o) => !o.hidden && !o.disabled).map((o) => o.value));
+  assert(JSON.stringify(await shown()) === '["edge","offline"]', (await shown()).join(','));
+  for (const id of ['myvoice-row', 'voice-lab-go', 'voice-clip', 'gemini-voice', 'cl-eleven', 'cl-groq', 'cg-install', 'k3-voiceowner', 'voice-choice', 'audar-install']) {
     assert(await opage.locator(`#${id}`).count() === 0, `${id} still in the settings`);
   }
-  await opage.selectOption('#voice-provider', 'azure');
-  await opage.waitForTimeout(300);
-  assert(await opage.locator('#voice-row').isVisible(), 'no Omani voice choice with Azure');
-  const voices = await opage.$$eval('#voice-choice option', (os) => os.map((o) => o.value));
-  assert(JSON.stringify(voices) === '["ar-OM-AbdullahNeural","ar-OM-AyshaNeural"]', voices.join(','));
-  assert(await opage.locator('#voice-azure-note').isVisible(), 'no word that Azure needs his key');
-  assert(await opage.locator('#audar-row').isHidden(), 'Audar box shown with Azure');
+  assert(await opage.locator('#voice-provider').inputValue() === 'edge', 'he does not start on عبدالله');
+  assert(/Edge/.test(await opage.locator('#voice-note').textContent()), 'no word about what عبدالله needs');
   await opage.locator('#voice-svc-row').scrollIntoViewIfNeeded();
-  await opage.screenshot({ path: `${outDir}/58-voices-azure.png` });
-  await opage.selectOption('#voice-provider', 'audar');
+  await opage.screenshot({ path: `${outDir}/517-voices.png` });
+  await opage.selectOption('#voice-provider', 'offline');
   await opage.waitForTimeout(300);
-  assert(await opage.locator('#audar-row').isVisible(), 'no Audar box');
-  assert(await opage.locator('#voice-row').isHidden(), 'Azure voices shown with Audar');
-  await opage.screenshot({ path: `${outDir}/58-voices-audar.png` });
-  await opage.selectOption('#voice-provider', 'azure');
+  assert((await opage.locator('#voice-note').textContent()) === '', 'a note under the voice that needs nothing');
+  // his key is there: Audar becomes a third choice, and his voice does not change by itself
+  await opage.evaluate(() => { const b = window.__khalfoun.bridge; b._emit({ type: 'cloud-key', id: 'audar', ok: true, masked: 'ak_…', status: { claude: false, brain: null, azure: false, azureRegion: '', audar: true, use: { hear: true, brain: true, voice: true }, encryption: true } }); });
+  await opage.waitForTimeout(300);
+  assert(JSON.stringify(await shown()) === '["edge","offline","audar"]', (await shown()).join(','));
+  assert(await opage.locator('#voice-provider').inputValue() === 'offline', 'a key changed his voice');
+  await opage.screenshot({ path: `${outDir}/517-voices-audar.png` });
+  await opage.selectOption('#voice-provider', 'edge');
   await opage.evaluate(() => document.getElementById('st-close').click());
+});
+
+await check('5.17: a reply said by عبدالله (Edge): his mouth moves with the words, silence stops Edge, and his own words are not a command', async () => {
+  const r = await opage.evaluate(async () => {
+    const K = window.__khalfoun; const v = K.voiceOut; const was = v.enabled; const far = v.far; const log = [];
+    const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const { EdgeSynth } = await import('./edge-synth.js');
+    v.far = new EdgeSynth({ say: (id, text) => { log.push(text); setTimeout(() => { v.far.event({ t: 'start', id }); [...text.matchAll(/\p{L}+/gu)].forEach((m, i) => setTimeout(() => v.far.event({ t: 'word', id, i: m.index, n: m[0].length }), i * 60)); }, 30); }, hush: () => log.push('hush') });
+    v.far.event({ t: 'ready', ok: true }); v.setEnabled(true);
+    v.speak('هلا يا شباب، اليوم بنحل معادلة.'); await wait(150);
+    const during = v.speaking; await wait(1800); const after = v.speaking;
+    v.speak('كلام طويل ثاني عن الدرس.'); await wait(60); v.stop();
+    const said = v.farWords(Date.now() - 10000);
+    v.far = far; v.setEnabled(was);
+    return { log, during, after, said };
+  });
+  assert(r.during === true && r.after === false, JSON.stringify(r));
+  assert(/هلا يا شباب/.test(r.log[0]) && r.log.at(-1) === 'hush', JSON.stringify(r.log));
+  assert(/بنحل معادله|بنحل معادلة/.test(r.said), r.said);
 });
 
 await check('5.8: the speech bubble switch: button, badge, settings box and voice, one state that stays', async () => {
@@ -1492,9 +1510,6 @@ await check('F: playful effects on a piece of the screen, «شو تعلّم خل
   await opage.locator('#learned-list li button').first().click();
   await opage.waitForTimeout(300);
   assert(await opage.locator('#learned-list li').count() === n0 - 1, 'not deleted');
-  // 5.8: Azure's two Omani voices only, Abdullah first
-  assert(await opage.locator('#voice-choice option').count() === 2, 'not the two Omani voices');
-  assert(/عبدالله/.test(await opage.locator('#voice-choice option').first().textContent()), 'Abdullah not first');
   await opage.screenshot({ path: `${outDir}/f1-learned.png` });
   await opage.evaluate(() => document.getElementById('st-close').click());
 });

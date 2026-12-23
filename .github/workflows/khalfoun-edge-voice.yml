@@ -1,0 +1,39 @@
+name: Khalfoun online voice (Windows, real Edge)
+# 5.17: the voice Edge gives, on a real Windows machine: alone, then inside the real app.
+on:
+  push:
+    branches: ['claude/khalfoon-edge-voice']
+    paths:
+      - 'khalfoun/src/edge/**'
+      - 'khalfoun/src/main/**'
+      - 'khalfoun/src/renderer/**'
+      - 'khalfoun/tools/edge-voice-check.mjs'
+      - '.github/workflows/khalfoun-edge-voice.yml'
+concurrency:
+  group: khalfoun-edge-voice
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  voice:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [module, app]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: khalfoun/package-lock.json
+      - if: matrix.what == 'app'
+        run: npm ci
+      - run: node tools/edge-voice-check.mjs ${{ matrix.what }}

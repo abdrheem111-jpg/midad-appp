@@ -1,7 +1,7 @@
 // 5.17 «صوت كأنه إنسان»: speech from Audar's cloud with the teacher's own key (core/audar-cloud.js).
 // One request a piece, WAV back, the usual limits on the whole answer (net-timeout.js).
 import { fetchWhole } from '../net-timeout.js';
-import { AUDAR_API, AUDAR_KEY_RE, audarCloudVoice, ownSample, readBalance } from '../../core/audar-cloud.js';
+import { AUDAR_API, AUDAR_KEY_RE, audarCloudVoice, readBalance } from '../../core/audar-cloud.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const errorName = (err) => {
@@ -21,7 +21,7 @@ export async function speakAudarCloud(cfg, text, { fetchFn = fetch, timeoutMs = 
   if (!AUDAR_KEY_RE.test(cfg?.key || '')) return { ok: false, error: 'not_configured' };
   const line = String(text || '').slice(0, 1200).trim();
   if (!line) return { ok: false, error: 'empty' };
-  const voice = ownSample(cfg.voice) ? cfg.voice : audarCloudVoice(cfg.voice);
+  const voice = audarCloudVoice(cfg.voice);
   const url = `${AUDAR_API}/speech/audio/speech${cfg.model ? `?provider=${encodeURIComponent(cfg.model)}` : ''}`;
   const speed = Math.max(0.7, Math.min(1.3, Number(cfg.speed) || 1));
   const body = JSON.stringify({ text: line, voice, response_format: 'wav', ...(speed !== 1 ? { speed } : {}) });

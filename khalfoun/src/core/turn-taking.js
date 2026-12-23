@@ -179,6 +179,7 @@ export const BARGE = Object.freeze({
   minMic: 0.004,
   // 5.17: a voice whose output cannot be measured (the online voice in Edge, the Windows voice): the
   // echo canceller does not know it either. Its LOUD moments are learned: up fast, down slowly
+  noRefWarmMs: 1500,
   noRefMargin: 1.6,
   noRefUp: 0.3,
   noRefDown: 0.01,
@@ -222,7 +223,7 @@ export class BargeIn {
     const r = mic / Math.max(outMax, 1e-4);
     const voiced = prob >= 0.5;
     const outActive = outMax >= this.o.minOut;
-    const warm = this[learnedKey] >= this.o.warmMs && this[key] !== null;
+    const warm = this[learnedKey] >= (noRef ? this.o.noRefWarmMs : this.o.warmMs) && this[key] !== null;
     // a frame where the mic is clearly louder than his echo could be, and it is a voice
     const minMic = Math.max(this.o.minMic, floor * 2);
     const louder = noRef ? r > this.o.noRefMargin * this[key] : outActive ? r > this.o.margin * this[key] : mic > Math.max(minMic, this.o.margin * this[key] * outMax);

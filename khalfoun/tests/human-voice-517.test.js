@@ -4,8 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  AUDAR_API, AUDAR_CLOUD_VOICES, AUDAR_CLOUD_VOICE_IDS, AUDAR_CLOUD_MODELS, AUDAR_CLOUD_STEPS, audarCloudVoice, audarTag, audarLine, audarSpeed, createPace, readBalance, creditLine,
+  AUDAR_API, AUDAR_OWN_SAMPLE, AUDAR_CLOUD_VOICES, AUDAR_CLOUD_VOICE_IDS, AUDAR_CLOUD_MODELS, AUDAR_CLOUD_STEPS, audarCloudVoice, audarTag, audarLine, audarSpeed, createPace, readBalance, creditLine,
 } from '../src/core/audar-cloud.js';
+import { AUDAR_REF_TEXT } from '../src/core/audar-voice.js';
 import { speakAudarCloud, audarBalance, addAudarVoice } from '../src/main/voice/audar-cloud.js';
 import { levelWav, readWav16 } from '../src/main/voice/level.js';
 import { speechRms } from '../src/main/voice/local-voice.js';
@@ -100,36 +101,33 @@ function router({ key = true, use = { voice: true }, fetchFn, audar, local = { r
   return { r, store, logs, clock };
 }
 
-test('5.17: «Audar» means its cloud when his key is there, the one on his PC when it is not', () => {
+test('5.17: «Audar» means its cloud when his key is there; a key alone changes nothing', () => {
   assert.ok(PROVIDERS.includes('audarcloud'));
-  assert.ok(!SETTINGS_VOICE_PROVIDERS.includes('audarcloud'), 'the settings still show two voices');
+  assert.ok(!SETTINGS_VOICE_PROVIDERS.includes('audarcloud'), 'one Audar in the settings, not two');
   const audar = { ready: true, speak: async () => ({ ok: true, audio: new Uint8Array([9]) }) };
   assert.equal(router({ audar }).r.provider(), 'audarcloud');
-  assert.equal(router({ audar, key: false }).r.provider(), 'audar');
-  assert.equal(router({ key: false }).r.provider(), 'offline');
-  assert.equal(router({ audar, use: { voice: false } }).r.provider(), 'audar', 'the cloud switch is respected');
+  assert.equal(router({ audar, use: { voice: false } }).r.provider(), 'offline', 'the cloud switch is respected');
+  assert.equal(router({ audar, key: false }).r.provider(), 'audar', 'no key: the one on his PC, where it was installed');
   assert.equal(router({ provider: 'azure' }).r.provider(), 'offline', 'a key alone does not change the voice he chose');
   assert.ok(CHUNK_MAX.audarcloud > 0 && FIRST_MAX.audarcloud > 0);
 });
 
-test('5.17: a cloud that fails mid-lesson: the Audar on his PC says it, then his usual voice; no credit rests longer', async () => {
+test('5.17: a cloud that fails mid-lesson: his voice on this PC says it; no credit rests longer', async () => {
   let asked = 0; const down = async () => { asked += 1; return answer(402, '{"code":402}'); };
-  const audar = { ready: true, speak: async () => ({ ok: true, audio: new Uint8Array([9]) }) };
-  const a = router({ audar, fetchFn: down });
+  const a = router({ fetchFn: down });
   const one = await a.r.speakTurn('هلا يا شباب.', 1);
-  assert.deepEqual([one.ok, one.provider, one.fellBack, one.why], [true, 'audar', 'audarcloud', 'no_credit']);
+  assert.deepEqual([one.ok, one.provider, one.fellBack, one.why], [true, 'offline', 'audarcloud', 'no_credit']);
   a.clock.t += 5 * 60000;
-  assert.equal(a.r.provider(), 'audar', 'not asked again for half an hour');
+  assert.equal(a.r.provider(), 'offline', 'not asked again for half an hour');
   assert.equal(asked, 1);
   a.clock.t += 30 * 60000;
   assert.equal(a.r.provider(), 'audarcloud');
-  a.r.wake();
-  const b = router({ audar: { ready: true, speak: async () => ({ ok: false, error: 'warming' }) }, fetchFn: async () => { throw new Error('fetch failed'); } });
+  const b = router({ fetchFn: async () => { throw new Error('fetch failed'); } });
   const two = await b.r.speakTurn('هلا يا شباب.', 1);
-  assert.deepEqual([two.ok, two.provider, two.fellBack], [true, 'offline', 'audarcloud'], 'its engine still loading: his usual voice');
+  assert.deepEqual([two.ok, two.provider, two.fellBack], [true, 'offline', 'audarcloud']);
   b.clock.t += 61000;
   assert.equal(b.r.provider(), 'audarcloud', 'no internet: tried again after a minute');
-  a.clock.t = 0; const c = router({ audar, fetchFn: down }); await c.r.speak('هلا'); assert.equal(c.r.provider(), 'audar'); c.r.wake(); assert.equal(c.r.provider(), 'audarcloud', 'a new key is tried at once');
+  const c = router({ fetchFn: down }); await c.r.speak('هلا'); assert.equal(c.r.provider(), 'offline'); c.r.wake(); assert.equal(c.r.provider(), 'audarcloud', 'a new key is tried at once');
 });
 
 test('5.17: the mark is sent to Audar and kept apart in the cache; the same plain line is made once', async () => {
@@ -173,60 +171,28 @@ test('5.17: what is left of the credit, in hours of talking', async () => {
 
 test('5.17: the page, the bridge and the record know the new voice', () => {
   const html = read('src/renderer/index.html');
-  for (const id of ['ac-status', 'ac-steps', 'ac-key', 'ac-voice', 'ac-try', 'audar-local']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['ac-status', 'ac-steps', 'ac-key', 'ac-voice']) assert.ok(html.includes(`id="${id}"`), id);
   assert.match(read('src/main/preload.cjs'), /audarCloud: \{/);
   assert.ok(OUTBOUND.some((o) => o.host.includes('api.audarai.com')), 'the address is in the record');
   assert.ok(AUDAR_CLOUD_VOICES.some((v) => v.label.includes('عُمانية')));
 });
 
-test('5.17: Audar on his PC copies a human-sounding sample, with its exact words; his old choice still works', async () => {
-  const { mkdtemp, readFile } = await import('node:fs/promises');
-  const { existsSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  const { tmpdir } = await import('node:os');
-  const { createAudarVoice } = await import('../src/main/voice/audar-voice.js');
-  const { AUDAR_SAMPLES, audarCopies, audarSample } = await import('../src/core/audar-voice.js');
-  const { LOCAL_VOICE_IDS } = await import('../src/main/voice/local-voice.js');
-  assert.equal(audarCopies(undefined, LOCAL_VOICE_IDS), AUDAR_SAMPLES[0].id, 'the human-sounding one unless he chooses');
-  assert.equal(audarCopies('boy', LOCAL_VOICE_IDS), 'boy');
-  assert.equal(audarCopies('../x', LOCAL_VOICE_IDS), AUDAR_SAMPLES[0].id);
-  const dir = await mkdtemp(join(tmpdir(), 'k517-'));
-  const asked = [];
-  const av = createAudarVoice({
-    engineDir: join(dir, 'engine'), dataDir: join(dir, 'data'), workerScript: async () => 'w.py', spawnFn: () => { throw new Error('not here'); },
-    makeRef: async (v) => { asked.push(`made ${v}`); return new Uint8Array([1]); }, sample: async (f) => { asked.push(`sample ${f}`); return new Uint8Array([2, 3]); }, exists: (p) => existsSync(p),
-  });
-  for (const s of AUDAR_SAMPLES) {
-    const file = await av.reference(s.id);
-    assert.deepEqual([...await readFile(file)], [2, 3], 'copied out of the program so the engine can read it');
-    // the real file: spoken length, mono, and words that a voice reads (no digits, no marks of ours)
-    const wav = readWav16(readFileSync(new URL(`../assets/voice/${s.file}`, import.meta.url)));
-    const secs = wav.samples.length / wav.rate;
-    assert.ok(secs >= 4 && secs <= 15, `${s.id}: ${secs}s`);
-    assert.doesNotMatch(s.text, /[0-9٠-٩[\]<|>]/);
-    assert.equal(audarSample(s.id).text, s.text);
-  }
-  await av.reference('man');
-  assert.deepEqual(asked, [...AUDAR_SAMPLES.map((s) => `sample ${s.file}`), 'made man']);
-  const audar = { ready: true, speak: async () => ({ ok: true, audio: new Uint8Array([9]) }) };
-  assert.equal(router({ audar, key: false }).r.voiceFor('audar'), AUDAR_SAMPLES[0].id);
-  assert.equal(router({ audar, key: false, settings: { audarSample: 'man' } }).r.voiceFor('audar'), 'man');
-});
-
-test('5.17: his own invented voice is added to the account once, when the service does not know it', async () => {
+test('5.17: his own voice (the one of today) is added to his Audar account once, when the service does not know it', async () => {
   const seen = []; let known = false;
   const fetchFn = async (url, init) => {
-    if (url.endsWith('/audio/speakers')) { seen.push(['add', init.body.get('name'), init.body.get('transcript').slice(0, 9), init.body.get('audio_file').size, init.headers['X-API-Key'] === KEY]); known = true; return answer(200, '{}'); }
+    if (url.endsWith('/audio/speakers')) { seen.push(['add', init.body.get('name'), init.body.get('transcript') === AUDAR_REF_TEXT, init.body.get('audio_file').size, init.headers['X-API-Key'] === KEY]); known = true; return answer(200, '{}'); }
     seen.push(['say', JSON.parse(init.body).voice]);
     return known ? answer(200, tone(0.3)) : answer(404, '{"code":404}');
   };
   const x = router({ fetchFn });
-  assert.equal(x.r.voiceFor('audarcloud'), 'Khalfoon-young', 'the same voice as on his PC unless he picks another');
+  assert.equal(x.r.voiceFor('audarcloud'), 'Khalfoon');
   assert.equal((await x.r.speak('هلا يا شباب.')).ok, true);
   assert.equal((await x.r.speak('يلا نبدا.')).ok, true);
-  assert.deepEqual(seen, [['say', 'Khalfoon-young'], ['add', 'Khalfoon-young', 'هلا والله', 4, true], ['say', 'Khalfoon-young'], ['say', 'Khalfoon-young']]);
-  assert.equal(router({ settings: { audarSample: 'kid' } }).r.voiceFor('audarcloud'), 'Khalfoon-kid', 'the sample he picks is his voice in the cloud too');
-  assert.equal(router({ settings: { audarSample: 'man' } }).r.voiceFor('audarcloud'), 'Khalfoon-young', 'an old machine voice is never sent there');
+  assert.deepEqual(seen, [['say', 'Khalfoon'], ['add', 'Khalfoon', true, 4, true], ['say', 'Khalfoon'], ['say', 'Khalfoon']]);
+  // the file that comes with him: a short sentence, and words a voice reads (no digits, no marks of ours)
+  const wav = readWav16(readFileSync(new URL(`../assets/voice/${AUDAR_OWN_SAMPLE.file}`, import.meta.url)));
+  const secs = wav.samples.length / wav.rate;
+  assert.ok(secs >= 4 && secs <= 15, `${secs}s`); assert.doesNotMatch(AUDAR_OWN_SAMPLE.text, /[0-9٠-٩[\]<|>]/);
   // a voice of the service's own is never added
   const y = router({ fetchFn: async (u) => { assert.ok(!u.endsWith('/speakers')); return answer(404, '{}'); }, settings: { audarCloudVoice: 'Aisha' } });
   assert.equal((await y.r.speak('هلا', { provider: 'audarcloud', voice: 'Aisha' })).error, 'no_voice');

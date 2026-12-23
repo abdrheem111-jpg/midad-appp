@@ -1326,7 +1326,7 @@ function setupIpc(stores, executor) {
   });
   ipcMain.handle('audar:preview', async (event) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (!localVoice.ready && !audarSample(voice.voiceFor('audar'))) return { ok: false, error: 'no_local_voice' };
+    if (!localVoice.ready) return { ok: false, error: 'no_local_voice' };
     await audarVoice.warm();
     for (let i = 0; i < 120 && audarVoice.status().warming; i += 1) await new Promise((r) => setTimeout(r, 1000)); // the first load takes a while
     const r = await audarVoice.speak(prepareForTTS(OFFLINE_SAMPLE), { voice: voice.voiceFor('audar'), timeoutMs: 120000 });
