@@ -22,7 +22,7 @@ const KEYS = {
 };
 
 test('4.8: every service with a key has its official https page, its box and its steps', () => {
-  assert.deepEqual([...KEY_IDS].sort(), ['azure', 'claude', 'deepseek', 'eleven', 'gemini', 'groq', 'kimi']);
+  assert.deepEqual([...KEY_IDS].sort(), ['audar', 'azure', 'claude', 'deepseek', 'eleven', 'gemini', 'groq', 'kimi']);
   const record = OUTBOUND.map((o) => o.host).join(' ');
   for (const [id, p] of Object.entries(KEY_PAGES)) {
     const u = new URL(p.url);

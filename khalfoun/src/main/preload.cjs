@@ -113,6 +113,11 @@ contextBridge.exposeInMainWorld('khalfoun', {
     preview: (id) => ipcRenderer.invoke('localvoice:preview', String(id || '').slice(0, 16)),
     onReady: (fn) => { const h = () => fn(); ipcRenderer.on('localvoice:ready', h); return () => ipcRenderer.removeListener('localvoice:ready', h); },
   },
+  // 5.17: Audar's cloud voices with his own key
+  audarCloud: {
+    status: () => ipcRenderer.invoke('audarcloud:status'),
+    preview: (id) => ipcRenderer.invoke('audarcloud:preview', String(id || '').slice(0, 24)),
+  },
   // 5.2: the Audar Gulf voice (trial): free Hugging Face token, install, a sample
   audarVoice: {
     status: () => ipcRenderer.invoke('audar:status'),

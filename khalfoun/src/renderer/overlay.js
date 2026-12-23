@@ -50,6 +50,7 @@ import { ShowcasePlayer } from './showcase-player.js';
 import { parseStageRequest } from '../core/stage-intents.js';
 import { catalogScript, galleryScript } from '../core/anim-catalog.js';
 import { HF_STEPS, audarStatusText, speedNote } from '../core/audar-voice.js';
+import { AUDAR_CLOUD_ERRORS, AUDAR_CLOUD_STEPS } from '../core/audar-cloud.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
 import { parseLessonRequest } from '../core/lesson-intents.js';
@@ -3049,7 +3050,7 @@ function renderCloud() {
 }
 
 const CLOUD_ERRORS = {
-  bad_claude_key: 'مفتاح Claude شكله غلط. لازم يبدأ بـ sk-ant-', bad_gemini_key: 'مفتاح Gemini شكله غلط. لازم يبدأ بـ AQ. أو AIza', bad_azure_key: 'مفتاح Azure شكله غلط (حروف وأرقام بس).',
+  bad_claude_key: 'مفتاح Claude شكله غلط. لازم يبدأ بـ sk-ant-', bad_gemini_key: 'مفتاح Gemini شكله غلط. لازم يبدأ بـ AQ. أو AIza', bad_azure_key: 'مفتاح Azure شكله غلط (حروف وأرقام بس).', bad_audar_key: 'مفتاح Audar شكله غلط. لازم يبدأ بـ ak_',
   bad_region: 'اسم المنطقة غلط. مثال: uaenorth', bad_eleven_key: 'مفتاح ElevenLabs شكله غلط.', bad_eleven_voice: 'رقم صوت ElevenLabs غلط (حروف وأرقام بس).', bad_groq_key: 'مفتاح Groq شكله غلط. لازم يبدأ بـ gsk_', bad_deepseek_key: 'مفتاح DeepSeek شكله غلط. لازم يبدأ بـ sk-', bad_kimi_key: 'مفتاح Kimi شكله غلط. لازم يبدأ بـ sk-', encryption_unavailable: 'ويندوز ما سمح بتشفير المفاتيح على هالجهاز.',
 };
 
@@ -3322,10 +3323,12 @@ for (const [id, box] of Object.entries(KEY_BOXES)) {
 const KEY_ERRORS = { bad_key: 'المفتاح ما اشتغل', no_credit: 'ما فيه رصيد', offline: 'ما فيه نت', timeout: 'تأخر', quota: 'خلص الحد المجاني لليوم' };
 function keyCaught(ev) {
   const name = KEY_PAGES[ev.id]?.name || ev.id;
+  if (ev.id === 'audar' && !ev.ok) { $('ac-status').textContent = ev.timeout ? 'ما وصلني مفتاح Audar. اضغط الزر مرة ثانية لما تكون جاهز.' : `لقطت المفتاح بس ما انحفظ: ${CLOUD_ERRORS[ev.error] || ev.error}`; return; } // 5.17
   if (ev.timeout) { $('cl-result').textContent = `ما وصلني مفتاح ${name}. اضغط الزر مرة ثانية لما تكون جاهز.`; return; }
   if (!ev.ok) { $('cl-result').textContent = `لقطت مفتاح ${name} بس ما انحفظ: ${CLOUD_ERRORS[ev.error] || ev.error}`; return; }
   if (ev.status) cloudInfo = ev.status;
   applyCloud(); renderCloud();
+  if (ev.id === 'audar') { voiceSettings.voiceProvider = 'audar'; $('ac-steps').hidden = true; renderVoiceService(); } // 5.17
   // 5.8: a Gemini key caught from the clipboard is a mind too (as when it is typed in): the smart mind switches on
   if (ev.id === 'gemini' && cloudInfo?.gemini && brain?.memory.data.mind !== 'claude') setMindSetting({ mind: 'claude' }).catch(() => {});
   const t = ev.test;
@@ -3382,7 +3385,7 @@ function renderVoiceService() {
   $('voice-row').hidden = p !== 'azure';
   $('voice-azure-note').hidden = p !== 'azure' || Boolean(cloudInfo?.azure);
   $('audar-row').hidden = p !== 'audar';
-  if (p === 'audar') { renderOffline(); renderAudar(); }
+  if (p === 'audar') { renderAudarCloud(); renderOffline(); renderAudar(); }
 }
 async function saveVoiceSettings(patch) {
   const r = await bridge.updateSettings?.(patch).catch(() => null);
@@ -3445,6 +3448,37 @@ async function renderAudar() {
   clearTimeout(audarTimer);
   if (st.installing || st.warming) audarTimer = setTimeout(renderAudar, 2000);
 }
+// 5.17 «صوت كأنه إنسان»: Audar's cloud voices (core/audar-cloud.js): his key, a voice, hear it, what is left
+async function renderAudarCloud() {
+  const ac = bridge.audarCloud;
+  if (!ac || !$('ac-status')) return;
+  const st = await ac.status().catch(() => null);
+  if (!st) return;
+  const sel = $('ac-voice');
+  if (!sel.options.length) sel.replaceChildren(...st.voices.map((v) => new Option(v.label, v.id)));
+  sel.value = st.voice;
+  $('ac-voice-wrap').hidden = !st.key;
+  $('ac-try').hidden = !st.key;
+  $('ac-key').textContent = st.key ? '🔑 غيّر مفتاح Audar' : '🔑 جيب مفتاح Audar (مجاني)';
+  $('ac-status').textContent = !st.key ? 'أقرب صوت لإنسان، من خدمة Audar نفسها. يحتاج مفتاح من حسابك المجاني عندهم.'
+    : st.error ? AUDAR_CLOUD_ERRORS[st.error] || `ما قدرت أوصل لـ Audar الحين (${st.error}).` : `شغّال ✓ ${st.credit}`;
+}
+$('ac-key')?.addEventListener('click', async () => {
+  const r = await bridge.cloud?.catchKey('audar').catch(() => null);
+  $('ac-steps').replaceChildren(...AUDAR_CLOUD_STEPS.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  $('ac-steps').hidden = !r?.ok;
+  if (!r?.ok) $('ac-status').textContent = 'ما قدرت أفتح الصفحة.';
+});
+async function tryAudarCloud() {
+  voiceOut.stop();
+  $('ac-status').textContent = 'لحظة…';
+  const r = await bridge.audarCloud?.preview($('ac-voice').value).catch(() => null);
+  if (r?.ok && r.audio) playWav(r.audio);
+  await renderAudarCloud();
+  if (!r?.ok) $('ac-status').textContent = AUDAR_CLOUD_ERRORS[r?.error] || 'ما قدرت أجيب الصوت الحين.';
+}
+$('ac-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ audarCloudVoice: $('ac-voice').value }); tryAudarCloud(); });
+$('ac-try')?.addEventListener('click', tryAudarCloud);
 function audarToken(ev) {
   if (ev.timeout) { $('audar-status').textContent = 'ما وصلني مفتاح Hugging Face. اضغط الزر مرة ثانية لما تكون جاهز.'; return; }
   if (!ev.ok) { $('audar-status').textContent = 'لقطت المفتاح بس ما انحفظ. تأكد إنه يبدأ بـ hf_ وانسخه مرة ثانية.'; return; }

@@ -169,7 +169,7 @@
     <label class="check"><input id="st-speak" type="checkbox"> خلفون يتكلم بصوت</label>
     <label class="check"><input id="st-bubble" type="checkbox"> فقاعة الكلام فوق خلفون <small class="fine">(تخبّيها بزر 💬 جنب المايك، أو تقول «خبّي الفقاعة»)</small></label>
     <div id="voice-svc-row" class="setup-controls">
-      <label class="fine">صوته: <select id="voice-provider"><option value="azure">Azure عُماني (عبدالله أو عائشة) ★</option><option value="audar">Audar خليجي (على جهازك، بدون نت)</option></select></label>
+      <label class="fine">صوته: <select id="voice-provider"><option value="azure">Azure عُماني (عبدالله أو عائشة) ★</option><option value="audar">Audar خليجي (أقرب لصوت إنسان)</option></select></label>
       <label class="fine" id="voice-mood-wrap">أسلوبه: <select id="voice-mood"><option value="calm">هادئ ★</option><option value="lively">حماسي</option><option value="story">قصصي</option></select></label>
     </div>
     <div id="voice-row" class="setup-controls" hidden>
@@ -179,7 +179,16 @@
     </div>
     <p id="voice-azure-note" class="fine" hidden>صوت Azure العُماني يحتاج مفتاح Azure Speech (مجاني، نص مليون حرف بالشهر). حطه تحت في «السحابة». لين ما تحطه، أتكلم بصوتي العادي.</p>
     <div id="audar-row" class="myvoice">
-      <b>🔊 صوت Audar الخليجي (على جهازك)</b>
+      <b>🔊 صوت Audar الطبيعي</b>
+      <p id="ac-status" class="fine"></p>
+      <ol id="ac-steps" class="fine" hidden></ol>
+      <div class="setup-controls">
+        <button id="ac-key" type="button" class="ghost">🔑 جيب مفتاح Audar (مجاني)</button>
+        <label class="fine" id="ac-voice-wrap" hidden>الصوت: <select id="ac-voice"></select></label>
+        <button id="ac-try" type="button" class="ghost" hidden>▶ اسمعه</button>
+      </div>
+      <details id="audar-local">
+      <summary class="fine">بدون إنترنت: Audar على جهازك</summary>
       <p id="audar-status" class="fine"></p>
       <ol id="audar-steps" class="fine" hidden></ol>
       <div class="setup-controls">
@@ -194,6 +203,7 @@
       </div>
       <progress id="offline-progress" max="1" value="0" hidden></progress>
       <p id="offline-status" class="fine"></p>
+      </details>
       <p class="fine">إذا تأخر Audar في جملة، يقولها خلفون بصوته العادي.</p>
     </div>
     <div id="pron-row" class="setup-controls" hidden>

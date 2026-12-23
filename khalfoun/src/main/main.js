@@ -69,6 +69,8 @@ import { createEarBench } from './voice/ear-bench-run.js';
 import { createRoomEar } from './voice/room-ear-model.js';
 import { createLocalVoice, LOCAL_VOICE_IDS } from './voice/local-voice.js';
 import { createAudarVoice } from './voice/audar-voice.js';
+import { audarBalance } from './voice/audar-cloud.js';
+import { AUDAR_CLOUD_VOICE_IDS, AUDAR_CLOUD_VOICES, audarCloudVoice, creditLine } from '../core/audar-cloud.js';
 import { SETTINGS_VOICE_PROVIDERS, trimSettings } from '../core/settings-trim.js';
 import { HF_PAGES, catchHfToken } from '../core/audar-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
@@ -900,6 +902,7 @@ function sanitizeSettingsPatch(patch) {
   if ('myVoiceAuto' in patch) out.myVoiceAuto = patch.myVoiceAuto !== false;
   if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
   if ('offlineVoice' in patch && LOCAL_VOICE_IDS.includes(patch.offlineVoice)) out.offlineVoice = patch.offlineVoice;
+  if ('audarCloudVoice' in patch && AUDAR_CLOUD_VOICE_IDS.includes(patch.audarCloudVoice)) out.audarCloudVoice = patch.audarCloudVoice; // 5.17
   if ('offlineVoiceAuto' in patch && typeof patch.offlineVoiceAuto === 'boolean') out.offlineVoiceAuto = patch.offlineVoiceAuto;
   if ('voiceMood' in patch && VOICE_MOODS.includes(patch.voiceMood)) out.voiceMood = patch.voiceMood; // 3.19
   if ('voiceStyle' in patch) out.voiceStyle = String(patch.voiceStyle || '').replace(/[\u0000-\u001f<>{}]/g, ' ').trim().slice(0, 300);
@@ -951,15 +954,43 @@ function setupIpc(stores, executor) {
     if (!err) setTimeout(() => voice?.prerender(COMMON_PHRASES.map((t) => prepareForTTS(t))).catch(() => {}), 3000).unref?.();
     return err ? { ok: false, error: err, status: secrets.status() } : { ok: true, status: secrets.status() };
   });
+  // 5.17: his Audar key and what is left of its free credit (asked at most every five minutes)
+  let audarCredit = null; // {at, r}
+  async function audarCheck() {
+    if (audarCredit && Date.now() - audarCredit.at < 5 * 60 * 1000) return audarCredit.r;
+    const r = await audarBalance(secrets.audarKey, { fetchFn: (u, i) => net.fetch(u, i) });
+    audarCredit = { at: Date.now(), r };
+    return r;
+  }
+  ipcMain.handle('audarcloud:status', async (event) => {
+    if (!fromApp(event)) return null;
+    const key = Boolean(secrets.audarKey);
+    const r = key ? await audarCheck() : null;
+    return { key, voice: audarCloudVoice(settings.audarCloudVoice), voices: AUDAR_CLOUD_VOICES, ok: r?.ok === true, error: r?.ok === false ? r.error : '', credit: creditLine(r?.balance, voice.audarModel()) };
+  });
+  ipcMain.handle('audarcloud:preview', async (event, id) => {
+    if (!fromApp(event)) return { ok: false, error: 'forbidden' };
+    if (!secrets.audarKey) return { ok: false, error: 'not_configured' };
+    return voice.speak(prepareForTTS(AUDAR_SAMPLE), { provider: 'audarcloud', voice: audarCloudVoice(id) });
+  });
   async function cloudTest() {
     const out = {};
     if (secrets.data.claude || secrets.data.gemini) Object.assign(out, await getAgent().verifyAll());
     if (secrets.azure) out.azure = await verifyAzure(secrets.azure);
+    if (secrets.audarKey) { audarCredit = null; out.audar = await audarCheck(); } // 5.17
     for (const id of Object.keys(KEY_MINDS)) if (secrets.mindKey(id)) out[id] = await checkKey(id, secrets.mindKey(id), { fetchFn: (u, i) => net.fetch(u, i) }); // 4.4
     diag.write('cloud test', out);
     return out;
   }
   ipcMain.handle('cloud:test', async (event) => (fromApp(event) ? cloudTest() : null));
+  /** 5.17: a new Audar key: his voice is Audar from now on, starting with the next sentence. */
+  async function useAudarKey() {
+    audarCredit = null;
+    voice?.wake();
+    if (settings.voiceProvider === 'audar') return;
+    settings = { ...settings, voiceProvider: 'audar' };
+    await stores.settings.write(settings).catch(() => {});
+  }
   // 4.8 «جيب المفتاح»: open the service's own key page, then catch the key from the clipboard when he copies it
   let keyCatch = null;
   const stopCatch = () => { if (keyCatch) { clearInterval(keyCatch.timer); keyCatch = null; } };
@@ -984,6 +1015,7 @@ function setupIpc(stores, executor) {
       agent = null; geminiEars = null;
       if (KEY_MINDS[id] || id === 'gemini') mind?.brains?.clear(id);
       diag.write('key caught', id, err || 'saved');
+      if (id === 'audar' && !err) await useAudarKey(); // 5.17
       if (err) { send('cloud-key', { id, ok: false, error: err }); return; }
       const test = await cloudTest().catch(() => ({}));
       send('cloud-key', { id, ok: true, masked: maskKey(got.key), test: test[id === 'eleven' ? 'eleven' : id] || null, status: secrets.status() });
@@ -1082,8 +1114,8 @@ function setupIpc(stores, executor) {
     if (why === 'warming' || why === 'slow' || why === 'busy') return; // Audar loading or a slow sentence: normal, no note
     if (Date.now() - (fellBackTold.get(from) || 0) < 15 * 60 * 1000) return;
     fellBackTold.set(from, Date.now());
-    const name = { azure: 'صوت Azure', gemini: 'صوت Gemini', elevenlabs: 'صوت ElevenLabs', audar: 'صوت Audar' }[from] || 'الصوت اللي اخترته';
-    const reason = why === 'quota' ? 'خلص رصيده' : why === 'offline' || why === 'timeout' ? 'ما فيه إنترنت' : why === 'bad_key' ? 'المفتاح ما اشتغل' : 'ما رد';
+    const name = { azure: 'صوت Azure', gemini: 'صوت Gemini', elevenlabs: 'صوت ElevenLabs', audar: 'صوت Audar', audarcloud: 'صوت Audar' }[from] || 'الصوت اللي اخترته';
+    const reason = why === 'quota' || why === 'no_credit' ? 'خلص رصيده' : why === 'offline' || why === 'timeout' ? 'ما فيه إنترنت' : why === 'bad_key' ? 'المفتاح ما اشتغل' : 'ما رد';
     diag.write('voice: fell back to the offline voice', from, why || '');
     send('notice', { text: `${name} ${reason}، فبكمل بصوتي العادي شوي وبعدين أرجع له.` });
   }
@@ -1195,6 +1227,7 @@ function setupIpc(stores, executor) {
   setTimeout(async () => { if (settings.myVoice === true && !SMOKE) await myVoice.want((await myVoiceLibrary()).join('\n'), 1).catch(() => {}); }, 60000).unref?.();
   ipcMain.handle('voice:info', (event) => (fromApp(event) ? voice.info() : null));
   // ----- 3.25: the offline voice in settings (download, progress, a sample)
+  const AUDAR_SAMPLE = 'هلا والله يا شباب! اليوم عندنا مسألة حلوة. خمسة زائد سبعة، كم يطلع؟ لا تستعجلوا، فكروا شوي.'; // 5.17
   const OFFLINE_SAMPLE = 'هلا يا شباب! أنا خلفون، وهذا صوتي الجديد. ثلاثة زائد أربعة يساوي سبعة، صح؟';
   ipcMain.handle('localvoice:status', (event) => (fromApp(event) ? { ...localVoice.status(), voice: voice.voiceFor('offline'), auto: settings.offlineVoiceAuto !== false } : null));
   ipcMain.handle('localvoice:install', (event) => {
