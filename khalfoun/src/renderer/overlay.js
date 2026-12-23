@@ -25,8 +25,9 @@ import { NameWheel, RaceBoard, NoiseGauge, CameraPanel, VoiceTestPanel } from '.
 import { EarTrainerPanel } from './ear-ui.js';
 import { EarStream, EarTrigger } from './ear-model.js';
 import { TurnTaking } from './turn-ui.js';
-import { SILERO_URL } from './silero-vad.js';
-import { isStopWords } from '../core/turn-taking.js';
+import { SILERO_URL, SileroVad, pressVad } from './silero-vad.js';
+import { isStopWords, turnHoldMs } from '../core/turn-taking.js';
+import { LiveEar } from './live-ear.js'; // 5.16
 import { TurnGate, commandKind } from '../core/turn-gate.js';
 import { failLine } from '../core/mind-rules.js';
 import { ScreenFx } from './screen-fx.js';
@@ -1981,35 +1982,57 @@ async function listen() {
   if (els.command.hidden) openCommand();
   handle(brain.event('listening'));
   els.mic.classList.add('recording');
-  sounds.cue('start');
   // The phone is the microphone: its next sentence is the command (no second microphone).
   if (phoneLive()) {
+    sounds.cue('start');
     phoneCommandUntil = Date.now() + 9000;
     setTimeout(() => { if (phoneCommandUntil && Date.now() >= phoneCommandUntil) { phoneCommandUntil = 0; els.mic.classList.remove('recording'); } }, 9200);
     return;
   }
+  const listening = wake.active && !wake.paused;
+  if (listening) wake.pause(); // one sentence, one ear: the always-on listener does not take it too
   try {
-    const { wav, spoke } = await recorder.record((level) => els.micLevel.style.setProperty('--level', String(1 + level * 0.6)));
+    const vad = await buttonVad();
+    const press = { vad };
+    const { wav, spoke } = await recorder.record((level) => els.micLevel.style.setProperty('--level', String(1 + level * 0.6)), {
+      vad,
+      // the sound that says «talk» comes when the microphone is really open: the first word is not lost
+      onReady: () => { sounds.cue('start'); if (cloudHearsNow()) liveEar.begin(null, { press }); },
+      onChunk: (f) => { if (liveEar.now?.press === press) liveEar.frame(f); },
+    });
+    const live = liveEar.now?.press === press ? liveEar.take() : null;
     els.mic.classList.remove('recording');
     sounds.cue('stop');
     if (!spoke) { bridge.note?.(`mic: no speech detected (${wav?.length || 0} bytes recorded)`); handle(brain.event('stt_empty')); return; }
-    await useCommandWav(wav);
+    await useCommandWav(wav, live?.words);
   } catch (err) {
+    liveEar.drop();
     els.mic.classList.remove('recording');
     console.warn('microphone error', err);
     bridge.note?.(`mic error: ${err?.name || ''} ${err?.message || err}`);
     handle(brain.event('mic_error'));
-  }
+  } finally { if (listening) wake.resume(); }
 }
 
-/** A spoken command (from the button, the remote or the phone) → words → Khalfoun. */
-async function useCommandWav(wav) {
+/** 5.16: the voice detector for the button (none yet: the loudness decides, as before). */
+async function buttonVad() {
+  if (!vadParts) { loadVad(); return null; }
+  try { return pressVad(await SileroVad.create(vadParts.ort, vadParts.bytes)); } catch { return null; }
+}
+
+/**
+ * A spoken command (from the button, the remote or the phone) → words → Khalfoun.
+ * @param {Uint8Array} wav
+ * @param {Promise<object|null>} [words] what was heard while he said it
+ */
+async function useCommandWav(wav, words = null) {
   showBubble('…', 'focused');
   // The screenshot is taken now, while the words are being recognised (seconds saved).
   if (mind?.on) bridge.mind?.prefetch?.(screenUi.intent.own());
   const t0 = performance.now();
   noteVoice(wav); // whose voice gave this command (3.39), while it is being read
-  const res = await bridge.transcribe(wav, 'command');
+  const live = await words;
+  const res = live?.ok && live.text ? live : await bridge.transcribe(wav, 'command');
   if (res?.ok && res.text) showHeard(res.text, (performance.now() - t0) / 1000);
   if (!res?.ok) { handle(brain.event(res?.error === 'stt_unavailable' ? 'stt_unavailable' : /^stt_failed/.test(res?.error || '') ? 'stt_failed' : 'stt_empty')); return; }
   if (!res.text) { bridge.note?.('mic: speech recorded but whisper heard no words'); handle(brain.event('stt_empty')); return; }
@@ -2522,30 +2545,38 @@ function applyMotionLevel(level) {
   character.setMotionLevel(l);
   backchannel.setLevel(l);
 }
-// Hearing while he talks (Azure streaming, in a voice session): the words show live and are ready when he stops.
-let streaming = null;
-/** Opens the live hearing for the sentence being said, with its sound from the start. */
-function startStream(st) {
-  st.waits = false;
-  bridge.stt.streamStart().then((r) => {
-    if (streaming !== st) { if (r?.ok) bridge.stt.streamCancel(); return; }
-    if (!r?.ok) { streaming = null; return; }
-    for (const f of st.buf) bridge.stt.streamPush(f);
-    st.buf = null; st.live = true;
-  }).catch(() => { if (streaming === st) streaming = null; });
-}
+// Hearing while he talks: the words show live and are ready when he stops (5.16: live-ear.js, main/ears).
+let hearInfo = { on: true, now: '', free: false, list: [] };
+const liveEar = new LiveEar({ stt: bridge.stt || { streamStart: async () => ({ ok: false }), streamPush() {}, streamEnd: async () => null, streamCancel() {} } });
+const wakeOptions = (earHeard) => ({ students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(earHeard) });
 /** The words so far: shown, and (5.13) an opening he is sure of starts while he goes on talking. */
 function onLiveWords(text) {
-  const st = streaming;
-  const hit = findWakeWord(text, { students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(st.named) });
-  if (st.named && !hit.found) { // outside a session only what follows his name counts; his ear was wrong: no more sound goes out
-    if (text.trim().split(/\s+/).length >= 6) { streaming = null; bridge.stt.streamCancel(); }
+  const st = liveEar.now;
+  if (!st) return;
+  if (st.press) { showHeard(text); st.press.vad?.extend(turnHoldMs(text)); return; } // the button: a hanging end waits longer
+  if (st.overHim) { // over his own voice only «خلاص / اسكت / بس» counts, and only when it is the teacher's voice
+    if (!st.stopped && isStopWords(text) && turn?.takeStopCheck()) { st.stopped = true; turn.bargeIn(`stop words «${text}» (live)`); if (gate.busy) gate.cancel('stop words'); }
     return;
   }
-  const said = hit.found ? hit.rest : text;
+  // (the two dots: in words still coming, the last word is not «the end» yet: «الطلاب يحبون خلفون…» is about him, not to him)
+  const called = inSession() || st.named;
+  const hit = findWakeWord(called ? text : `${text} . .`, wakeOptions(st.named));
+  // Outside a session only what is said to him counts: five words and no «خلفون», and no more of the sentence goes out
+  if (!hit.found && !inSession() && !brain.dictation && Date.now() >= followUntil) {
+    if (text.trim().split(/\s+/).length > 5) liveEar.quiet();
+    return;
+  }
+  if (hit.found && !st.called) { st.called = true; if (!inSession()) nameHeard(); }
+  const said = hit.found ? hit.rest.replace(/[\s.]+$/u, '') : text;
   if (!said) return;
   showHeard(said); turn?.partial(said);
-  pilotUi?.words(said, hit.found);
+  if (!brain.dictation) pilotUi?.words(said, hit.found);
+}
+/** He shows at once that he heard his name, before the sentence is over. */
+function nameHeard() {
+  els.ear.classList.add('heard'); setTimeout(() => els.ear.classList.remove('heard'), 900);
+  if (!voiceOut.speaking) setStatus('listening');
+  bridge.eye?.soon?.(Boolean(mind?.on));
 }
 const wake = new WakeListener({
   onSentence: (wav, ms, head, info) => {
@@ -2559,14 +2590,17 @@ const wake = new WakeListener({
     // Outside it he talks to his class: nothing until his own ear hears «يا خلفون» (onEarAudio)
     if (inSession() && !haltedUi && !voiceOut.speaking) bridge.eye?.soon?.(Boolean(mind?.on));
     if (!wakeBusy && !turn?.held) pilotUi?.letGo(); // (a sentence still being read, or waiting for its rest, keeps what it started)
-    if (haltedUi || voiceOut.speaking || brain.memory.data.streamStt === false || !cloudHearsNow() || !bridge.stt) return;
-    // 5.13: outside a session the sound stays here until his own ear hears «يا خلفون» in it
-    const session = inSession();
-    if (!session && (ear?.mode !== 'on' || brain.dictation)) return;
-    streaming = { at: Date.now(), buf: [pre], live: false, waits: !session, named: false };
-    if (session) startStream(streaming);
+    if (recorder.active) return; // the button's own sentence
+    if (haltedUi || panelsOpen() || brain.memory.data.streamStt === false || !cloudHearsNow()) { liveEar.drop(); return; }
+    // Outside a session: with his own trained ear the sound stays here until it hears «يا خلفون» (5.13);
+    // without it a free ear listens to the opening for his name (5.16). Azure's few hours are not spent on that.
+    const open = inSession() || brain.dictation || Date.now() < followUntil;
+    const ownEar = ear?.mode === 'on';
+    if ((!open && !ownEar && !hearInfo.free) || (voiceOut.speaking && !hearInfo.free)) { liveEar.drop(); return; }
+    liveEar.begin(pre, { wait: !open && ownEar && !voiceOut.speaking, overHim: voiceOut.speaking, toHim: open });
   },
-  onSpeechFrame: (f) => { const st = streaming; if (!st) return; if (st.live) bridge.stt.streamPush(f); else if (st.buf?.length < 400) st.buf.push(f); },
+  onSpeechFrame: (f) => { if (!recorder.active) liveEar.frame(f); },
+  onSpeechNothing: () => { if (!recorder.active) liveEar.drop(); },
   onAudio: (samples) => onEarAudio(samples),
   onError: (err) => {
     // The microphone can be busy for a moment (a call, another app): try again instead of
@@ -2604,13 +2638,15 @@ turn = new TurnTaking({
   },
 });
 let vadTried = false;
+let vadParts = null; // the voice model, for the button's own detector
 async function loadVad() {
   if (vadTried || new URLSearchParams(location.search).get('vad') === 'energy') return;
   vadTried = true;
   try {
     const [ort, res] = await Promise.all([loadOrt(), fetch(new URL(SILERO_URL, import.meta.url))]);
     if (!res.ok) throw new Error(`model ${res.status}`);
-    await turn.loadVad({ ort, bytes: new Uint8Array(await res.arrayBuffer()) });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (await turn.loadVad({ ort, bytes })) vadParts = { ort, bytes };
   } catch (err) { bridge.note?.(`vad failed to load: ${String(err?.message || err).slice(0, 200)} (the loudness detector stays)`); }
 }
 let wakeFailures = 0;
@@ -2625,7 +2661,7 @@ const fallbackHint = () => (remoteKey ? 'اضغط زر الريموت وأنا �
 // trusting it); 'on': only sentences it heard his name in are checked in the cloud.
 let ear = null;
 let earError = null;
-const cloudHearsNow = () => Boolean((cloudInfo?.azure || cloudInfo?.gemini) && cloudInfo.use?.hear !== false);
+const cloudHearsNow = () => Boolean(hearInfo.on && hearInfo.now && hearInfo.now !== 'whisper');
 // The ONNX runtime (WebAssembly, one thread), shared by his ear and the faces finder.
 let ortP = null;
 function loadOrt() {
@@ -2662,7 +2698,7 @@ function onEarAudio(samples) {
       ear.hitAt = Date.now();
       bridge.note?.(`ear: heard his name (${score.toFixed(2)})`);
       if (ear.mode === 'on') {
-        if (streaming?.waits && cloudHearsNow()) { streaming.named = true; startStream(streaming); bridge.eye?.soon?.(Boolean(mind?.on)); } // 5.13: his words come live from here
+        if (liveEar.now?.waits && cloudHearsNow()) { liveEar.now.named = true; liveEar.open(); bridge.eye?.soon?.(Boolean(mind?.on)); } // 5.13: his words come live from here
         els.ear.classList.add('heard'); setTimeout(() => els.ear.classList.remove('heard'), 900);
         // he shows he heard at once (well under the 300 ms target): the frame (80 ms) plus the model's time
         if (!voiceOut.speaking) setStatus('listening');
@@ -2721,15 +2757,18 @@ function showSessionChip() {
 
 setInterval(() => { if (sessionUntil && !inSession()) endSession('timeout'); }, 1000);
 
-// Sentences heard while the previous one is still being read wait their turn (two at most).
+// Sentences heard while the previous one is still being read wait their turn, in the order he said them.
 const wakeQueue = [];
+const WAKE_QUEUE = 6;
 async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
+  // his words are asked for now, whatever is still being read (5.16: each sentence has its own)
+  const live = recorder.active ? null : liveEar.take();
   // He pressed the mic button or the remote while the phone is the microphone: this is it.
   if (phoneCommandUntil && Date.now() < phoneCommandUntil) {
     phoneCommandUntil = 0;
     els.mic.classList.remove('recording');
     sounds.cue('stop');
-    useCommandWav(wav);
+    useCommandWav(wav, live?.words);
     return;
   }
   screenUi.intent.teacherSpoke(); // 3.20: no suggestion right after the teacher spoke (to anyone)
@@ -2739,9 +2778,10 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
   // Did the ear hear his name during this sentence (or just before it)?
   // 3.31: the clock starts when he stopped talking, not when the silence after it was long enough
   const cutAt = Date.now();
-  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut) };
+  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut), live };
   times = new SentenceTimes(meta.t0);
   times.mark('cut', cutAt);
+  if (live?.st.stopped) return; // «خلاص» over his voice: already done
   if (voiceOut.speaking) {
     // His own voice coming back through the speakers is not a command — but the teacher
     // interrupting him is: his name heard by the ear, or any sentence from the phone's microphone
@@ -2755,7 +2795,12 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
     else return;
   }
   meta.barged = turn.recentlyBarged();
-  if (wakeBusy) { if (wakeQueue.length < 2 && (inSession() || brain.dictation || meta.earHit)) wakeQueue.push([wav, head, meta]); return; }
+  if (wakeBusy) {
+    // (words that came live wait at no cost; a sentence to be read afterwards only when it is surely for him)
+    if (wakeQueue.length < WAKE_QUEUE && (live?.st.live || live?.st.opening || inSession() || brain.dictation || meta.earHit)) wakeQueue.push([wav, head, meta]);
+    else bridge.note?.(`hearing: a sentence was not taken (${wakeQueue.length} waiting)`);
+    return;
+  }
   wakeBusy = true;
   try {
     await readWakeSentence(wav, head, meta);
@@ -2766,15 +2811,16 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
 }
 
 async function readWakeSentence(wav, head = wav, meta = {}) {
+  const live = meta.live ? await meta.live.words : null; // {ok, text}: heard while he said it
   if (meta.stopCheck) {
     // Khalfoun 3.15: a short word while he talks: only «خلاص / اسكت / بس…» stops him
-    const res = await bridge.transcribe(head, 'command');
+    const res = live?.ok ? live : await bridge.transcribe(head, 'command');
     if (res?.ok && isStopWords(res.text)) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); } // 5.3: the work too
     return;
   }
   if (brain.dictation) {
     // Dictation: every sentence counts, read with the accurate model.
-    const res = await bridge.transcribe(wav, 'command');
+    const res = live?.ok ? live : await bridge.transcribe(wav, 'command');
     if (res?.ok && res.text) {
       const hit = findWakeWord(res.text);
       const said = turn.merge(hit.found ? hit.rest : res.text);
@@ -2805,15 +2851,12 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     }
   }
   // Outside a session only the first seconds are checked for «يا خلفون» (a fraction of the cost).
-  // a sentence streamed while he said it: its words are (almost) ready now
+  // A sentence heard while he said it: its words are here already.
   let res = null;
-  if (streaming && (session || meta.earHit)) {
-    const st = streaming; streaming = null;
-    const r = st.live ? await bridge.stt.streamEnd() : null;
-    if (!st.live && !st.waits) bridge.stt?.streamCancel?.();
-    // (outside a session: his name must be in the words, else the sentence is read the careful way)
-    if (r?.ok && r.text && (session || findWakeWord(r.text, { earHeard: true }).found)) { res = r; if (!session) head = wav; }
-  } else if (streaming?.waits) streaming = null;
+  if (live?.ok) {
+    // (outside a session, when his own ear heard his name and the words do not show it, the sentence is read the careful way)
+    if (session || !meta.earHit || findWakeWord(live.text, { earHeard: true }).found) { res = live; if (!session) head = wav; }
+  } else if (meta.live?.st.dropped && !session && !meta.earHit) return; // it was not for him, and no more of it went out
   res ||= await bridge.transcribe(session ? wav : head, session ? 'command' : 'wake');
   if (res?.ok && meta.t0) noteMetric(session ? 'stt' : 'wake', Date.now() - meta.t0);
   // The call is the first way; when hearing keeps failing (no internet, the service slow), he
@@ -2834,7 +2877,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   }
   if (!res?.ok || !res.text) return;
   // (a student called «خلفان» wakes him only if his own ear heard his name too)
-  const wakeOpts = { students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(meta.earHit) };
+  const wakeOpts = wakeOptions(meta.earHit);
   let hit = findWakeWord(res.text, wakeOpts);
   if (meta.bargeCheck) {
     if (!hit.found) return; // his own voice, or the class: he carries on
@@ -3058,11 +3101,30 @@ function applyCloud() {
     voiceOut.maxChunk = v.max || 1500;
     voiceOut.firstMax = v.first || 0; // 5.7: a short first piece on a slow local voice
   }).catch(() => {});
-  if ((cloudInfo.azure || cloudInfo.gemini) && cloudInfo.use?.hear !== false) voiceAvailable = true;
+  if (cloudHearsNow()) voiceAvailable = true;
+}
+
+/** 5.16: which ear he hears with now, in his words. */
+const EAR_NAMES = { chrome: 'أذن كروم: مجانية، بدون مفتاح، وتفهم العُماني', gemini: 'أذن Gemini: بمفتاحك المجاني', azure: 'أذن Azure: بمفتاحك', whisper: 'الأذن اللي على الجهاز (أبطأ وأضعف)' };
+function onHearing(info) {
+  const { type, ...h } = info;
+  const was = hearInfo.now;
+  hearInfo = h;
+  if (h.now && h.now !== was) bridge.note?.(`hearing with: ${h.now}`);
+  applyCloud();
+  updateWake();
+  renderHearing();
+}
+function renderHearing() {
+  const el = $('hear-now');
+  if (!el) return;
+  const noChrome = !hearInfo.list?.some((e) => e.name === 'chrome' && (e.usable || e.ready));
+  el.textContent = `يسمعك الحين بـ${EAR_NAMES[hearInfo.now] || '… ما فيه أذن جاهزة'}.${noChrome ? ' ثبّت متصفح Google Chrome فيسمعك أحسن ومجاناً.' : ''}`;
 }
 
 function renderCloud() {
   const s = cloudInfo;
+  renderHearing();
   $('cl-claude-state').textContent = s.claude ? 'مضبوط ✓' : 'ما فيه مفتاح';
   $('cl-gemini-state').textContent = s.gemini ? 'مضبوط ✓' : 'ما فيه مفتاح';
   $('cl-gemini').value = '';
@@ -3090,7 +3152,7 @@ async function saveCloud(patch) {
   renderCloud();
   $('cl-result').textContent = r?.ok ? 'انحفظ.' : (CLOUD_ERRORS[r?.error] || `ما انحفظ: ${r?.error}`);
   // Fast hearing is ready: «يا خلفون» without a button, once (the person can still turn it off).
-  if (r?.ok && (cloudInfo?.azure || cloudInfo?.gemini) && cloudInfo.use?.hear !== false && !brain.memory.data.listenAutoDone) {
+  if (r?.ok && cloudHearsNow() && !brain.memory.data.listenAutoDone) {
     brain.memory.set({ listenAutoDone: true });
     brain.updateSettings({ alwaysListen: true });
     updateWake();
@@ -3780,6 +3842,7 @@ async function start() {
   const loaded = await bridge.loadState();
   voiceAvailable = !!loaded?.voice?.available;
   cloudInfo = loaded?.cloud || cloudInfo;
+  if (loaded?.hear) hearInfo = loaded.hear;
   applyCloud();
   renderCloud();
   remoteKey = loaded?.settings?.remoteKey || null;
@@ -3895,7 +3958,8 @@ async function start() {
       case 'phone-moved': showBubble('الجوال اتصل من شبكة جديدة 📱 لو مب جوالك: فك الربط من الإعدادات.', 'happy'); break;
       case 'phone-intruder': showBubble('جهاز ثاني حاول يتصل بخلفون من رمز الجوال، وما خليته 🛡️ (لو هو جوالك الجديد: فك الربط من الإعدادات وامسح الرمز من جديد)', 'happy'); break;
       case 'live': if (ev.kind === 'start') startLive('phone'); else if (livePick.source === 'phone') livePick.close(); break;
-      case 'stt-partial': if (streaming && ev.text) onLiveWords(String(ev.text)); break;
+      case 'stt-partial': if (ev.text) onLiveWords(String(ev.text)); break;
+      case 'hear': onHearing(ev); break; // 5.16: which ear he hears with now
       case 'hands-at': safety.clearOf(ev.x, ev.y); break;
       case 'plan-step': quickDoor.step(ev); break;
       case 'mind-acts': mindActs?.(ev.ms); break;

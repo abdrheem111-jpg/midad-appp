@@ -1,0 +1,76 @@
+name: Khalfoun ears (the real one)
+# Khalfoun's own Chrome ear on Windows with the class sentences in synthetic voices: words, delay, order,
+# waking after a quiet while, and nothing left behind when he closes. Measuring only.
+on:
+  push:
+    branches: ['claude/khalfoon-ears']
+    paths:
+      - 'khalfoun/src/ear/**'
+      - 'khalfoun/src/main/ears/**'
+      - 'khalfoun/tools/ear-check.mjs'
+      - 'khalfoun/tools/ear-app-check.mjs'
+      - '.github/workflows/khalfoun-ears-real.yml'
+concurrency:
+  group: khalfoun-ears-real
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  sentences:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install -q sherpa-onnx soundfile soxr numpy
+      - run: |
+          curl -sSL -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
+          tar xjf m.tar.bz2
+          python3 .github/khalfoun-ears-cmd/commands.py sherpa-onnx-supertonic-3-tts-int8-2026-05-11 clips khalfoun/src/core/ear-bench.js 0/1 noisy
+      - uses: actions/upload-artifact@v4
+        with: { name: cmd-real, path: clips, retention-days: 1 }
+  ear:
+    name: ear (${{ matrix.what }}, ${{ matrix.kind }} ${{ matrix.from }} ${{ matrix.gain }})
+    needs: sentences
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: say, kind: cmd, count: 40, from: 0 }
+          - { what: say, kind: cmd, count: 40, from: 40 }
+          - { what: say, kind: cmdnoisy, count: 40, from: 0 }
+          - { what: say, kind: cmdnoisy, count: 40, from: 40 }
+          - { what: say, kind: cmd, count: 40, from: 40, gain: '0.04' }
+          - { what: say, kind: cmd, count: 10, from: 80 }
+          - { what: order, kind: cmd, count: 20, from: 20 }
+          - { what: sleep, kind: cmd, count: 4, from: 64 }
+          - { what: close, kind: cmd, count: 1, from: 0 }
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: khalfoun/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with: { name: cmd-real, path: khalfoun/clips }
+      - run: node tools/ear-check.mjs clips/${{ matrix.kind }} ${{ matrix.what }} ${{ matrix.count }} ${{ matrix.from }}
+        env: { EAR_GAIN: '${{ matrix.gain }}' }
+  app:
+    name: the whole app hears a voice
+    needs: sentences
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: khalfoun/package-lock.json }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: cmd-real, path: khalfoun/clips }
+      - run: node tools/ear-app-check.mjs clips/cmd

@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const BIN_NAMES = ['whisper-cli.exe', 'whisper-cli', 'main.exe', 'main', 'whisper.exe', 'whisper'];
-const MODEL_PREFERENCE = ['ggml-large-v3-turbo.bin', 'ggml-medium.bin', 'ggml-small.bin', 'ggml-base.bin', 'ggml-tiny.bin'];
+// (5.16: the «دقيق» pack brings the q5_0 file; its name was missing here, so the weakest model was used)
+const MODEL_PREFERENCE = ['ggml-large-v3-turbo.bin', 'ggml-large-v3-turbo-q5_0.bin', 'ggml-large-v3-turbo-q8_0.bin', 'ggml-medium.bin', 'ggml-medium-q5_0.bin',
+  'ggml-small.bin', 'ggml-small-q5_1.bin', 'ggml-base.bin', 'ggml-tiny.bin'];
 const WAKE_PREFERENCE = ['ggml-base.bin', 'ggml-tiny.bin'];
 /**
  * Words given to whisper as context so it expects common commands. The name is

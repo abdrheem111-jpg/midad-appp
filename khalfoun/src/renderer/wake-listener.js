@@ -16,6 +16,14 @@ let chosenMic = '';
 export function setMicChoice(id) { chosenMic = typeof id === 'string' ? id : ''; }
 export const micChoice = () => (chosenMic ? { deviceId: { ideal: chosenMic } } : {});
 
+/**
+ * 5.16: the sound at 16 kHz from the start: Chromium's own converter keeps the letters clear (ours
+ * averaged samples, and at 44.1 kHz it also dropped a few in every piece). Its rate is what counts.
+ */
+export function earContext() {
+  try { return new AudioContext({ sampleRate: TARGET_RATE }); } catch { return new AudioContext(); }
+}
+
 export class WakeListener {
   /**
    * @param {{onSentence: (wav: Uint8Array, ms: number, head: Uint8Array) => void, onError?: (err: Error) => void,
@@ -29,6 +37,7 @@ export class WakeListener {
     // streaming: the sound of a sentence as it is said (with a little from just before it started)
     this.onSpeechStart = opts.onSpeechStart || null;
     this.onSpeechFrame = opts.onSpeechFrame || null;
+    this.onSpeechNothing = opts.onSpeechNothing || null; // 5.16: too short to be words (a cough, a desk)
     // Khalfoun 3.15: every 32 ms frame's speech probability and loudness (the barge-in check)
     this.onFrame = opts.onFrame || null;
     /** @type {NeuralVad|null} Silero, when its model loaded; else the energy detector */
@@ -56,7 +65,7 @@ export class WakeListener {
           this.onError(new Error('mic_ended'));
         });
       }
-      this.ctx = new AudioContext();
+      this.ctx = earContext();
       await this.ctx.audioWorklet.addModule('recorder-worklet.js');
       this.neural?.reset();
       // Long enough for a whole question read from the board (was 9 s: questions were cut).
@@ -118,6 +127,7 @@ export class WakeListener {
     if (ev.type !== 'segment') return;
     this.speaking = false;
     if (ev.voicedMs >= MIN_SENTENCE_MS) this.sentence(ev.samples, ev.ms, { neural: true, voicedMs: ev.voicedMs, silenceMs: ev.silenceMs, cut: ev.cut });
+    else this.onSpeechNothing?.();
   }
 
   /** The teacher interrupted him: the sentence starts again from now (his own echo dropped). */

@@ -77,6 +77,8 @@ const isKhalfan = (n) => [n, ...['يا', 'و', 'ف'].filter((p) => n.startsWith(
 export function findWakeWord(raw, opts = {}) {
   const tokens = String(raw || '').trim().split(/\s+/).filter(Boolean);
   const khalfanInClass = (opts.students || []).some((n) => normalize(String(n)).split(' ').includes(KHALFAN));
+  // 5.16: his name called alone is often cut to «خلف» by the ear (the class has no خلف): it is a call
+  if (/^(?:يا )?خلف$/.test(normalize(String(raw || ''))) && !(opts.students || []).some((n) => normalize(String(n)).split(' ').includes('خلف'))) return { found: true, rest: '' };
   for (let i = 0; i < tokens.length; i += 1) {
     const n = normalize(tokens[i]);
     if (!n) continue;

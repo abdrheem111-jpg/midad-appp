@@ -483,6 +483,49 @@ await check('turning the setting off releases the microphone', async () => {
   assert(!(await vpage.locator('#ear').isVisible()), 'badge still shown');
 });
 
+await check('5.16: with a free ear his name is caught while he talks, and a sentence that is not for him stops going out', async () => {
+  const hpage = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+  hpage.on('pageerror', (e) => problems.push(`5.16 page error: ${e.message}`));
+  await hpage.goto(`${base}?fakevoice=1&vad=energy&avatar=2d`);
+  await hpage.evaluate(() => {
+    localStorage.setItem('khalfoun.settings', JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
+    localStorage.setItem('khalfoun.memory', JSON.stringify({ name: 'عبدالرحيم', alwaysListen: false, humor: 1 }));
+  });
+  await hpage.reload();
+  await hpage.waitForFunction(() => document.documentElement.dataset.ready === '1', null, { timeout: 15000 });
+  await hpage.waitForTimeout(500);
+  const r = await hpage.evaluate(async () => {
+    const k = window.__khalfoun; const b = k.bridge; const wait = (ms) => new Promise((f) => { setTimeout(f, ms); });
+    const out = {}; const wav = new Uint8Array(3200); const piece = new Float32Array(1360);
+    b._emit({ type: 'hear', on: true, now: 'chrome', free: true, list: [{ name: 'chrome', usable: true, ready: true }] });
+    out.line = document.getElementById('hear-now').textContent;
+    k.endFollow(); window.__fakeLive = [];
+    // the class talks: seven words and no name → no more of it goes out, and nothing is read afterwards
+    k.wake.onSpeechStart(piece); await wait(20); k.wake.onSpeechFrame(piece);
+    b._emit({ type: 'stt-partial', text: 'اليوم بنشرح درس الكسور ونحل التمارين مع' });
+    const sent = b.stt.pushed; k.wake.onSpeechFrame(piece); k.wake.onSpeechFrame(piece);
+    out.stopped = b.stt.cancelled === 1 && b.stt.pushed === sent && sent === 2720;
+    await k.onWakeSentence(wav, wav, 3000);
+    out.notRead = b._transcribeCalls.length === 0 && !k.inSession;
+    // his name: seen before the sentence is over, and the sentence is not read a second time
+    window.__fakeLive = [{ ok: true, text: 'يا خلفون افتح الحاسبة', service: 'chrome' }];
+    k.wake.onSpeechStart(piece); await wait(20);
+    b._emit({ type: 'stt-partial', text: 'يا خلفون افتح' });
+    out.seen = document.getElementById('ear').classList.contains('heard');
+    out.shown = document.getElementById('heard').textContent;
+    await k.onWakeSentence(wav, wav, 1800);
+    await wait(1500);
+    out.opened = b._actions.filter((a) => a.type === 'open_app').map((a) => a.params.app);
+    out.reads = b._transcribeCalls.length;
+    return out;
+  });
+  assert(/أذن كروم/.test(r.line), r.line);
+  assert(r.stopped && r.notRead, JSON.stringify(r));
+  assert(r.seen && /افتح/.test(r.shown), JSON.stringify(r));
+  assert(r.opened.length === 1 && r.opened[0] === 'calculator' && r.reads === 0, JSON.stringify(r));
+  await hpage.close();
+});
+
 await check('3.15: Silero hears through the page; his own echo never interrupts him, the teacher does (barge-in, «اسكت», the smart pause)', async () => {
   const tpage = await browser.newPage({ viewport: { width: 1280, height: 760 } });
   tpage.on('pageerror', (e) => problems.push(`3.15 page error: ${e.message}`));

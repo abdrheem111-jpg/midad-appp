@@ -653,7 +653,7 @@ function recognizeText(raw, fuzzy) {
   if (BOARD.has(text)) return out('points_board', {}, 0.9);
   if (RESET_POINTS.has(text)) return out('points_reset', {}, 0.9);
   if (TIMER_STOP.has(text)) return out('timer_stop', {}, 0.95);
-  const timerM = /^(?:شغل |حط |سو |ابدا |ابدأ )?(?:مؤقت|موقت|عداد|عد تنازلي|تايمر)(?: (?:ل|لـ|مده|لمده))? ?(.*)$/.exec(text);
+  const timerM = /^(?:شغل |حط |سو |ابدا |ابدأ )?(?:ال)?(?:مؤقت|موقت|عداد|عد تنازلي|تايمر)(?: (?:ل|لـ|مده|لمده))? ?(.*)$/.exec(text);
   if (timerM) {
     const minutes = parseMinutes(timerM[1] ? `بعد ${timerM[1]}` : '');
     return out('timer', { minutes }, minutes ? 0.95 : 0.6);
