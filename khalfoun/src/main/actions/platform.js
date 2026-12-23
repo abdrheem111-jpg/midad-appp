@@ -250,11 +250,21 @@ export function createPlatform(deps) {
       }
       const names = WIN_PROCESSES[app];
       if (!names) return { ok: false, error: 'cannot_close' };
-      // 5.18: his ear and his voice live in a Chrome and an Edge of their own, out of sight: those stay
-      const ours = app === 'browser' ? (deps.ownPids?.() || []).filter((p) => pidOf(p)).flatMap((p) => ['/FI', `PID ne ${p}`]) : [];
+      // 5.18: his ear and his voice live in a Chrome and an Edge of their own, out of sight. «سكر المتصفح» by name
+      // reached them too (even a part of them closed leaves him deaf): only a browser with a window he sees is closed.
+      const ours = app === 'browser' ? (deps.ownPids?.() || []).filter((p) => pidOf(p)) : [];
+      if (ours.length) {
+        const list = names.map((n) => n.replace(/\.exe$/, ''));
+        const seen = await quick('with_window', { names: list }, `Get-Process -Name ${list.join(',')} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.Id }`, { repeatable: true });
+        if (!seen.ok) return { ok: false, error: 'close_failed' };
+        const pids = [...new Set((seen.stdout.match(/\d+/g) || []).map(Number))].filter((p) => pidOf(p) && !ours.includes(p));
+        if (!pids.length) return { ok: false, error: 'not_running' };
+        const r = await run('taskkill.exe', pids.flatMap((p) => ['/PID', String(p)]));
+        return r.ok ? { ok: true } : { ok: false, error: 'close_failed' };
+      }
       let closed = false;
       for (const name of names) {
-        const r = await run('taskkill.exe', ['/IM', name, ...ours]);
+        const r = await run('taskkill.exe', ['/IM', name]);
         if (r.ok) closed = true;
       }
       return closed ? { ok: true } : { ok: false, error: 'not_running' };

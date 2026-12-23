@@ -1970,6 +1970,7 @@ els.command.addEventListener('submit', (e) => {
   e.preventDefault();
   const text = els.input.value;
   els.input.value = '';
+  if (!text.trim()) bridge.note?.('typed: Enter with nothing in the box');
   hear(text, { typed: true });
   armCommandTimeout();
 });

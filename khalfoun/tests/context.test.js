@@ -225,12 +225,14 @@ test('an unrelated office command after a sentence he did not get is not offered
   assert.notEqual(follow?.situation, 'learn_offer');
 });
 
-test('5.18: «سكر المتصفح» closes his browser, never the hidden Chrome and Edge that hear and speak for Khalfoun', async () => {
-  const calls = [];
-  const platform = createPlatform({ platform: 'win32', shell: {}, paths: {}, ownPids: () => [4321, 0, undefined, 87], run: async (cmd, args) => { calls.push([cmd, ...args]); return { ok: true, code: 0, stdout: '' }; } });
+test('5.18: «سكر المتصفح» closes the browser he sees, never the hidden Chrome and Edge that hear and speak for Khalfoun', async () => {
+  const calls = []; let seen = '812 4321 90\n';
+  const platform = createPlatform({ platform: 'win32', shell: {}, paths: {}, ownPids: () => [4321, 0, undefined, 87], run: async (cmd, args) => { calls.push([cmd, ...args]); return { ok: true, code: 0, stdout: cmd === 'powershell.exe' ? seen : '' }; } });
   assert.deepEqual(await platform.closeApp('browser'), { ok: true });
-  assert.deepEqual(calls[0], ['taskkill.exe', '/IM', 'msedge.exe', '/FI', 'PID ne 4321', '/FI', 'PID ne 87']);
-  assert.ok(calls.every((c) => c.includes('PID ne 4321')));
+  assert.match(calls[0].at(-1), /^Get-Process -Name msedge,chrome,firefox,brave,opera .*MainWindowHandle -ne 0/);
+  assert.deepEqual(calls.slice(1), [['taskkill.exe', '/PID', '812', '/PID', '90']]); // by number, and not his own
+  calls.length = 0; seen = '4321'; assert.deepEqual(await platform.closeApp('browser'), { ok: false, error: 'not_running' });
+  assert.ok(!calls.some((c) => c[0] === 'taskkill.exe'));
   calls.length = 0; await platform.closeApp('notepad');
   assert.deepEqual(calls, [['taskkill.exe', '/IM', 'notepad.exe']]);
 });

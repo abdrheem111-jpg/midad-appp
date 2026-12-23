@@ -12,6 +12,7 @@
 import { join } from 'node:path';
 import { mkdir, rm, stat, rename } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { constants, setPriority } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { downloadVerified } from '../setup.js';
@@ -141,6 +142,7 @@ export function untar(file, dir, platform = process.platform, spawnFn = spawn) {
     let err = '';
     let child;
     try { child = spawnFn(exe, ['-xjf', file, '-C', dir], { windowsHide: true }); } catch (e) { reject(e); return; }
+    try { setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* as it is */ } // ten seconds of hard work, and he may be typing to him meanwhile
     child.stderr?.on('data', (d) => { err += d; });
     child.on('error', reject);
     child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`untar_${code}: ${String(err).slice(0, 200)}`))));

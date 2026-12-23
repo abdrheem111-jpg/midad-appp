@@ -39,14 +39,15 @@ try {
   say(at.page && at.voice && at.ear, `from opening Khalfoun: on the screen ${at.page} ms, hears ${at.ear} ms, speaks with عبدالله ${at.voice} ms`);
   await sleep(20000); const m = held(); console.log(`     memory of their own: ${Object.entries(m).map(([k, v]) => `${k} ${v.mb} MB in ${v.n}`).join(', ')}; together ${Object.values(m).reduce((n, v) => n + v.mb, 0)} MB`);
   say(m.ear.n > 0 && m.voice.n > 0, 'the ear and the voice are both open');
+  const wav = (name) => `Uint8Array.from(atob('${readFileSync(join(folder, `${name}.wav`)).toString('base64')}'), (c) => c.charCodeAt(0))`;
+  const hears = () => ev(`window.khalfoun.transcribe(${wav('timer')}, 'command').then((r) => JSON.stringify({ text: r?.text, by: r?.service, ms: r?.ms }))`); const once = await hears(); say(/مؤقت|موقت/.test(once || ''), `a recorded order is heard (${once})`);
   // «سكر المتصفح»: his own browser windows close, never the hidden Chrome and Edge that hear and speak
   spawn('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', '--new-window', 'about:blank'], { detached: true, stdio: 'ignore' }).unref(); await sleep(9000);
   const before = held(); const seen = () => Number(execFileSync('powershell', ['-NoProfile', '-Command', "@(Get-Process msedge,chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count"], { encoding: 'utf8' }).trim()); const his = seen();
   const shut = await ev("window.khalfoun.runAction({ type: 'close_app', params: { app: 'browser' } }).then((r) => JSON.stringify(r).slice(0, 120))"); await sleep(4000); const now = held();
   const alive = await ev('Boolean(window.__khalfoun.voiceOut.farReady)');
   say(his > 0 && seen() === 0 && now.ear.n > 0 && now.voice.n > 0 && alive, `«سكر المتصفح» closes his window (${his} → ${seen()}) and leaves the ear and the voice (${before.ear.n}/${before.voice.n} → ${now.ear.n}/${now.voice.n}, ready ${alive}; ${shut})`);
-  const wav = (name) => `Uint8Array.from(atob('${readFileSync(join(folder, `${name}.wav`)).toString('base64')}'), (c) => c.charCodeAt(0))`;
-  const still = await ev(`window.khalfoun.transcribe(${wav('timer')}, 'command').then((r) => JSON.stringify({ text: r?.text, by: r?.service, ms: r?.ms }))`);
+  const still = await hears(); const again = await ev("window.khalfoun.runAction({ type: 'close_app', params: { app: 'browser' } }).then((r) => JSON.stringify(r).slice(0, 120))"); say(/not_running/.test(again || ''), `said again with no browser open, nothing is closed (${again})`);
   say(/مؤقت|موقت/.test(still || '') && /chrome/.test(still || ''), `and after that he still hears (${still})`);
   // «قفل على صوت المنادي»: the voice print inside the real app
   const off = await ev('window.khalfoun.voicePrint.status()'); say(off?.ownerOn === false && off?.lockOn === false, 'the voice lock is off unless he turns it on');

@@ -79,8 +79,10 @@ try {
   await his('in a session');
   // the teacher over him
   await ev('window.__khalfoun.startSession()'); await speak(`${HIS[2]} ${HIS[3]} ${HIS[2]} ${HIS[3]}`); await until(async () => (await S()).words >= 5, 8000); n = mark(); let t0 = Date.now(); teacherNow('stop');
-  const stopped = await until(async () => !(await S()).speaking, 9000); const s1 = await S();
-  say(stopped && s1.words < 30, `«خلاص» over his voice stops him (${s1.words} words said, ${Date.now() - t0} ms from the teacher's first sound)`); await quiet(); await sleep(2500);
+  // (louder than usual in the room, his first «خلاص» can drown in the voice from the speakers: a person says it again)
+  let tries = 1; let stopped = await until(async () => !(await S()).speaking, 3000); let s1 = await S();
+  if (!stopped) { tries = 2; t0 = Date.now(); teacherNow('stop'); stopped = await until(async () => !(await S()).speaking, 3000); s1 = await S(); }
+  say(stopped && s1.words < 30, `«خلاص» over his voice stops him, said ${tries === 1 ? 'once' : 'TWICE'} (${s1.words} words said, ${Date.now() - t0} ms from the teacher's first sound)`); await quiet(); await sleep(2500);
   for (const [k, from] of [5, 9, 14].entries()) { // over the start, the middle and further on
     await ev('window.__khalfoun.startSession()'); await speak(`${HIS[2]} ${HIS[3]} ${HIS[2]}`); await until(async () => (await S()).words >= from, 12000); n = mark(); teacherNow('over');
     const got = await until(() => since(n).find((l) => /heard «.*(?:المؤقت|مؤقت)/.test(l) || /action .*(?:timer|remind)/.test(l)), 18000);

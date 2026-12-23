@@ -112,12 +112,17 @@ while ($true) {
         (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like '*explorer.exe' } | ForEach-Object { $_.Quit(); $n++ }
         $data = $n
       }
+      'with_window' {
+        # the programs of these names that have a window he sees (a browser out of sight has none)
+        $names = @($a.names | ForEach-Object { if ([string]$_ -notmatch '^[A-Za-z]{2,20}$') { throw 'bad_name' }; [string]$_ })
+        $data = (@(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.Id }) -join ' ')
+      }
       default { throw 'bad_op' }
     }
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume|not_front)$') { $msg = 'ps: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_keys|bad_pid|bad_volume|bad_name|not_front)$') { $msg = 'ps: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }
