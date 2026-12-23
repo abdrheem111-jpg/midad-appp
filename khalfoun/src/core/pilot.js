@@ -22,7 +22,7 @@ import { inkClause, cleanInk, inkText, colourOfWords } from './ink-orders.js';
 import { parseTarget } from './ui-resolve.js';
 import { isFast } from './fast-layer.js';
 import { BLOCKED_PROGRAM, blockedKeys } from './shell-guard.js';
-import { meaningOf, writeInside, plainWords, startsOrder } from './pilot-meaning.js';
+import { numberIn, meaningOf, writeInside, plainWords, startsOrder } from './pilot-meaning.js';
 import { cores, heardRight, HIMSELF } from './pilot-core.js';
 
 /** The most steps one order may have. */
@@ -416,6 +416,7 @@ function parseClause(w, raw, env) {
     if (p?.op === 'open') return [{ op: 'close', app: p.app }];
     if (p?.op === 'program') return [{ op: 'window', do: 'close', ...whose(p) }];
     if (p?.op === 'folder') return [{ op: 'close', app: p.folder }];
+    if (p?.op === 'url' && p.app) return [{ op: 'window', do: 'close', name: p.app }]; // only its tab, when it is the one showing
     return null;
   }
 
@@ -719,10 +720,10 @@ export function parseOrder(text, ctx = {}) {
   }
   const first = readSaid(text, ctx);
   // 5.18: words nobody wrote down here: by what they mean (only what is surely said to Khalfoun)
-  if ((first && !first.rest) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
+  if ((first && !first.rest && !(ctx.named && numbersLeft(normalize(String(text)), first.steps))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
   const more = readSaid(text, { ...ctx, meaning: true });
   const got = more && (!more.rest || !first) ? { ...more, meant: true } : first;
-  const odd = Boolean(ctx.named && got && !got.rest && doubt(text, got));
+  const odd = Boolean(ctx.named && got && (got.rest ? again(normalize(String(text)), got) : doubt(text, got)));
   if (!ctx.named || ctx.core) return odd ? null : got;
   if (got && !got.rest && !odd) return got;
   // a story around one short order: the order said again without it (pilot-core.js)
@@ -739,9 +740,36 @@ export function parseOrder(text, ctx = {}) {
   return odd ? null : got;
 }
 const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) };
+/** «رده من أول وجديد» is the video again, not the top of the page. */
+const again = (n, o) => /(?:^| )من (?:ال)?(?:اول و)?جديد(?: |$)/.test(n) && o.steps.some((s) => s.op === 'key' && s.key === 'top');
+/**
+ * A number he said that no step holds: «في سي سبعة اكتب خمسة وعشرين» read as only «اكتب خمسة وعشرين» would
+ * write in the wrong place. What he took back («ستة لا سبعة»), lengths of time and «مرة وحدة» ask for nothing.
+ */
+function numbersLeft(n, steps) {
+  const w = n.split(' ').filter(Boolean); const held = steps.map(({ op, ...r }) => r); // eslint-disable-line no-unused-vars
+  const inThem = new Set((JSON.stringify(held).match(/\d+/g) || []).map(Number)); const words = held.flatMap((r) => Object.values(r)).flatMap((v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).filter((x) => typeof x === 'string') : [])).join(' ');
+  const said = new Set(normalize(words).split(' ').flatMap((x) => [x, x.replace(/^ال/, '')]));
+  for (let i = 0; i < w.length; i += 1) {
+    const f = numberIn(w.slice(i)); if (!f) continue;
+    let { v } = f; let len = f.n; if (v > 2 && v < 10 && /^عشره?$/.test(w[i + len] || '')) { v += 10; len += 1; }
+    const own = w.slice(i, i + len); const before = w[i - 1] || ''; const after = w[i + len] || ''; const at = i; i += len - 1;
+    if (inThem.has(v) || own.every((x) => said.has(x) || said.has(x.replace(/^و?(?:ال|لل|ل|ب)?/, '')))) continue;
+    if (v === 100 && (/^بال?م/.test(own[0]) || /^بال?م/.test(after) || steps.some((s) => s.key === 'zoom_reset'))) continue; // «بالمية»
+    if (v >= 25 && v <= 500 && steps.some((s) => /^ctrl\+(?:0|plus|minus)$/.test(s.keys || ''))) continue; // an exact size of the page
+    if (/^(?:لا|ولا|بل|قصدي|اقصد)$/.test(/^و?(?:نص|ربع)$/.test(after) ? w[at + len + 1] : after) || /^(?:بدل|مب|مو|مش|ولا)$/.test(before) || w.slice(at + len, at + len + 4).some((x, k, a) => x === 'لا' && numberIn(a.slice(k + 1).concat(w.slice(at + len + 4, at + len + 6)).slice(/^(?:خل|سو|قصد|اقصد)/.test(a[k + 1] || '') ? 1 : 0)))) continue; // taken back
+    if (v <= 2 && !(/^(?:ال)?(?:صفحه|شريحه|عمود|صف|سطر|خليه|رقم|سي|بي|اي|دي|تبويب|دقيقه|علي|الي)$/.test(before))) continue; // «مرة وحدة», «الاثنين»
+    if (steps.some((s) => s.times && /^(?:left|right|j|l)$/.test(s.keys || '') && [5, 10].includes(v / s.times))) continue; // seconds, as presses
+    if (/^(?:ثانيه|ثواني|دقايق|دقيقه|ساع\S*|حص\S*|طلا\S*|طالب|طالبه|يوم|ايام|اسبوع|اسابيع|شهر|شهور|سنه|سنوات|مرات|شعب|اشخاص)$/.test(after) && !(steps.every((s) => s.op === 'combo') && /^(?:ثانيه|ثواني)$/.test(after))) continue;
+    return true;
+  }
+  return false;
+}
 /** A reading that says nothing of a word he surely meant: a button to press, a word to find. */
 function doubt(text, o) {
   const n = normalize(String(text)); const has = (...ops) => o.steps.some((s) => ops.includes(s.op));
+  if (numbersLeft(n, o.steps)) return true;
+  if (again(n, o)) return true;
   if (/(?:^| )(?:بدل|غير) (?:اماكن |مكان )?بين /.test(n)) return true; // two change places
   if (/(?:^| )(?:نط|روح|وصل|ودي|قدم)\S*(?: \S+)? (?:علي|الي|ل|لين) ?(?:ال)?دقيقه /.test(n) && has('combo')) return true; // to a minute, not by a minute
   if (/(?:^| )(?:ال)?مربع (?:ال)?نص(?: |$)/.test(n) && has('type')) return true;
@@ -784,7 +812,8 @@ function readSaid(text, ctx) {
   }
   // «اضغط على يساوي يا طلال»: somebody else is called (inside words to write it is only words)
   const call = all.findIndex((x, i) => x.n === 'يا' && all[i + 1] && !/^خلف[وا]ن$/.test(all[i + 1].n));
-  if (call >= 0 && !all.slice(0, call).some((x) => ctx.named && TYPE.has(headOf(x.n)?.v))) return null; // (without his name it is that pupil's)
+  // (without his name it is that pupil's, unless a program was named first: «افتح المفكرة واكتب مرحبا يا صف»)
+  if (call >= 0) { const at = all.slice(0, call).findIndex((x) => TYPE.has(headOf(x.n)?.v)); if (at < 0 || !(ctx.named || (at > 1 && all.slice(0, at).some((x) => findPlace(x.n)?.app)))) return null; }
   // «سكر التاب بس لا تسكر الكروم كله»: what he says not to do only makes it clearer, for a step that touches nothing else
   const not = all.findIndex((x, i) => i >= 2 && x.n === 'بس' && all[i + 1]?.n === 'لا');
   if (not > 0) { const o = readOrder(all.slice(0, not), ctx, null, 0); return o && !o.rest.length && o.steps.length && o.steps.every((s) => ['key', 'scroll', 'format', 'ink', 'combo'].includes(s.op)) ? { steps: o.steps, rest: '' } : null; }
@@ -1007,7 +1036,7 @@ export function stepText(s) {
     case 'cell': return `أروح للخلية ${s.ref}`;
     case 'pc': return s.what === 'volume' ? `الصوت ${s.value}` : s.what === 'brightness' ? 'سطوع الشاشة' : s.what === 'language' ? `الكيبورد ${s.value === 'ar' ? 'عربي' : 'إنجليزي'}` : { duplicate: 'البروجكتر نفس الشاشة', extend: 'البروجكتر شاشة ثانية', pc: 'شاشة الجهاز بس', projector: 'البروجكتر بس', now: 'أقفل الجهاز' }[s.value];
     case 'office': return OFFICE_AR[s.do] ? OFFICE_AR[s.do](s) : 'أعدّل الملف';
-    case 'first': return 'أفتح أول نتيجة';
+    case 'first': return s.n > 1 ? `أفتح النتيجة ${s.n}` : 'أفتح أول نتيجة';
     case 'filedo': { const f = s.this ? 'الملف المحدد' : `«${cut(s.query, 18)}»`; return s.do === 'rename' ? `أسمّي ${f} «${cut(s.name, 18)}»` : `${s.do === 'copy' || s.to.usb ? 'أنسخ' : 'أنقل'} ${f} ${s.to.usb ? 'للفلاش' : `إلى ${APP_AR[s.to.folder] || `«${cut(s.to.name, 18)}»`}`}`; }
     case 'newest': return `أفتح آخر ملف في ${APP_AR[s.folder]}`;
     case 'mkdir': return `مجلد جديد «${cut(s.name)}»`;
@@ -1098,7 +1127,7 @@ export function cleanStep(s) {
     }
     case 'office': return cleanOffice(s);
     // 5.18: the first thing a search found; a file of his copied, moved or given another name
-    case 'first': return { op: 'first', ...(text(s.query, 300) ? { query: s.query } : {}), ...(['google', 'youtube'].includes(s.engine) ? { engine: s.engine } : {}) };
+    case 'first': return { op: 'first', ...(Number.isInteger(s.n) && s.n > 1 && s.n <= 10 ? { n: s.n } : {}), ...(text(s.query, 300) ? { query: s.query } : {}), ...(['google', 'youtube'].includes(s.engine) ? { engine: s.engine } : {}) };
     case 'filedo': {
       const kinds = ['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video', 'folder']; const which = s.this === true ? { this: true } : text(s.query, 60) ? { query: s.query, ...(kinds.includes(s.kind) ? { kind: s.kind } : {}) } : null;
       const good = (x) => { const n = (text(x, 80) || '').trim(); return n && !/[\\/:*?"<>|]|^\.|\.$/.test(n) ? n : null; };
@@ -1157,7 +1186,7 @@ export function flyStep(a) {
     case 'keyboard': return cleanStep({ op: 'pc', what: 'language', value: what });
     case 'newest_file': return cleanStep({ op: 'newest', folder: place?.op === 'folder' ? place.folder : 'downloads', ...(words ? { kind: words } : {}) });
     case 'new_folder': return cleanStep({ op: 'mkdir', name: words || what, folder: words && place?.op === 'folder' ? place.folder : 'desktop' });
-    case 'first_result': return cleanStep({ op: 'first', ...(words ? { query: words } : {}), ...(/you|يوت/i.test(what) ? { engine: 'youtube' } : /goo|قوق|جوج/i.test(what) ? { engine: 'google' } : {}) });
+    case 'first_result': return cleanStep({ op: 'first', n: Number(a.n) || 1, ...(words ? { query: words } : {}), ...(/you|يوت/i.test(what) ? { engine: 'youtube' } : /goo|قوق|جوج/i.test(what) ? { engine: 'google' } : {}) });
     // what: part of the file's name («» = the one picked in the folder window); text: where to, or its new name
     case 'move_file': case 'copy_file': { const f = findPlace(normalize(words)); return cleanStep({ op: 'filedo', do: a.do === 'copy_file' ? 'copy' : 'move', ...(what ? { query: what } : { this: true }), to: /^(?:usb|فلاش|الفلاش)$/i.test(words.trim()) ? { usb: true } : f?.op === 'folder' ? { folder: f.folder } : { name: words } }); }
     case 'rename_file': return cleanStep({ op: 'filedo', do: 'rename', ...(what ? { query: what } : { this: true }), name: words });

@@ -505,6 +505,7 @@ export function plainWords(w, prev) {
   return out.filter((x) => x.join(' ') !== w.join(' '));
 }
 
+const NTH = [/^ثاني(?:ه)?$/, /^ثالث(?:ه)?$/, /^رابع(?:ه)?$/, /^خامس(?:ه)?$/, /^سادس(?:ه)?$/, /^سابع(?:ه)?$/, /^ثامن(?:ه)?$/];
 /** @returns {{steps: object[], kind: string}|null|undefined} undefined: not one of these */
 function byName(w, raw, o) {
   const said = w.join(' '); let m;
@@ -525,6 +526,9 @@ function byName(w, raw, o) {
   if (m && m[2] !== m[4]) { const a = o.place(m[1]); const b = o.place(m[3]); if (isProgram(a) && isProgram(b)) return { steps: [...win(m[2] === 'يمين' ? 'right' : 'left', a), ...win(m[4] === 'يمين' ? 'right' : 'left', b)], kind: 'windows' }; }
   // «شغل أول واحد», «افتح أول نتيجة» after a search
   if (/^(?:شغل|افتح|بطل|فج|اختار|اختر|حط|ادخل|اضغط|خذ|هات|روح)(?: لي)?(?: علي| ل)? ?(?:ال)?(?:اول|اولي)(?: (?:واحد|واحده|وحده|نتيجه|فيديو|مقطع|موقع|رابط|شي|خيار|وحده تطلع|واحد يطلع))?(?: (?:يطلع|تطلع|طلع|منهم|فيهم|لي))*$/.test(said) && (o.prev?.op === 'search' || /نتيجه|فيديو|مقطع|موقع|رابط/.test(said))) return { steps: [{ op: 'first', ...(o.prev?.op === 'search' ? { query: o.prev.query, engine: o.prev.engine } : /فيديو|مقطع/.test(said) ? { engine: 'youtube' } : {}) }], kind: 'browser' };
+  // «افتح النتيجة الثالثة», «شغل ثاني فيديو»: by its place in the list of results
+  m = /^(?:شغل|افتح|بطل|فج|ادخل|اضغط|هات)(?: لي)?(?: علي)? (?:(?:ال)?(نتيجه|رابط|فيديو|مقطع) (?:رقم |ال)?(\S+)|(\S+) (نتيجه|رابط|فيديو|مقطع))$/.exec(said);
+  if (m) { const k = NTH.findIndex((r) => r.test((m[2] || m[3]).replace(/^ال/, ''))); const n = k >= 0 ? k + 2 : /رقم/.test(said) ? numOf(m[2]) : null; if (n >= 1 && n <= 10) return { steps: [{ op: 'first', n, ...(o.prev?.op === 'search' ? { query: o.prev.query, engine: o.prev.engine } : /فيديو|مقطع/.test(said) ? { engine: 'youtube' } : {}) }], kind: 'browser' }; }
   // «كل كلمة تمرين خلها نشاط», «بدل كلمة س بكلمة ص في الملف كله»
   const IN = '(?: (?:في|ب)(?: كل)? ?(?:ال|ه|هال)?(?:ملف|مستند|صفحه|ورقه|جدول|وورد|عرض)(?: كله| كلها| كامل)?)?'; const W = '(?:(?:ال|ه|هال)?(?:كلمه|كلمات|عباره|رقم) )?';
   m = new RegExp(`^(?:كل |اي |جميع )${W}(.{1,40}?)${IN} (?:خلها|خليها|خله|غيرها|بدلها|حولها|سوها|حط مكانها|حط بدالها|حط بدلها|اقلبها) (?:الي |ل |ب )?${W}(.{1,40}?)${IN}$`).exec(said)

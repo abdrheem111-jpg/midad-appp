@@ -35,6 +35,7 @@ export const PROGRAM = {
 /** The box with the page's number on a PDF reader's bar. */
 const PAGE_BOX = /page ?number|^page$|رقم الصفحة|^الصفحة/i;
 const BROWSER = PROGRAM.browser.process;
+const SITE = /^(?:youtube|whatsapp|gmail|google|geogebra)$/i; // read by name as pages, not programs
 /** Word and Excel start on a page of templates: this is the empty one. */
 const BLANK = /^(?:blank document|blank workbook|مستند فارغ|مصنف فارغ)$/i;
 
@@ -315,9 +316,14 @@ export function createPilot(d) {
     let hwnd = null;
     if (s.app || s.name) {
       const w = await windowOf(s, g);
-      if (!w) return s.do === 'close' ? { ok: false, why: 'not_running' } : pass('no_window');
-      // WhatsApp as a page in his browser: closing the window would close his other pages too
-      if (s.do === 'close' && s.name && BROWSER.test(w.process)) return pass('in_browser');
+      if (!w) return s.do === 'close' && !SITE.test(s.name || '') ? { ok: false, why: 'not_running' } : pass('no_window'); // (a site may be in a tab behind)
+      // YouTube, WhatsApp as a page in his browser: only the tab that shows it, never the window with his other pages
+      if (s.do === 'close' && s.name && BROWSER.test(w.process)) {
+        if (!SITE.test(s.name)) return pass('in_browser');
+        const f = await act({ type: 'window_op', params: { hwnd: w.hwnd, op: 'focus' } }, g); if (!f.ok) return pass('in_browser');
+        const top = await front(g); if (!top || top.hwnd !== w.hwnd || !top.title.toLowerCase().includes(s.name.toLowerCase())) return pass('in_browser');
+        return act({ type: 'key_combo', params: { keys: 'ctrl+w' } }, g);
+      }
       // (his document about «zoom» is not Zoom: closing goes by the program, never by a title)
       if (s.do === 'close' && s.name && !matches(want(s), w) && !(HOST.test(w.process) && called(s.name, w))) return pass('no_window');
       hwnd = w.hwnd;

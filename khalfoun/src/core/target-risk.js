@@ -45,6 +45,7 @@ export function targetRisk(el) {
   const name = stripInvisible(el.name);
   if (/(^|\s)p(\s|$)/.test(String(el.flags || ''))) return { kind: 'secure', say: 'خانة كلمة سر', label: name || 'كلمة السر', from: 'secure' };
   if (DISCARDS.test(name.replace(/[.!؟?]+$/, ''))) return { kind: 'delete', say: 'يرمي التغييرات اللي ما انحفظت', label: name, from: 'name' };
+  if (/^إعادة التشغيل$/.test(name) && /MenuItem/i.test(String(el.type || ''))) return { kind: 'off', say: 'يعيد تشغيل الجهاز', label: name, from: 'name' };
   const own = riskOf(name);
   if (own) return { ...own, label: name, from: 'name' };
   const dialog = stripInvisible(el.dialog);

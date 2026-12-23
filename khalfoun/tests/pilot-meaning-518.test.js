@@ -80,7 +80,10 @@ test('a file is really moved, copied and named; nothing is written over, and not
   picked = join(home, 'خطة.docx'); const r = await fileDo({ do: 'rename', this: true, name: 'خطة الأسبوع' }, d); assert.ok(r.ok); assert.ok((await stat(join(home, 'خطة الأسبوع.docx'))).isFile());
   picked = join(out, 'secret.pdf'); assert.equal((await fileDo({ do: 'move', this: true, to: { folder: 'desktop' } }, d)).error, 'not_his');
   assert.equal((await fileDo({ do: 'move', query: 'ما فيه مثله', to: { folder: 'desktop' } }, d)).error, 'no_file');
-  picked = join(home, 'خطة الأسبوع.docx'); const u = await fileDo({ do: 'move', this: true, to: { usb: true } }, d); assert.ok(u.ok && u.data.copied); assert.ok((await stat(join(home, 'خطة الأسبوع.docx'))).isFile());
+  picked = join(home, 'خطة الأسبوع.docx'); const u = await fileDo({ do: 'move', this: true, to: { usb: true } }, d);
+  // (on Windows only the root of a drive is a stick, and a folder is not one)
+  if (process.platform === 'win32') assert.equal(u.error, 'no_stick'); else assert.ok(u.ok && u.data.copied, JSON.stringify(u));
+  assert.ok((await stat(join(home, 'خطة الأسبوع.docx'))).isFile());
 });
 
 test('the first result of a search: a video says how long it is, a page its address; an ad is passed over', () => {

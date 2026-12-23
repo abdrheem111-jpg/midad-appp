@@ -22,8 +22,10 @@ export function firstResult(els, o = {}) {
   const kinds = o.engine === 'youtube' ? [LONG] : o.engine === 'google' ? [ADDRESS] : [LONG, ADDRESS];
   for (const r of kinds) {
     const some = links.filter((e) => r.test(e.name));
+    if (o.n > 1) { if (some.length) return some.filter((e, i) => some.findIndex((x) => normalize(x.name) === normalize(e.name)) === i)[o.n - 1] || null; continue; }
     if (some.length) return some.slice(0, 3).find((e) => near(e) >= 0.34) || some[0]; // an unrelated first one is usually an ad
   }
+  if (o.n > 1) return null; // (which one is the third is not guessed)
   // the page says neither: the first link that has his words, but not the search written again
   return links.find((e) => near(e) >= 0.5 && normalize(e.name) !== normalize(o.query || '')) || null;
 }

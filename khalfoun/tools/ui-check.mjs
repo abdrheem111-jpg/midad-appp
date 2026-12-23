@@ -3049,9 +3049,10 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
   });
   await check('5.18: one thing is missing: a short question, and his two words finish the order', async () => {
     await Q(() => { window.__flown = []; window.__planned = []; const was = window.__plan; window.__plan = (t) => (/أمس/.test(t) && window.__planned.length < 2 ? { end: 'ask', ask: 'الدرجات ولا الخطة؟', steps: [] } : /أمس/.test(t) ? { end: 'done', steps: [{ op: 'file', query: 'الخطة' }] } : was(t)); });
-    await tell('طلع لي الملف اللي سويته أمس'); await qpage.waitForTimeout(700);
-    const q = await Q(() => document.querySelector('#bubble-text')?.textContent); assert(/الدرجات ولا الخطة/.test(q), q);
-    await tell('الخطة'); await qpage.waitForTimeout(1000);
+    await tell('طلع لي الملف اللي سويته أمس');
+    let q = ''; for (let i = 0; i < 40 && !/الدرجات ولا الخطة/.test(q); i += 1) { await qpage.waitForTimeout(150); q = await Q(() => document.querySelector('#bubble-text')?.textContent || ''); }
+    assert(/الدرجات ولا الخطة/.test(q), q);
+    await tell('الخطة'); for (let i = 0; i < 40 && !(await Q(() => window.__flown.length)); i += 1) await qpage.waitForTimeout(150);
     const st = await Q(() => ({ f: window.__flown, n: window.__planned.map((x) => x.note), m: window.__khalfoun.bridge._mindAsks?.length ?? 0 }));
     assert(st.f.length === 1 && st.f[0].op === 'file' && /He answers: «الخطة»/.test(st.n[1]), JSON.stringify(st));
   });
