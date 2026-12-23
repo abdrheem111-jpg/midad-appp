@@ -19,7 +19,7 @@ export function registerPilotIpc(d) {
     if (!d.fromApp(event) || !d.plan || !text) return { ok: false, end: 'off', steps: 0 };
     const line = (x, n) => (typeof x === 'string' ? x.slice(0, n) : '');
     try {
-      return await d.plan({ text, pen: line(o.pen, 300), note: line(o.note, 200), done: (Array.isArray(o.done) ? o.done : []).filter((l) => typeof l === 'string').map((l) => l.slice(0, 80)).slice(0, 12) }, (step) => d.send?.('plan-step', { id, step }));
+      return await d.plan({ text, pen: line(o.pen, 300), note: line(o.note, 500), done: (Array.isArray(o.done) ? o.done : []).filter((l) => typeof l === 'string').map((l) => l.slice(0, 80)).slice(0, 12) }, (step) => d.send?.('plan-step', { id, step }));
     } catch { return { ok: false, end: 'slow', steps: 0 }; }
   });
   d.ipcMain.on('pilot:begin', (event) => { if (d.fromApp(event)) { d.begin?.(); d.pilot()?.begin(); } });

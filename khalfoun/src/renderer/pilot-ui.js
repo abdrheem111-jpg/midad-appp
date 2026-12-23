@@ -3,9 +3,9 @@
 // and gives the mind only what is left. The first steps may have started from the live words
 // (core/pilot-live.js). Kept out of overlay.js so it can be tested in Node with stand-ins.
 
-import { parseOrder, stepText, ownedElsewhere } from '../core/pilot.js';
+import { parseOrder, pressByName, stepText, ownedElsewhere } from '../core/pilot.js';
 import { worthAPlan } from '../core/quick-plan.js';
-import { learnFrom, matchLearned, isNo } from '../core/learned-orders.js';
+import { learnFrom, matchLearned, learnMeant, meantBefore, whatHeMeant, isNo } from '../core/learned-orders.js';
 import { LiveOrder } from '../core/pilot-live.js';
 import { checkRequest } from '../core/request-guard.js';
 import { keysNeedConsent } from '../core/claude-persona.js';
@@ -14,6 +14,9 @@ import { keysNeedConsent } from '../core/claude-persona.js';
 export const RECENT_MS = 25000;
 /** 5.18: this long after something was written or drawn on the screen, «خلها حمرا» is about it. */
 export const INK_MS = 90000;
+
+/** 5.18: his answer to a short question is waited for this long. */
+export const ANSWER_MS = 25000;
 
 /** Why a step was not done, in words (when there is no mind to take it from there). */
 const WHY = {
@@ -30,6 +33,11 @@ const WHY = {
   no_brightness: 'سطوع هالشاشة من أزرارها هي، ما أقدر أغيره من هني.', already_there: 'فيه مجلد بهالاسم من قبل، فما سويت ثاني.',
   not_installed: 'هالبرنامج مو مثبت.', app_not_found: 'ما لقيت هالبرنامج.', no_window: 'ما فيه نافذة أشتغل عليها.',
   nothing_there: 'ما فيه شي كتبته على الشاشة أغيّره.',
+  nothing_found: 'ما لقيت هالكلمة في الملف.', no_table: 'حط المؤشر داخل الجدول وقولها لي مرة ثانية.', no_selection: 'حدد الشي أول وقولها لي مرة ثانية.',
+  no_numbers: 'ما لقيت أرقام في هالعمود.', only_slide: 'هذي الشريحة الوحيدة، فما حذفتها.', merge_loses: 'أكثر من خلية فيها كلام، والدمج يمسح الباقي، فما دمجتها.',
+  no_explorer: 'افتح المجلد وحدد الملف أول، وقولها لي مرة ثانية.', nothing_picked: 'حدد الملف أول وقولها لي مرة ثانية.', many_picked: 'محدد أكثر من ملف. حدد واحد بس.',
+  many_files: 'فيه أكثر من ملف قريب من هالاسم', no_folder: 'ما لقيت هالمجلد.', no_stick: 'ما أشوف فلاش موصول.', not_his: 'هالملف برا مجلداتك، فما ألمسه.', bad_folder: 'ما ينفع أحط المجلد داخل نفسه.',
+  file_busy: 'الملف مفتوح في برنامج. سكره وقولها لي مرة ثانية.', no_space: 'ما فيه مساحة تكفي.',
 };
 /** Steps that close something: in «اسأل قبل» mode he is asked first (by the mind, as before). */
 const asks = (s) => s.op === 'close' || (s.op === 'window' && s.do === 'close') || (s.op === 'key' && s.key === 'close_tab') || (s.op === 'combo' && keysNeedConsent(s.keys));
@@ -62,7 +70,7 @@ export function createPilotUi(d) {
     const wasPen = pen.there && now() - pen.at < INK_MS && pen.at >= last.at - 1500; // (the mind's writing counts too)
     return { named, recent: recent || wasPen, perched: Boolean(d.perched?.()), lastOp: wasPen ? 'ink' : recent ? last.op : null, ink: pen.there };
   };
-  const live = new LiveOrder({ read: (t, named) => parseOrder(t, ctx(named)) });
+  const live = new LiveOrder({ read: (t, named) => parseOrder(t, { ...ctx(named), meaning: false }) }); // (half a sentence is not read by its meaning)
   /** Steps started from live words, still being done: each waits for the one before it. */
   let ahead = []; let timer = null; let chain = Promise.resolve();
 
@@ -118,7 +126,23 @@ export function createPilotUi(d) {
   function take(t, opts = {}, o = {}) {
     if (!d.pilot) return false;
     // what is refused before the mind is refused here too, and «اسأل قبل» keeps asking: both go the usual way
-    let order = checkRequest(t).verdict === 'ok' ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
+    const ok = checkRequest(t).verdict === 'ok';
+    // his answer to a short question of the quick plan
+    if (asked && !o.many) {
+      const q = asked; asked = null;
+      if (ok && now() - q.at < ANSWER_MS && toHim({ ...opts, session: false }) && t.trim().split(/\s+/).length <= 8 && !whole(parseOrder(t, ctx(true)))) {
+        if (/^(?:لا|خلاص|ولا شي|كنسل|الغ|الغيها|لا خلاص|مو لازم|اتركها|خلها)$/.test(t.trim())) { d.show('تمام 👍', 'calm'); return true; }
+        note(`heard «${t}» → the answer to «${q.ask}»`);
+        d.gate.begin(`plan «${q.said.slice(0, 40)}»`, (id) => flyPlan(id, q.said, opts, { said: `${q.said} (${t})`, did: q.did, mark: `You asked him: «${q.ask}». He answers: «${t}». Now the steps.` }), { key: o.key ?? null, supersede: true });
+        return true;
+      }
+    }
+    // «لا، قصدي صغّرها»: done that way now, and his first words mean it from now on
+    const meant = !o.many && before && now() - before.at < 30000 ? whatHeMeant(t) : null;
+    if (meant !== null && ok) { const first = before; const did = mend(t, meant, first, opts, o); if (did) return true; }
+    const was = ok && !o.many && d.learned ? meantBefore(t, d.learned.all()) : null;
+    let order = was && toHim(opts) ? { steps: was.steps, rest: '' } : ok ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
+    if (was && order) { taught = { at: now(), key: was.key }; note(`he taught it: «${was.key}»`); }
     if (order && order.steps.length === 1 && !order.rest && order.steps[0].op !== 'ink' && ownedElsewhere(t)) order = null;
     if (order && d.askFirst?.() && order.steps.some(asks)) order = null;
     // «لا، مو كذا» right after an order done the way he taught it: that way is forgotten
@@ -126,9 +150,12 @@ export function createPilotUi(d) {
     // 5.18: said before in these words (or with another program, colour or text in the same place)
     const knew = (!order || order.rest) && d.learned && !o.many ? matchLearned(t, d.learned.all(), !toHim(opts)) : null;
     if (knew && !(d.askFirst?.() && knew.steps.some(asks))) { order = { steps: knew.steps, rest: '' }; taught = { at: now(), key: knew.key }; note(`learned before: «${knew.key}»`); }
+    // a button, a tab or a menu of whatever program is in front, by its own name
+    if (!order && ok && !o.many && toHim(opts) && d.plan && d.mindOn() && !(d.askFirst?.())) { order = pressByName(t); if (order && ownedElsewhere(t)) order = null; }
     if (!order) { if (!o.many) letGo(); return false; }
     if (o.many && order.steps.length < 2 && !order.rest) return false;
     if (order.rest && !d.mindOn()) { letGo(); return false; }
+    if (!o.many || order.steps.length) before = { at: now(), said: t, steps: order.steps, guessed: Boolean(order.meant || order.steps.some((s) => s.soft)) };
     const { skip, extra } = live.settle(order.steps);
     const waiting = ahead.slice(0, skip);
     const already = extra.map(stepText);
@@ -155,6 +182,7 @@ export function createPilotUi(d) {
   /** A step that did not work, and nobody else takes it: why, in words. */
   function tell(r) {
     const names = (r?.choices || []).map((c) => `«${c}»`).join(' و');
+    if (r?.why === 'many_files') { d.show(`${WHY.many_files}${names ? `: ${names}` : ''}. قول اسمه كامل.`, 'thinking', true); return; }
     d.show(r?.why === 'ambiguous' ? `فيه أكثر من واحد${names ? `: ${names}` : ''}. قول اسمه كامل.` : WHY[r?.why] || 'ما قدرت أسويها الحين.', r?.why === 'ambiguous' ? 'thinking' : 'sorry', true);
   }
   /** «تم», once what he opened is really there; the job is over meanwhile, a new order does not wait. */
@@ -167,6 +195,31 @@ export function createPilotUi(d) {
 
   /** In class his sentences are heard without the name too, and may be for the pupils: then the full mind judges, unless he was just working. */
   const toHim = (opts) => Boolean(opts.typed || !opts.session || ctx(false).recent);
+
+  let before = null; // the last order done here or by the quick plan: {at, said, steps, guessed}
+  let asked = null; // a short question the quick plan put to him: {at, ask, said, did}
+  /** @returns {boolean} true: what he meant is being done */
+  function mend(t, meant, first, opts, o) {
+    // nothing said but «لا، مو كذا»: the quick plan puts it right, or asks him
+    if (!meant) {
+      if (!d.plan || !d.mindOn() || !toHim(opts)) return false;
+      if (taught?.key) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
+      note(`heard «${t}» → «${first.said}» was not that`);
+      d.gate.begin(`plan «${first.said.slice(0, 40)}»`, (id) => flyPlan(id, first.said, opts, { said: first.said, mark: `Just done for these words: ${first.steps.map(stepText).join('، ').slice(0, 200)}. He says that is NOT what he meant. If one step takes it back (its opposite, or ctrl+z for words and looks), begin with it; then do the other thing he may mean. If you are not sure, only ask.` }), { key: o.key ?? null, supersede: true });
+      return true;
+    }
+    const order = parseOrder(meant, ctx(true));
+    if (whole(order)) {
+      if (d.learned && first.guessed) { const key = learnMeant(first.said, order.steps, d.learned); if (key) { taught = { at: now(), key }; note(`learned what he means by «${key}»`); } }
+      before = { at: now(), said: meant, steps: order.steps, guessed: false };
+      d.gate.begin(`pilot «${meant.slice(0, 40)}»`, (id) => fly(id, meant, order, opts, [], []), { key: o.key ?? null, supersede: true });
+      return true;
+    }
+    if (!d.plan || !d.mindOn()) return false;
+    d.gate.begin(`plan «${meant.slice(0, 40)}»`, (id) => flyPlan(id, meant, opts, { said: meant, mark: `Before this he said «${first.said}» and ${first.steps.map(stepText).join('، ').slice(0, 160)} was done; that was not what he meant.`, means: first.guessed ? first.said : null }), { key: o.key ?? null, supersede: true });
+    return true;
+  }
+  const whole = (x) => Boolean(x && !x.rest && x.steps.length);
 
   let taught = null; // the last order learned: «لا، مو كذا» right after it, and it is forgotten
   /** @returns {boolean} true: the quick plan has it */
@@ -206,16 +259,25 @@ export function createPilotUi(d) {
       if (r.why === 'stopped') { d.pilot.done(did); d.steps(null); d.show('وقفت 👍', 'calm'); return; }
       if (QUIET.has(r.why)) { d.pilot.done(did); return; }
       note(`quick plan: «${items[i]}» not done (${r.why})${r.handOff ? ', the mind takes it' : ''}`);
+      // another way, once, with what the window shows now; then the full mind with its eyes
+      if (r.handOff && !p.again && ['not_found', 'ambiguous', 'no_window', 'no_file', 'not_opened', 'no_office', 'bad_step'].includes(r.why)) {
+        later(() => { d.gate.begin(`plan «${t.slice(0, 40)}»`, (n) => flyPlan(n, t, opts, { ...p, did, again: true, mark: `«${items[i].replace(/[«»]/g, '')}» could not be done (${r.why}). Look at the names in the list and go another way: a menu, a shortcut, another name. If nothing there fits, answer mind.` })); });
+        return;
+      }
       if (r.handOff) { toMind(); return; }
       d.pilot.done(did); tell(r); return;
     }
     if (!done.length || ended.end !== 'done') {
       if (ended.end === 'stopped') { d.think?.(false); return; }
+      // two readings, and a wrong one would cost him: one short question
+      if (ended.end === 'ask' && ended.ask) { d.think?.(false); d.steps(null); d.pilot.done(did); asked = { at: now(), ask: ended.ask, said: p.said, did }; last = { at: now(), op: 'ask' }; note(`quick plan asks: «${ended.ask}»`); d.show(ended.ask, 'thinking', true); return; }
       note(`quick plan: ${ended.end}${done.length ? ` after ${done.length} steps` : ''}, the mind takes it`);
       toMind(); return;
     }
     d.onDone?.('all', opts); d.pilot.done(did);
-    if (!p.did?.length && d.learned) { taught = { at: now(), key: learnFrom(t, done, d.learned) }; if (taught.key) note(`learned: «${taught.key}»`); }
+    before = { at: now(), said: t, steps: done, guessed: true };
+    if (p.means && d.learned) { const key = learnMeant(p.means, done, d.learned); if (key) { taught = { at: now(), key }; note(`learned what he means by «${key}»`); } }
+    if (!p.did?.length && !p.mark && d.learned) { taught = { at: now(), key: learnFrom(t, done, d.learned) }; if (taught.key) note(`learned: «${taught.key}»`); }
     finished(done, mine);
   }
 

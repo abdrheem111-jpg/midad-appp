@@ -81,6 +81,22 @@ export function learnFrom(text, steps, store) {
   store.keep([...old, one].slice(-MAX_LEARNED));
   return one.key;
 }
+/**
+ * «لا، قصدي صغّرها»: from now on his first words mean this. Exactly those words, and before anything else is tried.
+ * @returns {string|null} its key
+ */
+export function learnMeant(text, steps, store) {
+  const w = wordsOf(text); if (w.length < 2 || w.length > 30 || !steps.length || steps.length > 8 || steps.some((s) => s.op === 'wait' || !cleanSame(s))) return null;
+  const key = w.map((x) => x.n).join(' ');
+  store.keep([...store.all().filter((x) => x.key !== key), { key, parts: w.map((x) => x.n), steps, n: 1, meant: true }].slice(-MAX_LEARNED));
+  return key;
+}
+/** What he said he means by exactly these words, or null. */
+export function meantBefore(text, list) {
+  const key = wordsOf(text).map((x) => x.n).join(' ');
+  const l = (list || []).find((x) => x?.meant && x.key === key);
+  return l && l.steps.every(cleanSame) ? { key, steps: l.steps } : null;
+}
 const cleanSame = (s) => s.op === 'local' || Boolean(cleanStep(s));
 
 /**
@@ -134,6 +150,14 @@ function fill(steps, got) {
     out.push(c);
   }
   return out;
+}
+
+/** «لا قصدي صغرها», «مو كذا، أقصد التبويب»: what he meant, in his words; '' when he only says it is wrong; null: not that at all. */
+export function whatHeMeant(t) {
+  const said = String(t || '').trim().replace(/^(?:يا )?خلف[وا]ن[\s،,]+/, '');
+  const m = /^(?:(?:لا+|لاء|غلط|خطأ|خطا|مو كذا|مب كذا|مو كذي|مب جذي|مو هذا|مب هذا|مو هو|ما قصدت كذا|ما قصدي كذا|مو قصدي)[\s،,.]*)*(?:(?:أنا |انا )?(?:قصدي|أقصد|اقصد|كان قصدي|أعني|اعني)(?: كان| إنك| انك| تو)?[\s،,:]+(.+))?$/.exec(said);
+  if (!m || (!m[1] && !isNo(said))) return null;
+  return (m[1] || '').trim();
 }
 
 /** «لا», «مو كذا», «غلط»: what was just done is not what he meant. */

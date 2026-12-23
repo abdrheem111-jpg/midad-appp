@@ -44,7 +44,7 @@ export function createQuickPlanner(d) {
     const f = t.reader.finish();
     const end = why || f.end;
     log('quick plan:', `«${t.text.slice(0, 60)}»`, `→ ${f.steps} steps, ${end}`, `first ${t.firstAt ? t.firstAt - t.at : '-'} ms, all ${now() - t.at} ms`);
-    t.resolve({ ok: end === 'done', end, steps: f.steps, firstMs: t.firstAt ? t.firstAt - t.at : null, ms: now() - t.at });
+    t.resolve({ ok: end === 'done', end, steps: f.steps, ...(end === 'ask' ? { ask: f.ask } : {}), firstMs: t.firstAt ? t.firstAt - t.at : null, ms: now() - t.at });
   }
 
   /** Opens it ahead of his words. */

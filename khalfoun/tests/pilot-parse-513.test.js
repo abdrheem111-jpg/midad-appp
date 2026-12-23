@@ -268,7 +268,8 @@ test('a little further down is not the end of the page; the places inside Settin
   assert.deepEqual(one('افتح الإعدادات وروح على البلوتوث').at(-1), { op: 'settings', page: 'bluetooth' });
   assert.deepEqual(one('روح على إدراج واختار جدول').map((s) => s.target.name), ['ادراج', 'جدول']);
   assert.equal(one('ممكن تفتح واتساب ويب')[0].url, 'https://web.whatsapp.com');
-  assert.equal(parseOrder('روح على البلوتوث', { named: true }), null); // (alone it could be anything)
+  assert.deepEqual(one('روح على البلوتوث'), [{ op: 'settings', page: 'bluetooth' }]);
+  assert.equal(parseOrder('روح على البلوتوث', {}), null); // (not said to him: it could be anything)
 });
 
 test('what he wants written keeps its signs: maths, fractions, brackets, commas inside', () => {

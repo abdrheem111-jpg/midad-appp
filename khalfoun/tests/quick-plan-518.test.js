@@ -108,7 +108,8 @@ test('the page does the steps as they come, and next time knows the order by its
   assert.deepEqual(p.seen.did.map((s) => s.op), ['focus', 'format']); assert.deepEqual(p.seen.mind, []); assert.ok(p.seen.shown.includes('تم 👍'));
   assert.equal(p.ui.take('لو تخلي عنوان الوورد يصير مثل لون البحر', { typed: true }), true); await p.settle();
   assert.equal(asked, 1); assert.equal(p.seen.did[3].value, '#006994');
-  assert.equal(p.ui.take('لا مو كذا', { typed: true }), false); assert.deepEqual(p.learned.all(), []); // forgotten
+  // «لا، مو كذا»: forgotten, and the quick plan is told what was wrong
+  assert.equal(p.ui.take('لا مو كذا', { typed: true }), true); await p.settle(); assert.equal(asked, 2); assert.deepEqual(p.learned.all(), []);
 });
 
 test('what is not its own goes to the full mind with the whole sentence, and what was done is told', async () => {

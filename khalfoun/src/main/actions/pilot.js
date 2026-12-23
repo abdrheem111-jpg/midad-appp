@@ -9,6 +9,7 @@
 // Esc twice, «وقف», or taking the mouse stops it before the next step.
 
 import { resolveTarget, parseUiLines, listGen, opFor } from '../../core/ui-resolve.js';
+import { firstResult } from '../../core/first-result.js';
 import { targetRisk } from '../../core/target-risk.js';
 import { cleanStep } from '../../core/pilot.js';
 import { hexOf } from '../../core/colours.js';
@@ -38,6 +39,8 @@ const BROWSER = PROGRAM.browser.process;
 const BLANK = /^(?:blank document|blank workbook|مستند فارغ|مصنف فارغ)$/i;
 
 /** Shortcuts by the key's id (core/keys.js); the rest (slides, the desktop) keep their own way. */
+/** How long a page of results is waited for («ابحث عن… وشغل أول واحد»). */
+const FIRST_MS = 8000;
 const COMBO = {
   enter: 'enter', tab: 'tab', escape: 'esc', space: 'space', backspace: 'backspace', delete_word: 'ctrl+backspace',
   copy: 'ctrl+c', paste: 'ctrl+v', cut: 'ctrl+x', select_all: 'ctrl+a', save: 'ctrl+s', print: 'ctrl+p', undo: 'ctrl+z', redo: 'ctrl+y', find: 'ctrl+f',
@@ -279,6 +282,15 @@ export function createPilot(d) {
   }
 
   async function press(s, g, after) {
+    // any program: only a button with this very name, and one look
+    if (s.soft) {
+      const r = await d.run({ type: 'ui_list', params: { quick: true, budget: 450 } }); check(g);
+      const l = r?.ok ? { els: parseUiLines(r.data), gen: listGen(r.data) } : null; const f = l ? resolveTarget(s.target, l.els) : null;
+      if (!f?.el || f.why !== 'name') return pass('not_found');
+      if (targetRisk(f.el)) return pass('risky', { name: f.el.name });
+      const p = await act({ type: 'ui_do', params: { index: f.el.id, op: opFor(f.el), ...(l.gen !== null ? { gen: l.gen } : {}) } }, g);
+      return p.ok ? { ...p, name: f.el.name } : pass(p.why);
+    }
     for (let again = 0; again < 2; again += 1) {
       const f = await find(s.target, g, after ? PRESS_AFTER_MS : PRESS_MS, Boolean(after) || again > 0);
       if (!f) return pass('not_found');
@@ -321,6 +333,7 @@ export function createPilot(d) {
     if (s.op === 'shot') { const r = await act({ type: 'screenshot', params: {} }, g); if (r.ok && r.data?.file) { await clipboard; await d.copyImage?.(r.data.file); } return r; } // («…والصقها في الوورد»)
     if (s.op === 'wait') { const until = now() + s.ms; while (now() < until) { await wait(Math.min(200, until - now())); check(g); await front(g); } return done(); }
     if (s.op === 'pc') return act({ type: 'pc_set', params: { what: s.what, value: s.value } }, g);
+    if (s.op === 'filedo') { const { op: _, ...o } = s; const r = await d.run({ type: 'file_do', params: o }); check(g); return r?.ok ? done({ data: r.data }) : { ok: false, why: r?.error || 'failed', ...(r?.data?.names ? { choices: r.data.names } : {}) }; }
     if (s.op === 'mkdir') return act({ type: 'new_folder', params: { folder: s.folder, name: s.name } }, g);
     if (s.op === 'newest') {
       const was = await front(g); const had = await idsNow(g);
@@ -426,6 +439,17 @@ export function createPilot(d) {
         await wait(350); check(g); await clipboard;
         const t = await act({ type: 'type_text', params: { text: s.ref, here: true } }, g);
         return t.ok ? act({ type: 'key_combo', params: { keys: 'enter' } }, g) : t;
+      }
+      case 'office': { const { op: _, ...o } = s; if (o.do === 'print') await clipboard; const r = await act({ type: 'office_do', params: o }, g); return !r.ok && /^com/.test(r.why || '') ? pass('failed') : r; }
+      // «شغل أول واحد»: the page of results may still be coming
+      case 'first': {
+        const until = now() + FIRST_MS;
+        for (;;) {
+          const l = await items(g); const el = l ? firstResult(l.els, s) : null;
+          if (el) return act({ type: 'ui_do', params: { index: el.id, op: 'invoke', ...(l.gen !== null ? { gen: l.gen } : {}) } }, g);
+          if (now() >= until) return pass('not_found');
+          await wait(POLL_MS * 4); check(g); await front(g);
+        }
       }
       case 'slide': return act({ type: 'slide', params: { action: 'goto', n: s.n } }, g);
       case 'back': { const w = await front(g); return BROWSER.test(w?.process || '') ? act({ type: 'key_combo', params: { keys: 'alt+left' } }, g) : act({ type: 'key_combo', params: { keys: 'pageup' } }, g); }

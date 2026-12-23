@@ -624,6 +624,113 @@ function Ppt-Show($a) {
   return @{ inShow = $false; index = $n; count = $count }
 }
 
+# ---------------------------------------------------------------- 5.18: one thing done to the whole document
+
+$m0 = [Type]::Missing
+
+function Excel-Col($x, $a) {
+  if ([string]$a.col -match '^[A-Z]{1,2}$') { return [string]$a.col }
+  return ([string]$x.ActiveCell.Address($false, $false) -replace '\d', '')
+}
+
+function Do-Word($w, $a) {
+  if ($w.Documents.Count -eq 0) { throw 'no_office' }
+  $doc = $w.ActiveDocument; $sel = $w.Selection
+  $inTable = [bool]$sel.Information(12)
+  switch ([string]$a.what) {
+    'table' {
+      $t = $doc.Tables.Add($sel.Range, [int]$a.rows, [int]$a.cols)
+      $t.Borders.Enable = $true
+      try { $t.TableDirection = 0 } catch { }   # right to left
+      [void]$t.Cell(1, 1).Select(); [void]$w.Selection.Collapse(1)
+    }
+    'replace' {
+      $f = $doc.Content.Find; [void]$f.ClearFormatting(); [void]$f.Replacement.ClearFormatting()
+      $from = ([string]$a.find).Replace('^', '^^'); $to = ([string]$a.with).Replace('^', '^^')
+      if (-not $f.Execute($from, $false, $false, $false, $false, $false, $true, 1, $false, $to, 2)) { throw 'nothing_found' }
+    }
+    'print' { [void]$doc.PrintOut($true, $m0, $m0, $m0, $m0, $m0, $m0, [int]$a.n) }
+    'spacing' {
+      $n = [double]$a.n; $pf = $sel.ParagraphFormat
+      if ($n -eq 1) { $pf.LineSpacingRule = 0 } elseif ($n -eq 1.5) { $pf.LineSpacingRule = 1 } elseif ($n -eq 2) { $pf.LineSpacingRule = 2 } else { $pf.LineSpacingRule = 5; $pf.LineSpacing = 12 * $n }
+    }
+    'page_break' { [void]$sel.InsertBreak(7) }
+    'insert_row' { if (-not $inTable) { throw 'no_table' }; [void]$sel.InsertRowsBelow(1) }
+    'insert_col' { if (-not $inTable) { throw 'no_table' }; [void]$sel.InsertColumnsRight() }
+    'delete_row' { if (-not $inTable) { throw 'no_table' }; if ($a.n) { [void]$sel.Tables.Item(1).Rows.Item([int]$a.n).Delete() } else { [void]$sel.Rows.Delete() } }
+    'delete_col' { if (-not $inTable) { throw 'no_table' }; [void]$sel.Columns.Delete() }
+    'borders' { if (-not $inTable) { throw 'no_table' }; $sel.Tables.Item(1).Borders.Enable = $true }
+    'merge' { if (-not $inTable -or $sel.Cells.Count -lt 2) { throw 'no_selection' }; [void]$sel.Cells.Merge() }
+    'sort' { if (-not $inTable) { throw 'no_table' }; [void]$sel.Tables.Item(1).Sort() }
+    default { throw 'no_office' }
+  }
+}
+
+function Do-Ppt($pp, $a) {
+  $pres = Ppt-Pres $pp
+  switch ([string]$a.what) {
+    'new_slide' { [void](Ppt-AddSlide $pp $ppLayoutText) }
+    'page_break' { [void](Ppt-AddSlide $pp $ppLayoutText) }
+    'duplicate_slide' { [void]$pp.ActiveWindow.View.Slide.Duplicate() }
+    'delete_slide' { if ($pres.Slides.Count -lt 2) { throw 'only_slide' }; [void]$pp.ActiveWindow.View.Slide.Delete() }
+    'table' { [void]$pp.ActiveWindow.View.Slide.Shapes.AddTable([int]$a.rows, [int]$a.cols) }
+    'spacing' { (Ppt-TextOf $pp).tr.ParagraphFormat.SpaceWithin = [double]$a.n }
+    'print' { [void]$pres.PrintOut(1, $pres.Slides.Count, '', [int]$a.n) }
+    'replace' {
+      $count = 0
+      foreach ($s in $pres.Slides) { foreach ($sh in $s.Shapes) {
+        if (-not $sh.HasTextFrame) { continue }
+        $tr = $sh.TextFrame.TextRange; $after = 0
+        while ($count -lt 1000) { $r = $tr.Replace([string]$a.find, [string]$a.with, $after); if ($null -eq $r) { break }; $count++; $after = $r.Start + $r.Length - 1 }
+      } }
+      if ($count -eq 0) { throw 'nothing_found' }
+    }
+    default { throw 'no_office' }
+  }
+}
+
+function Do-Excel($x, $a) {
+  if ($x.Workbooks.Count -eq 0) { throw 'no_office' }
+  $ws = $x.ActiveSheet; $sel = $x.Selection
+  switch ([string]$a.what) {
+    { $_ -in @('sum', 'average') } {
+      $fn = if ([string]$a.what -eq 'sum') { 'SUM' } else { 'AVERAGE' }
+      # some cells of one column are selected: those; else the whole column that has numbers
+      if (-not $a.col -and $sel.Cells.Count -gt 1 -and $sel.Columns.Count -eq 1 -and $sel.Rows.Count -lt 100000) {
+        $r1 = $sel.Row; $r2 = $sel.Row + $sel.Rows.Count - 1; $c = Excel-Col $x $a
+      } else {
+        $c = Excel-Col $x $a
+        $r2 = [int]$ws.Range("$c$($ws.Rows.Count)").End(-4162).Row; $r1 = 1
+        while ($r2 -gt 1 -and [string]$ws.Range("$c$r2").Formula -match '^=(?:SUM|AVERAGE)\(') { $r2-- }
+        while ($r1 -lt $r2 -and -not ($ws.Range("$c$r1").Value2 -is [double])) { $r1++ }
+        if (-not ($ws.Range("$c$r1").Value2 -is [double])) { throw 'no_numbers' }
+      }
+      $to = $r2 + 1; while ([string]$ws.Range("$c$to").Formula -ne '') { $to++ }
+      $ws.Range("$c$to").Formula = "=$fn($c$($r1):$c$r2)"
+      [void]$ws.Range("$c$to").Select()
+    }
+    'sort' {
+      $c = Excel-Col $x $a
+      $region = if ($a.col) { $ws.Range("$($c)1").CurrentRegion } else { $x.ActiveCell.CurrentRegion }
+      if ($region.Rows.Count -lt 2) { throw 'no_numbers' }
+      $order = if ($a.desc) { 2 } else { 1 }
+      [void]$region.Sort($ws.Range("$c$($region.Row)"), $order, $m0, $m0, $m0, $m0, $m0, 0)
+    }
+    'insert_row' { if ($a.n) { [void]$ws.Rows.Item([int]$a.n).Insert() } else { [void]$x.ActiveCell.EntireRow.Insert() } }
+    'insert_col' { if ($a.col) { [void]$ws.Range("$($a.col):$($a.col)").Insert() } else { [void]$x.ActiveCell.EntireColumn.Insert() } }
+    'delete_row' { if ($a.n) { [void]$ws.Rows.Item([int]$a.n).Delete() } else { [void]$sel.EntireRow.Delete() } }
+    'delete_col' { if ($a.col) { [void]$ws.Range("$($a.col):$($a.col)").Delete() } else { [void]$sel.EntireColumn.Delete() } }
+    'borders' { $r = if ($sel.Cells.Count -gt 1) { $sel } else { $x.ActiveCell.CurrentRegion }; $r.Borders.LineStyle = 1 }
+    'merge' { if ($sel.Cells.Count -lt 2) { throw 'no_selection' }; if ($x.WorksheetFunction.CountA($sel) -gt 1) { throw 'merge_loses' }; [void]$sel.Merge() }
+    'freeze' { $win = $x.ActiveWindow; $win.FreezePanes = $false; $win.ScrollRow = 1; $win.SplitColumn = 0; $win.SplitRow = 1; $win.FreezePanes = $true }
+    'autofit' { [void]$ws.UsedRange.Columns.AutoFit() }
+    'table' { $r = $x.ActiveCell.Resize([int]$a.rows, [int]$a.cols); $r.Borders.LineStyle = 1; [void]$r.Select() }
+    'print' { [void]$ws.PrintOut($m0, $m0, [int]$a.n) }
+    'replace' { if ($null -eq $ws.Cells.Find([string]$a.find, $m0, $m0, 2)) { throw 'nothing_found' }; [void]$ws.Cells.Replace([string]$a.find, [string]$a.with, 2) }
+    default { throw 'no_office' }
+  }
+}
+
 # ---------------------------------------------------------------- the loop
 
 while ($true) {
@@ -666,6 +773,11 @@ while ($true) {
         if ($t.app -eq 'word') { Format-Word $t.obj $a } elseif ($t.app -eq 'powerpoint') { Format-Ppt $t.obj $a } else { Format-Excel $t.obj $a }
         $data = @{ app = $t.app }
       }
+      'act' {
+        $t = Resolve-Target $a
+        if ($t.app -eq 'word') { Do-Word $t.obj $a } elseif ($t.app -eq 'powerpoint') { Do-Ppt $t.obj $a } else { Do-Excel $t.obj $a }
+        $data = @{ app = $t.app }
+      }
       'circle' {
         $t = Resolve-Target $a
         if ($t.app -eq 'word') { Circle-Word $t.obj ([int]$a.red) } elseif ($t.app -eq 'powerpoint') { Circle-Ppt $t.obj ([int]$a.red) } else { throw 'no_office' }
@@ -700,7 +812,7 @@ while ($true) {
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(no_office|not_running|no_selection|bad_op|no_slide|bad_slide)$') { $msg = 'com: ' + $msg }
+    if ($msg -notmatch '^(no_office|not_running|no_selection|bad_op|no_slide|bad_slide|nothing_found|no_table|no_numbers|only_slide|merge_loses)$') { $msg = 'com: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

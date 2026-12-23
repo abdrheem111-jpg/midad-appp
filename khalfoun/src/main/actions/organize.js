@@ -28,7 +28,7 @@ async function exists(p) {
   try { await access(p); return true; } catch { return false; }
 }
 
-async function freeName(dir, fileName) {
+export async function freeName(dir, fileName) {
   const { name, ext } = parse(fileName);
   let candidate = join(dir, fileName);
   for (let i = 2; await exists(candidate); i += 1) candidate = join(dir, `${name} (${i})${ext}`);

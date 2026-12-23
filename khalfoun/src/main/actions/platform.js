@@ -343,6 +343,12 @@ export function createPlatform(deps) {
     const r = await run(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'DisplaySwitch.exe'), [arg]);
     return r.ok ? { ok: true } : { ok: false, error: 'failed' };
   }
+  /** «اقفل الجهاز»: Windows' own lock screen; nothing is closed. */
+  async function lock() {
+    if (platform !== 'win32') return { ok: false, error: 'unsupported' };
+    const r = await run(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe'), ['user32.dll,LockWorkStation']);
+    return r.ok ? { ok: true } : { ok: false, error: 'failed' };
+  }
   const folderPath = (folder) => deps.paths[folder] || null;
 
   /** One page of Windows' settings («افتح إعدادات الواي فاي»); the page comes from a fixed list. */
@@ -475,5 +481,5 @@ export function createPlatform(deps) {
     return { helperOn: Boolean(deps.keysHost?.available) && !hands.off, helper: { count: hands.host.n, avgMs: avg(hands.host) }, oneOff: { count: hands.oneOff.n, avgMs: avg(hands.oneOff) } };
   }
 
-  return { platform, quickStats, warmQuick, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, newFolder, folderPath, screens, openSettings, search, volume, typeText, screenshot };
+  return { platform, quickStats, warmQuick, openApp, closeApp, openInstalled, listInstalled, pressKey, readSelection, openPath, openUrl, openWeb: openUrl, pasteHere, openFolder, newFolder, folderPath, lock, screens, openSettings, search, volume, typeText, screenshot };
 }

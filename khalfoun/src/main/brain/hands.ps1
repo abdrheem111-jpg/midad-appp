@@ -848,6 +848,17 @@ function Pc-Set($a) {
     default { throw 'bad_value' }
   }
 }
+# 5.18: the files picked in the folder window in front, and the sticks in the computer
+function Picked-Files {
+  $f = [string][KWin]::Front(); $h = ($f -split "`t")[0]
+  $sh = New-Object -ComObject Shell.Application
+  foreach ($w in $sh.Windows()) {
+    if ([string]$w.HWND -ne $h) { continue }
+    $o = @(); foreach ($i in $w.Document.SelectedItems()) { if ($i.IsFileSystem) { $o += [string]$i.Path } }
+    return ($o -join "`n")
+  }
+  throw 'no_explorer'
+}
 function Win-Do($a) {
   if ([string]$a.hwnd -notmatch '^\d{1,20}$') { throw 'bad_window' }
   $w = [IntPtr][long]$a.hwnd
@@ -1085,6 +1096,8 @@ while ($true) {
       'win_list' { $data = Win-List }
       'win_do' { $data = Win-Do $a }
       'pc' { $data = Pc-Set $a }
+      'picked' { $data = Picked-Files }
+      'sticks' { $data = (([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Removable' -and $_.IsReady } | ForEach-Object { $_.Name }) -join "`n") }
       # 5.13 the pilot: the window in front and how many times Esc was pressed twice (watched while he works)
       'front' { $e = [KWin]::EscStops; if ($a.arm) { $e = [KWin]::Arm([Math]::Max(500, [Math]::Min(60000, [int]$a.arm))) }; $data = "$e`n" + [KWin]::Front() + "`n" + [KUia]::Stamp() }
       # 5.15 «عين حية»: {on, own, programs, titles, browserTitles, browsers} turns it on or off, {soon: ms} says an order is near; answers with its numbers
@@ -1103,7 +1116,7 @@ while ($true) {
   } catch {
     if ($acts) { [KUia]::Mark() }
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_key|bad_value|no_brightness|no_language|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_key|bad_value|no_brightness|no_language|no_explorer|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }

@@ -36,6 +36,8 @@ export const ACTION_RISK = {
   open_url: 'open',
   open_folder: 'open',
   pc_set: 'system', // brightness, exact volume, projector mode, keyboard language (5.18)
+  office_do: 'modify', // a table, a sum, a word replaced, a print of the document in front (5.18)
+  file_do: 'modify', // a file of his own copied, moved or renamed; never deleted, never written over (5.18)
   new_folder: 'modify', // an empty folder on his desktop or in his documents (5.18)
   open_settings: 'open', // one page of Windows' settings, from a fixed list (5.13)
   open_installed: 'open', // only programs already on the Start menu
@@ -133,7 +135,8 @@ export function undoFor(action) {
   const p = action?.params || {};
   if (['type_text', 'office_put', 'office_draw', 'office_format', 'office_equation', 'office_circle', 'office_slide'].includes(action?.type)) return { type: 'key_combo', params: { keys: 'ctrl+z' } };
   if (action?.type === 'window_op' && ['minimize', 'maximize'].includes(p.op)) return { type: 'window_op', params: { hwnd: p.hwnd, op: 'restore' } };
-  if (action?.type === 'organize_downloads') return { type: 'undo_organize', params: {} };
+  if (action?.type === 'office_do' && !['print', 'pdf'].includes(p.do)) return { type: 'key_combo', params: { keys: 'ctrl+z' } };
+  if (action?.type === 'organize_downloads' || (action?.type === 'file_do' && p.do !== 'copy')) return { type: 'undo_organize', params: {} };
   return null;
 }
 

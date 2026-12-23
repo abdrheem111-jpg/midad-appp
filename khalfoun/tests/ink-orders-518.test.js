@@ -57,7 +57,7 @@ test('two parts, and what comes right after: «خلها حمرا», «أغمق»
   assert.equal(one('كبرها شوي', after).factor, 1.2); assert.equal(one('حطها فوق', after).at, 'top'); assert.equal(one('امسحها', after).do, 'erase'); assert.equal(one('تراجع', after).do, 'erase');
   assert.equal(one('امسح آخر شي كتبته', after).which, 'text');
   // with nothing on the screen, or after something else, these keep their old meaning
-  assert.equal(one('كبرها شوي', { named: true, recent: true, lastOp: 'format' })?.op, undefined);
+  assert.deepEqual(one('كبرها شوي', { named: true, recent: true, lastOp: 'format' }), { op: 'format', fmt: 'grow' });
   assert.deepEqual(one('لون الخط أحمر', named), { op: 'format', fmt: 'color', value: 'red' });
   assert.equal(one('تراجع', named).key, 'undo'); assert.equal(one('سكر الوورد', after).op, 'close');
 });

@@ -2,11 +2,12 @@
 // الكسور») and opening one. Only inside his Desktop, Documents and Downloads folders, only
 // documents, pictures and videos — never a program, a script or a shortcut.
 
-import { readdir, stat, realpath } from 'node:fs/promises';
-import { join, extname, basename, relative, isAbsolute, resolve } from 'node:path';
+import { readdir, stat, realpath, rename, cp } from 'node:fs/promises';
+import { join, extname, basename, dirname, relative, isAbsolute, resolve } from 'node:path';
 import { normalize } from '../../core/arabic.js';
 
 import { OPENABLE } from '../../core/openable.js';
+import { freeName } from './organize.js';
 export { OPENABLE };
 
 const KINDS = {
@@ -90,5 +91,68 @@ export async function insideRoots(roots, file) {
     const rel = relative(base, real);
     if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return true;
   }
+  return false;
+}
+
+/**
+ * 5.18 «انقل ملف الدرجات إلى مجلد السابع», «حط نسخة منه في الفلاش», «سم هالملف خطة الأسبوع»: one file (or folder)
+ * of his own copied, moved or given another name. Nothing is ever written over or deleted.
+ * @param {{do: 'move'|'copy'|'rename', query?: string, kind?: string, this?: boolean, name?: string, to?: {folder?: string, name?: string, usb?: boolean}}} p
+ * @param {{roots: string[], folderPath: (id: string) => string|null, hands: (op: string, args: object) => Promise<any>}} d
+ * @returns {Promise<{ok: boolean, error?: string, data?: any}>}
+ */
+export async function fileDo(p, d) {
+  let from = null;
+  if (p.this) {
+    const r = await d.hands('picked', {});
+    const list = r?.ok ? String(r.data || '').split('\n').map((x) => x.trim()).filter(Boolean) : [];
+    if (!list.length) return { ok: false, error: r?.error === 'no_explorer' ? 'no_explorer' : 'nothing_picked' };
+    if (list.length > 1) return { ok: false, error: 'many_picked' };
+    [from] = list;
+  } else {
+    const [a, b] = await findFiles(d.roots, p.query, { ...(p.kind ? { kind: p.kind } : {}) });
+    if (!a) return { ok: false, error: 'no_file' };
+    if (b && !(a.score >= 0.99 && b.score < a.score) && a.name !== b.name) return { ok: false, error: 'many_files', data: { names: [a.name, b.name] } };
+    from = a.path;
+  }
+  if (!(await inOwn(d.roots, from))) return { ok: false, error: 'not_his' };
+  const info = await stat(from).catch(() => null);
+  if (!info) return { ok: false, error: 'no_file' };
+  if (p.do === 'rename') {
+    const ext = info.isDirectory() ? '' : extname(from);
+    const to = join(dirname(from), p.name.toLowerCase().endsWith(ext.toLowerCase()) && ext ? p.name : `${p.name}${ext}`);
+    if (to === from) return { ok: true, data: { file: to, moves: [] } };
+    if (await stat(to).catch(() => null)) return { ok: false, error: 'already_there' };
+    try { await rename(from, to); } catch (e) { return { ok: false, error: busy(e) }; }
+    return { ok: true, data: { file: to, moves: [{ from, to }] } };
+  }
+  let dir = null; let stick = false;
+  if (p.to?.folder) dir = d.folderPath(p.to.folder);
+  else if (p.to?.usb) {
+    const r = await d.hands('sticks', {}); const all = r?.ok ? String(r.data || '').split('\n').map((x) => x.trim()).filter((x) => /^[A-Z]:\\$/.test(x) || (process.platform !== 'win32' && isAbsolute(x))) : [];
+    if (!all.length) return { ok: false, error: 'no_stick' };
+    [dir] = all; stick = true;
+  } else if (p.to?.name) {
+    const [a, b] = await findFiles(d.roots, p.to.name, { kind: 'folder' });
+    if (!a) return { ok: false, error: 'no_folder' };
+    if (b && a.score === b.score && a.name !== b.name) return { ok: false, error: 'many_files', data: { names: [a.name, b.name] } };
+    dir = a.path;
+  }
+  if (!dir) return { ok: false, error: 'no_folder' };
+  if (info.isDirectory()) { const rel = relative(from, dir); if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) return { ok: false, error: 'bad_folder' }; }
+  if (dirname(from) === dir && p.do === 'move') return { ok: true, data: { file: from, moves: [] } };
+  const to = await freeName(dir, basename(from));
+  try {
+    // to the stick it is always a copy: his own stays on the computer
+    if (p.do === 'copy' || stick) { await cp(from, to, { recursive: true, errorOnExist: true, force: false }); return { ok: true, data: { file: to, copied: true } }; }
+    await rename(from, to);
+    return { ok: true, data: { file: to, moves: [{ from, to }] } };
+  } catch (e) { return { ok: false, error: busy(e) }; }
+}
+const busy = (e) => (['EBUSY', 'EPERM', 'EACCES'].includes(e?.code) ? 'file_busy' : e?.code === 'ENOSPC' ? 'no_space' : 'failed');
+/** Really inside one of his own folders (links resolved), whatever its kind. */
+async function inOwn(roots, file) {
+  let real; try { real = await realpath(resolve(file)); } catch { return false; }
+  for (const r of roots.filter(Boolean)) { let base; try { base = await realpath(r); } catch { continue; } const rel = relative(base, real); if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return true; }
   return false;
 }

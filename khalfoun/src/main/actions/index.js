@@ -10,12 +10,12 @@ import { hexOf } from '../../core/colours.js';
 import { join } from 'node:path';
 import { organizeFolder, undoMoves } from './organize.js';
 import { KEY_IDS } from '../../core/keys.js';
-import { findFiles, insideRoots, OPENABLE } from './files.js';
+import { findFiles, fileDo, insideRoots, OPENABLE } from './files.js';
 import { BLOCKED_PROGRAM, blockedKeys, isShellWindow } from '../../core/shell-guard.js';
 import { extname, isAbsolute } from 'node:path';
 import { targetRisk, targetQuestion } from '../../core/target-risk.js';
 import { parseUiLines } from '../../core/ui-resolve.js';
-import { FONT_NAME, SETTINGS_PAGES } from '../../core/pilot.js';
+import { FONT_NAME, SETTINGS_PAGES, cleanStep } from '../../core/pilot.js';
 
 const APP_IDS = new Set(APPS.filter((a) => a.kind === 'app').map((a) => a.id));
 const URLS = new Set(APPS.filter((a) => a.kind === 'url').map((a) => a.url));
@@ -60,6 +60,7 @@ export function validateAction(action) {
       if (p.what === 'brightness') return ['up', 'down'].includes(p.value) || (Number.isInteger(p.value) && p.value >= 0 && p.value <= 100) ? null : 'bad_value';
       if (p.what === 'volume') return Number.isInteger(p.value) && p.value >= 0 && p.value <= 100 ? null : 'bad_value';
       if (p.what === 'screens') return ['duplicate', 'extend', 'pc', 'projector'].includes(p.value) ? null : 'bad_value';
+      if (p.what === 'lock') return p.value === 'now' ? null : 'bad_value';
       return p.what === 'language' && ['ar', 'en'].includes(p.value) ? null : 'bad_value';
     case 'new_folder': return FOLDERS.has(p.folder) && str(p.name, 80) && !/[\\/:*?"<>|\u0000-\u001f]|^\.|\.$/.test(p.name) ? null : 'bad_folder';
     case 'screenshot': return null;
@@ -131,6 +132,8 @@ export function validateAction(action) {
       if (p.app !== null && p.app !== undefined && !['word', 'powerpoint', 'excel'].includes(p.app)) return 'bad_office';
       return str(p.text, 300) ? null : 'bad_office';
     case 'office_circle': case 'office_pdf': return null;
+    case 'office_do': return cleanStep({ ...p, op: 'office' }) ? null : 'bad_office';
+    case 'file_do': return cleanStep({ ...p, op: 'filedo' }) ? null : 'bad_file';
     case 'slide':
       if (!SLIDE_STEPS.includes(p.action)) return 'bad_slide';
       return p.action !== 'goto' || (Number.isInteger(p.n) && p.n >= 1 && p.n <= 999) ? null : 'bad_slide';
@@ -264,6 +267,18 @@ export function createExecutor(deps) {
         case 'find_on_screen': return deps.findOnScreen ? await deps.findOnScreen(p.text) : { ok: false, error: 'unsupported' };
         case 'active_window': return deps.activeWindow ? await deps.activeWindow() : { ok: false, error: 'unsupported' };
         case 'open_tool': return deps.openTool ? deps.openTool(p.tool) : { ok: false, error: 'unsupported' };
+        case 'office_do': {
+          if (!deps.office) return { ok: false, error: 'unsupported' };
+          const { op: _, ...o } = cleanStep({ ...p, op: 'office' });
+          return o.do === 'pdf' ? await deps.office.pdf() : await deps.office.act(o);
+        }
+        case 'file_do': {
+          const { op: _, ...o } = cleanStep({ ...p, op: 'filedo' });
+          const r = await fileDo(o, { roots: deps.fileRoots || [], folderPath: platform.folderPath, hands });
+          // a move or a new name can be taken back like the tidying of the downloads («رجع الملفات»)
+          if (r.ok && r.data.moves?.length) await deps.journal?.write({ at: Date.now(), moves: r.data.moves });
+          return r;
+        }
         case 'office_put': case 'office_draw': case 'office_format': case 'office_slide': case 'office_equation': case 'office_circle': case 'office_pdf': {
           if (!deps.office) return { ok: false, error: 'unsupported' };
           const fn = { office_put: 'put', office_draw: 'draw', office_format: 'format', office_slide: 'slide', office_equation: 'equation', office_circle: 'circle', office_pdf: 'pdf' }[action.type];
@@ -296,7 +311,7 @@ export function createExecutor(deps) {
         case 'mouse_drag': deps.beforeClick?.({ x: p.x1, y: p.y1 }); return await hands('drag', { x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 });
         case 'mouse_scroll': deps.beforeClick?.(p); return await hands('scroll', { x: p.x, y: p.y, direction: p.direction, amount: p.amount });
         case 'key_combo': return await hands('keys', { keys: p.keys, times: p.times || 1 });
-        case 'pc_set': return p.what === 'screens' ? await platform.screens(p.value) : await hands('pc', { what: p.what, value: p.value });
+        case 'pc_set': return p.what === 'lock' ? await platform.lock() : p.what === 'screens' ? await platform.screens(p.value) : await hands('pc', { what: p.what, value: p.value });
         case 'new_folder': return await platform.newFolder(p.folder, p.name);
         case 'find_files':
           if (p.newest) { const dir = platform.folderPath(p.folder); return { ok: true, data: dir ? await findFiles([dir], '', { kind: p.kind, depth: 0, max: 3 }) : [] }; }

@@ -146,6 +146,15 @@ export function createOfficeActions(deps) {
     return { ok: false, error: 'no_office' };
   }
 
+  /** 5.18: one thing done to the document in front («كل كلمة تمرين خلها نشاط», «اجمع العمود سي», «اطبع ٢٥ نسخة»). */
+  async function act({ do: what, ...o }) {
+    if (!deps.host.available) return { ok: false, error: 'no_office' };
+    const t = /slide/.test(what) ? await target('powerpoint') : await target(null);
+    const res = await deps.host.call('act', { ...t, what, ...o }, 20000);
+    if (res.ok) return { ok: true, data: { mode: 'inserted', app: res.data?.app } };
+    return { ok: false, error: res.error === 'not_running' ? 'no_office' : res.error };
+  }
+
   async function slide({ title }) {
     if (!deps.host.available) return { ok: false, error: 'no_office' };
     const res = await deps.host.call('slide', { ...(await target('powerpoint')), title: title || '' });
@@ -198,7 +207,7 @@ export function createOfficeActions(deps) {
     return { ok: true, data: { index: res.data?.index || 0, count: res.data?.count || 0, inShow: Boolean(res.data?.inShow) } };
   }
 
-  return { put, draw, format, slide, equation, circle, pdf, newFile, slideRead, slideShow };
+  return { put, draw, format, act, slide, equation, circle, pdf, newFile, slideRead, slideShow };
 }
 
 /** What a slide show can be told to do. */
