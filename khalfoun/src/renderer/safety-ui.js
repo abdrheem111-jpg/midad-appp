@@ -1,7 +1,6 @@
 // What the teacher sees of Khalfoun's safety rules:
 //   • the yellow countdown — «بسكّر وورد… ٣» with a cancel button, before an action that can annoy;
-//   • the click marker — a ring where Claude is about to click, just before it does;
-//   • 4.7: Khalfoun's cursor with a word, and the checklist of a hand task with a stop button;
+//   • 4.7: the checklist of a hand task with a stop button (5.18: no ring and no arrow before a press);
 //   • the emergency banner — everything stopped until Ctrl+Alt+End (or the phone) lets go.
 
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -56,31 +55,11 @@ export class SafetyUi {
     return true;
   }
 
-  /**
-   * A ring where the click is about to land (screen coordinates of the overlay). 4.7: Khalfoun's
-   * own cursor glides there first with a word on what it will do («أضغط هني»), so the class sees it.
-   */
-  marker(x, y, label = '') {
-    const m = el('div', 'click-marker');
-    m.style.left = `${x}px`; m.style.top = `${y}px`;
-    this.parent.append(m);
-    setTimeout(() => m.remove(), 900);
-    // the checklist never sits where Khalfoun is about to click
-    if (this.stepsBox) {
-      const r = this.stepsBox.getBoundingClientRect();
-      if (x >= r.left - 20 && x <= r.right + 20 && y >= r.top - 20 && y <= r.bottom + 20) this.stepsBox.classList.toggle('other-side');
-    }
-    if (!this.cursor) {
-      this.cursor = el('div', 'ai-cursor');
-      this.cursor.append(el('span', 'ai-cursor-tip'), el('span', 'ai-cursor-label'));
-      this.parent.append(this.cursor);
-    }
-    this.cursor.style.left = `${x}px`; this.cursor.style.top = `${y}px`;
-    this.cursor.querySelector('.ai-cursor-label').textContent = label || '';
-    this.cursor.classList.toggle('labelled', Boolean(label));
-    this.cursor.classList.add('on');
-    clearTimeout(this.cursorTimer);
-    this.cursorTimer = setTimeout(() => this.cursor?.classList.remove('on'), 2500);
+  /** The checklist never sits where Khalfoun is about to press (screen coordinates of the overlay). */
+  clearOf(x, y) {
+    if (!this.stepsBox) return;
+    const r = this.stepsBox.getBoundingClientRect();
+    if (x >= r.left - 20 && x <= r.right + 20 && y >= r.top - 20 && y <= r.bottom + 20) this.stepsBox.classList.toggle('other-side');
   }
 
   /** 4.7: the steps of a hand task as a checklist, with a stop button. null hides it. */

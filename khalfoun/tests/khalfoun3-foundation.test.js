@@ -121,7 +121,7 @@ test('executor: the emergency stop blocks everything, yellow waits for the teach
   const hands = { call: async (op, a) => { keys.push([op, a]); return { ok: true, data: '' }; } };
   const ex = createExecutor({
     platform: p, getSettings: () => ({ level: 3, yellowCountdown: true }), downloadsDir: '/d', journal: { read: async () => ({}), write: async () => {} }, scheduleReminder: () => {},
-    hands, isHalted: () => halted, softConfirm: async (a) => { asked.push(a.type); return answer; }, beforeClick: async (pt) => keys.push(['marker', pt.x]),
+    hands, isHalted: () => halted, softConfirm: async (a) => { asked.push(a.type); return answer; }, beforeClick: (pt) => { keys.push(['place', pt.x]); return new Promise(() => {}); },
   });
   halted = true;
   assert.deepEqual(await ex.run({ type: 'reminder', params: { minutes: 3, note: 'x' } }), { ok: false, error: 'halted' });
@@ -131,7 +131,7 @@ test('executor: the emergency stop blocks everything, yellow waits for the teach
   assert.deepEqual(asked, ['window_op']);
   answer = true;
   await ex.run({ type: 'mouse_click', params: { x: 10, y: 20 } });
-  assert.deepEqual(keys.slice(0, 2).map((k) => k[0]), ['marker', 'click']); // the ring shows before the click
+  assert.deepEqual(keys.slice(0, 2).map((k) => k[0]), ['place', 'click']); // 5.18: the page hears where, and the press never waits for it
   assert.deepEqual(await ex.undo(), { ok: false, error: 'nothing' });
   await ex.run({ type: 'window_op', params: { hwnd: '12', op: 'minimize' } });
   const u = await ex.undo();

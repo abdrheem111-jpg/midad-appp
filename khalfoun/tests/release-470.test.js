@@ -2,7 +2,7 @@
 // circles, a cursor that says what it will do, and the steps as a checklist with a stop button.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HandsGuard, cursorLabel, stepLabel, endPoint, TAKEOVER_PX, SESSION_MS } from '../src/core/hands-guard.js';
+import { HandsGuard, stepLabel, endPoint, TAKEOVER_PX, SESSION_MS } from '../src/core/hands-guard.js';
 import { runSteps } from '../src/core/do-steps.js';
 import { createExecutor } from '../src/main/actions/index.js';
 
@@ -47,10 +47,7 @@ test('4.7: the same action on the same spot a third time in a minute is stopped'
   assert.equal(g.check(click(600, 200), { x: 201, y: 199 }, 2600).ok, true);
 });
 
-test('4.7: the cursor and the steps are said in Arabic', () => {
-  assert.equal(cursorLabel(click(1, 1)), 'أضغط هني');
-  assert.equal(cursorLabel({ type: 'mouse_click', params: { clicks: 2 } }), 'أضغط ضغطتين');
-  assert.equal(cursorLabel({ type: 'mouse_scroll', params: { direction: 'up' } }), 'أطلع فوق');
+test('4.7: the steps are said in Arabic', () => {
   assert.equal(stepLabel('open_app', { name: 'وورد' }), 'أفتح وورد');
   assert.equal(stepLabel('type_text', { text: 'العنوان' }), 'أكتب «العنوان»');
   assert.equal(stepLabel('press_keys', { keys: 'ctrl+s' }), 'أضغط ctrl+s');

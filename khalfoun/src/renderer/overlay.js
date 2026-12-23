@@ -3867,7 +3867,7 @@ async function start() {
       case 'phone-intruder': showBubble('جهاز ثاني حاول يتصل بخلفون من رمز الجوال، وما خليته 🛡️ (لو هو جوالك الجديد: فك الربط من الإعدادات وامسح الرمز من جديد)', 'happy'); break;
       case 'live': if (ev.kind === 'start') startLive('phone'); else if (livePick.source === 'phone') livePick.close(); break;
       case 'stt-partial': if (streaming && ev.text) onLiveWords(String(ev.text)); break;
-      case 'click-marker': safety.marker(ev.x, ev.y, ev.label || ''); break;
+      case 'hands-at': safety.clearOf(ev.x, ev.y); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
       case 'audar-token': audarToken(ev); break; // 5.2

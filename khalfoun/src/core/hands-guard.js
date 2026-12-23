@@ -5,7 +5,7 @@
 //    says so, until the teacher asks him again.
 //  • Going round in circles: the same action on the same spot three times in a minute is stopped,
 //    so Claude looks again or asks instead of clicking forever.
-//  • The cursor shows what it is about to do («أضغط هني»), so the class sees it before it happens.
+//  • 5.18: no arrow and no «أضغط هني» before a press any more («ما تسوي مؤشر وتستخدم مباشرة»): it acts at once.
 // Pure: main feeds it the real pointer.
 
 /** Hand actions: the ones that move the mouse or type. Reading the screen is never stopped. */
@@ -31,18 +31,6 @@ export function actionKey(action) {
   const p = action?.params || {};
   const r = (v) => (Number.isFinite(v) ? Math.round(v / 20) : '');
   return [action?.type, r(p.x ?? p.x1), r(p.y ?? p.y1), r(p.x2), r(p.y2), String(p.keys || p.text || p.op || '').slice(0, 40), p.index ?? ''].join('|');
-}
-
-/** What the cursor label says before the action. */
-export function cursorLabel(action) {
-  switch (action?.type) {
-    case 'mouse_click': return action.params?.clicks === 2 ? 'أضغط ضغطتين' : 'أضغط هني';
-    case 'mouse_drag': return 'أسحب من هني';
-    case 'mouse_scroll': return action.params?.direction === 'up' ? 'أطلع فوق' : 'أنزل تحت';
-    case 'mouse_move': return 'هني';
-    case 'ui_do': return 'أضغط الزر';
-    default: return '';
-  }
 }
 
 export class HandsGuard {

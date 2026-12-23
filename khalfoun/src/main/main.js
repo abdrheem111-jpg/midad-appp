@@ -21,7 +21,7 @@ import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
 import { createExecutor } from './actions/index.js';
 import { createVerifier } from './actions/verify.js';
-import { HandsGuard, cursorLabel } from '../core/hands-guard.js';
+import { HandsGuard } from '../core/hands-guard.js';
 import { findWhisper, transcribe, wavSeconds } from './stt.js';
 import { findServer, createWhisperServer } from './whisper-server.js';
 import { TASK_MODES, notebookTask, cleanTaskReply } from '../core/notebook-tasks.js';
@@ -522,11 +522,11 @@ function softConfirm(action) {
     softWaits.set(id, (ok) => { clearTimeout(t); softWaits.delete(id); diag.write('yellow', action.type, ok ? 'went ahead' : 'cancelled by the teacher'); resolve(ok); });
   });
 }
-async function showClickMarker(p, action = null) {
+/** 5.18: a press shows nothing and waits for nothing («ما تسوي مؤشر»); only the steps box leaves its place. */
+function handsAt(p) {
   if (!win || win.isDestroyed() || SMOKE) return;
   const sf = screen.getPrimaryDisplay().scaleFactor || 1;
-  send('click-marker', { x: Math.round(p.x / sf), y: Math.round(p.y / sf), label: cursorLabel(action || { type: 'mouse_click', params: p }) });
-  await new Promise((r) => setTimeout(r, 220));
+  send('hands-at', { x: Math.round(p.x / sf), y: Math.round(p.y / sf) });
 }
 let remoteAccel = null;
 let remoteLast = 0;
@@ -2577,7 +2577,7 @@ async function start() {
   });
   const executor = createExecutor({
     verifier: SMOKE ? null : verifier,
-    isHalted: () => halted, softConfirm, beforeClick: showClickMarker,
+    isHalted: () => halted, softConfirm, beforeClick: handsAt,
     // 5.4: what a click or a press lands on is read first (password boxes, «موافق» in a «حذف؟» dialog)
     checkTargets: process.platform === 'win32' && !SMOKE,
     handsGuard,
