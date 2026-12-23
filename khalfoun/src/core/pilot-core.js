@@ -9,12 +9,12 @@
 //   - a button, a box or a tab by where he says it is: «زر الإرسال تحت دوسه» → «اضغط على الإرسال»
 
 import { normalize } from './arabic.js';
-import { startsOrder, thingIn, nearThing } from './pilot-meaning.js';
+import { startsOrder, thingIn, nearThing, numberIn } from './pilot-meaning.js';
 
 const PRESS = '(?:اضغطه|اضغطها|اضغط عليه|اضغط عليها|اضغط|دوسه|دوسها|دوس عليه|دوس عليها|كبسه|كبسها|كبس عليه|كبس عليها|طقه|طقها|طق عليه|طق عليها|انقره|انقرها|انقر عليه|انقر عليها)';
 const WHERE = '(?: (?:اللي )?(?:تحت|فوق|هناك|هني|علي (?:ال)?(?:يمين|يسار|جنب)|يمين|يسار|في (?:ال)?(?:زاويه|نص|طرف)))?';
 /** What he is about to do himself: «بشرح لهم», «برجع له بعد شوي», «برسم دالة». */
-export const HIMSELF = /^ب[ان]?(?:رجع|شرح|كتب|رسم|مسح|سجل|طلع|شوف|حل|وري|خلي|ستخدم|ستعمل|نقل|قول|سال|راجع|صحح|خذ|بدا|سوي|عطي|كمل|حتاج|روح|طبع|رسل|وقف|قرا|عيد|وزع|عرض|جرب|حتاجه)(?:ها|ه|هم|لهم|له|لها|لكم|كم|وا)?$/;
+export const HIMSELF = /^و?ب[ان]?(?:رجع|شرح|كتب|رسم|مسح|سجل|طلع|شوف|حل|وري|خلي|ستخدم|ستعمل|نقل|قول|سال|راجع|صحح|خذ|بدا|سوي|عطي|كمل|حتاج|روح|طبع|رسل|وقف|قرا|عيد|وزع|عرض|جرب|حتاجه)(?:ها|ه|هم|لهم|له|لها|لكم|كم|وا)?$/;
 const PEOPLE = /^(?:ال)?(?:طلاب|طالبات|عيال|شباب|اولاد|بنات|صغار|طلبه)$/;
 /** From here to the end (or to the next order) he tells something. */
 function tells(w, i, raw = '') {
@@ -22,7 +22,8 @@ function tells(w, i, raw = '') {
   if (HIMSELF.test(x)) return true;
   // «أكتب فيها المثال»: with its hamza it is he who writes
   if (i > 1 && /^أ(?:كتب|شرح|رسم|شوف|حل|وري|عطي|قول|راجع|روح|حط|سوي|طلع|مسح)/.test(raw)) return true;
-  if (x === 'لا' && i > 1 && /^ت\S{2,}/.test(y)) return true; // «بس لا تسكره»
+  if (/^(?:لا|ولا)$/.test(x) && i > 1 && /^ت\S{2,}/.test(y)) return true; // «بس لا تسكره»
+  if (i > 0 && /^(?:ان|ات)\S{2,}ت$/.test(x)) return true; // «تراجع، انمسحت فقرة»
   if (/^(?:عشان|علشان|لان|لانه|لانها|لاني|لاجل|كي|مشان|بدون|راسي|المدير|المديره|المشرف|الموجه|الجرس|دام|ترا|ترى|مدري)$/.test(x)) return true;
   if (x === 'حتي' && !/^(?:اخر|الاخير|النهايه)$/.test(y)) return true;
   if (x === 'قبل' && /^(?:لا|ما|[يتان]\S{3,})$/.test(y)) return true;
@@ -52,6 +53,9 @@ const NOUNISH = /^(?:و)?(?:عرض|صور|صوره|سجل|خط|بدل|بعد|ب�
  * @returns {({text: string}|{steps: object[]})[]} the ways, the surest first
  */
 export function cores(text, o) {
+  try { return waysOf(text, o); } catch { return []; } // (never a reason for his order to be lost)
+}
+function waysOf(text, o) {
   let all = String(text || '').split(/\s+/).map((raw) => ({ raw: raw.replace(/^[«"“(]+|[»"”).،,؛;:!؟?]+$/g, ''), n: normalize(raw) })).filter((x) => x.n && !x.n.includes(' '));
   if (all.length < 3 || all.length > 40) return [];
   // a question is not an order, nor is «لا تفتح»
@@ -66,6 +70,9 @@ export function cores(text, o) {
   const cut = (l, part) => { const p = part.split(' '); for (let i = 0; i + p.length <= l.length; i += 1) if (p.every((y, k) => l[i + k].n === y)) return l.slice(i, i + p.length); return words(part); };
 
   all = all.filter((x, i) => i === 0 || x.n !== all[i - 1].n); // «وقف وقف وقف»
+  // «رده مرة ثانية»: again
+  for (let i = all.length - 1; i > 0; i -= 1) if (/^(?:ثانيه|اخري)$/.test(all[i]?.n) && all[i - 1].n === 'مره') all.splice(i - 1, 2);
+  if (all.length > 4 && /^(?:اقصد|قصدي)$/.test(all.at(-1).n)) all = all.slice(0, -1);
   if (/^(?:يا )?خلف[وا]ن/.test(norm(all))) all = all.slice(all[0].n === 'يا' ? 2 : 1);
   while (all.length > 3 && /^(?:احسن|افضل|اوه|اوف|اه|دخيلك)$/.test(all[0].n)) all = all.slice(1);
   while (all.length > 3 && /^(?:احسن|افضل|دخيلك|شوي|بليز)$/.test(all.at(-1).n) && all.at(-1).n !== 'شوي') all = all.slice(0, -1);
@@ -73,9 +80,9 @@ export function cores(text, o) {
   // ------------------------------------------------- what he settled on
   const fixed = (l) => {
     const s = norm(l);
-    let m = /^(.+?) لا (?:مب|مو|مش) (\S+) (\S+)(?: (.*))?$/.exec(s); // «مجلد الصور لا مب الصور المستندات»
+    let m = /^(.+?) لا (?:لا )?(?:مب|مو|مش) (\S+) (\S+)(?: (.*))?$/.exec(s); // «مجلد الصور لا مب الصور المستندات»
     if (m && !/^(?:كذا|كذي|جذي)$/.test(m[2]) && m[1].split(' ').includes(m[2])) return [...cut(l, m[1]).map((x) => (x.n === m[2] ? word(m[3]) : x)), ...(m[4] ? cut(l, m[4]) : [])];
-    m = /^(.+?) (?:لا (?:لا )?(?:استني |لحظه |انتظر )?(?:مب كذا |مو كذا |مش كذا )?(?:قصدي |اقصد |اقول )|لا (?:لا )?(?:استني|لحظه|انتظر) |اقول لك |قصدي |اقصد )(?:بس |انا |لك )*(.+)$/.exec(s) || /^(.+?) لا (?:لا )?(?:بس |لا )*(.+)$/.exec(s);
+    m = /^(.+?) (?:لا (?:لا )?(?:استني |لحظه |انتظر )?(?:مب كذا |مو كذا |مش كذا )?(?:قصدي |اقصد |اقول )|لا (?:لا )?(?:استني|لحظه|انتظر) |اقول لك |ولا اقول(?:ك| لك) |قصدي |اقصد )(?:بس |انا |لك )*(.+)$/.exec(s) || /^(.+?) لا (?:لا )?(?:بس |لا )*(.+)$/.exec(s);
     if (!m || /^(?:حد|احد|[يت]\S{2,})(?: |$)/.test(m[2]) || /(?:^| )قبل$/.test(m[1])) return l;
     const was = cut(l, m[1]); const now = cut(l, m[2]);
     if (!orders(now, 0)) return was.length > now.length ? [...was.slice(0, was.length - now.length), ...now] : l;
@@ -130,6 +137,9 @@ export function cores(text, o) {
     const press = (x) => ({ text: `اضغط على ${str(cut(l, x))}` });
     const target = (x) => ({ roles: null, roleWord: '', name: x, ordinal: null });
     const say = (x) => got.push({ text: x });
+    // the tab he closed
+    if (/(?:^| )(?:ال|هال)?(?:تبويب|تاب|صفحه|موقع)(?: |$)/.test(s) && /(?:سكرت|قفلت|تسكر|صكيت)/.test(s) && /(?:^| )(?:رده|ردها|رجعه|رجعها|رجع|رد|افتحه|افتحها)(?: |$)/.test(s)) got.push({ steps: [{ op: 'key', key: 'reopen_tab' }] });
+    if (/(?:^| )(?:شبك|وصل|اتصل|اربط)\S*(?: |$)/.test(s) && /بلوتوث/.test(s)) got.push({ steps: [{ op: 'settings', page: 'bluetooth' }] });
     // buttons, boxes, tabs, tools, by their names
     if ((m = new RegExp(`(?:^| )(?:ال)?(?:زر|زرار|بوتون|ايقونه|خيار) (.{2,30}?)${WHERE} ${PRESS}$`).exec(s)) || (m = new RegExp(`(?:^| )مكتوب(?: عليه| فيه| عليها| فيها)? (.{2,30}?)${WHERE} ${PRESS}$`).exec(s))) got.push(press(m[1]));
     if ((m = /(?:^| )(?:ال)?(?:مربع|خانه|خيار)(?: اللي)?(?: (?:جنب|عند|قدام|حق))? (.{2,30}?) (?:حط عليه(?:ا)? صح|علم عليه(?:ا)?|فعله|فعلها|اشر عليه(?:ا)?|صح عليه(?:ا)?)$/.exec(s))) got.push(press(m[1]));
@@ -154,6 +164,13 @@ export function cores(text, o) {
     // «اللي مظللنه لونه أزرق»
     if (/(?:مظلل|محدد|ظللت|حددت)/.test(s) && !/خلايا|خليه|عب/.test(s) && (m = /(?:^| )(?:لونه|لونها|لون|خله|خلها|خليه|خليها|سوه|سوها) (\S+(?: (?:غامق|فاتح))?)$/.exec(s))) say(`لون الكلام ${m[1]}`);
     if ((m = /^في (?:ال)?(?:تبويب|تاب|صفحه) جديد(?:ه)? (.{4,})$/.exec(s))) say(`افتح تبويب جديد و${str(cut(l, m[1]))}`);
+    // «شغل فيديو من اليوتيوب يشرح حجم المخروط», «شغل سورة الملك من اليوتيوب»
+    if ((m = /^(?:شغل|هات|طلع|افتح|حط|جيب)(?: لي| لنا| لهم)? (.*?)(?:من |في |ب)?(?:ال)?(?:يوتيوب|يوتيب)(?: (.*))?$/.exec(s))) { const q = `${m[1]} ${m[2] || ''}`.replace(/^(?:ال)?(?:فيديو|مقطع|شي)(?: عن| حق)? /, '').replace(/(?:^| )(?:من|في|ي?شرح لهم|يتكلم عن)(?= |$)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:يشرح|يتكلم عن|عن|فيه) /, ''); if (q.length > 3 && !/^(?:صفحه|موقع|تبويب)/.test(q)) got.push({ steps: [{ op: 'search', engine: 'youtube', query: q }, { op: 'first', query: q, engine: 'youtube' }] }); }
+    if (/^(?:كمل|شغل)(?: لي)?(?: (?:من )?(?:مكان|وين|من وين)(?: ما)? (?:وقفنا|وقفت|وصلنا))$/.test(s)) got.push({ steps: [{ op: 'combo', keys: 'mediaplay' }] });
+    if (/(?:^| )(?:ال|هال)?(?:موقع|صفحه|متصفح) (?:ياخذ|تاخذ|يملي|تملي|ياخد|علي) (?:ال)?شاشه(?: كلها| كامله)?$/.test(s)) got.push({ steps: [{ op: 'key', key: 'fullscreen' }] });
+    if ((m = /^(?:علم|فعل|اشر|صح|حط صح)(?: لي)?(?: علي)? (?:ال)?(?:مربع|خانه|مربح)(?: (?:اللي|مكتوب|عنده|عندها|جنبه|جنبها|عليه|عليها))+ (.{2,30})$/.exec(s))) got.push(press(m[1]));
+    if ((m = /^وين (?:مكتوب\S*|موجود\S*|كاتبين) (.{2,40}?)(?: (?:هنا|هني|في \S+))?(?: (?:دور|طلع|وريني)\S*(?: \S+){0,2})?$/.exec(s))) got.push({ steps: [{ op: 'find', text: str(cut(l, m[1])) }] });
+    if ((m = /^(?:في |علي )(?:ال)?(?:خليه |خانه )?(\S+ \S+) (?:اكتب|حط|سجل)(?: لي)? (.+)$/.exec(s)) && cellOf(m[1])) { const v = m[2].split(' '); const n = spokenNumber(v); got.push({ steps: [{ op: 'cell', ref: cellOf(m[1]) }, { op: 'type', text: n ?? str(cut(l, m[2])) }] }); }
     // the newest file, a file by what is in it
     if (/(?:^| )(?:اخر|احدث) (?:شي|ملف|ورقه|وحده|واحد|تنزيل)(?: (?:اللي )?(?:نزل|نزلته|نزلناه|منزل|منزله|حملته|تنزل|نزلت|نزلتها|حملناه))(?: .*)?$/.test(s) && /(?:^| )و?(?:افتح|بطل|شوف|طلع|هات|فج)/.test(s) && !/(?:^| )و?(?:سم|انقل|انسخ|ارسل|امسح|احذف|اطبع)/.test(s)) say('افتح آخر ملف نزلته');
     if ((m = /(?:^| )(?:ال)?(?:ملف|فايل|عرض|ورقه) (?:بو |اللي |الي )(?:فيه |فيها |اسمه |اسمها |مال |حق )(.{3,50}?) (?:بطله|افتحه|افتحها|بطلها|هاته|طلعه|فجه|جيبه)(?: لي)?$/.exec(s))) say(`افتح ملف ${str(cut(l, m[1]))}`);
@@ -187,7 +204,7 @@ export function cores(text, o) {
   /** Small rewordings that make a plain order of it. */
   const reword = (l) => {
     let s = l.slice(); const n = norm(l); let m;
-    if ((m = /^(?:احتاج|محتاج|نحتاج|ابا|ابغي|اريد|ابي|باغي|ودي) (?!ال)(شريحه|سلايد|جدول|صف|عمود|سطر|تاب|تبويب)(?: (.*))?$/.exec(n))) s = [word('ضيف'), ...s.slice(1)];
+    if ((m = /^(?:احتاج|محتاج|نحتاج|ابا|ابغي|اريد|ابي|باغي|ودي|عايز|بدي|بدنا|بغيت) (?!ال)(شريحه|سلايد|جدول|صف|عمود|سطر|تاب|تبويب)(?: (.*))?$/.exec(n))) s = [word('ضيف'), ...s.slice(1)];
     else if ((m = /^(.+?) (?:اباه|اباها|ابغاه|ابغاها|اريده|اريدها|ابيه|ابيها|احتاجه) (?!ي?شوف|اشوف)(.+)$/.exec(n))) s = [word('خل'), ...cut(s, m[1]), ...cut(s, m[2])];
     else if ((m = /^(?:اباه|اباها|ابغاه|ابغاها|اريده|اريدها|ابيه|ابيها|ابا|ابغي|اريد) (.+)$/.exec(n)) && !orders(s, 1)) s = [word('خل'), ...s.slice(1)];
     if ((m = /^(.+?) (?:اباه|ابغاه|اريده|ابيه|اباها|ابغاها|اريدها)$/.exec(n))) s = [word('روح'), word('على'), ...cut(s, m[1])];
@@ -204,7 +221,7 @@ export function cores(text, o) {
   const wr = all.findIndex((x, i) => WRITES.test(x.n) && !(i > 1 && /^أ/.test(x.raw)) && !/^(?:عليها|عليه|عنها|عنه)$/.test(all[all[i + 1]?.n === 'لي' ? i + 2 : i + 1]?.n));
   if (wr >= 0) {
     if (/^(?:عندك|عندي)$/.test(all[wr + 1]?.n) && all.length > wr + 3) all.splice(wr + 1, 1);
-    const box = named(all).filter((x) => x.steps?.some((s) => s.field)); const head = all.slice(0, wr);
+    const box = named(all).filter((x) => x.steps?.some((s) => s.field || s.op === 'cell' || s.op === 'find')); const head = all.slice(0, wr);
     if (wr === 0 || head.some((x, i) => orders(head, i))) return box.length ? box : [{ text: str(all) }];
     return [...box, { text: str(all.slice(wr)) }];
   }
@@ -234,6 +251,9 @@ export function heardRight(text, o) {
   if (all.length < 2 || n.some((x) => WRITES.test(x) || /^(?:باسم|وسمه|سمه|سميه|كلمه|بكلمه|اسمه)$/.test(x))) return text;
   return all.map((x, i) => { const y = !n[i].includes(' ') && !thingIn([n[i]]) && !o.isOrder(n[i]) && !startsOrder(`و${n[i]}`) && !o.place(n[i]) && !(i && o.place(`${n[i - 1]} ${n[i]}`)) && !HIMSELF.test(n[i]) ? nearThing(n[i]) : null; return y || x; }).join(' ');
 }
+
+/** «خمسة وعشرين» → «25», or null. */
+function spokenNumber(w) { const r = numberIn(w); return r && r.n === w.length ? String(r.v) : null; }
 
 const LETTERS = { اي: 'A', ايه: 'A', بي: 'B', سي: 'C', دي: 'D', اي_: 'E', اف: 'F', جي: 'G', اتش: 'H', اش: 'H', جاي: 'J', كي: 'K' };
 const COUNT = { واحد: 1, اثنين: 2, ثلاثه: 3, اربعه: 4, خمسه: 5, سته: 6, سبعه: 7, ثمانيه: 8, تسعه: 9, عشره: 10 };

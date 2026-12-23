@@ -51,7 +51,7 @@ export function validateAction(action) {
     case 'open_url': return URLS.has(p.url) ? null : 'bad_url';
     case 'open_settings': return typeof p.page === 'string' && Object.hasOwn(SETTINGS_PAGES, p.page) ? null : 'bad_folder';
     case 'open_folder': return FOLDERS.has(p.folder) || p.folder === 'usb' ? null : 'bad_folder';
-    case 'search': return str(p.query, 300) && ['google', 'youtube', 'translate', 'meaning'].includes(p.engine) ? null : 'bad_search';
+    case 'search': return str(p.query, 300) && ['google', 'youtube', 'images', 'translate', 'meaning'].includes(p.engine) ? null : 'bad_search';
     case 'read_selection': case 'read_screen': case 'active_window': return null;
     case 'find_on_screen': return str(p.text, 60) ? null : 'bad_text';
     case 'open_download': return str(p.name, 255) && !/[\\/]|^\.\.?$/.test(p.name) && OPENABLE.has(extname(p.name).toLowerCase()) ? null : 'bad_file';

@@ -545,7 +545,10 @@ const ordinalOf = (x) => ORDINALS[x] || ORDINALS[bare(x)] || parseNumberToken(x)
 function pressStep(words, { button, clicks } = {}) {
   let ws = /^(?:كلمه|خيار|منها|منه|منهم|فيها)$/.test(words[0]) && words.length > 1 ? words.slice(1) : words;
   if (!ws.length || ws.length > 6 || BY_LOOK.test(ws.join(' '))) return null;
+  // «تبويب مال اليوتيوب»: whose it is, is its name; «الشعبة تاسع اثنين» has no place in a row
+  if (ws.length > 2) ws = ws.filter((x, i) => !(i > 0 && i < ws.length - 1 && /^(?:مال|حق|بو)$/.test(x)));
   let t = parseTarget(ws.join(' '));
+  if (t?.ordinal != null && !t.roles && ws.some((x) => /^(?:ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر)$/.test(x)) && ws.length > 1) t = { ...t, name: ws.join(' '), ordinal: null };
   // «اضغط ملف», «اضغط على القائمة»: a role word alone is the button's own name
   if (!t && ws.length === 1) t = { roles: null, roleWord: '', name: ws[0], ordinal: null };
   if (!t || (!t.name && t.ordinal == null)) return null;
@@ -582,6 +585,9 @@ function searchStep(v, r, says, prev) {
   if (!engine && ['youtube', 'google'].includes(site)) engine = site;
   // «دور على الطابعة» with no place: maybe the PC, maybe the web: the mind decides
   if (!engine && /^(?:دور|دوري|دورلي)$/.test(v)) return null;
+  // «ابحث عن صور مثلثات»: pictures
+  const pics = (engine || 'google') === 'google' ? /^(?:صور|صوره) (?:عن |ل|حق )?(.{3,}?)(?:[،,]? صور)?(?: (?:مب|مو|مش) \S+)?$/.exec(query) : null;
+  if (pics) return [{ op: 'search', engine: 'images', query: pics[1].replace(/[،,]$/, '') }];
   return [{ op: 'search', engine: engine || 'google', query }];
 }
 
@@ -736,6 +742,11 @@ const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) }
 /** A reading that says nothing of a word he surely meant: a button to press, a word to find. */
 function doubt(text, o) {
   const n = normalize(String(text)); const has = (...ops) => o.steps.some((s) => ops.includes(s.op));
+  if (/(?:^| )(?:بدل|غير) (?:اماكن |مكان )?بين /.test(n)) return true; // two change places
+  if (/(?:^| )(?:نط|روح|وصل|ودي|قدم)\S*(?: \S+)? (?:علي|الي|ل|لين) ?(?:ال)?دقيقه /.test(n) && has('combo')) return true; // to a minute, not by a minute
+  if (/(?:^| )(?:ال)?مربع (?:ال)?نص(?: |$)/.test(n) && has('type')) return true;
+  // spoken maths into a maths program: signs, not words
+  if (o.steps.some((s) => s.op === 'type' && /(?:يساوي|تربيع|تكعيب|ناقص|زايد|جذر)/.test(normalize(s.text || ''))) && o.steps.some((s) => /geogebra|desmos|calculator/.test(`${s.name || ''}${s.app || ''}`))) return true;
   if (/(?:^| )و?(?:اضغط|دوس|كبس|انقر|طق)(?:لي|ه|ها)?(?: |$)/.test(n) && !has('press', 'key', 'combo', 'type', 'ink', 'local', 'cell')) return true;
   if (/(?:^| )(?:اضغط|دوس|كبس|انقر)(?: لي)?(?: علي)? \S+ \S+/.test(n) && o.steps.length === 1 && has('local')) return true;
   if (/(?:^| )اخر (?:ملف|شي|ورقه)/.test(n) && o.steps.some((s) => s.op === 'filedo' && s.this)) return true; // (the newest is not the one picked)
@@ -773,7 +784,7 @@ function readSaid(text, ctx) {
   }
   // «اضغط على يساوي يا طلال»: somebody else is called (inside words to write it is only words)
   const call = all.findIndex((x, i) => x.n === 'يا' && all[i + 1] && !/^خلف[وا]ن$/.test(all[i + 1].n));
-  if (call >= 0 && !all.slice(0, call).some((x, i) => (i > 0 || ctx.named) && TYPE.has(headOf(x.n)?.v))) return null;
+  if (call >= 0 && !all.slice(0, call).some((x) => ctx.named && TYPE.has(headOf(x.n)?.v))) return null; // (without his name it is that pupil's)
   // «سكر التاب بس لا تسكر الكروم كله»: what he says not to do only makes it clearer, for a step that touches nothing else
   const not = all.findIndex((x, i) => i >= 2 && x.n === 'بس' && all[i + 1]?.n === 'لا');
   if (not > 0) { const o = readOrder(all.slice(0, not), ctx, null, 0); return o && !o.rest.length && o.steps.length && o.steps.every((s) => ['key', 'scroll', 'format', 'ink', 'combo'].includes(s.op)) ? { steps: o.steps, rest: '' } : null; }
@@ -1069,7 +1080,7 @@ export function cleanStep(s) {
     case 'key': return Object.hasOwn(KEYS, s.key) ? { op: 'key', key: s.key } : null;
     case 'combo': return typeof s.keys === 'string' && /^[a-z0-9]+(?:\+[a-z0-9]+){0,3}$/.test(s.keys) && !blockedKeys(s.keys) ? { op: 'combo', keys: s.keys, times: int(s.times, 1, 20) || 1 } : null;
     case 'scroll': return ['up', 'down'].includes(s.dir) ? { op: 'scroll', dir: s.dir, amount: int(s.amount, 1, 30) || 5 } : null;
-    case 'search': return text(s.query, 300) && ['google', 'youtube'].includes(s.engine) ? { op: 'search', engine: s.engine, query: s.query } : null;
+    case 'search': return text(s.query, 300) && ['google', 'youtube', 'images'].includes(s.engine) ? { op: 'search', engine: s.engine, query: s.query } : null;
     case 'find': return text(s.text, 100) ? { op: 'find', text: s.text } : null;
     case 'format': if (s.fmt === 'font') return typeof s.value === 'string' && FONT_NAME.test(s.value) ? { op: 'format', fmt: 'font', value: s.value, ...onTyped(s) } : null;
       if (s.fmt === 'fill') return colourValue(s.value) ? { op: 'format', fmt: 'fill', value: colourValue(s.value) } : null;
@@ -1120,18 +1131,18 @@ export function flyStep(a) {
   switch (a?.do) {
     case 'open': return place ? cleanStep(place) : cleanStep({ op: 'program', name: what });
     case 'go': return cleanStep(place ? focusOf(place) : { op: 'focus', name: what });
-    case 'folder': return place?.op === 'folder' ? cleanStep(place) : null;
+    case 'folder': return /^(?:usb|(?:ال)?فلاشه?)$/i.test(what) ? { op: 'folder', folder: 'usb' } : place?.op === 'folder' ? cleanStep(place) : null;
     case 'settings': return cleanStep({ op: 'settings', page: SETTINGS_PAGES[what] ? what : PAGES.get(n) || PAGES.get(bare(n)) });
     case 'file': return cleanStep({ op: 'file', query: what });
     case 'site': { try { const u = new URL(words || what); return u.protocol === 'https:' && u.hostname.includes('.') && !u.username && !u.password ? { op: 'web', url: u.href } : null; } catch { return null; } }
-    case 'search': return cleanStep({ op: 'search', engine: /you|يوت/i.test(what) ? 'youtube' : 'google', query: words });
+    case 'search': return cleanStep({ op: 'search', engine: /you|يوت/i.test(what) ? 'youtube' : /imag|صور/i.test(what) ? 'images' : 'google', query: words });
     case 'press': case 'right_click': case 'double_click': {
       // the names on the screen are often English or whole phrases: the words themselves are looked for too
       const t = parseTarget(what) || (what ? { roles: null, roleWord: '', name: what, ordinal: null } : null);
       return t ? cleanStep({ op: 'press', target: t, ...(a.do === 'right_click' ? { button: 'right' } : a.do === 'double_click' ? { clicks: 2 } : {}) }) : null;
     }
     case 'type': return cleanStep({ op: 'type', text: words, ...(what ? { field: what } : {}) });
-    case 'keys': return cleanStep({ op: 'combo', keys: what.toLowerCase().replace(/\s+/g, ''), times: 1 });
+    case 'keys': return cleanStep({ op: 'combo', keys: what.toLowerCase().replace(/\s+/g, ''), times: Math.max(1, Math.min(20, Number(a.times) || 1)) });
     case 'find': return cleanStep({ op: 'find', text: words || what });
     case 'window': { const p = words ? windowed(findPlace(normalize(words))) : null; return !words || isProgram(p) ? cleanStep({ op: 'window', do: what, ...(p ? whose(p) : {}) }) : null; }
     case 'scroll': return cleanStep({ op: 'scroll', dir: what === 'up' ? 'up' : 'down', amount: Number(words) || 7 });

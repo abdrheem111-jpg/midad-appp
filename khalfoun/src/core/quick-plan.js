@@ -21,18 +21,18 @@ Steps:
 {"do":"open","what":"word|powerpoint|excel|notepad|calculator|paint|browser|explorer|settings|youtube|gmail|whatsapp or any program or known site by name"}
 {"do":"go","what":"a program that is already open"}
 {"do":"close","what":"a program"}   {"do":"window","what":"minimize|maximize|restore|close|left|right","text":"program, if not the one in front"}
-{"do":"folder","what":"المستندات|التنزيلات|سطح المكتب|الصور"}   {"do":"file","what":"part of his file's name"}
+{"do":"folder","what":"المستندات|التنزيلات|سطح المكتب|الصور|usb"}   {"do":"file","what":"part of his file's name"}
 {"do":"newest_file","what":"التنزيلات"}   {"do":"new_folder","text":"its name","what":"سطح المكتب"}
 {"do":"settings","what":"bluetooth|display|sound|network-wifi|printers|personalization-background|colors|notifications|nightlight|windowsupdate|dateandtime|powersleep"}
 {"do":"volume","what":"0-100"}   {"do":"brightness","what":"up|down|0-100"}   {"do":"screens","what":"duplicate|extend|pc|projector"}   {"do":"keyboard","what":"ar|en"}
-{"do":"search","what":"google|youtube","text":"…"} (also for a site you do not know)   {"do":"find","text":"a word in the open page"}
+{"do":"search","what":"google|youtube|images","text":"…"} (also for a site you do not know)   {"do":"find","text":"a word in the open page"}
 {"do":"press|right_click|double_click","what":"the button, tab, menu item, link or file, named EXACTLY as in the list below when it is there"}
 {"do":"type","text":"the words he wants written, corrected if clearly misheard","what":"name of the box, if he named one","color":"if he named one"}
-{"do":"keys","what":"ctrl+s"}   (any shortcut you are sure of in that program: shift+f5 = the show from this slide, ctrl+shift+t = the closed tab again, ctrl+5 in Word = 1.5 lines, F12 = save as; never the Windows key)
+{"do":"keys","what":"ctrl+s"}, pressed again with "times":3   (any shortcut you are sure of in that program: ctrl+plus from 100% = 110, 125, 150, 175, 200, shift+f5 = the show from this slide, ctrl+shift+t = the closed tab again, ctrl+5 in Word = 1.5 lines, F12 = save as; never the Windows key)
 {"do":"scroll","what":"down|up","text":"1-30"}   {"do":"back"}   {"do":"slide","what":"5"}   {"do":"page","what":"89"} (PDF, Word)   {"do":"cell","what":"B5|C|1"} (Excel: a cell, a column, a row)   {"do":"shot"}   {"do":"wait","what":"seconds"}
 {"do":"format","what":"bold|italic|underline|center|right|left|grow|shrink|heading|bullets|numbers|highlight|a size like 24|a colour"}   {"do":"format","what":"font","text":"Tahoma"}   {"do":"format","what":"fill","text":"#BDE3F7"} (behind the words or cells)   (the selected text in Office; keys ctrl+a first if he means all of it)
 {"do":"class","text":"a short order of the class helper, in Arabic: مؤقت ٥ دقايق | وقف المؤقت | اختار طالب | كم الساعة | ارفع الصوت | نزل الصوت | اكتم الصوت"}
-{"do":"office","what":"table","rows":6,"cols":3} | {"do":"office","what":"replace","find":"…","with":"…"} (every one in the document) | {"do":"office","what":"sum|average","col":"C"} (puts it under the column) | {"do":"office","what":"sort","col":"C","desc":true} | {"do":"office","what":"insert_row|insert_col|delete_row|delete_col|borders|merge|freeze|autofit|pdf|new_slide|duplicate_slide|delete_slide|page_break"} | {"do":"office","what":"print","n":25} | {"do":"office","what":"spacing","n":1.5}   (Word, Excel or PowerPoint in front)
+{"do":"office","what":"table","rows":6,"cols":3} | {"do":"office","what":"replace","find":"…","with":"…"} (every one in the document) | {"do":"office","what":"sum|average","col":"C"} (puts it under the column) | {"do":"office","what":"sort","col":"C","desc":true} | {"do":"office","what":"merge","range":"A1:F1"} (sum, average, sort, delete_col: "by":"the name on top of the column" when he names it so; another formula: go to a cell, type it, =MAX(C2:C40)) | {"do":"office","what":"insert_row|insert_col|delete_row|delete_col|borders|merge|freeze|autofit|pdf|new_slide|duplicate_slide|delete_slide|page_break"} | {"do":"office","what":"print","n":25} | {"do":"office","what":"spacing","n":1.5}   (Word, Excel or PowerPoint in front)
 {"do":"move_file|copy_file","what":"part of its name, or empty for the picked one","text":"a folder's name|التنزيلات|usb"}   {"do":"rename_file","what":"part of its name, or empty for the picked one","text":"its new name"}
 {"do":"first_result","what":"google|youtube"} (after a search: opens the first)   {"do":"lock"}
 In a YouTube video: keys k = pause, l/j = 10 s on/back, f = full screen, c = captions, shift+n = next, shift+period/shift+comma = faster/slower, 0 = from the start.
@@ -92,13 +92,12 @@ export function planStep(a) {
     case 'erase': return pen({ do: 'erase', which: a.which });
     case 'bring_back': return cleanStep({ op: 'ink', do: 'back' });
     case 'pen': return cleanStep({ op: 'ink', do: 'pen', ...(color ? { color } : {}), ...(a.size === 'thin' ? { wide: 0.5 } : a.size === 'thick' ? { wide: 2 } : {}) });
-    case 'office': return cleanStep({ op: 'office', do: String(a.what || ''), rows: a.rows, cols: a.cols, find: a.find, with: a.with, col: a.col ? String(a.col).toUpperCase() : undefined, desc: a.desc === true, n: a.n });
+    case 'office': return cleanStep({ op: 'office', do: String(a.what || ''), rows: a.rows, cols: a.cols, find: a.find, with: a.with, col: a.col ? String(a.col).toUpperCase() : undefined, by: a.by ? String(a.by) : undefined, range: a.range ? String(a.range).toUpperCase() : undefined, desc: a.desc === true, n: a.n });
     case 'class': { const t = String(a.text || '').trim().slice(0, 80); return t && isFast(recognize(t)) ? { op: 'local', text: t } : null; }
     case 'close': { const p = findPlace(normalize(String(a.what || ''))); return p?.op === 'open' ? cleanStep({ op: 'close', app: p.app }) : a.what ? cleanStep({ op: 'window', do: 'close', name: p?.name || String(a.what) }) : cleanStep({ op: 'window', do: 'close' }); }
     case 'shot': return { op: 'shot' };
     case 'site': return null; // (an address is only ever opened by the full mind)
     case 'type': { const s = flyStep(a); return s && color ? cleanStep({ ...s, color }) : s; }
-    case 'keys': { const s = flyStep(a); return s; }
     case 'window': return flyStep({ ...a, text: a.text ? String(a.text) : undefined });
     default: return flyStep(a);
   }

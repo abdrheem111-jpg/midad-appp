@@ -75,6 +75,7 @@ const FOLDER_IDS = new Set(['explorer', 'downloads', 'documents', 'pictures', 'd
 
 export const SEARCH_URLS = {
   google: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+  images: (q) => `https://www.google.com/search?udm=2&q=${encodeURIComponent(q)}`,
   youtube: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
   translate: (q) => `https://translate.google.com/?sl=auto&tl=${/[\u0600-\u06FF]/.test(q) ? 'en' : 'ar'}&op=translate&text=${encodeURIComponent(q)}`,
   meaning: (q) => `https://www.almaany.com/ar/dict/ar-ar/${encodeURIComponent(q.trim().split(/\s+/)[0])}/`,
