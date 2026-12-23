@@ -9,7 +9,7 @@
 import { normalize } from './arabic.js';
 import { hexOf, findColour } from './colours.js';
 import { SHAPES } from './office-plan.js';
-import { cleanStep, flyStep, findPlace, soundsLikeControl, orderIn } from './pilot.js';
+import { cleanStep, flyStep, findPlace, soundsLikeControl, orderIn, SECRET } from './pilot.js';
 import { isFast } from './fast-layer.js';
 import { recognize } from './intents.js';
 
@@ -154,7 +154,7 @@ export function notJustThat(text, r) {
 /** Whether an order that was not understood here is worth the quick talk (else it goes to the full mind at once). */
 export function worthAPlan(text) {
   const n = normalize(String(text || ''));
-  if (!n || n.split(' ').length > 45 || /[؟?]\s*$/.test(String(text).trim()) || NOT_STEPS.test(n)) return false;
+  if (!n || n.split(' ').length > 45 || /[؟?]\s*$/.test(String(text).trim()) || NOT_STEPS.test(n) || SECRET.test(n)) return false;
   // «حل هذي»، «افتح هذا»: only the eyes of the full mind know which
   if (n.split(' ').length <= 3 && /(?:^|\s)(?:هذا|هذي|هذاك|هذيك|ذا|ذي|هني|هنا|هناك)$/.test(n)) return false;
   if (soundsLikeControl(text)) return true;

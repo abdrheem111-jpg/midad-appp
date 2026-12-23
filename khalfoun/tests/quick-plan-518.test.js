@@ -36,7 +36,7 @@ test('only steps the pilot may do: no address, no shell, no blocked key, no clas
 
 test('which sentences are worth it', () => {
   for (const t of ['خلنا نشوف الوورد', 'ودني للعرض', 'ابغى اللي على الشاشة يصير أكبر', 'الخط صغير ما يشوفونه', 'فكني من هالنافذة']) assert.equal(worthAPlan(t), true, t);
-  for (const t of ['اشرح لي الكسور', 'ليش طلع الجواب سالب', 'كم ناتج ٥ في ٦', 'وش في الشاشة؟', 'يا أحمد جاوب', 'حل هذي', 'كبر هذا', '']) assert.equal(worthAPlan(t), false, t);
+  for (const t of ['اشرح لي الكسور', 'ليش طلع الجواب سالب', 'كم ناتج ٥ في ٦', 'وش في الشاشة؟', 'يا أحمد جاوب', 'حل هذي', 'كبر هذا', 'اكتب كلمة السر في الخانة', '']) assert.equal(worthAPlan(t), false, t);
   assert.match(planTurn({ text: 'x', window: 'النافذة: Word', done: ['أفتح الوورد'], note: 'n' }), /Word[\s\S]*do not repeat[\s\S]*Order: x$/);
 });
 
