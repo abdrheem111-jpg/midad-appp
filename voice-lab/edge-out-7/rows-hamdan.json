@@ -1,0 +1,532 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 219,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043720319,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "00",
+  "letters": 56,
+  "start": 753,
+  "end": 9198,
+  "error": "",
+  "at": 1798043721219,
+  "marks": 10,
+  "first": [
+   [
+    1023,
+    "word",
+    0,
+    3,
+    1023
+   ],
+   [
+    1293,
+    "word",
+    4,
+    5,
+    1293
+   ],
+   [
+    1834,
+    "word",
+    10,
+    2,
+    1834
+   ]
+  ],
+  "last": [
+   [
+    7740,
+    "word",
+    51,
+    4,
+    7740
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043731921,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "01",
+  "letters": 39,
+  "start": 437,
+  "end": 5637,
+  "error": "",
+  "at": 1798043732821,
+  "marks": 7,
+  "first": [
+   [
+    583,
+    "word",
+    0,
+    4,
+    583
+   ],
+   [
+    1214,
+    "word",
+    5,
+    4,
+    1214
+   ],
+   [
+    1820,
+    "word",
+    10,
+    2,
+    1820
+   ]
+  ],
+  "last": [
+   [
+    4201,
+    "word",
+    34,
+    4,
+    4201
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043739961,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "02",
+  "letters": 27,
+  "start": 235,
+  "end": 5305,
+  "error": "",
+  "at": 1798043740861,
+  "marks": 6,
+  "first": [
+   [
+    505,
+    "word",
+    0,
+    2,
+    505
+   ],
+   [
+    900,
+    "word",
+    3,
+    4,
+    900
+   ],
+   [
+    1309,
+    "word",
+    8,
+    2,
+    1309
+   ]
+  ],
+  "last": [
+   [
+    3649,
+    "word",
+    22,
+    4,
+    3649
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043747669,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "03",
+  "letters": 51,
+  "start": 279,
+  "end": 5989,
+  "error": "",
+  "at": 1798043748569,
+  "marks": 8,
+  "first": [
+   [
+    436,
+    "word",
+    0,
+    6,
+    436
+   ],
+   [
+    883,
+    "word",
+    7,
+    6,
+    883
+   ],
+   [
+    1462,
+    "word",
+    14,
+    4,
+    1462
+   ]
+  ],
+  "last": [
+   [
+    4382,
+    "word",
+    45,
+    5,
+    4382
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043756061,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "04",
+  "letters": 33,
+  "start": 229,
+  "end": 4213,
+  "error": "",
+  "at": 1798043756961,
+  "marks": 5,
+  "first": [
+   [
+    377,
+    "word",
+    0,
+    6,
+    377
+   ],
+   [
+    1062,
+    "word",
+    7,
+    5,
+    1062
+   ],
+   [
+    1668,
+    "word",
+    13,
+    5,
+    1668
+   ]
+  ],
+  "last": [
+   [
+    2654,
+    "word",
+    25,
+    7,
+    2654
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043762677,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "05",
+  "letters": 30,
+  "start": 235,
+  "end": 4004,
+  "error": "",
+  "at": 1798043763577,
+  "marks": 5,
+  "first": [
+   [
+    424,
+    "word",
+    0,
+    7,
+    424
+   ],
+   [
+    1227,
+    "word",
+    8,
+    5,
+    1227
+   ],
+   [
+    1819,
+    "word",
+    14,
+    5,
+    1818
+   ]
+  ],
+  "last": [
+   [
+    2595,
+    "word",
+    24,
+    5,
+    2595
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043769084,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "06",
+  "letters": 35,
+  "start": 194,
+  "end": 5375,
+  "error": "",
+  "at": 1798043769984,
+  "marks": 6,
+  "first": [
+   [
+    355,
+    "word",
+    0,
+    3,
+    355
+   ],
+   [
+    736,
+    "word",
+    4,
+    5,
+    736
+   ],
+   [
+    1224,
+    "word",
+    10,
+    2,
+    1224
+   ]
+  ],
+  "last": [
+   [
+    3763,
+    "word",
+    29,
+    5,
+    3763
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043776862,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "07",
+  "letters": 35,
+  "start": 255,
+  "end": 4225,
+  "error": "",
+  "at": 1798043777762,
+  "marks": 6,
+  "first": [
+   [
+    401,
+    "word",
+    0,
+    5,
+    401
+   ],
+   [
+    993,
+    "word",
+    6,
+    4,
+    993
+   ],
+   [
+    1454,
+    "word",
+    11,
+    4,
+    1454
+   ]
+  ],
+  "last": [
+   [
+    2716,
+    "word",
+    29,
+    5,
+    2716
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043783489,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "08",
+  "letters": 28,
+  "start": 176,
+  "end": 5061,
+  "error": "",
+  "at": 1798043784390,
+  "marks": 5,
+  "first": [
+   [
+    343,
+    "word",
+    0,
+    5,
+    343
+   ],
+   [
+    962,
+    "word",
+    6,
+    2,
+    961
+   ],
+   [
+    1133,
+    "word",
+    9,
+    4,
+    1133
+   ]
+  ],
+  "last": [
+   [
+    3474,
+    "word",
+    22,
+    5,
+    3474
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798043790953,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "09",
+  "letters": 35,
+  "start": 218,
+  "end": 4898,
+  "error": "",
+  "at": 1798043791853,
+  "marks": 6,
+  "first": [
+   [
+    378,
+    "word",
+    0,
+    4,
+    378
+   ],
+   [
+    865,
+    "word",
+    5,
+    3,
+    865
+   ],
+   [
+    1259,
+    "word",
+    9,
+    5,
+    1259
+   ]
+  ],
+  "last": [
+   [
+    3496,
+    "word",
+    30,
+    4,
+    3496
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]
