@@ -9,44 +9,38 @@ concurrency:
   group: edge-voice
   cancel-in-progress: true
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [window, headless, offscreen, nonet]
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - run: node voice-lab/edge/run.mjs ${{ matrix.mode }} ar-OM,ar-SA,ar-AE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: 'edge-win-${{ matrix.mode }}', path: voice-lab/out, retention-days: 3 }
   linux:
     # Edge on Linux with a sound card made of nothing: the real sound is recorded, so what is heard is measured
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { set: gulf, names: '(Oman),عبدالله,حامد,حمدان,فهد,معاذ,علي' }
+          - { set: multi, names: 'AndrewMultilingual,BrianMultilingual,AvaMultilingual,EmmaMultilingual,RemyMultilingual,FlorianMultilingual,شاكر,سلمى' }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: |
-          microsoft-edge --version || true
-          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils xvfb
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils xvfb dbus-x11
           pip install -q numpy soundfile
           pulseaudio --start --exit-idle-time=-1; sleep 1
           pactl load-module module-null-sink sink_name=lab && pactl set-default-sink lab
-          parec -d lab.monitor --format=s16le --rate=48000 --channels=1 --latency-msec=20 > /tmp/lab.raw &
-          python3 -c "import time; print(time.time())" > /tmp/t0
-          xvfb-run -a node voice-lab/edge/run.mjs window ar-OM,ar-SA,ar-AE,ar-KW,ar-QA,ar-BH 20 || true
+          python3 -c "import time; print(time.time())" > /tmp/t0; parec -d lab.monitor --format=s16le --rate=48000 --channels=1 --latency-msec=20 > /tmp/lab.raw &
+          sleep 1
+          xvfb-run -a dbus-launch --exit-with-session node voice-lab/edge/run.mjs window x 20 "$NAMES" ${{ matrix.set == 'multi' && 'only' || '' }} 2>&1 | grep -v ':ERROR:' || true
           kill %1 || true
-          ls -la /tmp/lab.raw voice-lab/out/edge || true
-          python3 voice-lab/edge/cut.py /tmp/lab.raw "$(cat /tmp/t0)" voice-lab/out/edge/linux-window.json voice-lab/out/edge/linux
+          python3 voice-lab/edge/cut.py /tmp/lab.raw "$(cat /tmp/t0)" voice-lab/out/edge/linux-window.json /tmp/clips
+          mkdir -p voice-lab/out && mv voice-lab/out/edge/linux-window.json "voice-lab/out/rows-$SET.json"; cp /tmp/clips/heard.json "voice-lab/out/heard-$SET.json"
+          # the recordings are for one private listen: locked with our key before they leave this machine
+          tar czf - -C /tmp/clips . | openssl cms -encrypt -aes256 -binary -stream -outform DER -out "voice-lab/out/clips-$SET.cms" voice-lab/edge/lab.crt
+        env: { NAMES: '${{ matrix.names }}', SET: '${{ matrix.set }}' }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: edge-linux, path: voice-lab/out, retention-days: 3 }
+        with: { name: 'edge-linux-${{ matrix.set }}', path: voice-lab/out, retention-days: 3 }
   keep:
-    needs: [windows, linux]
+    needs: [linux]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -58,7 +52,7 @@ jobs:
         with: { pattern: 'edge-*', merge-multiple: true, path: /tmp/clips }
       - run: |
           D="voice-lab/edge-out-$GITHUB_RUN_NUMBER"; mkdir -p "$D"
-          cd /tmp/clips && find . -type f -name '*.json' -size -4M -exec cp --parents {} "$GITHUB_WORKSPACE/$D/" \;
+          cd /tmp/clips && find . -type f \( -name '*.json' -o -name '*.cms' \) -size -30M -exec cp --parents {} "$GITHUB_WORKSPACE/$D/" \;
           cd "$GITHUB_WORKSPACE"
           git config user.name Claude && git config user.email noreply@anthropic.com
           git add voice-lab && git commit -qm "Voice lab: Edge voices, run $GITHUB_RUN_NUMBER" && git pull -q --rebase origin claude/khalfoon-voice-lab && git push -q origin HEAD:claude/khalfoon-voice-lab

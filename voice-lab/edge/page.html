@@ -2,7 +2,7 @@
 <script type="module">
 const say = (o) => fetch('/log', { method: 'POST', body: JSON.stringify(o) });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const { sentences, plan, want } = await (await fetch('/plan')).json();
+const { sentences, plan } = await (await fetch('/plan')).json();
 const T = speechSynthesis;
 const online = (v) => /online/i.test(v.name) || v.localService === false;
 const t0 = performance.now();
@@ -28,8 +28,11 @@ function speak(text, voice, { rate = 1, cancelAfter = 0 } = {}) {
     window.keep = u; T.speak(u);
   });
 }
-for (const lang of plan.langs) {
-  for (const v of voices.filter((x) => x.lang === lang && online(x) && (!want || want.some((n) => x.name.includes(n))))) {
+const picked = plan.names?.length ? plan.names.map((n) => voices.find((x) => online(x) && x.name.toLowerCase().includes(n.toLowerCase()))).filter(Boolean) : plan.langs.flatMap((l) => voices.filter((x) => x.lang === l && online(x)));
+if (plan.names?.length) await say({ k: 'picked', names: picked.map((v) => v.name), missing: plan.names.filter((n) => !picked.some((v) => v.name.toLowerCase().includes(n.toLowerCase()))), multilingual: voices.filter((v) => /multilingual/i.test(v.name)).map((v) => v.name) });
+{
+  for (const v of picked) {
+    const lang = v.lang;
     for (const s of sentences) {
       const r = await speak(s.say, v);
       await say({ k: 'say', voice: v.name, lang, id: s.id, letters: s.say.length, start: r.start, end: r.end, error: r.error, at: r.at, marks: r.marks.length, first: r.marks.slice(0, 3), last: r.marks.slice(-1) });
@@ -38,7 +41,7 @@ for (const lang of plan.langs) {
   }
 }
 const v = byLang('ar-OM') || voices.find((x) => online(x) && /^ar/.test(x.lang));
-if (v) {
+if (v && !plan.only) {
   const long = sentences.map((s) => s.say).join(' ');
   for (let i = 0; i < 3; i += 1) { const r = await speak(long, v, { cancelAfter: 1500 }); await say({ k: 'cancel', start: r.start, stopMs: r.stopMs, error: r.error, still: r.stillSpeaking, cancelAt: r.cancelAt }); await wait(600); }
   for (const w of ['تمام', 'أحسنت!', 'لحظة، خلني أشوف']) { const r = await speak(w, v); await say({ k: 'short', text: w, start: r.start, end: r.end, error: r.error, at: r.at }); await wait(500); }
