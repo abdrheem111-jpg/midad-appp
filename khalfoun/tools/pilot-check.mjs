@@ -12,6 +12,7 @@ import { createPilot, parseFront } from '../src/main/actions/pilot.js';
 import { OfficeHost } from '../src/main/office/office-host.js';
 import { parseOrder, pressByName } from '../src/core/pilot.js';
 import { parseUiLines } from '../src/core/ui-resolve.js';
+import { planStep } from '../src/core/quick-plan.js';
 import { TurnGate } from '../src/core/turn-gate.js';
 import { createPilotUi } from '../src/renderer/pilot-ui.js';
 import { runSpeedTest } from '../src/renderer/speed-test.js';
@@ -291,6 +292,31 @@ await check('5.18: his files: copied to a folder, the one he picked in Explorer 
   await go('بدل اسم هذا الملف وسمه كشف الشهر'); await sleep(600); assert(existsSync(join(home, 'كشف الشهر.txt')) && !existsSync(join(home, 'درجات الفصل.txt')), readdirSync(home).join(', '));
   await go('انقل ملف كشف الشهر إلى مجلد الصف السابع'); assert(existsSync(join(home, 'الصف السابع', 'كشف الشهر.txt')) && !existsSync(join(home, 'كشف الشهر.txt')), readdirSync(home).join(', '));
   return out.join('; ');
+});
+await check('5.18 «يشوف بعد كل خطوة»: opens Save As, looks, writes in it by the names it sees; a name that is taken: it asks him', async () => {
+  // the planner's words are written here; what it is shown, its steps and the dialogs are the real ones
+  const home = join(dir, 'saved'); mkdirSync(home, { recursive: true }); const file = join(home, 'درس الجذور.txt'); const looked = [];
+  const see = async () => { await sleep(350); const w = await front(); const l = parseUiLines((await call('ui_list', { quick: true, fresh: true, budget: 700 })).data); looked.push(`${w?.cls} «${w?.title}» ${l.length} names`); return { w, names: l.map((e) => e.name) }; };
+  const once = async (words) => {
+    kill('notepad.exe'); await sleep(700); lines.length = 0; let done; const over = new Promise((r) => { done = r; }); const shown = []; const asked = [];
+    const gate = new TurnGate({});
+    const plan = async (o, on) => {
+      asked.push(o);
+      const say = (steps, end, more = {}) => { for (const x of steps) { const k = planStep(x); assert(k, `not a step: ${JSON.stringify(x)}`); on(k); } return { ok: end === 'done', end, steps: steps.length, ...more }; };
+      if (!o.look) return say([{ do: 'open', what: 'notepad' }, { do: 'type', text: words }, { do: 'keys', what: 'ctrl+s' }], 'look');
+      const at = await see();
+      if (asked.length === 2) { assert(at.names.some((n) => /^Save$/.test(n)) && at.names.some((n) => /File name/.test(n)), `in the dialog: ${at.names.join(' | ').slice(0, 300)}`); return say([{ do: 'keys', what: 'ctrl+a' }, { do: 'type', text: file }, { do: 'press', what: 'Save' }], 'done'); }
+      assert(/dialog is in front/.test(o.note) && at.names.some((n) => /^Yes$/.test(n)), `${o.note}: ${at.names.join(' | ').slice(0, 300)}`); return say([], 'ask', { ask: 'فيه ملف بنفس الاسم، أبدله؟' });
+    };
+    const page = createPilotUi({ pilot: { step: (x) => pilot.step(x), begin: () => pilot.begin(), stop: () => pilot.stop(), done() {} }, gate, steps() {}, show: (t) => { shown.push(t); if (t.startsWith('تم') || t.startsWith('فيه ملف')) done(t); }, local() {}, toMind: () => done('mind'), mindOn: () => true, plan });
+    const t0 = Date.now(); page.quick('لو تدون لي في المفكرة عنوان الدرس وتخليه عندك محفوظ', { typed: true });
+    const r = await Promise.race([over, sleep(25000).then(() => 'not finished')]); return { r, ms: Date.now() - t0, asked: asked.length, shown };
+  };
+  const a = await once('درس الجذور'); assert(a.r.startsWith('تم') && a.asked === 2, `${JSON.stringify(a)}; ${looked.join('; ')}\n     ${lines.slice(-8).join('\n     ')}`);
+  await sleep(400); assert(existsSync(file) && readFileSync(file, 'utf8').includes('درس الجذور'), readdirSync(home).join(', '));
+  const b = await once('غيره'); assert(b.r.startsWith('فيه ملف') && b.asked === 3, `${JSON.stringify(b)}; ${looked.join('; ')}\n     ${lines.slice(-8).join('\n     ')}`);
+  assert(readFileSync(file, 'utf8').includes('درس الجذور'), 'written over without asking'); await call('keys', { keys: 'esc', times: 1 }); await sleep(200); await call('keys', { keys: 'esc', times: 1 });
+  return `${a.ms} ms without Claude's own time (two answers); ${looked.join('; ')}`;
 });
 await check('5.18 «اختبر سرعتك»: the whole test of the first road, on real Windows', async () => {
   const said = []; pilot.begin(); const r = await runSpeedTest({ step: (s) => pilot.step(s), plan: null, ask: null, show: (x) => said.push(x), note: () => {} });

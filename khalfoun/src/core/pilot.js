@@ -16,7 +16,7 @@ import { normalize, parseNumberToken } from './arabic.js';
 import { APPS, recognize } from './intents.js';
 import { KNOWN_APP_WORDS } from './app-match.js';
 import { KEYS, keyFor } from './keys.js';
-import { colourValue, findColour, readColour } from './colours.js';
+import { colourValue, findColour, hexOf, readColour } from './colours.js';
 import { saidStep, windowSaid, whereWord, turnRound } from './pilot-said.js';
 import { inkClause, cleanInk, inkText, colourOfWords } from './ink-orders.js';
 import { parseTarget } from './ui-resolve.js';
@@ -1060,6 +1060,9 @@ const cut = (t, n = 26) => (String(t).length > n ? `${String(t).slice(0, n)}…`
 const FMT_AR = { bold: 'أخليه عريض', italic: 'أخليه مايل', underline: 'أحط خط تحته', center: 'أوسّطه', right: 'أحطه على اليمين', left: 'أحطه على اليسار', grow: 'أكبّر الخط', shrink: 'أصغّر الخط', color: 'ألوّن الكلام', fill: 'ألوّن الخلفية', highlight: 'أظلله', heading: 'أخليه عنوان', bullets: 'أسويه نقاط', numbers: 'أرقّمه' };
 const OFFICE_AR = {
   table: (s) => `جدول ${s.rows} صفوف و${s.cols} أعمدة`, replace: (s) => `«${cut(s.find, 14)}» أخليها «${cut(s.with, 14)}»`, sum: (s) => `أجمع ${s.col ? `العمود ${s.col}` : 'العمود'}`, average: (s) => `متوسط ${s.col ? `العمود ${s.col}` : 'العمود'}`,
+  select: (s) => (s.text === 'title' ? 'أحدد العنوان' : `أحدد «${cut(s.text, 18)}»`), after: (s) => `أنزل تحت «${cut(s.text, 18)}»`,
+  move_slide: (s) => `أنقل الشريحة ${s.n} إلى ${s.to}`, swap_slides: (s) => `أبدّل الشريحتين ${s.n} و${s.to}`, hide_slide: () => 'أخفي الشريحة', show_slide: () => 'أظهر الشريحة', no_effects: () => 'أشيل الحركات من الشرايح',
+  formula: (s) => `أحسب في ${s.range}`, color_if: (s) => `ألوّن ${s.when === 'less' ? 'اللي تحت' : s.when === 'more' ? 'اللي فوق' : 'اللي يساوي'} ${s.n}`,
   sort: (s) => `أرتّب ${s.desc ? 'من الكبير للصغير' : 'من الصغير للكبير'}`, insert_row: () => 'أضيف صف', insert_col: () => 'أضيف عمود', delete_row: () => 'أحذف الصف', delete_col: () => 'أحذف العمود', borders: () => 'أحط حدود', merge: () => 'أدمج الخلايا', freeze: () => 'أثبّت الصف الأول',
   autofit: () => 'أضبط عرض الأعمدة', pdf: () => 'أحفظه PDF', print: (s) => (s.n > 1 ? `أطبع ${s.n} نسخ` : 'أطبع'), new_slide: () => 'شريحة جديدة', duplicate_slide: () => 'أكرر الشريحة', delete_slide: () => 'أحذف الشريحة', spacing: (s) => `المسافة بين الأسطر ${s.n}`, page_break: () => 'صفحة جديدة',
 };
@@ -1118,13 +1121,23 @@ const onTyped = (s) => (s.on === 'typed' ? { on: 'typed' } : {});
 const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 
 /** 5.18: what is done inside Word, PowerPoint or Excel itself, in one go. */
-const OFFICE_DO = new Set(['table', 'replace', 'sum', 'average', 'sort', 'insert_row', 'insert_col', 'delete_row', 'delete_col', 'borders', 'merge', 'freeze', 'autofit', 'pdf', 'print', 'new_slide', 'duplicate_slide', 'delete_slide', 'spacing', 'page_break']);
+const OFFICE_DO = new Set(['table', 'replace', 'sum', 'average', 'sort', 'insert_row', 'insert_col', 'delete_row', 'delete_col', 'borders', 'merge', 'freeze', 'autofit', 'pdf', 'print', 'new_slide', 'duplicate_slide', 'delete_slide', 'spacing', 'page_break',
+  // 5.18: what the quick plan does once it has seen what the document holds
+  'select', 'after', 'move_slide', 'swap_slides', 'hide_slide', 'show_slide', 'no_effects', 'formula', 'color_if']);
+const RANGE = /^[A-Z]{1,2}\d{1,6}(?::[A-Z]{1,2}\d{1,6})?$/;
+/** A formula of the sheet itself: nothing that reaches out of it. */
+const FORMULA = (t) => typeof t === 'string' && t.length <= 200 && /^=[^|\n\r]+$/.test(t) && !/(?:WEBSERVICE|HYPERLINK|CALL|REGISTER|EXEC|FILTERXML|RTD|DDE|IMAGE|IMPORT\w*)\s*\(|\[|https?:|file:/i.test(t);
 function cleanOffice(s) {
   if (!OFFICE_DO.has(s.do)) return null;
   const o = { op: 'office', do: s.do }; const col = typeof s.col === 'string' && /^[A-Z]{1,2}$/.test(s.col) ? s.col : null;
   if (s.do === 'table') { if (!int(s.rows, 1, 60) || !int(s.cols, 1, 20)) return null; return { ...o, rows: s.rows, cols: s.cols }; }
   if (s.do === 'replace') return text(s.find, 120) && typeof s.with === 'string' && s.with.length <= 120 && s.find.trim() !== s.with.trim() ? { ...o, find: s.find.trim(), with: s.with.trim() } : null;
   if (s.do === 'print') return int(s.n ?? 1, 1, 40) ? { ...o, n: s.n ?? 1 } : null;
+  if (s.do === 'select' || s.do === 'after') return text(s.text, 120) ? { ...o, text: s.text.trim() } : null;
+  if (s.do === 'move_slide' || s.do === 'swap_slides') return int(s.n, 1, 999) && int(s.to, 1, 999) && s.n !== s.to ? { ...o, n: s.n, to: s.to } : null;
+  if (s.do === 'hide_slide' || s.do === 'show_slide') return { ...o, ...(int(s.n, 1, 999) ? { n: s.n } : {}) };
+  if (s.do === 'formula') return typeof s.range === 'string' && RANGE.test(s.range) && FORMULA(s.text) ? { ...o, range: s.range, text: s.text } : null;
+  if (s.do === 'color_if') { const rgb = hexOf(String(s.color || '')); return typeof s.range === 'string' && RANGE.test(s.range) && ['less', 'more', 'equal'].includes(s.when) && Number.isFinite(Number(s.n)) && rgb ? { ...o, range: s.range, when: s.when, n: Number(s.n), color: rgb } : null; }
   if (s.do === 'spacing') return Number(s.n) >= 1 && Number(s.n) <= 3 ? { ...o, n: Number(s.n) } : null;
   if (s.do === 'delete_row' || s.do === 'insert_row') return { ...o, ...(int(s.n, 1, 100000) ? { n: s.n } : {}) };
   const by = typeof s.by === 'string' && s.by.trim().length > 1 && s.by.length <= 40 && ['sort', 'delete_col', 'sum', 'average'].includes(s.do) ? s.by.trim() : null;
@@ -1191,6 +1204,7 @@ export function cleanStep(s) {
     case 'newest': return FOLDER_IDS.has(s.folder || 'downloads') ? { op: 'newest', folder: s.folder || 'downloads', ...(['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video'].includes(s.kind) ? { kind: s.kind } : {}) } : null;
     case 'mkdir': { const name = (text(s.name, 80) || '').trim(); return name && !/[\\/:*?"<>|]|^\.|\.$/.test(name) && FOLDER_IDS.has(s.folder || 'desktop') ? { op: 'mkdir', name, folder: s.folder || 'desktop' } : null; }
     case 'shot': return { op: 'shot' };
+    case 'dialog': return { op: 'dialog' }; // only looks: is a dialog in front?
     case 'back': return { op: 'back', ...(s.page === true ? { page: true } : {}) };
     case 'ink': return cleanInk(s);
     case 'wait': return { op: 'wait', ms: Math.max(100, Math.min(60000, Math.round(Number(s.ms) || 1000))) };

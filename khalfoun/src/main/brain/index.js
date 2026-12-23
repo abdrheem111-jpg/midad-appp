@@ -222,14 +222,23 @@ export function createClaudeMind(deps) {
     env: () => childEnv(process.env, providerKind(deps.getSettings()), { apiKey: deps.getApiKey?.() || null }), apiKeyChosen: () => providerKind(deps.getSettings()) === 'apikey',
     ready: () => deps.getSettings().mind === 'claude' && deps.getSettings().quickPlan !== false && !router.cooling('claude') && (!router.pinned || router.pinned === 'claude') && (auth.loggedIn || deps.exePath !== undefined),
   });
-  /** His order → steps, one by one, with the names of the window in front. */
+  /** This long after a step, the menu or the dialog it opens is there. */
+  const LOOK_MS = 350;
+  /** His order → steps, one by one, with the names of the window in front, what its document holds, and what else is open. */
   async function planOrder(o, onStep) {
     const gen = stopGen;
     if (checkRequest(o.text).verdict === 'block') return { ok: false, end: 'mind', steps: 0 };
-    const window = windowNow && deps.front ? await Promise.race([windowNow(350, true).catch(() => ''), new Promise((r) => { setTimeout(() => r(''), 450).unref?.(); })]) : '';
+    const { look = false, ...order } = o;
+    if (look) await new Promise((r) => { setTimeout(r, LOOK_MS); }); // what the last step brought up is still coming
+    const upTo = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => { setTimeout(() => r(null), ms).unref?.(); })]);
+    const [window, doc, others] = await Promise.all([
+      windowNow && deps.front ? upTo(windowNow(look ? 700 : 350, true, look, true), look ? 900 : 450) : '',
+      deps.officeGlance ? upTo(deps.officeGlance(), look ? 1200 : 600) : null,
+      deps.openWindows ? upTo(deps.openWindows(), 250) : null,
+    ]);
     if (gen !== stopGen) return { ok: false, end: 'stopped', steps: 0 };
     // the class list goes out as «طالب N», like everything else, and comes back as the names
-    return quick.plan({ ...o, text: gateText(o.text, gated()), window: gateText(window, gated()) }, (s) => { if (gen === stopGen) onStep(restoreDeep(s, gated())); });
+    return quick.plan({ ...order, text: gateText(o.text, gated()), window: gateText(window || '', gated()), doc: gateText(officeLines(doc), gated()), others: gateText(others || '', gated()) }, (s) => { if (gen === stopGen) onStep(restoreDeep(s, gated())); });
   }
 
   function makeBrain() {
@@ -410,11 +419,11 @@ export function createClaudeMind(deps) {
    */
   // A screenshot started when the teacher stopped talking (while his words are recognised).
   // 5.15 «عين حية»: when 'start' it is taken as soon as he begins to speak, and kept if nothing changed meanwhile.
-  let early = null;
+  let early = null; let officeUp = 0;
   function prefetch(when = 'end', o = {}) {
     if (eyes.ahead) eyes.ahead(when, o).catch(() => {});
     else if (when === 'end' && !(early && Date.now() - early.at < 5000)) early = { at: Date.now(), promise: eyes.look().catch(() => null) };
-    if (when === 'start') { quick.warm(); return; }
+    if (when === 'start') { quick.warm(); if (deps.officeGlance && Date.now() - officeUp > 60000) { officeUp = Date.now(); deps.officeGlance().catch(() => null); } return; } // (Office's helper is up before his words end)
     // 4.5: the screen state too, so a «حل» lands beside the question without a second wait
     screenWatch.get({ maxAge: 1500 }).catch(() => null);
     // 5.6: a mind with a key opens its line now (Gemini), while his words are still being recognised

@@ -57,10 +57,12 @@ function colourOf(w, i) { const ws = w.slice(i, i + 5).map((x) => x.n); return r
  * @param {{all: () => object[], keep: (l: object[]) => void}} store
  * @returns {string|null} its key, or null when there is nothing to keep
  */
+/** Steps that hang on what the document held at that moment (the first empty row, that paragraph): never replayed on another day. */
+const OF_THE_DAY = (s) => s.op === 'cell' || (s.op === 'office' && (s.col || s.range || s.text || s.to || ['hide_slide', 'show_slide'].includes(s.do)));
 export function learnFrom(text, steps, store) {
   const w = wordsOf(text);
   if (!steps.length || steps.length > 8 || w.length < 2 || w.length > 30) return null;
-  if (steps.some((s) => s.op === 'wait' || !cleanSame(s))) return null;
+  if (steps.some((s) => s.op === 'wait' || OF_THE_DAY(s) || !cleanSame(s))) return null;
   const spots = [];
   for (const s of steps) for (const [kind, v] of values(s)) {
     const at = findIn(w, kind, v);

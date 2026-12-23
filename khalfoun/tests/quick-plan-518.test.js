@@ -1,16 +1,16 @@
 // 5.18: the quick plan (an order not understood on the PC → steps, line by line) and the orders learned from it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planReader, planStep, planTurn, worthAPlan, QUICK_PROMPT } from '../src/core/quick-plan.js';
+import { officeLines, planReader, planStep, planTurn, worthAPlan, QUICK_PROMPT } from '../src/core/quick-plan.js';
 import { learnFrom, matchLearned, isNo } from '../src/core/learned-orders.js';
 import { createQuickPlanner } from '../src/main/brain/quick-planner.js';
 import { createPilotUi, planDoor } from '../src/renderer/pilot-ui.js';
 
 test('every example in the instructions is a plan it can really do', () => {
-  const lines = QUICK_PROMPT.split('\nOrder: ').slice(1).flatMap((x) => x.split('\n').slice(1)).filter(Boolean);
+  const lines = QUICK_PROMPT.split('\nOrder: ').slice(1).flatMap((x) => x.split('\n').slice(1)).filter((l) => l && !l.startsWith('['));
   assert.ok(lines.length > 10);
-  for (const l of lines) { const o = JSON.parse(l); if (!o.end && !o.mind) assert.ok(planStep(o), l); }
-  assert.ok(QUICK_PROMPT.length < 9000, 'short, so it answers fast');
+  for (const l of lines) { const o = JSON.parse(l); if (!o.end && !o.mind && !o.look) assert.ok(planStep(o), l); }
+  assert.ok(QUICK_PROMPT.length < 9500, 'short, so it answers fast');
 });
 
 test('a line is done when it is complete; what is not a step ends it there', () => {
@@ -124,7 +124,7 @@ test('a button not found by its Arabic name: the quick plan gets a go with the n
   const notes = []; let k = 0;
   const p = page({ plan: (o, on) => { notes.push(o.note); return says([{ op: 'press', target: { name: 'Save As', roles: null } }])(o, on); }, step: async (s) => (s.op === 'press' && k++ === 0 ? { ok: false, handOff: true, why: 'not_found' } : { ok: true }) });
   p.ui.take('اضغط على حفظ باسم', { typed: true }); await p.settle(); await p.settle();
-  assert.equal(notes.length, 1); assert.match(notes[0], /No button/); assert.equal(p.seen.did.at(-1).target.name, 'Save As'); assert.deepEqual(p.seen.mind, []);
+  assert.equal(notes.length, 1); assert.match(notes[0], /No button/); assert.equal(p.seen.did.findLast((s) => s.op === 'press').target.name, 'Save As'); assert.deepEqual(p.seen.mind, []);
 });
 
 test('the door waits for a last step that comes after the answer', async () => {
@@ -149,4 +149,72 @@ test('the PC\'s dials, folders and files: only fixed values reach Windows', asyn
   assert.equal((await ex.run({ type: 'open_file', params: { path: join(root, 'run.exe'), folder: true } })).ok, false); // a program is not a folder
   assert.equal((await ex.run({ type: 'open_file', params: { path: tmpdir(), folder: true } })).ok, false); // nor one outside his own
   assert.equal(opened.length, 1);
+});
+
+// ---------------------------------------------------------------- it looks after a step, and puts itself right
+/** A planner that answers each time it is asked with the next of these. */
+const talks = (...turns) => { const asked = []; return { asked, plan: async (o, on) => { asked.push(o); const [steps, end = 'done', more = {}] = turns[asked.length - 1] || [[], 'mind']; return { ...(await says(steps, end)(o, on)), ...more }; } }; };
+const press = (name) => ({ op: 'press', target: { name, roles: null } });
+
+test('«look»: it stops, sees what its step brought up, and goes on with what is left', async () => {
+  const t = talks([[{ op: 'combo', keys: 'ctrl+p' }], 'look'], [[press('Print on both sides')], 'done']);
+  const p = page({ plan: t.plan }); p.ui.quick('اطبعها لي على الوجهين'); await p.settle(); await p.settle();
+  assert.equal(t.asked.length, 2); assert.equal(t.asked[0].look, undefined); assert.equal(t.asked[1].look, true); assert.equal(t.asked[1].done.length, 1); assert.match(t.asked[1].note, /asked to look/);
+  assert.deepEqual(p.seen.did.filter((s) => s.op !== 'dialog').map((s) => s.op), ['combo', 'press']); assert.deepEqual(p.seen.mind, []); assert.ok(p.seen.shown.includes('تم 👍'));
+  assert.equal(p.seen.steps.at(-1).items.length, 2); // one list of steps for him, not two
+  assert.deepEqual(p.learned.all(), []); // what it did after seeing that window is not replayed on another
+  const r = planReader({ step: () => {} }); r.push('{"do":"keys","what":"ctrl+p"}\n{"look":true}\n{"do":"press","what":"x"}\n'); assert.deepEqual(r.finish(), { end: 'look', steps: 1 });
+  const none = planReader({ step: () => {} }); none.push('{"look":true}\n'); assert.equal(none.finish().end, 'mind');
+});
+
+test('it has seen the window and nothing is left: that is an end; and it never looks for ever', async () => {
+  const t = talks([[{ op: 'combo', keys: 'ctrl+p' }], 'look'], [[], 'done']);
+  const p = page({ plan: t.plan }); p.ui.quick('طلع لي شاشة الطباعة حق الملف'); await p.settle(); assert.deepEqual(p.seen.mind, []); assert.ok(p.seen.shown.includes('تم 👍'));
+  const e = talks(...Array.from({ length: 9 }, () => [[{ op: 'key', key: 'tab' }], 'look']));
+  const q = page({ plan: e.plan }); q.ui.quick('خلنا نشوف وين توصل الخانات'); for (let i = 0; i < 6; i += 1) await q.settle(); assert.equal(e.asked.length, 5); assert.equal(q.seen.mind.length, 1);
+});
+
+test('a step that fails is tried another way twice, each time with the window as it is now; then the full mind', async () => {
+  const t = talks([[press('خيارات')], 'done'], [[press('Options')], 'done'], [[press('More')], 'done']);
+  const p = page({ plan: t.plan, step: async (s) => (s.op !== 'press' || s.target.name === 'More' ? { ok: true } : { ok: false, handOff: true, why: 'not_found' }) });
+  p.ui.quick('ابغى الخيارات الزايدة حقه'); await p.settle(); await p.settle();
+  assert.equal(t.asked.length, 3); assert.ok(t.asked.slice(1).every((o) => o.look && /could not be done \(not_found\)/.test(o.note))); assert.deepEqual(p.seen.mind, []);
+  const f = talks(...Array.from({ length: 5 }, () => [[press('x y')], 'done'])); const q = page({ plan: f.plan, step: async (s) => (s.op === 'press' ? { ok: false, handOff: true, why: 'not_found' } : { ok: true }) });
+  q.ui.quick('ابغى الخيارات الزايدة حقه'); await q.settle(); await q.settle(); assert.equal(f.asked.length, 3); assert.equal(q.seen.mind.length, 1);
+});
+
+test('a dialog left open by the last step: one more look, and a short question instead of a wrong press', async () => {
+  const open = async (s) => (s.op === 'dialog' ? { ok: true, open: true, title: 'Confirm Save As' } : { ok: true });
+  const t = talks([[{ op: 'type', text: 'درس ١' }, { op: 'key', key: 'enter' }], 'done'], [[], 'ask', { ask: 'فيه ملف بنفس الاسم، أبدله؟' }]);
+  const p = page({ plan: t.plan, step: open }); p.ui.quick('خلي اسمه درس ١ واحفظه عندك'); await p.settle(); await p.settle();
+  assert.equal(t.asked.length, 2); assert.match(t.asked[1].note, /dialog is in front/); assert.ok(p.seen.shown.includes('فيه ملف بنفس الاسم، أبدله؟')); assert.ok(!p.seen.shown.includes('تم 👍')); assert.deepEqual(p.seen.mind, []);
+  // he wanted the dialog itself: that is the end, and it is asked once only
+  const w = talks([[press('Options')], 'done'], [[], 'done'], [[], 'mind']); const q = page({ plan: w.plan, step: open }); q.ui.quick('ابغى الخيارات الزايدة حقه'); await q.settle(); await q.settle();
+  assert.equal(w.asked.length, 2); assert.ok(q.seen.shown.includes('تم 👍')); assert.deepEqual(q.seen.mind, []);
+});
+
+test('what the document holds goes with his order: names on top of the columns, the lines around him, the slides', () => {
+  const x = officeLines({ app: 'excel', heads: ['A=م', 'B=اسم الطالب'], head: 1, last: 31, cell: 'C4', picked: 'C4' });
+  assert.match(x, /B=اسم الطالب/); assert.match(x, /last row 31/);
+  assert.match(officeLines({ app: 'excel', heads: 'A=الاسم', head: 1, last: 5, cell: 'A1' }), /A=الاسم/); // (PowerShell makes one of a list of one)
+  const w = officeLines({ app: 'word', count: 9, table: false, some: false, paras: [{ text: 'السؤال الأول', here: false }, { text: 'السؤال\nالثاني]', here: true }] }); assert.match(w, /► السؤال الثاني/); assert.ok(!w.includes(']'));
+  assert.match(officeLines({ app: 'powerpoint', show: false, index: 3, count: 12, names: ['1=المقدمة', '3=الجذور'], boxes: ['الجذور'] }), /slide 3 of 12/);
+  assert.equal(officeLines(null), ''); assert.equal(officeLines({ app: 'other' }), '');
+  const t = planTurn({ text: 'رتبها', doc: x, others: 'درس - Word (WINWORD)' }); assert.match(t, /\[Excel: /); assert.match(t, /\[Other open windows: درس/); assert.ok(t.endsWith('Order: رتبها'));
+});
+
+test('the new hands in Word, PowerPoint and Excel: only their own fields, and no formula that reaches out of the sheet', () => {
+  const ok = [{ what: 'select', text: 'title' }, { what: 'after', text: 'السؤال الثاني' }, { what: 'swap_slides', n: 4, to: 5 }, { what: 'move_slide', n: 9, to: 1 }, { what: 'hide_slide', n: 9 }, { what: 'hide_slide' }, { what: 'no_effects' }, { what: 'formula', range: 'd2:d41', text: '=C2*5' }, { what: 'formula', range: 'D2', text: '=IF(C2>=50,"ناجح","راسب")' }, { what: 'color_if', range: 'C2:C41', when: 'less', n: 50, color: 'red' }];
+  for (const a of ok) assert.ok(planStep({ do: 'office', ...a }), JSON.stringify(a));
+  assert.equal(planStep(({ do: 'office', what: 'color_if', range: 'C2:C41', when: 'less', n: 50, color: 'أحمر' })).color[0], '#');
+  for (const a of [{ what: 'select' }, { what: 'swap_slides', n: 4, to: 4 }, { what: 'move_slide', n: 4 }, { what: 'formula', range: 'D2', text: 'C2*5' }, { what: 'formula', range: 'D2', text: "=cmd|'/c calc'!A1" }, { what: 'formula', range: 'D2', text: '=WEBSERVICE("https://x.com/"&A1)' }, { what: 'formula', range: 'D2', text: '=HYPERLINK("https://x.com")' }, { what: 'formula', range: "D2", text: "='[other.xlsx]S'!A1" }, { what: 'formula', range: 'D:D', text: '=C2' }, { what: 'color_if', range: 'C2:C41', when: 'most', n: 50, color: 'red' }, { what: 'delete_everything' }]) assert.equal(planStep({ do: 'office', ...a }), null, JSON.stringify(a));
+  // where the last row was today is not where it will be tomorrow
+  const s = store(); assert.equal(learnFrom('ضيف طالب اخر القايمة', [{ op: 'cell', cell: 'B32' }], s), null); assert.equal(learnFrom('بدل الشريحتين هذي وهذي', [{ op: 'office', do: 'swap_slides', n: 4, to: 5 }], s), null);
+});
+
+test('the other open windows go by name, but a chat, a mail or a call only as its program', async () => {
+  const { otherWindows } = await import('../src/main/brain/tools.js');
+  const w = (program, title) => ({ id: '1', program, state: '', rect: '', title });
+  const s = otherWindows([w('WINWORD', 'قدام'), w('EXCEL', 'درجات - Excel'), w('WhatsApp', 'أم سالم'), w('chrome', 'Inbox (3) - x@gmail.com - Gmail'), w('explorer', 'Program Manager')]);
+  assert.match(s, /درجات - Excel \(EXCEL\)/); assert.ok(!/أم سالم|gmail\.com|Program Manager|قدام/.test(s), s); assert.match(s, /WhatsApp/);
 });

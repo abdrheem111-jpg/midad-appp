@@ -654,6 +654,25 @@ function Excel-Col($x, $a) {
   return ([string]$x.ActiveCell.Address($false, $false) -replace '\d', '')
 }
 
+# The paragraph that holds these words («السؤال الثاني»), or the document's title: its range without the end mark.
+function Word-Place($w, [string]$text) {
+  $doc = $w.ActiveDocument
+  if ($text -eq 'title') {
+    $k = 0
+    foreach ($p in $doc.Paragraphs) { $k++; if ($k -gt 40) { break }; if (([string]$p.Range.Text).Trim()) { $r = $p.Range; [void]$r.MoveEnd(1, -1); return $r } }
+    throw 'nothing_found'
+  }
+  $want = Plain-Word $text; if (-not $want) { throw 'nothing_found' }
+  $line = $null
+  foreach ($l in (([string]$doc.Content.Text) -split "[\r\x07\x0B\x0C]")) { if ((" $(Plain-Word $l) ").Contains(" $want ")) { $line = $l.Trim(); break } }
+  if (-not $line) { throw 'nothing_found' }
+  $r = $doc.Content; $f = $r.Find; [void]$f.ClearFormatting()
+  $part = $line.Substring(0, [Math]::Min(80, $line.Length)).Replace('^', '^^')
+  if (-not $f.Execute($part, $true, $false, $false, $false, $false, $true, 0)) { throw 'nothing_found' }
+  $r = $r.Paragraphs.Item(1).Range; [void]$r.MoveEnd(1, -1)
+  return $r
+}
+
 function Do-Word($w, $a) {
   if ($w.Documents.Count -eq 0) { throw 'no_office' }
   $doc = $w.ActiveDocument; $sel = $w.Selection
@@ -676,6 +695,8 @@ function Do-Word($w, $a) {
       if ($n -eq 1) { $pf.LineSpacingRule = 0 } elseif ($n -eq 1.5) { $pf.LineSpacingRule = 1 } elseif ($n -eq 2) { $pf.LineSpacingRule = 2 } else { $pf.LineSpacingRule = 5; $pf.LineSpacing = 12 * $n }
     }
     'page_break' { [void]$sel.InsertBreak(7) }
+    'select' { [void](Word-Place $w ([string]$a.text)).Select() }
+    'after' { [void](Word-Place $w ([string]$a.text)).Select(); [void]$w.Selection.Collapse(0); $w.Selection.TypeParagraph() }
     'insert_row' { if (-not $inTable) { throw 'no_table' }; [void]$sel.InsertRowsBelow(1) }
     'insert_col' { if (-not $inTable) { throw 'no_table' }; [void]$sel.InsertColumnsRight() }
     'delete_row' { if (-not $inTable) { throw 'no_table' }; if ($a.n) { [void]$sel.Tables.Item(1).Rows.Item([int]$a.n).Delete() } else { [void]$sel.Rows.Delete() } }
@@ -687,6 +708,8 @@ function Do-Word($w, $a) {
   }
 }
 
+function Ppt-N($pres, $n) { $k = [int]$n; if ($k -lt 1 -or $k -gt $pres.Slides.Count) { throw 'bad_slide' }; return $k }
+
 function Do-Ppt($pp, $a) {
   $pres = Ppt-Pres $pp
   switch ([string]$a.what) {
@@ -696,6 +719,18 @@ function Do-Ppt($pp, $a) {
     'delete_slide' { if ($pres.Slides.Count -lt 2) { throw 'only_slide' }; [void]$pp.ActiveWindow.View.Slide.Delete() }
     'table' { [void]$pp.ActiveWindow.View.Slide.Shapes.AddTable([int]$a.rows, [int]$a.cols) }
     'spacing' { (Ppt-TextOf $pp).tr.ParagraphFormat.SpaceWithin = [double]$a.n }
+    'select' {
+      $slide = $pp.ActiveWindow.View.Slide; $hit = $null
+      if ([string]$a.text -eq 'title') { if ($slide.Shapes.HasTitle) { $hit = $slide.Shapes.Title } }
+      else { $want = Plain-Word ([string]$a.text); foreach ($sh in $slide.Shapes) { if ($sh.HasTextFrame -and (" $(Plain-Word ([string]$sh.TextFrame.TextRange.Text)) ").Contains(" $want ")) { $hit = $sh; break } } }
+      if ($null -eq $hit) { throw 'nothing_found' }
+      [void]$hit.TextFrame.TextRange.Select()
+    }
+    'move_slide' { $n = Ppt-N $pres $a.n; $to = Ppt-N $pres $a.to; [void]$pres.Slides.Item($n).MoveTo($to) }
+    'swap_slides' { $p = Ppt-N $pres $a.n; $q = Ppt-N $pres $a.to; if ($p -eq $q) { throw 'bad_slide' }; if ($p -gt $q) { $p, $q = $q, $p }; [void]$pres.Slides.Item($p).MoveTo($q); [void]$pres.Slides.Item($q - 1).MoveTo($p) }
+    'hide_slide' { $s = if ($a.n) { $pres.Slides.Item((Ppt-N $pres $a.n)) } else { $pp.ActiveWindow.View.Slide }; $s.SlideShowTransition.Hidden = -1 }
+    'show_slide' { $s = if ($a.n) { $pres.Slides.Item((Ppt-N $pres $a.n)) } else { $pp.ActiveWindow.View.Slide }; $s.SlideShowTransition.Hidden = 0 }
+    'no_effects' { foreach ($s in $pres.Slides) { $q = $s.TimeLine.MainSequence; while ($q.Count -gt 0) { [void]$q.Item(1).Delete() }; $s.SlideShowTransition.EntryEffect = 0 } }
     'print' { [void]$pres.PrintOut(1, $pres.Slides.Count, '', [int]$a.n) }
     'replace' {
       $count = 0
@@ -745,11 +780,64 @@ function Do-Excel($x, $a) {
     'merge' { if ([string]$a.range -match '^[A-Z]{1,2}\d{1,6}:[A-Z]{1,2}\d{1,6}$') { $sel = $ws.Range([string]$a.range) }; if ($sel.Cells.Count -lt 2) { throw 'no_selection' }; if ($x.WorksheetFunction.CountA($sel) -gt 1) { throw 'merge_loses' }; [void]$sel.Merge() }
     'freeze' { $win = $x.ActiveWindow; $win.FreezePanes = $false; $win.ScrollRow = 1; $win.SplitColumn = 0; $win.SplitRow = 1; $win.FreezePanes = $true }
     'autofit' { [void]$ws.UsedRange.Columns.AutoFit() }
+    'formula' { $r = $ws.Range([string]$a.range); $r.Formula = [string]$a.text; [void]$r.Select() }
+    'color_if' {
+      $r = $ws.Range([string]$a.range); $op = @{ less = 6; more = 5; equal = 3 }[[string]$a.when]
+      $f = $r.FormatConditions.Add(1, $op, "=$([double]$a.n)"); $f.Font.Color = [int]$a.rgb
+    }
     'table' { $r = $x.ActiveCell.Resize([int]$a.rows, [int]$a.cols); $r.Borders.LineStyle = 1; [void]$r.Select() }
     'print' { [void]$ws.PrintOut($m0, $m0, [int]$a.n) }
     'replace' { if ($null -eq $ws.Cells.Find([string]$a.find, $m0, $m0, 2)) { throw 'nothing_found' }; [void]$ws.Cells.Replace([string]$a.find, [string]$a.with, 2) }
     default { throw 'no_office' }
   }
+}
+
+# ---------------------------------------------------------------- 5.18: what the document in front holds, in a few lines
+# Read only when he has given an order (the small planner must not guess which column holds the names).
+
+function Short-Text([string]$t, [int]$n) { $o = ($t -replace '[\x00-\x1F\x7F]+', ' ').Trim(); if ($o.Length -gt $n) { $o = $o.Substring(0, $n) + [char]0x2026 }; return $o }
+
+function Glance-Excel($x) {
+  if ($x.Workbooks.Count -eq 0) { throw 'no_office' }
+  $ws = $x.ActiveSheet; $u = $ws.UsedRange; $c1 = [int]$u.Column; $r1 = [int]$u.Row; $nc = [Math]::Min(20, [int]$u.Columns.Count); $nr = [int]$u.Rows.Count
+  # the row of names on top: the one of the first six with the most words in it
+  $best = 0; $head = $r1
+  for ($r = $r1; $r -lt $r1 + [Math]::Min(6, $nr); $r++) { $k = 0; for ($c = $c1; $c -lt $c1 + $nc; $c++) { if ($ws.Cells.Item($r, $c).Value2 -is [string]) { $k++ } }; if ($k -gt $best) { $best = $k; $head = $r } }
+  $heads = @(); $last = $head
+  for ($c = $c1; $c -lt $c1 + $nc; $c++) {
+    $cell = $ws.Cells.Item($head, $c); $at = [string]$cell.Address($false, $false) -replace '\d', ''
+    $said = Short-Text ([string]$cell.Text) 30; if ($said) { $heads += "$at=$said" }
+    $end = [int]$ws.Cells.Item($ws.Rows.Count, $c).End(-4162).Row; if ($end -gt $last) { $last = $end }
+  }
+  $picked = ''; try { $picked = [string]$x.Selection.Address($false, $false) } catch { }   # (a picture or a chart is picked)
+  return @{ app = 'excel'; sheet = (Short-Text ([string]$ws.Name) 30); cell = [string]$x.ActiveCell.Address($false, $false); picked = $picked; head = $head; heads = $heads; last = $last }
+}
+
+function Glance-Word($w) {
+  if ($w.Documents.Count -eq 0) { throw 'no_office' }
+  $doc = $w.ActiveDocument; $sel = $w.Selection; $here = [int]$sel.Paragraphs.Item(1).Range.Start
+  $paras = @(); $seen = @{}
+  # the first lines, then the lines around him (walked from where he stands: a long document stays quick)
+  $from = $sel.Paragraphs.Item(1); for ($k = 0; $k -lt 5; $k++) { $q = $from.Previous(1); if ($null -eq $q) { break }; $from = $q }
+  foreach ($start in @($doc.Paragraphs.Item(1), $from)) {
+    $p = $start
+    for ($k = 0; $k -lt 14 -and $null -ne $p; $k++) {
+      $at = [int]$p.Range.Start; $t = Short-Text ([string]$p.Range.Text) 60
+      if (-not $seen[$at] -and ($t -or $at -eq $here)) { $paras += @{ text = $t; here = ($at -eq $here) } }
+      $seen[$at] = $true; $p = $p.Next(1)
+    }
+  }
+  return @{ app = 'word'; count = [int]$doc.Paragraphs.Count; table = [bool]$sel.Information(12); picked = (Short-Text ([string]$sel.Text) 60); some = ([int]$sel.End -gt [int]$sel.Start); paras = $paras }
+}
+
+function Glance-Ppt($pp) {
+  if ($pp.Presentations.Count -eq 0) { throw 'no_office' }
+  $pres = $pp.ActivePresentation; $show = $null -ne (Ppt-ShowWindow $pp); $slide = if ($show) { (Ppt-ShowWindow $pp).View.Slide } else { $pp.ActiveWindow.View.Slide }
+  $names = @(); $k = 0
+  foreach ($s in $pres.Slides) { $k++; if ($k -gt 40) { break }; $t = ''; try { if ($s.Shapes.HasTitle) { $t = Short-Text ([string]$s.Shapes.Title.TextFrame.TextRange.Text) 40 } } catch { }; if ($t) { $names += "$k=$t" } }
+  $boxes = @(); $k = 0
+  foreach ($sh in $slide.Shapes) { $k++; if ($k -gt 14) { break }; if (-not $sh.HasTextFrame) { continue }; $t = Short-Text ([string]$sh.TextFrame.TextRange.Text) 50; if ($t) { $boxes += $t } }
+  return @{ app = 'powerpoint'; show = $show; index = [int]$slide.SlideIndex; count = [int]$pres.Slides.Count; names = $names; boxes = $boxes }
 }
 
 # ---------------------------------------------------------------- the loop
@@ -793,6 +881,10 @@ while ($true) {
         $t = Resolve-Target $a
         if ($t.app -eq 'word') { Format-Word $t.obj $a } elseif ($t.app -eq 'powerpoint') { Format-Ppt $t.obj $a } else { Format-Excel $t.obj $a }
         $data = @{ app = $t.app }
+      }
+      'glance' {
+        $t = Resolve-Target $a
+        $data = if ($t.app -eq 'word') { Glance-Word $t.obj } elseif ($t.app -eq 'powerpoint') { Glance-Ppt $t.obj } else { Glance-Excel $t.obj }
       }
       'act' {
         $t = Resolve-Target $a

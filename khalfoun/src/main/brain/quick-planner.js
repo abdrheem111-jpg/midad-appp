@@ -36,7 +36,7 @@ export function createQuickPlanner(d) {
     if (!turn || turn.dead || e.type !== 'delta') return;
     turn.got = true; turn.reader.push(e.text); arm(d.nextMs ?? NEXT_MS);
     // «not mine»: the full mind gets it now, not when the rest of the answer has come
-    if (turn.reader.end) close();
+    if (turn.reader.end && turn.reader.end !== 'look') close(); // («look»: its next words are asked for right after, so it finishes this first)
   }
   function arm(ms) { clearTimeout(turn.timer); const mine = turn; turn.timer = setTimeout(() => { if (turn === mine) { log('quick plan: too slow'); close('slow'); brain?.stop('timeout'); } }, ms); }
   function close(why = null) {
@@ -61,7 +61,7 @@ export function createQuickPlanner(d) {
     /**
      * His sentence → steps, each given to `onStep` as soon as it is written.
      * @param {{text: string, window?: string, pen?: string, done?: string[], note?: string}} o
-     * @returns {Promise<{ok: boolean, end: 'done'|'mind'|'cut'|'slow'|'stopped'|'off', steps: number}>}
+     * @returns {Promise<{ok: boolean, end: 'done'|'look'|'ask'|'mind'|'cut'|'slow'|'stopped'|'off', steps: number}>} look: it wants to see what its steps brought up
      */
     async plan(o, onStep) {
       if (!warm()) return { ok: false, end: 'off', steps: 0 };

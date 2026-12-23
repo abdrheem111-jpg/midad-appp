@@ -49,6 +49,8 @@ const asks = (s) => s.op === 'close' || (s.op === 'window' && s.do === 'close') 
 const OPENS = new Set(['open', 'program', 'url', 'folder', 'settings', 'search', 'file', 'newest', 'focus']);
 /** Said by someone else already (main tells the page itself), or nothing to say. */
 const QUIET = new Set(['teacher_mouse', 'loop', 'cancelled']);
+/** 5.18: how often one order may stop to see the window before it goes on, and the steps that can bring up a dialog. */
+const MAX_LOOKS = 4; const LEAVES_OPEN = (s) => ['press', 'pick'].includes(s?.op) || (s?.op === 'key' && ['enter', 'save', 'print', 'delete_word', 'backspace', 'new_file', 'close_tab'].includes(s.key)) || (s?.op === 'combo' && /delete$|^alt\+|^ctrl\+(?:shift\+)?[swopnh]$|^f\d/.test(s.keys));
 
 /**
  * @param {{pilot: {step: Function, begin: Function, stop: Function, done: Function}, gate: object,
@@ -264,48 +266,73 @@ export function createPilotUi(d) {
   async function flyPlan(id, t, opts, p) {
     const mine = ++run; const on = () => d.gate.live(id) && mine === run;
     const queue = []; let ended = null; let wake = () => {};
-    const did = [...(p.did || [])]; const done = []; const t0 = opts.t0 || now(); let firstAt = 0;
+    const did = [...(p.did || [])]; const done = []; const before_ = p.done || []; // before_: his steps of this order from the looks before
+    const looks = p.looks || 0;
+    /** Goes on from here with what the window shows now. */
+    const lookAgain = (o) => later(() => { d.gate.begin(`plan «${t.slice(0, 40)}»`, (n) => flyPlan(n, t, opts, { ...p, guess: null, did, done: [...before_, ...done], look: true, looks: looks + 1, ...o })); });
+    const t0 = opts.t0 || now(); let firstAt = 0;
     const toMind = () => { d.think?.(false); d.steps(null); d.pilot.done(did); later(() => d.toMind(p.said, opts)); };
     if (!did.length) { d.ready?.(); d.pilot.begin(); }
     const asks_ = p.guess ? (o, on) => { for (const s of p.guess.buf) on(s); p.guess.on = on; return p.guess.end; } : d.plan;
-    Promise.resolve(asks_({ text: t, pen: d.penNow?.() || '', done: did, note: p.mark || '' }, (s) => { queue.push(s); wake(); })).catch(() => null).then((r) => { ended = r || { ok: false, end: 'slow' }; wake(); });
+    Promise.resolve(asks_({ text: t, pen: d.penNow?.() || '', done: [...did], note: p.mark || '', ...(p.look ? { look: true } : {}) }, (s) => { queue.push(s); wake(); })).catch(() => null).then((r) => { ended = r || { ok: false, end: 'slow' }; wake(); });
+    const was = before_.map(stepText);
     for (let i = 0; ; i += 1) {
       while (i >= queue.length && !ended) await new Promise((r) => { wake = r; });
       if (!on()) return;
       if (i >= queue.length) break;
       if (!i) d.think?.(false);
-      const s = queue[i]; const items = queue.map(stepText);
+      const s = queue[i]; const items = [...was, ...queue.map(stepText)]; const at = was.length + i; const many = items.length > 1;
       if (d.askFirst?.() && asks(s)) { toMind(); return; } // «اسأل قبل»: the mind asks him, as before
       if (s.op === 'type' || OPENS.has(s.op)) d.away?.();
-      if (queue.length > 1) d.steps({ items, at: i, state: 'doing' }); else d.show(`${items[i]}…`, 'happy');
+      if (many) d.steps({ items, at, state: 'doing' }); else d.show(`${items[at]}…`, 'happy');
       const r = await one(s, on);
       if (!on() || !r) return;
-      if (r.ok) { did.push(items[i]); done.push(s); noteStep(s); if (i === 0) { d.onDone?.('first', { ...opts, road: 'plan' }); firstAt = now(); } if (queue.length > 1) d.steps({ items: queue.map(stepText), at: i, state: 'done' }); continue; }
-      if (queue.length > 1) d.steps({ items, at: i, state: 'failed' });
+      if (r.ok) { did.push(items[at]); done.push(s); noteStep(s); if (at === 0) { d.onDone?.('first', { ...opts, road: 'plan' }); firstAt = now(); } if (many || queue.length > 1) d.steps({ items: [...was, ...queue.map(stepText)], at, state: 'done' }); continue; }
+      if (many) d.steps({ items, at, state: 'failed' });
       if (r.why === 'stopped') { d.pilot.done(did); d.steps(null); d.show('وقفت 👍', 'calm'); return; }
       if (QUIET.has(r.why)) { d.pilot.done(did); return; }
-      note(`quick plan: «${items[i]}» not done (${r.why})${r.handOff ? ', the mind takes it' : ''}`);
-      // another way, once, with what the window shows now; then the full mind with its eyes
-      if (r.handOff && !p.again && ['not_found', 'ambiguous', 'no_window', 'no_file', 'not_opened', 'no_office', 'bad_step'].includes(r.why)) {
-        later(() => { d.gate.begin(`plan «${t.slice(0, 40)}»`, (n) => flyPlan(n, t, opts, { ...p, did, again: true, mark: `«${items[i].replace(/[«»]/g, '')}» could not be done (${r.why}). Look at the names in the list and go another way: a menu, a shortcut, another name. If nothing there fits, answer mind.` })); });
+      note(`quick plan: «${items[at]}» not done (${r.why})${r.handOff ? ', the mind takes it' : ''}`);
+      // another way, twice at most, each time with what the window shows now; then the full mind with its eyes
+      const tries = p.tries || 0;
+      if (r.handOff && tries < 2 && looks < MAX_LOOKS && ['not_found', 'ambiguous', 'no_window', 'no_file', 'not_opened', 'no_office', 'bad_step', 'nothing_found', 'bad_slide'].includes(r.why)) {
+        lookAgain({ tries: tries + 1, saw: '', mark: `«${items[at].replace(/[«»]/g, '')}» could not be done (${r.why})${r.choices?.length ? `; there is: ${r.choices.join('، ').slice(0, 160)}` : ''}. This is the window as it is now. Go another way: a name from the list, a menu, a shortcut. If nothing there fits, answer mind.` });
         return;
       }
       if (r.handOff) { toMind(); return; }
       d.pilot.done(did); tell(r); return;
     }
-    if (!done.length || ended.end !== 'done') {
+    const all = [...before_, ...done];
+    // it asked to see what its steps brought up
+    if (ended.end === 'look' && done.length && looks < MAX_LOOKS) {
+      note(`quick plan: looks after ${all.length} steps`); d.think?.(true);
+      lookAgain({ saw: 'look', mark: 'You asked to look: this is the window as it is now. Go on from here with only the steps that are left, or {"end":true} when his order is done.' });
+      return;
+    }
+    // (nothing left to do, once it has seen the window: that is an end too)
+    if (!all.length || (!done.length && !p.saw) || ended.end !== 'done') {
       if (ended.end === 'stopped') { d.think?.(false); return; }
       // two readings, and a wrong one would cost him: one short question
       if (ended.end === 'ask' && ended.ask) { d.think?.(false); d.steps(null); d.pilot.done(did); asked = { at: now(), ask: ended.ask, said: p.said, did }; last = { at: now(), op: 'ask' }; note(`quick plan asks: «${ended.ask}»`); d.show(ended.ask, 'thinking', true); return; }
-      note(`quick plan: ${ended.end}${done.length ? ` after ${done.length} steps` : ''}, the mind takes it`);
+      note(`quick plan: ${ended.end}${all.length ? ` after ${all.length} steps` : ''}, the mind takes it`);
       toMind(); return;
     }
-    d.onDone?.('all', { ...opts, road: 'plan' }); d.pilot.done(did);
-    note(`speed: quick plan${p.guess ? ' (asked early)' : ''}, first step ${firstAt - t0} ms, all ${now() - t0} ms, ${done.length} steps «${t}»`);
-    before = { at: now(), said: t, steps: done, guessed: true };
+    // a dialog left open by the last step is a question to him, or a step that was forgotten: seen once
+    if (p.saw !== 'dialog' && looks < MAX_LOOKS && LEAVES_OPEN(done[done.length - 1])) {
+      const r = await d.pilot.step({ op: 'dialog' }).catch(() => null);
+      if (!on()) return;
+      if (r?.ok && r.open) {
+        note('quick plan: a dialog is open after the last step, looks');
+        lookAgain({ saw: 'dialog', mark: 'All your steps are done, and this dialog is in front now. If his order was to open it, or it is where he wants to be: {"end":true}. If his words already answer it: that step. If it asks him something his words do not answer (delete, replace, save or not): {"ask":"…"}.' });
+        return;
+      }
+    }
+    d.think?.(false); d.onDone?.('all', { ...opts, road: 'plan' }); d.pilot.done(did);
+    note(`speed: quick plan${p.guess ? ' (asked early)' : ''}, first step ${firstAt ? firstAt - t0 : '-'} ms, all ${now() - t0} ms, ${all.length} steps${looks ? `, ${looks} looks` : ''} «${t}»`);
+    before = { at: now(), said: t, steps: all, guessed: true };
+    if (looks) { finished(all, mine); return; } // (what it did after seeing the window fits that window only: nothing is learned)
     if (p.means && d.learned) { const key = learnMeant(p.means, done, d.learned); if (key) { taught = { at: now(), key }; note(`learned what he means by «${key}»`); } }
     if (!p.did?.length && !p.mark && d.learned) { taught = { at: now(), key: learnFrom(t, done, d.learned) }; if (taught.key) note(`learned: «${taught.key}»`); }
-    finished(done, mine);
+    finished(all, mine);
   }
 
   async function fly(id, t, { steps, rest }, opts, waiting, already) {

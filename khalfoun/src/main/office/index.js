@@ -146,11 +146,18 @@ export function createOfficeActions(deps) {
     return { ok: false, error: 'no_office' };
   }
 
+  /** 5.18: what the document in front holds (names on top of the columns, paragraphs, slides), after an order only. */
+  async function glance() {
+    if (!deps.host.available) return null;
+    const t = await target(null); if (!appOfProcess(t.process)) return null;
+    const res = await deps.host.call('glance', t, 1500);
+    return res.ok ? res.data : null;
+  }
   /** 5.18: one thing done to the document in front («كل كلمة تمرين خلها نشاط», «اجمع العمود سي», «اطبع ٢٥ نسخة»). */
   async function act({ do: what, ...o }) {
     if (!deps.host.available) return { ok: false, error: 'no_office' };
     const t = /slide/.test(what) ? await target('powerpoint') : await target(null);
-    const res = await deps.host.call('act', { ...t, what, ...o }, 20000);
+    const res = await deps.host.call('act', { ...t, what, ...o, ...(o.color ? { rgb: bgr(hexOf(o.color)?.slice(1)) } : {}) }, 20000);
     if (res.ok) return { ok: true, data: { mode: 'inserted', app: res.data?.app } };
     return { ok: false, error: res.error === 'not_running' ? 'no_office' : res.error };
   }
@@ -207,7 +214,7 @@ export function createOfficeActions(deps) {
     return { ok: true, data: { index: res.data?.index || 0, count: res.data?.count || 0, inShow: Boolean(res.data?.inShow) } };
   }
 
-  return { put, draw, format, act, slide, equation, circle, pdf, newFile, slideRead, slideShow };
+  return { put, draw, format, act, glance, slide, equation, circle, pdf, newFile, slideRead, slideShow };
 }
 
 /** What a slide show can be told to do. */

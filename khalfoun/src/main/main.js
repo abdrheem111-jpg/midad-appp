@@ -49,7 +49,7 @@ import { buildDocx } from './office/docx.js';
 import { describeAction } from '../core/permissions.js';
 import { migrateFromV2, sharedDirs, v2Dir } from './migrate.js';
 import { claudeExePath } from './brain/claude-setup.js';
-import { parseWindows } from './brain/tools.js';
+import { otherWindows, parseWindows } from './brain/tools.js';
 import { sensitiveRects } from '../core/privacy.js';
 import { FG_SCRIPT } from './foreground-script.js';
 import { REMOTE_ACCEL } from '../core/remote-keys.js';
@@ -2681,6 +2681,11 @@ async function start() {
     }, 350);
   };
   mind = createClaudeMind({
+    // 5.18: what the quick plan sees besides the buttons: the document in front (only its names and lines) and what else is open
+    ...(process.platform === 'win32' && !SMOKE ? { officeGlance: () => office.glance(), openWindows: async () => {
+      const r = await handsHost.call('win_list', {}, 2000).catch(() => null);
+      return r?.ok ? otherWindows(parseWindows(r.data)) : '';
+    } } : {}),
     ...(process.platform === 'win32' && !SMOKE ? { pilot: () => pilot, front: () => frontNow(), stamp: async () => (settings.liveEye !== false && handsHost?.ready ? parseFront((await handsHost.call('front', {}, 1500).catch(() => null))?.data).stamp || '' : '') } : {}),
     userData: app.getPath('userData'),
     motions: motionLib,

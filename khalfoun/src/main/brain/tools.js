@@ -91,6 +91,21 @@ export function parseWindows(data) {
     .filter((w) => !/^khalfoun3?$/i.test(w.program));
 }
 
+/**
+ * 5.18: the windows open besides the one in front, each with its program: only the program's name for a chat, a mail
+ * or a call. @returns {string}
+ */
+export function otherWindows(wins) {
+  const seen = new Set(); const out = [];
+  for (const w of wins.slice(1)) {
+    if (!w.title || /^(?:electron|ShellExperienceHost|SearchHost|StartMenuExperienceHost|TextInputHost|Program Manager)$/i.test(w.program) || w.title === 'Program Manager') continue;
+    const line = talksInIt({ program: w.program, title: w.title }) ? w.program : `${screenField(w.title).slice(0, 60)} (${w.program})`;
+    if (!seen.has(line)) { seen.add(line); out.push(line); }
+    if (out.length >= 10) break;
+  }
+  return out.join('، ');
+}
+
 /** «index\ttype\tname\tx,y,w,h\tflags[\tdialog]» lines from the hands process (UI Automation). */
 export const parseUiElements = parseUiLines;
 
@@ -191,13 +206,13 @@ export function khalfounTools(ctx) {
   /**
    * 5.13: the window in front and its items by number, without a picture (read in one request).
    * own: sent by itself with his sentence, so only the program's own buttons and boxes go (no file, message
-   * or cell names), and nothing at all from a chat, a mail or a call.
+   * or cell names), and nothing at all from a chat, a mail or a call. links: the links of the page too (the quick plan, after an order).
    */
-  async function windowNow(budget = 900, own = false) {
-    const [f, l] = await Promise.all([ctx.front?.().catch(() => null), ctx.run({ type: 'ui_list', params: { quick: true, ...(own ? {} : { fresh: true }), budget } }).catch(() => null)]);
+  async function windowNow(budget = 900, own = false, again = !own, links = false) {
+    const [f, l] = await Promise.all([ctx.front?.().catch(() => null), ctx.run({ type: 'ui_list', params: { quick: true, ...(again ? { fresh: true } : {}), budget } }).catch(() => null)]);
     if (!f?.win || f.win.own) return '';
     if (own && talksInIt({ program: f.win.process, title: f.win.title })) return '';
-    const list = (l?.ok ? parseUiLines(l.data) : []).filter((e) => !own || /^(?:Button|SplitButton|MenuItem|TabItem|ComboBox|CheckBox|RadioButton|Edit)$/.test(e.type));
+    const list = (l?.ok ? parseUiLines(l.data) : []).filter((e) => !own || /^(?:Button|SplitButton|MenuItem|TabItem|ComboBox|CheckBox|RadioButton|Edit)$/.test(e.type) || (links && e.type === 'Hyperlink'));
     if (list.length) glanced = { list, gen: listGen(l.data) };
     const rows = glanceLines(list, (x, y) => ({ x, y }), { width: 1e6, height: 1e6 }, { idBase: GLANCE_ID_BASE, max: 45 });
     return [`النافذة اللي قدام الحين: ${screenField(f.win.title)} (${f.win.process})`,

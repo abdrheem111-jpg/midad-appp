@@ -33,6 +33,9 @@ Steps:
 {"do":"format","what":"bold|italic|underline|center|right|left|grow|shrink|heading|bullets|numbers|highlight|a size like 24|a colour"}   {"do":"format","what":"font","text":"Tahoma"}   {"do":"format","what":"fill","text":"#BDE3F7"} (behind the words or cells)   (the selected text in Office; keys ctrl+a first if he means all of it)
 {"do":"class","text":"a short order of the class helper, in Arabic: مؤقت ٥ دقايق | وقف المؤقت | اختار طالب | كم الساعة | ارفع الصوت | نزل الصوت | اكتم الصوت"}
 {"do":"office","what":"table","rows":6,"cols":3} | {"do":"office","what":"replace","find":"…","with":"…"} (every one in the document) | {"do":"office","what":"sum|average","col":"C"} (puts it under the column) | {"do":"office","what":"sort","col":"C","desc":true} | {"do":"office","what":"merge","range":"A1:F1"} (sum, average, sort, delete_col: "by":"the name on top of the column" when he names it so; another formula: go to a cell, type it, =MAX(C2:C40)) | {"do":"office","what":"insert_row|insert_col|delete_row|delete_col|borders|merge|freeze|autofit|pdf|new_slide|duplicate_slide|delete_slide|page_break"} | {"do":"office","what":"print","n":25} | {"do":"office","what":"spacing","n":1.5}   (Word, Excel or PowerPoint in front)
+{"do":"office","what":"select","text":"words of that paragraph or box, or: title"} (then format it; Word, PowerPoint) | {"do":"office","what":"after","text":"السؤال الثاني"} (Word: a new line under it, then type or insert) | {"do":"office","what":"move_slide|swap_slides","n":4,"to":5} | {"do":"office","what":"hide_slide|show_slide","n":9} | {"do":"office","what":"no_effects"} (every animation and transition off)
+{"do":"office","what":"formula","range":"D2:D41","text":"=C2*5"} (written for the first row, it fits itself to the others) | {"do":"office","what":"color_if","range":"C2:C41","when":"less|more|equal","n":50,"color":"red"}
+{"look":true} as the last line: you must see what these steps bring up before you go on (a menu or a dialog that opens, a page, the document of another program). You are then given the window as it is, and you go on. Better than guessing the names of things that are not open yet.
 {"do":"move_file|copy_file","what":"part of its name, or empty for the picked one","text":"a folder's name|التنزيلات|usb"}   {"do":"rename_file","what":"part of its name, or empty for the picked one","text":"its new name"}
 {"do":"first_result","what":"google|youtube"} (after a search: opens the first; "n":3 for the third)   {"do":"lock"}
 In a YouTube video: keys k = pause, l/j = 10 s on/back, f = full screen, c = captions, shift+n = next, shift+period/shift+comma = faster/slower, 0 = from the start.
@@ -46,7 +49,7 @@ Write numbers and maths as signs: «س تساوي خمسة» → س = ٥, «ص �
 Then the last line: {"end":true}
 
 Charts, equations inside Office, a slide's background, number lines, axes and drawings with measures: {"mind":true}; the full helper has tools for them.
-You see only the names below, never what is written in a page, a sheet, a slide or a file. When the order hangs on that (which column holds the names or the grades, where the last row is, under which question, every file of one kind, everything except one) and neither he nor the list says it: {"mind":true} before any step; never guess a cell, a column or a range.
+You are given the window in front with the names of its buttons, the other open windows, and for Excel, Word and PowerPoint what the document holds: the names on top of the columns and the last row, the paragraphs (► where he stands), the slides and their words. Work from these: the column whose name fits, the row after the last one, the slide whose words fit. When the order hangs on something you are not given (what a page or a picture says, every file of one kind) and he does not say it: {"mind":true} before any step; never guess a cell, a column or a range.
 Turning the computer off or restarting it, emptying the recycle bin, deleting files: {"mind":true}, the full helper asks him first.
 New to you or unusual? Still try: work it out from what this program can do, its menus and its shortcuts, and from the names in the list. Never say it can't be done.
 Only when two readings are equally likely and the wrong one would cost him, ask ONE short question in his dialect instead of steps: {"ask":"أسكر التبويب ولا المتصفح كله؟"}
@@ -71,7 +74,18 @@ Order: دون عالشاشة بخط واضح بكرة اختبار ولونه ب
 {"do":"draw","shape":"line","color":"#E63946","at":"under"}
 {"end":true}
 Order: ليش طلع الجواب سالب
-{"mind":true}`;
+{"mind":true}
+[النافذة اللي قدام الحين: درجات - Excel (EXCEL) | Excel: A=م، B=اسم الطالب، C=الاختبار القصير؛ names in row 1, last row 31; he is at C4]
+Order: ضيف ناصر الحبسي اخر القايمة وحطله سبعتعش في القصير
+{"do":"cell","what":"B32"}
+{"do":"type","text":"ناصر الحبسي"}
+{"do":"cell","what":"C32"}
+{"do":"type","text":"17"}
+{"do":"keys","what":"enter"}
+{"end":true}
+Order: من الاعدادات طلع لي خيارات الطباعة على الوجهين
+{"do":"keys","what":"ctrl+p"}
+{"look":true}`;
 
 const SIZE = { double: 2, half: 0.5, big: 1.7, small: 0.65, huge: 2.6, bigger: 1.5, smaller: 0.67 };
 const AT = new Set(['top', 'bottom', 'left', 'right', 'center', 'top-right', 'top-left', 'bottom-right', 'bottom-left', 'mouse', 'under', 'beside']);
@@ -94,7 +108,7 @@ export function planStep(a) {
     case 'erase': return pen({ do: 'erase', which: a.which });
     case 'bring_back': return cleanStep({ op: 'ink', do: 'back' });
     case 'pen': return cleanStep({ op: 'ink', do: 'pen', ...(color ? { color } : {}), ...(a.size === 'thin' ? { wide: 0.5 } : a.size === 'thick' ? { wide: 2 } : {}) });
-    case 'office': return cleanStep({ op: 'office', do: String(a.what || ''), rows: a.rows, cols: a.cols, find: a.find, with: a.with, col: a.col ? String(a.col).toUpperCase() : undefined, by: a.by ? String(a.by) : undefined, range: a.range ? String(a.range).toUpperCase() : undefined, desc: a.desc === true, n: a.n });
+    case 'office': return cleanStep({ op: 'office', do: String(a.what || ''), text: a.text, to: a.to, when: a.when, color: a.color, rows: a.rows, cols: a.cols, find: a.find, with: a.with, col: a.col ? String(a.col).toUpperCase() : undefined, by: a.by ? String(a.by) : undefined, range: a.range ? String(a.range).toUpperCase() : undefined, desc: a.desc === true, n: a.n });
     case 'class': { const t = String(a.text || '').trim().slice(0, 80); return t && isFast(recognize(t)) ? { op: 'local', text: t } : null; }
     case 'close': { const p = findPlace(normalize(String(a.what || ''))); return p?.op === 'open' ? cleanStep({ op: 'close', app: p.app }) : a.what ? cleanStep({ op: 'window', do: 'close', name: p?.name || String(a.what) }) : cleanStep({ op: 'window', do: 'close' }); }
     case 'shot': return { op: 'shot' };
@@ -119,6 +133,7 @@ export function planReader(on) {
     for (const a of Array.isArray(o) ? o : [o]) {
       if (end || broken) return;
       if (typeof a?.ask === 'string' && a.ask.trim()) { ask = a.ask.trim().slice(0, 160); end = 'ask'; return; }
+      if (a?.look) { end = steps ? 'look' : 'mind'; return; } // (nothing done, nothing new to see)
       if (a?.mind) { end = 'mind'; return; } if (a?.end) { end = 'done'; return; }
       const s = planStep(a);
       // a step it may not do: nothing after it is done either (the next ones count on it)
@@ -134,10 +149,25 @@ export function planReader(on) {
   };
 }
 
+/**
+ * What the document in front holds, in a line or two (main/office glance): names on top of the columns, the
+ * paragraphs around him, the slides. @returns {string}
+ */
+export function officeLines(d) {
+  if (!d || typeof d !== 'object') return '';
+  const s = (x, n = 60) => String(x ?? '').replace(/[\[\]\r\n]+/g, ' ').trim().slice(0, n); const all = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+  if (d.app === 'excel') return `Excel: ${all(d.heads).map((h) => s(h, 34)).join('، ') || 'an empty sheet'}؛ names in row ${Number(d.head) || 1}, last row ${Number(d.last) || 1}; he is at ${s(d.picked || d.cell, 24)}`;
+  if (d.app === 'word') return `Word, ${Number(d.count) || 0} paragraphs${d.table ? ', he is inside a table' : ''}${d.some ? `, selected: «${s(d.picked)}»` : ''}:\n${all(d.paras).slice(0, 30).map((p) => `${p.here ? '► ' : ''}${s(p.text)}`).join('\n')}`;
+  if (d.app === 'powerpoint') return `PowerPoint${d.show ? ', the show is running' : ''}, slide ${Number(d.index)} of ${Number(d.count)}; its words: ${all(d.boxes).map((b) => `«${s(b, 50)}»`).join('، ') || 'none'}\nSlides: ${all(d.names).slice(0, 40).map((x) => s(x, 46)).join('، ')}`;
+  return '';
+}
+
 /** What goes with his sentence. All of it but the sentence is data. */
-export function planTurn({ text, window = '', pen = '', done = [], note = '' }) {
+export function planTurn({ text, window = '', doc = '', others = '', pen = '', done = [], note = '' }) {
   return [
     window ? `[${String(window).replace(/؛ ui_press[^)]*\)/, ')').slice(0, 5000)}]` : '',
+    doc ? `[${String(doc).slice(0, 2600)}]` : '',
+    others ? `[Other open windows: ${String(others).slice(0, 700)}]` : '',
     pen ? `[On the screen by the pen now: ${String(pen).slice(0, 300)}]` : '',
     done.length ? `[Already done, do not repeat: ${done.join('، ').slice(0, 400)}]` : '',
     note ? `[${String(note).slice(0, 500)}]` : '',

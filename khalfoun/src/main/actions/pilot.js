@@ -58,6 +58,9 @@ const plain = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 const called = (name, w) => { const n = plain(name); return n.length > 1 && (plain(w.title).includes(n) || plain(w.process).replace(/ /g, '').includes(n.replace(/ /g, ''))); };
 const matches = (want, w) => Boolean(want && w && ((want.process.test(w.process) && !(want.notTitle?.test(w.title))) || (want.title && HOST.test(w.process) && want.title.test(w.title))));
 
+/** A window that asks him something: Windows' own dialogs and Office's. */
+export const DIALOG = /^(?:#32770|NUIDialog|bosa_sdm)/;
+
 /** hands.ps1 «front»: "<esc stops>\n<hwnd>\t<pid>\t<program>\t<class>\t<x,y,w,h>\t<title>\n<the eye's stamp>". */
 export function parseFront(data) {
   const [stops, line = '', stamp = ''] = String(data || '').split('\n');
@@ -338,6 +341,7 @@ export function createPilot(d) {
     // opening, closing by name, and waiting need nothing from the step before
     if (['open', 'program', 'url', 'web', 'folder', 'settings', 'search'].includes(s.op)) return open(s, g);
     if (s.op === 'close') return act({ type: 'close_app', params: { app: s.app } }, g);
+    if (s.op === 'dialog') { const w = (await front(g)) || {}; return done({ open: !w.own && DIALOG.test(w.cls || ''), title: String(w.title || '').slice(0, 60) }); }
     if (s.op === 'shot') { const r = await act({ type: 'screenshot', params: {} }, g); if (r.ok && r.data?.file) { await clipboard; await d.copyImage?.(r.data.file); } return r; } // («…والصقها في الوورد»)
     if (s.op === 'wait') { const until = now() + s.ms; while (now() < until) { await wait(Math.min(200, until - now())); check(g); await front(g); } return done(); }
     if (s.op === 'pc') return act({ type: 'pc_set', params: { what: s.what, value: s.value } }, g);

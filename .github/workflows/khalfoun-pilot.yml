@@ -24,6 +24,8 @@ jobs:
         with:
           node-version: 22
       - run: node tools/pilot-check.mjs
+      - if: ${{ !cancelled() }}
+        run: node --test tests/office-look-518.test.js
   eye:
     # 5.15 «عين حية»: the same orders with the eye shut and open, what it never reads, and what it costs
     runs-on: windows-latest
