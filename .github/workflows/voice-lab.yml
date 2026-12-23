@@ -2,7 +2,7 @@ name: Voice lab (samples only)
 on:
   push:
     branches: ['claude/khalfoon-voice-lab']
-    paths: ['voice-lab/*.py', '.github/workflows/voice-lab.yml']
+    paths: ['voice-lab/second.py', '.github/workflows/voice-lab.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,8 +11,12 @@ concurrency:
 jobs:
   make:
     # the model's code runs here, with a token that can only read
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [audar-male-3, audar-male-1, teen-2, young-1, kid-1]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,13 +27,13 @@ jobs:
       - run: |
           pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip install -q omnivoice==0.2.1 faster-whisper soundfile
-      - run: python voice-lab/make.py
+      - run: python voice-lab/second.py ${{ matrix.voice }}
         env:
           HF_HUB_DISABLE_TELEMETRY: '1'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: clips
+          name: clips-${{ matrix.voice }}
           path: voice-lab/out
           retention-days: 3
   keep:
@@ -44,7 +48,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: clips
+          pattern: clips-*
+          merge-multiple: true
           path: /tmp/clips
       - run: |
           mkdir -p "voice-lab/out-$GITHUB_RUN_NUMBER"
