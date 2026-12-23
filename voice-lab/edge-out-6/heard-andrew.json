@@ -1,0 +1,28 @@
+[
+ {
+  "name": "AndrewMultilingual_en-US_r1p1_1-hello",
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "1-hello",
+  "onstart_ms": 1208,
+  "heard_ms": 50,
+  "said_s": 6.44,
+  "end_ms": 8197,
+  "peak": 0.653
+ },
+ {
+  "name": "AndrewMultilingual_en-US_r1p1_1-hello",
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "1-hello",
+  "onstart_ms": 1161,
+  "heard_ms": 50,
+  "said_s": 7.95,
+  "end_ms": 8222,
+  "peak": 0.992
+ }
+]

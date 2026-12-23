@@ -1,0 +1,589 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 282,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 282,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042888985,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 1208,
+  "end": 8197,
+  "error": "",
+  "at": 1798042889885,
+  "marks": 10,
+  "first": [
+   [
+    1464,
+    "word",
+    0,
+    3,
+    1464
+   ],
+   [
+    1763,
+    "word",
+    4,
+    5,
+    1763
+   ],
+   [
+    2237,
+    "word",
+    10,
+    2,
+    2237
+   ]
+  ],
+  "last": [
+   [
+    7160,
+    "word",
+    51,
+    4,
+    7160
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042888985,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 1161,
+  "end": 8222,
+  "error": "",
+  "at": 1798042889885,
+  "marks": 10,
+  "first": [
+   [
+    1485,
+    "word",
+    0,
+    3,
+    1485
+   ],
+   [
+    1791,
+    "word",
+    4,
+    5,
+    1791
+   ],
+   [
+    2322,
+    "word",
+    10,
+    2,
+    2322
+   ]
+  ],
+  "last": [
+   [
+    7257,
+    "word",
+    51,
+    4,
+    7257
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042899910,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 346,
+  "end": 11560,
+  "error": "",
+  "at": 1798042900810,
+  "marks": 18,
+  "first": [
+   [
+    541,
+    "word",
+    0,
+    5,
+    541
+   ],
+   [
+    941,
+    "word",
+    6,
+    4,
+    941
+   ],
+   [
+    1858,
+    "word",
+    12,
+    3,
+    1858
+   ]
+  ],
+  "last": [
+   [
+    10764,
+    "word",
+    93,
+    2,
+    10764
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042899886,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 389,
+  "end": 11898,
+  "error": "",
+  "at": 1798042900786,
+  "marks": 18,
+  "first": [
+   [
+    1099,
+    "word",
+    0,
+    5,
+    1099
+   ],
+   [
+    1477,
+    "word",
+    6,
+    4,
+    1477
+   ],
+   [
+    2300,
+    "word",
+    12,
+    3,
+    2299
+   ]
+  ],
+  "last": [
+   [
+    11071,
+    "word",
+    93,
+    2,
+    11071
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042914173,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 223,
+  "end": 6502,
+  "error": "",
+  "at": 1798042915073,
+  "marks": 11,
+  "first": [
+   [
+    392,
+    "word",
+    0,
+    4,
+    392
+   ],
+   [
+    856,
+    "word",
+    5,
+    4,
+    856
+   ],
+   [
+    1380,
+    "word",
+    10,
+    2,
+    1380
+   ]
+  ],
+  "last": [
+   [
+    5841,
+    "word",
+    50,
+    2,
+    5841
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042914487,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 399,
+  "end": 6918,
+  "error": "",
+  "at": 1798042915388,
+  "marks": 11,
+  "first": [
+   [
+    612,
+    "word",
+    0,
+    4,
+    612
+   ],
+   [
+    1037,
+    "word",
+    5,
+    4,
+    1037
+   ],
+   [
+    1537,
+    "word",
+    10,
+    2,
+    1536
+   ]
+  ],
+  "last": [
+   [
+    6223,
+    "word",
+    50,
+    2,
+    6223
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042923378,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 360,
+  "end": 7313,
+  "error": "",
+  "at": 1798042924278,
+  "marks": 11,
+  "first": [
+   [
+    722,
+    "word",
+    0,
+    4,
+    722
+   ],
+   [
+    1028,
+    "word",
+    5,
+    2,
+    1028
+   ],
+   [
+    1166,
+    "word",
+    8,
+    4,
+    1165
+   ]
+  ],
+  "last": [
+   [
+    6276,
+    "word",
+    51,
+    5,
+    6276
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042924109,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 269,
+  "end": 6942,
+  "error": "",
+  "at": 1798042925009,
+  "marks": 11,
+  "first": [
+   [
+    462,
+    "word",
+    0,
+    4,
+    462
+   ],
+   [
+    786,
+    "word",
+    5,
+    2,
+    786
+   ],
+   [
+    912,
+    "word",
+    8,
+    4,
+    911
+   ]
+  ],
+  "last": [
+   [
+    5936,
+    "word",
+    51,
+    5,
+    5935
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042933394,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 214,
+  "end": 8417,
+  "error": "",
+  "at": 1798042934294,
+  "marks": 15,
+  "first": [
+   [
+    508,
+    "word",
+    0,
+    4,
+    508
+   ],
+   [
+    896,
+    "word",
+    5,
+    3,
+    896
+   ],
+   [
+    1234,
+    "word",
+    9,
+    7,
+    1233
+   ]
+  ],
+  "last": [
+   [
+    7457,
+    "word",
+    78,
+    4,
+    7457
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042933754,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 375,
+  "end": 8695,
+  "error": "",
+  "at": 1798042934654,
+  "marks": 15,
+  "first": [
+   [
+    601,
+    "word",
+    0,
+    4,
+    601
+   ],
+   [
+    990,
+    "word",
+    5,
+    3,
+    990
+   ],
+   [
+    1327,
+    "word",
+    9,
+    7,
+    1327
+   ]
+  ],
+  "last": [
+   [
+    7725,
+    "word",
+    78,
+    4,
+    7725
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]

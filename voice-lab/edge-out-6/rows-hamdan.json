@@ -1,0 +1,297 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 101,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042879513,
+  "rate": 1.12,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 300,
+  "end": 7795,
+  "error": "",
+  "at": 1798042880413,
+  "marks": 10,
+  "first": [
+   [
+    401,
+    "word",
+    0,
+    3,
+    401
+   ],
+   [
+    730,
+    "word",
+    4,
+    5,
+    730
+   ],
+   [
+    1188,
+    "word",
+    10,
+    2,
+    1188
+   ]
+  ],
+  "last": [
+   [
+    6487,
+    "word",
+    51,
+    4,
+    6487
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042890011,
+  "rate": 1.12,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 122,
+  "end": 11525,
+  "error": "",
+  "at": 1798042890911,
+  "marks": 18,
+  "first": [
+   [
+    257,
+    "word",
+    0,
+    5,
+    257
+   ],
+   [
+    657,
+    "word",
+    6,
+    4,
+    657
+   ],
+   [
+    1373,
+    "word",
+    12,
+    3,
+    1373
+   ]
+  ],
+  "last": [
+   [
+    10207,
+    "word",
+    93,
+    2,
+    10207
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042904239,
+  "rate": 1.12,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 325,
+  "end": 7257,
+  "error": "",
+  "at": 1798042905140,
+  "marks": 11,
+  "first": [
+   [
+    470,
+    "word",
+    0,
+    4,
+    470
+   ],
+   [
+    822,
+    "word",
+    5,
+    4,
+    822
+   ],
+   [
+    1257,
+    "word",
+    10,
+    2,
+    1257
+   ]
+  ],
+  "last": [
+   [
+    6202,
+    "word",
+    50,
+    2,
+    6202
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042914199,
+  "rate": 1.12,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 106,
+  "end": 7257,
+  "error": "",
+  "at": 1798042915099,
+  "marks": 11,
+  "first": [
+   [
+    261,
+    "word",
+    0,
+    4,
+    261
+   ],
+   [
+    684,
+    "word",
+    5,
+    2,
+    684
+   ],
+   [
+    860,
+    "word",
+    8,
+    4,
+    860
+   ]
+  ],
+  "last": [
+   [
+    5805,
+    "word",
+    51,
+    5,
+    5805
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042924159,
+  "rate": 1.12,
+  "pitch": 1,
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 99,
+  "end": 8394,
+  "error": "",
+  "at": 1798042925059,
+  "marks": 15,
+  "first": [
+   [
+    237,
+    "word",
+    0,
+    4,
+    237
+   ],
+   [
+    672,
+    "word",
+    5,
+    3,
+    672
+   ],
+   [
+    1024,
+    "word",
+    9,
+    7,
+    1024
+   ]
+  ],
+  "last": [
+   [
+    7132,
+    "word",
+    78,
+    4,
+    7132
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]

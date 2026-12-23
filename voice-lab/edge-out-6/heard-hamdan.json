@@ -1,0 +1,41 @@
+[
+ {
+  "name": "حمدان_ar-AE_r1.12p1_1-hello",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "rate": 1.12,
+  "pitch": 1,
+  "id": "1-hello",
+  "onstart_ms": 300,
+  "heard_ms": 430,
+  "said_s": 6.43,
+  "end_ms": 7795,
+  "peak": 0.727
+ },
+ {
+  "name": "حمدان_ar-AE_r1.12p1_4-comfort",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "rate": 1.12,
+  "pitch": 1,
+  "id": "4-comfort",
+  "onstart_ms": 106,
+  "heard_ms": 270,
+  "said_s": 6.08,
+  "end_ms": 7257,
+  "peak": 0.62
+ },
+ {
+  "name": "حمدان_ar-AE_r1.12p1_5-quiet",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "lang": "ar-AE",
+  "rate": 1.12,
+  "pitch": 1,
+  "id": "5-quiet",
+  "onstart_ms": 99,
+  "heard_ms": 250,
+  "said_s": 7.26,
+  "end_ms": 8394,
+  "peak": 0.718
+ }
+]
