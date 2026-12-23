@@ -46,5 +46,5 @@ const srv = createServer(async (q, s) => {
   const args = [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-features=msEdgeFirstRunExperience', ...(mode === 'headless' ? ['--headless=new', url] : [`--app=${url}`, '--window-size=320,200']), ...(mode === 'fakeui' ? ['--use-fake-ui-for-media-stream'] : [])];
   console.log('RUN', EXE, args.join(' '));
   const p = spawn(EXE, args, { stdio: 'ignore' });
-  const t = setTimeout(finish, 25 * 60000); await over; clearTimeout(t); p.kill(); srv.close(); process.exit(0);
+  const t = setTimeout(finish, 42 * 60000); await over; clearTimeout(t); p.kill(); srv.close(); process.exit(0);
 });

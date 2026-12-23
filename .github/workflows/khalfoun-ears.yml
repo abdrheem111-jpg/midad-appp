@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install -q huggingface_hub pyarrow soundfile soxr numpy
-      - run: python3 .github/khalfoun-ears/prepare.py clips 120
+      - run: python3 .github/khalfoun-ears/prepare.py clips 60 29
       - uses: actions/upload-artifact@v4
         with: { name: clips, path: clips, retention-days: 1 }
   whisper:
@@ -44,17 +44,16 @@ jobs:
   browser:
     needs: clips
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { which: edge, lang: ar-OM, kind: clean, count: 60 }
-          - { which: edge, lang: ar-SA, kind: clean, count: 40 }
           - { which: chrome, lang: ar-OM, kind: clean, count: 60 }
-          - { which: chrome, lang: ar-SA, kind: clean, count: 40 }
-          - { which: chrome, lang: ar-EG, kind: clean, count: 40 }
-          - { which: chrome, lang: ar-OM, kind: clean, count: 15, mode: headless }
+          - { which: chrome, lang: ar-OM, kind: noisy, count: 60 }
+          - { which: chrome, lang: ar-SA, kind: clean, count: 60 }
+          - { which: chrome, lang: ar-AE, kind: clean, count: 60 }
+          - { which: chrome, lang: ar-OM, kind: clean, count: 60, mode: headless }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
