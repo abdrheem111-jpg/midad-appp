@@ -227,6 +227,7 @@ export function createPilot(d) {
     return r;
   }
 
+  let writing = null;
   async function type(s, g, ready, sure = true) {
     if (ready && !sure) return pass('not_sure'); // something came up, but not clearly what he asked for: no words go into it
     if (s.field) {
@@ -253,7 +254,9 @@ export function createPilot(d) {
       const w = await front(g);
       if (w && !w.own && w.process !== ready.process) return pass('lost_window');
     }
-    const r = await act({ type: 'type_text', params: { text: s.text, here: true, quick: true } }, g);
+    const going = act({ type: 'type_text', params: { text: s.text, here: true, quick: true } }, g);
+    const mine = going.catch(() => {}); writing = mine;
+    const r = await going.finally(() => { if (writing === mine) writing = null; });
     if (r.data?.restored) clipboard = Promise.resolve(r.data.restored).catch(() => {});
     return r.ok ? done() : r;
   }
@@ -462,5 +465,7 @@ export function createPilot(d) {
     stop() { gen += 1; pending = null; },
     /** Whether the step before opened something that is still coming up. */
     get waiting() { return Boolean(pending); },
+    /** While words are being written into his program: a promise of their end, else null (his command box waits for it). */
+    get writing() { return writing; },
   };
 }

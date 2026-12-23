@@ -324,7 +324,7 @@ export function cleanInk(s) {
   if (hex) o.color = hex;
   if (s.many === true) o.many = true;
   if (s.do === 'shape') { if (!Object.hasOwn(SHAPES, s.shape)) return null; o.shape = s.shape; if (Number.isInteger(s.count) && s.count > 1 && s.count <= 12) o.count = s.count; }
-  if (s.do === 'mark') o.mark = ['circle', 'underline', 'highlight', 'strike', 'tick'].includes(s.mark) ? s.mark : 'circle';
+  if (s.do === 'mark') o.mark = ['circle', 'underline', 'highlight', 'strike', 'tick', 'cross', 'box'].includes(s.mark) ? s.mark : 'circle';
   if (num(s.size, 0.2, 300)) { o.size = s.size; if (s.px === true) o.px = true; }
   if (AT.test(s.at || '')) o.at = s.at;
   if (['colour', 'size', 'move', 'erase'].includes(s.do)) o.which = WHICH.test(s.which || '') ? s.which : 'last';
@@ -342,7 +342,7 @@ export function inkText(s) {
   switch (s.do) {
     case 'write': return `أكتب على الشاشة «${cut(s.text)}»`;
     case 'shape': return `أرسم ${s.count > 1 ? `${s.count} ` : ''}${SHAPE_AR(s.shape)}`;
-    case 'mark': return `${{ circle: 'أحوّط', underline: 'أحط خط تحت', highlight: 'أظلل', strike: 'أشطب', tick: 'أحط صح على' }[s.mark]} «${cut(s.text)}»`;
+    case 'mark': return `${{ circle: 'أحوّط', underline: 'أحط خط تحت', highlight: 'أظلل', strike: 'أشطب', tick: 'أحط صح على', cross: 'أحط غلط على', box: 'أحط إطار على' }[s.mark]} «${cut(s.text)}»`;
     case 'colour': return 'أغيّر اللون';
     case 'size': return s.factor > 1 ? 'أكبّرها' : 'أصغّرها';
     case 'move': return 'أحرّكها';

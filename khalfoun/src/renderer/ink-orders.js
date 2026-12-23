@@ -42,7 +42,7 @@ export function createInkOrders(d) {
   function beside(prev, w, h) {
     const b = d.ink.boxOf(prev.items.filter((it) => d.ink.items.includes(it)));
     const x = b.x - 14 - w / 2;
-    return x - w / 2 >= 6 ? { x, y: b.y + b.h / 2 } : under(prev, w, h);
+    return x - w / 2 >= 6 ? { x, y: prev.items.at(-1).y || b.y + b.h / 2 } : under(prev, w, h);
   }
   /** An empty place of the page, when its text is known in time. */
   async function empty(w, h) {

@@ -2987,6 +2987,20 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
     await say('اكتب على الشاشة ٢س + ٣ = ١١ بالأصفر', 1500); l = await items(); assert(l.at(-1).k === 'math' && l.at(-1).c === '#F4C430', JSON.stringify(l.at(-1)));
     await kpage.screenshot({ path: `${outDir}/ink-all.png` });
   });
+  await check('5.18: the plan\'s own pen steps: a box, a strike, a tick and a cross on words, «beside», the first line, and what was erased comes back', async () => {
+    await say('امسح كل شي على الشاشة');
+    await K(async () => { const { createInkOrders } = await import('/src/renderer/ink-orders.js'); const ink = window.__khalfoun.ink; const at = { المقام: 200, البسط: 300, الأول: 400, الثاني: 500 }; const o = createInkOrders({ ink, digits: () => 'arabic', find: async (t) => [{ x: 900, y: at[t], w: 150, h: 40 }] });
+      for (const [text, mark, color] of [['المقام', 'box', '#C2185B'], ['البسط', 'strike', '#E63946'], ['الأول', 'tick', '#2E9E4F'], ['الثاني', 'cross', '#E63946']]) await o.do({ op: 'ink', do: 'mark', text, mark, color });
+      await o.do({ op: 'ink', do: 'write', text: '٦ × ٧', color: '#1D70B8', at: 'center' }); await o.do({ op: 'ink', do: 'write', text: '= ٤٢', at: 'beside' }); window.__o = o; });
+    await kpage.waitForTimeout(1500); let l = await items(); const [a, b] = l.slice(-2);
+    assert(l.length === 6 && b.x < a.x - 40 && Math.abs(b.y - a.y) < 14 && b.c === a.c, JSON.stringify(l));
+    assert(await painted('#C2185B') > 300 && await painted('#2E9E4F') > 100, 'the marks are not on the screen');
+    await kpage.screenshot({ path: `${outDir}/ink-marks.png` });
+    await K(async () => { await window.__o.do({ op: 'ink', do: 'erase', which: 'all' }); }); assert(!(await items()).length, 'not erased');
+    await K(async () => { await window.__o.do({ op: 'ink', do: 'back' }); }); assert((await items()).length === 6, JSON.stringify(await items()));
+    await K(async () => { await window.__o.do({ op: 'ink', do: 'shape', shape: 'circle', color: '#1D70B8' }); await window.__o.do({ op: 'ink', do: 'write', text: 'بعدها' }); await window.__o.do({ op: 'ink', do: 'colour', which: 'circle', color: '#D4A017' }); });
+    l = await items(); assert(l.find((i) => i.k === 'shape').c === '#D4A017' && l.at(-1).c !== '#D4A017', JSON.stringify(l));
+  });
   await check('5.18: «اكتب مرحبا بالأحمر» with no Office in front goes on the screen; no arrow and no ring before a press', async () => {
     await say('امسح كل شي على الشاشة'); await K(() => { window.__flown = []; });
     await say('اكتب مرحبا بالأحمر', 900); const l = await items(); assert(l.length === 1 && l[0].t === 'مرحبا' && l[0].c === '#E63946', JSON.stringify(l));

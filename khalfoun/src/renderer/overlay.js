@@ -81,6 +81,7 @@ import { LessonMemory, asksWhereWeStopped } from '../core/lesson-memory.js';
 import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
+import { notJustThat } from '../core/quick-plan.js';
 import { FirstAudio, speechEndedAt, SentenceTimes } from '../core/latency.js';
 import { seriousReason, seriousCommand } from '../core/serious-guard.js';
 import { colorsCommand } from '../core/safe-colors.js';
@@ -1862,17 +1863,17 @@ function hearNow(text, opts = {}) {
   const sw = stepsDeck.active ? stepWord(normalize(t)) : null;
   if (sw) { bridge.note?.(`heard «${t}» → step ${sw}`); if (sw === 'next') stepsDeck.next(); else stepsDeck.back(); return; }
   if (mind?.on && !opts.local) {
-    const quick = recognize(t);
+    const quick = recognize(t); const known = isFast(quick) && !notJustThat(t, quick);
     // «شغل مؤقت ٥ دقايق واختار طالب»: every part known → done here, one after the other
-    const plan = !mind.question && !isFast(quick) ? fastPlan(t, recognize) : null;
+    const plan = !mind.question && !known ? fastPlan(t, recognize) : null;
     if (plan) {
       bridge.note?.(`heard «${t}» → local plan: ${plan.join(' | ')}`);
       plan.forEach((part, i) => setTimeout(gate.guard(() => { const r = brain.hear(part); handle(r); }), i * 500)); // 5.3: «وقف» drops the parts not done yet
       noteLatency('local', opts);
       return;
     }
-    if (isFast(quick) && !mind.question) noteLatency('local', opts);
-    if (!isFast(quick) || mind.question) {
+    if (known && !mind.question) noteLatency('local', opts);
+    if (!known || mind.question) {
       followUntil = Date.now() + 9000;
       // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
       if (!mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;

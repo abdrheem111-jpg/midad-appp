@@ -681,7 +681,7 @@ function trimPolite(all) {
   const what = list.slice(0, end).map((x) => x.n).join(' ');
   if (lead.some((x) => WANT.has(x.n)) && list.length && !headOf(list[0].n) && windowSaid(`خل ${what}`)) list = [{ n: 'خل', raw: 'خل', say: 'خل' }, ...list.slice(0, end)]; // «ابغى الوورد في نص الشاشة اليمين»
   else if (lead.some((x) => WANT.has(x.n)) && /^(?:ا?شوف|تطلع لي|اطلع)$/.test(list[0]?.n) && findPlace(list.slice(1, end).map((x) => x.n).join(' '))) list = [{ n: 'روح', raw: 'روح', say: 'روح' }, ...list.slice(1)];
-  else if (list.length && !headOf(list[0].n) && ((lead.some((x) => WANT.has(x.n)) && (A_THING.test(list[0].n) || findPlace(what))) || (lead.some((x) => /^خلف[وا]ن$/.test(x.n)) && /^(?:open|url)$/.test(findPlace(what)?.op)))) list = [{ n: 'افتح', raw: 'افتح', say: 'افتح' }, ...list];
+  else if (list.length && !headOf(list[0].n) && !turnRound(list, headOf) && ((lead.some((x) => WANT.has(x.n)) && (A_THING.test(list[0].n) || findPlace(what))) || (lead.some((x) => /^خلف[وا]ن$/.test(x.n)) && /^(?:open|url)$/.test(findPlace(what)?.op)))) list = [{ n: 'افتح', raw: 'افتح', say: 'افتح' }, ...list];
   if (asked) { let words = false; list = list.map((x) => { const y = words && x.n[0] !== 'و' ? null : youForm(x.n); if (y && TYPE.has(headOf(y)?.v)) words = true; return y ? { ...x, n: y, raw: y, say: y } : x; }); }
   else if (all.slice(0, i).some((x) => WANT.has(x.n)) && list.length) { const y = /^ا(?=..)/.test(list[0].n) && !headOf(list[0].n) ? list[0].n.slice(1) : null; if (y && headOf(y)) list = [{ ...list[0], n: y, raw: y, say: y }, ...list.slice(1)]; }
   // the reason after a complete order goes, but never out of words he wants written or looked for

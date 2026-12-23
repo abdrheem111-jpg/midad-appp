@@ -601,6 +601,17 @@ export class InkLayer {
       const x0 = m.x + m.w + 6; const y = m.y + m.h / 2;
       ctx.beginPath(); ctx.moveTo(x0, y + rnd() * 2); ctx.lineTo(x0 - (m.w + 12) * m.reveal, y + rnd() * 2);
       this.strokeSeen(ctx.lineWidth, m.color);
+    } else if (m.mark === 'box') {
+      const p = Math.max(6, m.h * 0.3); ctx.strokeStyle = m.color; ctx.lineWidth = Math.max(3, Math.min(7, m.h * 0.13));
+      const c = [[m.x + m.w + p, m.y - p], [m.x - p, m.y - p], [m.x - p, m.y + m.h + p], [m.x + m.w + p, m.y + m.h + p], [m.x + m.w + p, m.y - p]];
+      ctx.beginPath(); ctx.moveTo(...c[0]); const k = m.reveal * 4;
+      for (let i = 1; i <= 4 && k > i - 1; i += 1) { const t = Math.min(1, k - i + 1); ctx.lineTo(c[i - 1][0] + (c[i][0] - c[i - 1][0]) * t, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * t); }
+      this.strokeSeen(ctx.lineWidth, m.color);
+    } else if (m.mark === 'cross') {
+      const h = Math.max(22, m.h * 0.95); const x = m.x - h * 1.5 > 4 ? m.x - h * 1.4 : m.x + m.w + h * 0.4; const y = m.y + m.h / 2 - h / 2; const k = m.reveal * 2;
+      ctx.strokeStyle = m.color; ctx.lineWidth = Math.max(4, h * 0.16); ctx.beginPath();
+      ctx.moveTo(x + h, y); ctx.lineTo(x + h - h * Math.min(1, k), y + h * Math.min(1, k)); if (k > 1) { ctx.moveTo(x, y); ctx.lineTo(x + h * (k - 1), y + h * (k - 1)); }
+      this.strokeSeen(ctx.lineWidth, m.color);
     } else if (m.mark === 'tick') {
       // a tick in the margin after the words (they end on the left), or before them when there is no room
       const h = Math.max(26, m.h * 1.1); const left = m.x - h * 1.5 > 4; const x = left ? m.x - h * 1.4 : m.x + m.w + h * 0.4; const y = m.y + m.h / 2 - h / 2;

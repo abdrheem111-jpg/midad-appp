@@ -35,7 +35,7 @@ Steps:
 The helper's own pen ON the screen, over any window:
 {"do":"write","text":"…","color":"#RRGGBB","size":"big|small","at":"top|bottom|left|right|center|top-right|top-left|bottom-right|bottom-left|mouse|under|beside"}   (under, beside: the last thing the pen wrote)
 {"do":"draw","shape":"circle|square|rectangle|triangle|star|heart|arrow|left_arrow|up_arrow|down_arrow|line|diamond|hexagon|pentagon|cloud|sun|moon","count":1,"color":"#RRGGBB","at":"…","size":"…"}
-{"do":"mark","text":"a word that is on the screen","how":"circle|underline|highlight|strike|tick","color":"#RRGGBB"}
+{"do":"mark","text":"a word that is on the screen","how":"circle|box|underline|highlight|strike|tick|cross","color":"#RRGGBB"}
 {"do":"recolour|resize|move|erase","which":"last|first|all|text|a shape's name|a colour #RRGGBB","color":"#RRGGBB","size":"bigger|smaller|double|half","at":"…","little":true}   (little: only a step that way; what the pen already wrote or drew)
 {"do":"bring_back"} (what was just erased)   {"do":"pen","color":"#RRGGBB","size":"thin|thick"} (his own pen, nothing is written)
 Write numbers and maths as signs: «س تساوي خمسة» → س = ٥, «ص تربيع» → ص².
@@ -139,6 +139,17 @@ export function planTurn({ text, window = '', pen = '', done = [], note = '' }) 
 const NOT_STEPS = /^(?:(?:يا )?خلف[وا]ن )?(?:ليش|ليه|لماذا|كيف|وش|ويش|ايش|شو|متي|مين|من هو|من هي|هل|كم|ما هو|ما هي|ما معني|اشرح|اشرحلي|فهمني|فهمهم|علمني|حل|حلي|حللي|لخص|ترجم|احسب|قول|قولي|احكي|اقترح|جهز|حضر|صمم|الف|اعطني سوال|عطني سوال|راجع|صحح|تاكد|قارن|اقرا|ذاكر)(?: |$)/;
 /** Things of the computer: with one of these in it a sentence is worth the quick talk, whatever its verb. */
 const PC_THING = /(?:^|\s)(?:و|ب|ل|لل|بال|وال|عال)?(?:ال|ه|هال)?(?:نافذه|نوافذ|شاشه|صفحه|تبويب|تبويبات|تاب|ملف|ملفات|مجلد|فولدر|زر|قايمه|ماوس|كيبورد|لوحه المفاتيح|فيديو|مقطع|متصفح|كروم|ايدج|برنامج|شريحه|سلايد|عرض|خط|لون|الوان|بالاحمر|بالازرق|بالاخضر|كتابه|رسمه|قلم|زوم|لقطه|سكرين|تنزيلات|ديسكتوب|سطح المكتب|اعدادات|واي فاي|وايفاي|بلوتوث|طابعه|بروجكتر|رابط|خانه|جدول|عمود|صف جديد|خليه|عنوان|نص|كلام|ويندوز|موقع|بوابه|علامه صح|سطر)(?:ها|ه|ي|ك)?(?:\s|$)/;
+
+/**
+ * A quick class command that is not what he asked: «اكتب فوق تاريخ اليوم» is not «وش تاريخ اليوم», and
+ * «نط على شريحة ستة لا سبعة» is not six.
+ * @param {{intent: string}|null} r the quick matcher's answer
+ */
+export function notJustThat(text, r) {
+  const n = normalize(String(text || ''));
+  if (['date', 'time'].includes(r?.intent)) return /(?:^|\s)(?:اكتب|اكتبي|سجل|دون|حط)(?:\s|$)/.test(n);
+  return ['jump', 'volume', 'timer'].includes(r?.intent) && /\s(?:لا|اقصد|قصدي)\s/.test(n);
+}
 
 /** Whether an order that was not understood here is worth the quick talk (else it goes to the full mind at once). */
 export function worthAPlan(text) {

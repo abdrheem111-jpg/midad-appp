@@ -855,6 +855,8 @@ async function takeFocus() {
     await Promise.race([pageRead, new Promise((r) => { setTimeout(r, 1500); })]);
     if (!win || win.isDestroyed()) return;
   }
+  // 5.18: words on their way into his program must not land in the command box he just asked for
+  if (pilot?.writing) { await Promise.race([pilot.writing, new Promise((r) => { setTimeout(r, 2500); })]); if (!win || win.isDestroyed()) return; }
   clearTimeout(focusTimer);
   if (!win.isFocused()) {
     // Remember who had the focus, so typing later goes back to that program.

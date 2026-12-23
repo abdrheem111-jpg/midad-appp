@@ -281,3 +281,10 @@ test('5.18: a place in Excel, a page of a PDF, his newest file, a folder, the PC
   const f = pc({ front: DESK, files: [{ path: 'C:\\d\\الصف التاسع', score: 1 }] }); await f.pilot.step({ op: 'file', query: 'الصف التاسع', kind: 'folder' });
   assert.equal(f.did.find((a) => a.type === 'open_file').params.folder, true);
 });
+
+test('5.18: while words go into his program it says so, so the command box he opens waits for them', async () => {
+  let let_ = null; const pilot = createPilot({ run: (a) => (a.type === 'type_text' ? new Promise((r) => { let_ = () => r({ ok: true }); }) : Promise.resolve({ ok: true, data: '' })), hands: async (op) => ({ ok: true, data: op === 'front' ? '0\n20\t7\tnotepad\tX\t0,0,9,9\tN' : '' }), platform: 'win32', wait: async () => {} });
+  assert.equal(pilot.writing, null);
+  const s = pilot.step({ op: 'type', text: 'x' }); for (let i = 0; i < 50 && !let_; i += 1) await new Promise((r) => { setTimeout(r, 1); });
+  assert.ok(pilot.writing instanceof Promise); let_(); assert.equal((await s).ok, true); assert.equal(pilot.writing, null);
+});

@@ -213,6 +213,40 @@ await check('«افتح الإعدادات على الواي فاي»-style page
   return `in front: ${w?.process} «${w?.title}»`;
 });
 
+// 5.18: the PC's own dials, a folder, the newest file, a page of a PDF: on real Windows
+await check('5.18: the keyboard to English and back, an exact volume; a screen without a brightness of its own says so', async () => {
+  await fly('افتح المفكرة'); await sleep(800);
+  const lang = () => ps(`Add-Type -Name L -Namespace Q -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p); [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint t);'; ([Q.L]::GetKeyboardLayout([Q.L]::GetWindowThreadProcessId([Q.L]::GetForegroundWindow(), [IntPtr]::Zero)).ToInt64() -band 0x3FF)`).trim();
+  const seen = [lang()];
+  const ar = await pilot.step({ op: 'pc', what: 'language', value: 'ar' }); await sleep(500); seen.push(lang());
+  const en = await pilot.step({ op: 'pc', what: 'language', value: 'en' }); await sleep(500); seen.push(lang());
+  assert(ar.ok && en.ok, JSON.stringify([ar, en]));
+  assert(seen[1] === '1' && seen[2] === '9', `languages of the window in front: ${seen.join(' → ')}`);
+  const v = await fly('خل الصوت على ستين بالمية');
+  const b = await pilot.step({ op: 'pc', what: 'brightness', value: 'up' });
+  assert(b.ok || b.why === 'no_brightness' || /no_brightness/.test(b.why), JSON.stringify(b));
+  return `languages ${seen.join(' → ')}; volume ${v.ms} ms; brightness: ${b.ok ? 'changed' : b.why} (${b.ms} ms)`;
+});
+await check('5.18: «سو مجلد جديد باسم…», «افتح مجلد…», «افتح آخر ملف نزلته», «روح صفحة ٢ في البي دي اف»', async () => {
+  const home = join(dir, 'home'); mkdirSync(home, { recursive: true });
+  const pages = 3; const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i} 0 R`).join(' ')}] /Count ${pages} >>`, ...Array.from({ length: pages }, () => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>')];
+  let pdf = '%PDF-1.4\n'; const at = objs.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; }); const x = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  writeFileSync(join(home, 'new book.pdf'), pdf);
+  const mine = createPlatform({ shell: { openExternal: async () => {}, openPath: async (f) => { start('cmd', ['/c', 'start', '', f]); return ''; } }, clipboard: { readText: () => clip, writeText: (t) => { clip = t; ps(`Set-Clipboard -Value '${String(t).replace(/'/g, "''")}'`); } }, paths: { downloads: home, documents: home, pictures: home, desktop: home } });
+  const ex = createExecutor({ platform: mine, hands: { call }, getSettings: () => ({ level: 3 }), downloadsDir: home, journal: null, scheduleReminder() {}, fileRoots: [home], activeWindow: async () => { const w = await front(); return w ? { ok: true, data: { process: w.process, title: w.title } } : { ok: false }; } });
+  const p = createPilot({ run: (a) => ex.run(a), hands: call, ownPids: () => [process.pid], log: (...y) => lines.push(y.join(' ')) }); lines.length = 0; p.begin();
+  const out = [];
+  for (const t of ['سو مجلد جديد في سطح المكتب باسم تاسع أ', 'افتح مجلد تاسع أ', 'افتح آخر ملف نزلته', 'روح صفحة ٢ في البي دي اف']) {
+    const o = parseOrder(t, { named: true }); assert(o && !o.rest && o.steps.length === 1, JSON.stringify(o));
+    if (t.startsWith('روح')) await sleep(6000); // (Edge's own first start on a new machine)
+    const r = await p.step(o.steps[0]); out.push(`${o.steps[0].op} ${r.ok ? 'ok' : r.why} ${r.ms} ms`);
+    if (o.steps[0].op !== 'page') { assert(r.ok, `${t}: ${JSON.stringify(r)}\n     ${lines.join('\n     ')}`); await p.step({ op: 'land' }); }
+    else if (!r.ok) { const l = await call('ui_list', { quick: true, budget: 2500, fresh: true }); out.push(`boxes: ${parseUiLines(l.data).filter((e) => ['Edit', 'Spinner', 'ComboBox'].includes(e.type)).map((e) => `${e.type} «${e.name}»`).join(', ')} | in front: ${(await front())?.title}`); }
+  }
+  return out.join('; ');
+});
+
 for (const i of ['notepad.exe', 'msedge.exe']) kill(i);
 hands.stop();
 console.log(bad ? `\n${bad} failed` : '\nall good');
