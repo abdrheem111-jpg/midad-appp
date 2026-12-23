@@ -50,7 +50,7 @@ export function validateAction(action) {
     case 'press_key': return KEY_IDS.has(p.key) ? null : 'bad_key';
     case 'open_url': return URLS.has(p.url) ? null : 'bad_url';
     case 'open_settings': return typeof p.page === 'string' && Object.hasOwn(SETTINGS_PAGES, p.page) ? null : 'bad_folder';
-    case 'open_folder': return FOLDERS.has(p.folder) ? null : 'bad_folder';
+    case 'open_folder': return FOLDERS.has(p.folder) || p.folder === 'usb' ? null : 'bad_folder';
     case 'search': return str(p.query, 300) && ['google', 'youtube', 'translate', 'meaning'].includes(p.engine) ? null : 'bad_search';
     case 'read_selection': case 'read_screen': case 'active_window': return null;
     case 'find_on_screen': return str(p.text, 60) ? null : 'bad_text';
@@ -297,7 +297,12 @@ export function createExecutor(deps) {
         }
         case 'close_tool': return deps.closeTool ? deps.closeTool(p.tool) : { ok: false, error: 'unsupported' };
         case 'open_url': return await platform.openUrl(p.url);
-        case 'open_folder': return await platform.openFolder(p.folder);
+        case 'open_folder': {
+          if (p.folder !== 'usb') return await platform.openFolder(p.folder);
+          const all = await deps.hands?.call('sticks', {}).catch(() => null); const stick = String(all?.data || '').split('\n').map((x) => x.trim()).find((x) => /^[A-Z]:\\$/.test(x));
+          if (!stick) return { ok: false, error: 'no_stick' };
+          const e = await platform.openPath(stick); return e ? { ok: false, error: 'failed' } : { ok: true };
+        }
         case 'open_settings': return platform.openSettings ? await platform.openSettings(p.page) : { ok: false, error: 'unsupported' };
         case 'search': return await platform.search(p.query.trim(), p.engine);
         case 'volume': return await platform.volume(p.direction);

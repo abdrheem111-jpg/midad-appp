@@ -459,7 +459,7 @@ export function createPilot(d) {
         }
       }
       case 'slide': return act({ type: 'slide', params: { action: 'goto', n: s.n } }, g);
-      case 'back': { const w = await front(g); return BROWSER.test(w?.process || '') ? act({ type: 'key_combo', params: { keys: 'alt+left' } }, g) : act({ type: 'key_combo', params: { keys: 'pageup' } }, g); }
+      case 'back': { const w = await front(g); return BROWSER.test(w?.process || '') && !(s.page && /\.pdf\b/i.test(w?.title || '')) ? act({ type: 'key_combo', params: { keys: 'alt+left' } }, g) : act({ type: 'key_combo', params: { keys: 'pageup' } }, g); }
       default: return pass('unknown');
     }
   }

@@ -18,10 +18,10 @@ const DOING = {
   SHOW: 'هات جيب طلع عطني اعطني عطيني وريني ورني اعرض عرض بين شوف حضر ظهر اظهر فرجني',
   GO: 'روح سير ودني وديني ود ودي وصل وصلني انتقل اذهب نط خذني خذنا ادخل خش قلب اقلب مش امش طوف تعال حول بدل غير كمل',
   BACK: 'ارجع رجع رجعني رجعنا رد ردني ردنا عود استرجع',
-  MAKE: 'خل خلي سو سوي سويلي حط اجعل اعمل ضيف اضف زيد دخل ادخل ادرج انشي انشئ عطه ركب ثبت',
+  MAKE: 'خل خلي سو سوي سويلي حط اجعل اعمل ضيف اضف زيد دخل ادخل ادرج انشي انشئ عطه ركب',
   MIN: 'خوز وخر ابعد خفي اخفي طيح لم غط غطي نزل شيل',
   BIGGER: 'كبر قرب وسع اكبر مكبر تكبير وضح اوضح',
-  SMALLER: 'صغر بعد اصغر تصغير ضيق',
+  SMALLER: 'صغر اصغر تصغير ضيق',
   DOWN: 'نزل انزل نزول هبط نزلني',
   UP: 'اطلع طلع اصعد ارفع ارتفع رفع طلعني صعد',
   PLAY: 'شغل كمل ابدا بلش استمر بلاي ابدي دور',
@@ -29,7 +29,7 @@ const DOING = {
   SKIP: 'قدم طوف عدي تخط تخطي تخطا تجاوز سكب نط سرع مرر',
   SAVE: 'احفظ سيف خزن حفظ',
   PRINT: 'اطبع برنت طباعه طلع',
-  COPY: 'انسخ كوبي نسخ نسخه نسخ انسخلي',
+  COPY: 'انسخ كوبي نسخ نسخه نسخ نسختين انسخلي',
   PASTE: 'الصق لصق بيست',
   CUT: 'قص',
   SELECT: 'حدد ظلل علم اختار اختر سلكت تحديد',
@@ -68,8 +68,8 @@ const THINGS = {
   TITLE: 'عنوان عناوين',
   SELECTED: 'محدد محدده مظلل مظلله حددته ظللته معلم مختار حددناه ظللناه',
   WORD_: 'كلمه جمله عباره',
-  ZOOM: 'زوم زووم',
-  BRIGHT: 'سطوع سطوح اضاءه ضوء نور انوار برايتنس',
+  ZOOM: 'زوم زووم تكبير',
+  BRIGHT: 'سطوع سطوح اضاءه ضوء ضو نور انوار برايتنس',
   NOTIF: 'اشعارات تنبيهات اشعار تنبيه نوتفكيشن رسايل',
   KEYBOARD: 'كيبورد كيبوورد لغه لوحه مفاتيح',
   BEAMER: 'بروجكتر بروجيكتر بروجكتور داتاشو داتا عارض',
@@ -110,7 +110,7 @@ const HOW = {
   FULL: 'ملي ملء ملا ملو كامل كامله كلها فل فول',
   START: 'اول اولها اوله بدايه بدايتها بدايته راس فوق_خالص اولي',
   END: 'اخر اخرها اخره نهايه نهايتها نهايته تحت_خالص اخير اخيره لاخر',
-  NEXT: 'جاي جايه تالي تاليه بعدها بعده قادم قادمه عقبها عقبه قدام لقدام ثاني ثانيه يليها وراها بعدهم عقب',
+  NEXT: 'وراه جاي جايه تالي تاليه بعدها بعده قادم قادمه عقبها عقبه قدام لقدام ثاني ثانيه يليها وراها بعدهم عقب',
   PREV: 'سابق سابقه قبلها قبله ورا لورا فات فاتت راحت قبل ماضي ماضيه',
   NEW: 'جديد جديده فاضي فاضيه زياده ثاني ثانيه',
   THIS: 'هذا هذي هاذي هالشي ذا ذي هذاك هذيك مفتوح مفتوحه الحالي حاليه حالي قدامي نفسها',
@@ -213,6 +213,7 @@ function read(w, place) {
     const f = forms(w[i]);
     const c = [...new Set(f.flatMap((y) => LEX.get(y.k).filter((x) => !(x.doing && i > 0 && LIKE.has(w[i]))).map((x) => x.c)))];
     const strong = f.some((y) => !y.weak && !y.noun && LEX.get(y.k).some((x) => x.doing)) && !(i > 0 && LIKE.has(w[i]));
+    if (/^و?نسختين$/.test(w[i])) c.push('NUM');
     out.push({ w: w[i], at: i, c, strong, small: SMALL.has(w[i]) || SMALL.has(w[i].replace(/^و(?=..)/, '')), it: f.some((y) => y.it), ...(DUAL.has(w[i].replace(/^(?:ال|و)/, '')) ? { num: 2 } : {}), not: NOT_HERE.has(w[i].replace(/^و(?=...)/, '')) || NOT_HERE.has(w[i].replace(/^و(?=...)/, '').replace(/(?:ها|ه|لي|لنا|ي)$/, '')) });
     i += 1;
   }
@@ -233,6 +234,7 @@ function putAside(t) {
       for (let k = i + 1; k < t.length && /^(?:قاعد\S*|جالس\S*|يقعد\S*|في|ف|ب|ورا|وراء|بالاخير|الاخير|اخر|قدام|هناك|بعيد|بعيدين|الصف|بالخلف|الخلف)$/.test(t[k].w); k += 1) { t[k].aside = true; t[k].c = []; t[k].strong = false; }
     }
     if (PEOPLE.has(b) && !/^صف/.test(b)) { x.aside = true; x.c = []; x.strong = false; if (/^(?:ورا|وراء|قدام|هناك|بالاخير|بعيد|بعيدين)$/.test(t[i + 1]?.w)) { t[i + 1].aside = true; t[i + 1].c = []; } if (/^(?:قدام|عند|ورا|مع|حق|عن)$/.test(t[i - 1]?.w)) { t[i - 1].aside = true; t[i - 1].c = []; } if (t[i + 1]?.w === 'اللي') { t[i + 1].aside = true; if (t[i + 2] && !verb(t[i + 2])) { t[i + 2].aside = true; t[i + 2].c = []; if (/^(?:في|من|اخر)$/.test(t[i + 2].w) && t[i + 3]) { t[i + 3].aside = true; t[i + 3].c = []; } } } continue; }
+    if (/^(?:عندي|عندنا)$/.test(x.w) && t.slice(0, i).some(verb)) { x.aside = true; x.c = []; continue; }
     if ((i > 1 && WANTS.has(x.w) && t.slice(0, i).some(verb)) || REASON.has(b) || REASON.has(x.w) || REASON.has(`${x.w} ${t[i + 1]?.w || ''}`.replace(' ', '_')) || (/^(?:ما|مو|مب|محد)$/.test(x.w) && t[i + 1] && !(t[i + 1].strong && /^ا/.test(t[i + 1].w)))) {
       // to the next word that asks for something
       x.aside = true; x.c = []; x.strong = false;
@@ -278,6 +280,7 @@ const win = (d, p) => [{ op: 'window', do: d, ...(p ? (p.op === 'open' ? { app: 
 const COPIED = (s) => s.op === 'shot' || (s.op === 'key' && /^(?:copy|cut)$/.test(s.key));
 /** What «ها» and «ه» stand for after a step. */
 const itsThing = (s) => (!s ? null : ['open', 'program', 'focus', 'url', 'folder', 'window', 'settings', 'file', 'newest'].includes(s.op) ? 'WINDOW' : (s.op === 'search' && s.engine === 'youtube') || s.op === 'first' || (s.op === 'combo' && /^(?:mediaplay|f|0|left|right|shift\+n)$/.test(s.keys)) ? 'VIDEO' : s.op === 'slide' || (s.op === 'office' && /slide/.test(s.do)) ? 'SLIDE' : s.op === 'type' || s.op === 'format' || (s.op === 'key' && s.key === 'select_all') ? 'SELECTED' : s.op === 'page' || s.op === 'find' || s.op === 'scroll' ? 'PAGE' : s.op === 'key' && /tab/.test(s.key) ? 'TAB' : null);
+const ITS_OWN = new Set(['BLUETOOTH', 'WIFI', 'NOTIF', 'BEAMER', 'KEYBOARD', 'CAPTIONS', 'BRIGHT', 'TAB', 'SLIDE', 'VIDEO', 'TABLE', 'COLUMN']);
 const isProgram = (p) => p?.op === 'open' || p?.op === 'program';
 const go = (p) => [p.op === 'open' ? { op: 'focus', app: p.app } : p.op === 'program' ? { op: 'focus', name: p.name } : p];
 const pct = (m) => (m.num >= 0 && m.num <= 100 ? m.num : null);
@@ -294,6 +297,7 @@ const P = 'PAGE|FILE|PDF|SCREEN|TEXT|TABLE|THIS';
 const FRAMES = [
   // ---- windows
   ['windows', ['CLOSE|DELETE', 'PLACE'], 'WINDOW THIS ALL PAGE', (m) => (m.place.op === 'open' || (m.place.op === 'folder') ? [{ op: 'close', app: m.place.app || m.place.folder }] : m.place.op === 'program' ? win('close', m.place) : null)],
+  ['windows', ['CLOSE', 'FILE'], 'THIS', (m) => (/سكر|صك|قفل|غلق|بند/.test(m.word('CLOSE')) ? key('close_tab') : null)],
   ['windows', ['CLOSE|DELETE', 'WINDOW'], 'THIS ALL', (m) => (m.has('ALL') ? null : win('close'))],
   ['windows', ['MIN|SMALLER|DOWN|LOWER', 'PLACE'], 'WINDOW THIS DOWNQ LITTLE', (m) => (isProgram(m.place) ? win('minimize', m.place) : null)],
   ['windows', ['MIN|SMALLER|DOWN|LOWER', 'WINDOW'], 'THIS DOWNQ LITTLE', (m) => (m.has('ALL') ? null : win('minimize'))],
@@ -302,7 +306,7 @@ const FRAMES = [
   ['windows', ['BIGGER|MAKE|SHOW|OPEN|RAISE|GO', 'PLACE', 'FULL|BIGQ|SCREEN|WIDTH'], 'WINDOW THIS ALL', (m) => (isProgram(m.place) ? win('maximize', m.place) : null)],
   ['windows', ['BIGGER', 'PLACE'], 'WINDOW THIS ALL SCREEN MUCH', (m) => (isProgram(m.place) ? win('maximize', m.place) : null)],
   ['windows', ['BIGGER|MAKE|RAISE', 'WINDOW'], 'THIS ALL FULL SCREEN BIGQ MUCH WIDTH', (m) => (m.w('BIGGER') || m.has('FULL') || m.has('BIGQ') || m.has('WIDTH') ? win('maximize') : null)],
-  ['windows', ['MAKE|GO|SHOW|MIN|OPEN|BACK', 'PLACE', 'LEFT|RIGHT'], 'WINDOW SCREEN HALF CENTER THIS', (m) => (isProgram(m.place) ? win(m.has('LEFT') ? 'left' : 'right', m.place) : null)],
+  ['windows', ['MAKE|GO|SHOW|MIN|OPEN|BACK', 'PLACE', 'LEFT|RIGHT'], 'WINDOW SCREEN HALF CENTER THIS', (m) => (isProgram(m.place) && !(m.has('LEFT') && m.has('RIGHT')) ? win(m.has('LEFT') ? 'left' : 'right', m.place) : null)],
   ['windows', ['MAKE|GO|SHOW|MIN', 'WINDOW', 'LEFT|RIGHT'], 'SCREEN HALF CENTER THIS', (m) => win(m.has('LEFT') ? 'left' : 'right')],
   ['windows', ['GO|BACK|SHOW|OPEN', 'WINDOW', 'PREV|NEXT|LASTDONE'], 'THIS LITTLE', () => key('switch_window')],
   ['windows', ['GO|BACK|SHOW|OPEN', 'PLACE'], 'WINDOW THIS PAGE LITTLE NEXT PREV', (m) => (m.w('OPEN') || !isProgram(m.place) ? [m.place] : go(m.place))],
@@ -317,11 +321,12 @@ const FRAMES = [
   ['page', ['BIGGER|RAISE|MAKE', `${P}|ZOOM`], 'LITTLE MUCH BIGQ THIS SCREEN ZOOM PAGE', (m) => ((m.w('RAISE|MAKE') && !m.w('BIGGER') && !m.has('ZOOM') && !(m.has('BIGQ') && m.has('PAGE'))) || m.has('SELECTED') ? null : twice('zoom_in', m))],
   ['page', ['BIGGER', 'LITTLE|MUCH'], '', (m) => twice('zoom_in', m)],
   ['page', ['SMALLER|LOWER', 'PAGE|FILE|PDF|SCREEN|ZOOM|TABLE|THIS'], 'LITTLE MUCH THIS ZOOM', (m) => (m.w('LOWER') && !m.w('SMALLER') && !m.has('ZOOM') ? null : twice('zoom_out', m))],
+  ['page', ['SMALLER|BIGGER', 'WIDTH'], 'LITTLE MUCH THIS SHOW_', (m) => (m.w('BIGGER') ? twice('zoom_in', m) : twice('zoom_out', m))],
   ['page', ['SMALLER', 'LITTLE|MUCH'], '', (m) => twice('zoom_out', m)],
   ['page', ['BACK|MAKE|SMALLER|REPEAT|GO', 'ZOOM|FONT|PAGE|SCREEN|SHOW_', 'NORMAL|PCT100'], 'THIS NUM FONT PAGE SHOW_ LASTDONE PREV', () => key('zoom_reset')],
   ['page', ['REFRESH'], 'PAGE THIS SCREEN PLACE', () => key('refresh')],
   ['page', ['REPEAT|MAKE', 'REFRESH'], 'PAGE THIS', () => key('refresh')],
-  ['page', ['BACK|GO', 'PAGE', 'PREV|LASTDONE'], 'THIS', () => [{ op: 'back' }]],
+  ['page', ['BACK|GO', 'PAGE', 'PREV|LASTDONE'], 'THIS', (m) => (/سكر|قفل/.test(m.said) ? null : [{ op: 'back', ...(/صفحه ورا|ورا صفحه|صفحه السابقه|صفحه اللي قبل/.test(m.said) ? { page: true } : {}) }])],
   ['page', ['GO|SHOW|OPEN|SKIP|DOWN', 'PAGE', 'NEXT'], 'THIS NUM', (m) => (times(m) > 1 ? combo('pagedown', times(m)) : key('page_down'))],
   ['page', ['GO|BACK|SHOW|UP', 'PAGE', 'PREV', 'PDF|FILE'], 'THIS NUM', (m) => (times(m) > 1 ? combo('pageup', times(m)) : key('page_up'))],
   ['page', ['GO|OPEN|SHOW|SKIP|BACK|UP|DOWN', 'PAGE', 'NUM'], 'PDF FILE THIS DOC', (m) => (m.toks('NUM').length === 1 && m.num <= 2000 && m.numAfter('PAGE') ? [{ op: 'page', n: m.num }] : null)],
@@ -332,6 +337,7 @@ const FRAMES = [
   ['page', ['ROTATE', 'PAGE|PDF|FILE'], 'THIS RIGHT LEFT', (m) => combo(m.has('LEFT') ? 'ctrl+bracketleft' : 'ctrl+bracketright')],
   ['page', ['MAKE|BIGGER|SMALLER|BACK', 'PAGE|PDF|FILE', 'WIDTH|ALL'], 'THIS SCREEN FULL', (m) => (m.has('SCREEN') || m.has('WIDTH') ? combo('ctrl+backslash') : null)],
   // ---- the browser
+  ['page', ['GO|SKIP', 'NEXT'], 'THIS', (m) => (m.prev ? null : key('page_down'))],
   ['browser', ['OPEN|MAKE|SHOW', 'TAB|PAGE', 'NEW'], 'NUM PLACE', (m) => (m.has('PAGE') && !m.has('TAB') ? (m.place?.app === 'browser' ? key('new_tab') : null) : key('new_tab'))],
   ['browser', ['MAKE|OPEN', 'TAB'], '', (m) => (/زيد|ضيف|اضف/.test(m.word('MAKE|OPEN')) ? key('new_tab') : null)],
   ['browser', ['CLOSE|DELETE', 'TAB'], 'THIS ONLY PAGE', (m) => (m.has('ALL') ? null : key('close_tab'))],
@@ -368,6 +374,7 @@ const FRAMES = [
   ['pc', ['BACK|OPEN|PLAY', 'SOUND'], 'THIS DEVICE', () => local('اكتم الصوت')], // (the same key both ways)
   ['pc', ['SOUND', 'LOWQ'], 'MUCH THIS', () => local('ارفع الصوت')],
   ['pc', ['SOUND', 'HIGHQ'], 'MUCH THIS', () => local('نزل الصوت')],
+  ['pc', ['RAISE|MAKE|UP|LOWER|DOWN|GO', 'BRIGHT', 'HALF'], 'SCREEN DEVICE LITTLE', () => pc('brightness', 50)],
   ['pc', ['RAISE|MAKE|UP|LOWER|DOWN|GO', 'BRIGHT', 'NUM'], 'SCREEN DEVICE LITTLE', (m) => (pct(m) === null ? null : pc('brightness', m.num))],
   ['pc', ['RAISE|UP|BIGGER', 'BRIGHT'], 'SCREEN DEVICE LITTLE MUCH LOWQ', () => pc('brightness', 'up')],
   ['pc', ['LOWER|DOWN|SMALLER', 'BRIGHT'], 'SCREEN DEVICE LITTLE MUCH HIGHQ', () => pc('brightness', 'down')],
@@ -375,7 +382,7 @@ const FRAMES = [
   ['pc', ['MAKE|SHOW|OPEN|REPEAT|UP|GO', 'BEAMER', 'SAME'], 'SCREEN DEVICE THIS ALL', () => pc('screens', 'duplicate')],
   ['pc', ['REPEAT|MAKE|COPY', 'SCREEN', 'SAME|BEAMER'], 'DEVICE BEAMER', () => pc('screens', 'duplicate')],
   ['pc', ['MAKE|OPEN|BIGGER', 'BEAMER|SCREEN', 'EXTEND'], 'SCREEN DEVICE BEAMER', () => pc('screens', 'extend')],
-  ['pc', ['SHOW|MAKE|OPEN|GO', 'BEAMER', 'ONLY'], 'SCREEN', () => pc('screens', 'projector')],
+  ['pc', ['SHOW|MAKE|OPEN|GO', 'BEAMER', 'ONLY'], 'SCREEN UP CLOSE DEVICE', () => pc('screens', 'projector')],
   ['pc', ['CLOSE|STOP', 'BEAMER'], 'SCREEN THIS', () => pc('screens', 'pc')],
   ['pc', ['GO|MAKE|OPEN|BACK', 'KEYBOARD|TEXT', 'ENGLISH|ARABIC'], 'THIS TEXT', (m) => (m.has('KEYBOARD') || m.w('GO|BACK') ? pc('language', m.has('ENGLISH') ? 'en' : 'ar') : null)],
   ['pc', ['CLOSE|STOP|MUTE|DELETE', 'NOTIF'], 'THIS ALL DEVICE', () => [{ op: 'settings', page: 'notifications' }, ...press('عدم الازعاج')]],
@@ -402,7 +409,7 @@ const FRAMES = [
   ['powerpoint', ['GO|SHOW|OPEN|SKIP|BACK|UP', 'SLIDE', 'NUM|ORD'], 'THIS', (m) => (m.has('ORD') || m.numAfter('SLIDE') ? [{ op: 'slide', n: m.num ?? m.ord }] : null)],
   ['powerpoint', ['GO|SHOW|OPEN|SKIP|BACK', 'SLIDE', 'START'], 'THIS', () => [{ op: 'slide', n: 1 }]],
   ['powerpoint', ['GO|SHOW|OPEN|SKIP|BACK', 'SLIDE', 'END'], 'THIS', () => combo('end')],
-  ['powerpoint', ['MAKE|OPEN|SHOW', 'SLIDE', 'NEW'], 'NUM', () => office('new_slide')],
+  ['powerpoint', ['MAKE|OPEN|SHOW', 'SLIDE', 'NEW'], 'NUM MUCH THIS NEXT', () => office('new_slide')],
   ['powerpoint', ['COPY|REPEAT', 'SLIDE'], 'THIS SAME', (m) => (/نسخ|كرر/.test(m.word('COPY|REPEAT')) ? office('duplicate_slide') : null)],
   ['powerpoint', ['DELETE', 'SLIDE'], 'THIS', () => office('delete_slide')],
   ['powerpoint', ['MAKE|CLOSE|OPEN', 'SCREEN', 'EFFECTS'], 'SHOW_ THIS', () => combo('b')],
@@ -431,7 +438,7 @@ const FRAMES = [
   ['word', ['FONT', 'NUM'], 'TITLE SELECTED THIS TEXT FONT', (m) => (m.num >= 6 && m.num <= 120 ? fmt('size', m.num) : null)],
   ['word', ['MAKE|OPEN', 'MARKS'], 'TEXT SELECTED THIS', () => fmt('bullets')],
   ['word', ['MAKE|OPEN', 'NUMBERS'], 'TEXT SELECTED THIS MARKS', (m) => (m.has('MARKS') || /ترقيم|مرقم/.test(m.word('NUMBERS')) ? fmt('numbers') : null)],
-  ['word', ['MAKE', 'TABLE', 'NUM'], 'COLUMN ROW NEW CELL THIS', (m) => { const c = m.near('COLUMN'); const r = m.near('ROW'); return c && r && c <= 20 && r <= 60 ? office('table', { cols: c, rows: r }) : null; }],
+  ['word', ['MAKE', 'TABLE', 'NUM'], 'COLUMN ROW NEW CELL THIS TEXT DOWNQ UPQ', (m) => { const c = m.near('COLUMN'); const r = m.near('ROW'); return c && r && c <= 20 && r <= 60 ? office('table', { cols: c, rows: r }) : null; }],
   // ---- Excel
   ['excel', ['SUM', 'COLUMN|SELECTED|THIS|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED SUM', (m) => office('sum', m.letter ? { col: m.letter } : {})],
   ['excel', ['AVERAGE', 'COLUMN|SELECTED|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED TAKE SHOW', (m) => office('average', m.letter ? { col: m.letter } : {})],
@@ -502,16 +509,16 @@ function byName(w, raw, o) {
     return out.length >= 3 && out.length % 2 === 1 ? { steps: [{ op: 'type', text: out.join('') }, { op: 'key', key: 'enter' }], kind: 'multi' } : null;
   }
   // «بدل نوع الخط إلى تاهوما»
-  m = /^(?:غير|بدل|حول|خل|خلي|حط|سو|سوي|استعمل)(?: لي)? (?:(?:ال)?نوع )?(?:ال)?(?:خط|فونت)(?: (?:حق|مال) \S+)?(?: نوعه| نوعها)? (?:الي |ل ?|علي )?(?:خط )?(.{3,30})$/.exec(said);
+  m = /^(?:غير|بدل|حول|خل|خلي|حط|سو|سوي|استعمل)(?: لي)? (?:(?:ال)?نوع )?(?:ال)?(?:خط|خطه|خطها|فونت)(?: (?:حق|مال) \S+)?(?: نوعه| نوعها)? (?:الي |ل ?|علي )?(?:خط )?(.{3,30})$/.exec(said);
   if (m) { const f = FONTS.find(([r]) => r.test(m[1])); if (f) return { steps: fmt('font', f[1]), kind: 'word' }; }
   // «من قائمة إدراج اختار أشكال»
-  m = /^(?:من|في) (?:ال)?(?:قايمه|تبويب|شريط|تاب) (\S+(?: \S+)?) (?:اختار|اختر|اضغط|افتح|شغل|دوس|خذ)(?: لي)?(?: علي)? (.{2,40})$/.exec(said);
+  m = /^(?:من|في) (?:ال)?(?:قايمه|تبويب|شريط|تاب) (?!جديد)(\S+(?: \S+)?) (?:اختار|اختر|اضغط|افتح|شغل|دوس|خذ)(?: لي)?(?: علي)? (.{2,40})$/.exec(said);
   if (m) return { steps: [...press(m[1]), ...press(m[2])], kind: 'anyprogram' };
   // «الوورد يمين والكروم يسار»
   m = /^(?:خل |خلي |حط |ابغي |ابا |اريد )?(.{3,25}?) (?:علي |ع |في |جهه )?(?:ال)?(يمين|يسار|شمال) و(?:حط |خل )?(.{3,25}?) (?:علي |ع |في |جهه )?(?:ال)?(يمين|يسار|شمال)(?: جنب بعض| مع بعض)?$/.exec(said);
   if (m && m[2] !== m[4]) { const a = o.place(m[1]); const b = o.place(m[3]); if (isProgram(a) && isProgram(b)) return { steps: [...win(m[2] === 'يمين' ? 'right' : 'left', a), ...win(m[4] === 'يمين' ? 'right' : 'left', b)], kind: 'windows' }; }
   // «شغل أول واحد», «افتح أول نتيجة» after a search
-  if (/^(?:شغل|افتح|بطل|فج|اختار|اختر|حط|ادخل|اضغط|خذ|هات|روح)(?: لي)?(?: علي| ل)? ?(?:ال)?(?:اول|اولي)(?: (?:واحد|وحده|نتيجه|فيديو|مقطع|موقع|رابط|شي|خيار|وحده تطلع|واحد يطلع))?(?: (?:يطلع|تطلع|طلع|منهم|فيهم|لي))*$/.test(said) && (o.prev?.op === 'search' || /نتيجه|فيديو|مقطع|موقع|رابط/.test(said))) return { steps: [{ op: 'first', ...(o.prev?.op === 'search' ? { query: o.prev.query, engine: o.prev.engine } : /فيديو|مقطع/.test(said) ? { engine: 'youtube' } : {}) }], kind: 'browser' };
+  if (/^(?:شغل|افتح|بطل|فج|اختار|اختر|حط|ادخل|اضغط|خذ|هات|روح)(?: لي)?(?: علي| ل)? ?(?:ال)?(?:اول|اولي)(?: (?:واحد|واحده|وحده|نتيجه|فيديو|مقطع|موقع|رابط|شي|خيار|وحده تطلع|واحد يطلع))?(?: (?:يطلع|تطلع|طلع|منهم|فيهم|لي))*$/.test(said) && (o.prev?.op === 'search' || /نتيجه|فيديو|مقطع|موقع|رابط/.test(said))) return { steps: [{ op: 'first', ...(o.prev?.op === 'search' ? { query: o.prev.query, engine: o.prev.engine } : /فيديو|مقطع/.test(said) ? { engine: 'youtube' } : {}) }], kind: 'browser' };
   // «كل كلمة تمرين خلها نشاط», «بدل كلمة س بكلمة ص في الملف كله»
   const IN = '(?: (?:في|ب)(?: كل)? ?(?:ال|ه|هال)?(?:ملف|مستند|صفحه|ورقه|جدول|وورد|عرض)(?: كله| كلها| كامل)?)?'; const W = '(?:(?:ال|ه|هال)?(?:كلمه|كلمات|عباره|رقم) )?';
   m = new RegExp(`^(?:كل |اي |جميع )${W}(.{1,40}?)${IN} (?:خلها|خليها|خله|غيرها|بدلها|حولها|سوها|حط مكانها|حط بدالها|حط بدلها|اقلبها) (?:الي |ل |ب )?${W}(.{1,40}?)${IN}$`).exec(said)
@@ -590,6 +597,7 @@ export function meaningOf(words, o) {
   let best = null; let second = null;
   for (const [kind, all, may, f] of FRAMES) {
     const got = fit(t, all, may, o.exact); if (!got) continue;
+    if (t.some((x, i) => x.aside && x.c.some((c) => ITS_OWN.has(c) && !all.some((a) => a.split('|').includes(c)) && !may.split(' ').includes(c)) && !x.place)) continue; // «السماعة ما تتشبك أظن البلوتوث مبند شغله»
     const m = view(t, said, got.used); m.prev = o.prev || null; m.it = its; m.perched = Boolean(o.perched);
     let steps = null; try { steps = f(m); } catch { steps = null; }
     if (!steps?.length) continue;
@@ -608,6 +616,24 @@ const WAW = /^(?:وضع|وقت|وجه|وزن|وزاره|ولد|واجب|وحده
 /** Whether a meaning explains the words: {score, used} or null. */
 /** «واضرب», «وقلبها»: an order word of any kind after «و». */
 export const startsOrder = (x) => /^و..+/.test(x) && !WAW.test(x) && (Object.hasOwn(DO_SUM, x.slice(1)) || forms(x.slice(1)).some((y) => !y.weak && !y.noun && LEX.get(y.k).some((z) => z.doing)));
+
+/** One of these words is a thing he may give an order about («الصفحة», «هالجدول», «ضو»). */
+export const thingIn = (ws) => ws.some((x) => forms(x).some((y) => !y.weak && LEX.get(y.k).some((z) => z.c in THINGS && z.c !== 'MARKS' && z.c !== 'EFFECTS' && z.c !== 'WHITE')));
+/** Things people name, for a word that was heard a letter wrong. */
+const HEARD = Object.entries(THINGS).filter(([c]) => !['DOC', 'EFFECTS', 'WHITE', 'MARKS', 'NUMBERS', 'WORD_', 'DEVICE', 'SHOT', 'NIGHT', 'DARK'].includes(c)).flatMap(([, v]) => list(v)).filter((x) => x.length >= 4 && !x.includes('_'));
+/** «النافلة» → «النافذة», «الستور» → «السطور»: one letter away from a thing, and from one thing only. @returns {string|null} */
+export function nearThing(x) {
+  const m = /^(و?(?:بال|هال|لل|ال|ل|ب)?)(.{4,})$/.exec(x); if (!m || forms(x).length) return null;
+  if (m[2].length < 5 || numOf(m[2]) !== null) return null;
+  const near = HEARD.filter((k) => Math.abs(k.length - m[2].length) <= 1 && away(k, m[2])); const c = new Set(near.map((k) => LEX.get(k)?.map((z) => z.c).join()));
+  return near.length && c.size === 1 ? `${m[1]}${near[0]}` : null;
+}
+function away(a, b) {
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  if (i === 0) return false; // (the first letter is heard)
+  let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j += 1;
+  return Math.max(a.length, b.length) - i - j === 1;
+}
 
 export const _debug = { read, putAside, settled };
 function fit(t, all, may, exact) {

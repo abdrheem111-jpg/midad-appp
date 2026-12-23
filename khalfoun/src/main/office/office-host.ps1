@@ -628,8 +628,29 @@ function Ppt-Show($a) {
 
 $m0 = [Type]::Missing
 
+# «المجموع», «مجموع:» and «المجموع الكلي» read alike
+function Plain-Word($t) {
+  $o = $t -replace '[\u0623\u0625\u0622]', ([string][char]0x627) -replace ([string][char]0x629), ([string][char]0x647) -replace ([string][char]0x649), ([string][char]0x64A) -replace '[\u064B-\u0652\u0640]', ''
+  $o = $o -replace '[^\p{L}\p{N}]+', ' '
+  $al = [string][char]0x627 + [char]0x644
+  return (($o.Trim() -split ' ' | ForEach-Object { if ($_.Length -gt 4 -and $_.StartsWith($al)) { $_.Substring(2) } else { $_ } }) -join ' ').ToLower()
+}
 function Excel-Col($x, $a) {
   if ([string]$a.col -match '^[A-Z]{1,2}$') { return [string]$a.col }
+  # a column by the name written on top of it: looked for in the first rows of what is on the sheet
+  if ([string]$a.by) {
+    $want = Plain-Word ([string]$a.by); $u = $x.ActiveSheet.UsedRange; $near = ''
+    for ($r = 1; $r -le [Math]::Min(6, $u.Rows.Count); $r++) {
+      for ($k = 1; $k -le [Math]::Min(60, $u.Columns.Count); $k++) {
+        $cell = $u.Cells.Item($r, $k); $said = Plain-Word ([string]$cell.Text); if (-not $said) { continue }
+        $at = [string]$cell.Address($false, $false) -replace '\d', ''
+        if ($said -eq $want) { return $at }
+        if (-not $near -and (" $said ").Contains(" $want ")) { $near = $at }
+      }
+    }
+    if ($near) { return $near }
+    throw 'nothing_found'
+  }
   return ([string]$x.ActiveCell.Address($false, $false) -replace '\d', '')
 }
 
@@ -696,7 +717,7 @@ function Do-Excel($x, $a) {
     { $_ -in @('sum', 'average') } {
       $fn = if ([string]$a.what -eq 'sum') { 'SUM' } else { 'AVERAGE' }
       # some cells of one column are selected: those; else the whole column that has numbers
-      if (-not $a.col -and $sel.Cells.Count -gt 1 -and $sel.Columns.Count -eq 1 -and $sel.Rows.Count -lt 100000) {
+      if (-not $a.col -and -not $a.by -and $sel.Cells.Count -gt 1 -and $sel.Columns.Count -eq 1 -and $sel.Rows.Count -lt 100000) {
         $r1 = $sel.Row; $r2 = $sel.Row + $sel.Rows.Count - 1; $c = Excel-Col $x $a
       } else {
         $c = Excel-Col $x $a
@@ -711,7 +732,7 @@ function Do-Excel($x, $a) {
     }
     'sort' {
       $c = Excel-Col $x $a
-      $region = if ($a.col) { $ws.Range("$($c)1").CurrentRegion } else { $x.ActiveCell.CurrentRegion }
+      $region = if ($a.col -or $a.by) { $ws.Range("$($c)1").CurrentRegion } else { $x.ActiveCell.CurrentRegion }
       if ($region.Rows.Count -lt 2) { throw 'no_numbers' }
       $order = if ($a.desc) { 2 } else { 1 }
       [void]$region.Sort($ws.Range("$c$($region.Row)"), $order, $m0, $m0, $m0, $m0, $m0, 0)
@@ -719,9 +740,9 @@ function Do-Excel($x, $a) {
     'insert_row' { if ($a.n) { [void]$ws.Rows.Item([int]$a.n).Insert() } else { [void]$x.ActiveCell.EntireRow.Insert() } }
     'insert_col' { if ($a.col) { [void]$ws.Range("$($a.col):$($a.col)").Insert() } else { [void]$x.ActiveCell.EntireColumn.Insert() } }
     'delete_row' { if ($a.n) { [void]$ws.Rows.Item([int]$a.n).Delete() } else { [void]$sel.EntireRow.Delete() } }
-    'delete_col' { if ($a.col) { [void]$ws.Range("$($a.col):$($a.col)").Delete() } else { [void]$sel.EntireColumn.Delete() } }
+    'delete_col' { if ($a.col -or $a.by) { $c = Excel-Col $x $a; [void]$ws.Range("$($c):$c").Delete() } else { [void]$sel.EntireColumn.Delete() } }
     'borders' { $r = if ($sel.Cells.Count -gt 1) { $sel } else { $x.ActiveCell.CurrentRegion }; $r.Borders.LineStyle = 1 }
-    'merge' { if ($sel.Cells.Count -lt 2) { throw 'no_selection' }; if ($x.WorksheetFunction.CountA($sel) -gt 1) { throw 'merge_loses' }; [void]$sel.Merge() }
+    'merge' { if ([string]$a.range -match '^[A-Z]{1,2}\d{1,6}:[A-Z]{1,2}\d{1,6}$') { $sel = $ws.Range([string]$a.range) }; if ($sel.Cells.Count -lt 2) { throw 'no_selection' }; if ($x.WorksheetFunction.CountA($sel) -gt 1) { throw 'merge_loses' }; [void]$sel.Merge() }
     'freeze' { $win = $x.ActiveWindow; $win.FreezePanes = $false; $win.ScrollRow = 1; $win.SplitColumn = 0; $win.SplitRow = 1; $win.FreezePanes = $true }
     'autofit' { [void]$ws.UsedRange.Columns.AutoFit() }
     'table' { $r = $x.ActiveCell.Resize([int]$a.rows, [int]$a.cols); $r.Borders.LineStyle = 1; [void]$r.Select() }
