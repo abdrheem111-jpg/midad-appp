@@ -9,7 +9,7 @@ import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOCAL_VOICE_IDS } from './local-voice.js';
-import { AUDAR_MODEL, AUDAR_REF_TEXT, AUDAR_MAX_CHARS, audarTimeoutMs, speedNote } from '../../core/audar-voice.js';
+import { audarSample, AUDAR_MODEL, AUDAR_REF_TEXT, AUDAR_MAX_CHARS, audarTimeoutMs, speedNote } from '../../core/audar-voice.js';
 
 // 5.7: a lesson has long quiet stretches; reloading the engine takes a while and meanwhile his
 // usual voice speaks, so the engine stays loaded for 45 minutes without use (was 10)
@@ -19,6 +19,7 @@ const MAX_WAITING = 3;
 /**
  * @param {{engineDir: string, dataDir: string, workerScript: () => Promise<string>, spawnFn: Function,
  *   makeRef: (voice: string, text: string) => Promise<Uint8Array|null>, log?: Function,
+ *   sample?: (file: string) => Promise<Uint8Array|null>,
  *   setPriority?: (pid: number) => void, now?: () => number, exists?: (p: string) => boolean}} d
  */
 export function createAudarVoice(d) {
@@ -104,12 +105,16 @@ export function createAudarVoice(d) {
     return true;
   }
 
-  /** The sample Audar copies, said once by his offline voice (kept per offline voice). */
+  /**
+   * The sample Audar copies, kept as a file the engine can read: a human-sounding one that came with
+   * Khalfoun (5.17), or a line said once by his offline voice.
+   */
   async function reference(voice) {
     const v = /^[a-z0-9]{2,12}$/.test(String(voice)) ? voice : 'boy';
     const file = join(d.dataDir, `ref-${v}.wav`);
     if (exists(file)) return file;
-    const wav = await d.makeRef(v, AUDAR_REF_TEXT).catch(() => null);
+    const ready = audarSample(v);
+    const wav = await (ready ? Promise.resolve(d.sample?.(ready.file)) : d.makeRef(v, AUDAR_REF_TEXT)).catch(() => null);
     if (!wav?.length) return null;
     await mkdir(d.dataDir, { recursive: true }).catch(() => {});
     await writeFile(file, wav);
@@ -119,7 +124,7 @@ export function createAudarVoice(d) {
   /**
    * One sentence in the Audar voice.
    * @param {string} text prepared for a voice
-   * @param {{voice?: string, timeoutMs?: number}} [opts] voice: the offline voice it copies
+   * @param {{voice?: string, timeoutMs?: number}} [opts] voice: the sample or the offline voice it copies
    */
   async function speak(text, opts = {}) {
     const line = String(text || '').replace(/\s+/g, ' ').trim();
@@ -139,7 +144,7 @@ export function createAudarVoice(d) {
     return new Promise((resolve) => {
       const timer = setTimeout(() => { if (w.jobs.delete(id)) resolve({ ok: false, error: 'slow' }); }, opts.timeoutMs || audarTimeoutMs(line));
       w.jobs.set(id, { resolve, timer });
-      try { w.child.stdin.write(`${JSON.stringify({ id, text: line, ref, ref_text: AUDAR_REF_TEXT })}\n`); } catch (err) {
+      try { w.child.stdin.write(`${JSON.stringify({ id, text: line, ref, ref_text: audarSample(opts.voice)?.text || AUDAR_REF_TEXT })}\n`); } catch (err) {
         w.jobs.delete(id); clearTimeout(timer); resolve({ ok: false, error: String(err?.message || err) });
       }
     });

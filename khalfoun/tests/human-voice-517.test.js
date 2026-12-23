@@ -177,3 +177,37 @@ test('5.17: the page, the bridge and the record know the new voice', () => {
   assert.ok(OUTBOUND.some((o) => o.host.includes('api.audarai.com')), 'the address is in the record');
   assert.ok(AUDAR_CLOUD_VOICES.some((v) => v.label.includes('عُمانية')));
 });
+
+test('5.17: Audar on his PC copies a human-sounding sample, with its exact words; his old choice still works', async () => {
+  const { mkdtemp, readFile } = await import('node:fs/promises');
+  const { existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { createAudarVoice } = await import('../src/main/voice/audar-voice.js');
+  const { AUDAR_SAMPLES, audarCopies, audarSample } = await import('../src/core/audar-voice.js');
+  const { LOCAL_VOICE_IDS } = await import('../src/main/voice/local-voice.js');
+  assert.equal(audarCopies(undefined, LOCAL_VOICE_IDS), AUDAR_SAMPLES[0].id, 'the human-sounding one unless he chooses');
+  assert.equal(audarCopies('boy', LOCAL_VOICE_IDS), 'boy');
+  assert.equal(audarCopies('../x', LOCAL_VOICE_IDS), AUDAR_SAMPLES[0].id);
+  const dir = await mkdtemp(join(tmpdir(), 'k517-'));
+  const asked = [];
+  const av = createAudarVoice({
+    engineDir: join(dir, 'engine'), dataDir: join(dir, 'data'), workerScript: async () => 'w.py', spawnFn: () => { throw new Error('not here'); },
+    makeRef: async (v) => { asked.push(`made ${v}`); return new Uint8Array([1]); }, sample: async (f) => { asked.push(`sample ${f}`); return new Uint8Array([2, 3]); }, exists: (p) => existsSync(p),
+  });
+  for (const s of AUDAR_SAMPLES) {
+    const file = await av.reference(s.id);
+    assert.deepEqual([...await readFile(file)], [2, 3], 'copied out of the program so the engine can read it');
+    // the real file: spoken length, mono, and words that a voice reads (no digits, no marks of ours)
+    const wav = readWav16(readFileSync(new URL(`../assets/voice/${s.file}`, import.meta.url)));
+    const secs = wav.samples.length / wav.rate;
+    assert.ok(secs >= 4 && secs <= 15, `${s.id}: ${secs}s`);
+    assert.doesNotMatch(s.text, /[0-9٠-٩[\]<|>]/);
+    assert.equal(audarSample(s.id).text, s.text);
+  }
+  await av.reference('man');
+  assert.deepEqual(asked, [...AUDAR_SAMPLES.map((s) => `sample ${s.file}`), 'made man']);
+  const audar = { ready: true, speak: async () => ({ ok: true, audio: new Uint8Array([9]) }) };
+  assert.equal(router({ audar, key: false }).r.voiceFor('audar'), AUDAR_SAMPLES[0].id);
+  assert.equal(router({ audar, key: false, settings: { audarSample: 'man' } }).r.voiceFor('audar'), 'man');
+});

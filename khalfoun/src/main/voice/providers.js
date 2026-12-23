@@ -23,6 +23,7 @@ import { buildAzureSsml, geminiStyle, elevenSettings, moodOf, feelingOf } from '
 import { LOCAL_VOICE_IDS } from './local-voice.js';
 import { speakAudarCloud } from './audar-cloud.js';
 import { levelWav } from './level.js';
+import { audarCopies } from '../../core/audar-voice.js';
 import { AUDAR_API, audarCloudVoice, audarLine, audarTag, audarSpeed, createPace } from '../../core/audar-cloud.js';
 
 export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'offline', 'audar', 'audarcloud', 'windows'];
@@ -209,7 +210,8 @@ export function createVoiceRouter(d) {
     if (p === 'gemini') return GEMINI_VOICE_IDS.includes(s.geminiVoice) ? s.geminiVoice : GEMINI_VOICE_IDS[0];
     if (p === 'elevenlabs') return d.secrets.eleven?.voice || '';
     if (p === 'audarcloud') return audarCloudVoice(s.audarCloudVoice);
-    if (p === 'offline' || p === 'audar') return LOCAL_VOICE_IDS.includes(s.offlineVoice) ? s.offlineVoice : LOCAL_VOICE_IDS[0]; // Audar copies his offline voice
+    if (p === 'audar') return audarCopies(s.audarSample, LOCAL_VOICE_IDS); // 5.17: a human-sounding sample unless he chose an offline voice
+    if (p === 'offline') return LOCAL_VOICE_IDS.includes(s.offlineVoice) ? s.offlineVoice : LOCAL_VOICE_IDS[0];
     return '';
   }
 

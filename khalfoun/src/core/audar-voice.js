@@ -21,6 +21,21 @@ export const AUDAR_MODEL = {
  */
 export const AUDAR_REF_TEXT = 'هلا والله يا شباب، أنا خلفون. اليوم بنتعلم الرياضيات سوا خطوة بخطوة، وأي سؤال عندكم قولوه بدون خوف.';
 
+/**
+ * 5.17: human-sounding samples for Audar to copy, shipped in assets/voice. Audar gives back the kind
+ * of voice it is given: copying his offline (synthetic) voice kept its machine sound, so by default
+ * it now copies one of these. Nobody recorded them: a voice model invented each voice from a short
+ * description, so they are no real person's voice. `text` is exactly what the sample says.
+ */
+export const AUDAR_SAMPLES = Object.freeze([
+  Object.freeze({ id: 'natural', label: 'خلفون الطبيعي ★', file: 'khalfoun-natural.wav', text: 'هلا والله! أنا خلفون، صاحبكم في الصف. اليوم عندنا درس حلو، وبنضحك ونتعلم مع بعض. يلا، جاهزين؟' }),
+]);
+export const audarSample = (id) => AUDAR_SAMPLES.find((s) => s.id === id) || null;
+/** What Audar copies for a saved choice: one of the samples, or (kept from before) an offline voice. */
+export function audarCopies(saved, offlineIds = []) {
+  return audarSample(saved) || offlineIds.includes(saved) ? saved : AUDAR_SAMPLES[0].id;
+}
+
 /** The two pages he opens for the free token: the decoder's terms, then a new read token. */
 export const HF_PAGES = {
   terms: 'https://huggingface.co/neuphonic/neucodec',

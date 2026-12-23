@@ -49,7 +49,7 @@ import { isShowcaseAsk } from '../core/showcase.js';
 import { ShowcasePlayer } from './showcase-player.js';
 import { parseStageRequest } from '../core/stage-intents.js';
 import { catalogScript, galleryScript } from '../core/anim-catalog.js';
-import { HF_STEPS, audarStatusText, speedNote } from '../core/audar-voice.js';
+import { AUDAR_SAMPLES, HF_STEPS, audarSample, audarStatusText, speedNote } from '../core/audar-voice.js';
 import { AUDAR_CLOUD_ERRORS, AUDAR_CLOUD_STEPS } from '../core/audar-cloud.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
@@ -3419,19 +3419,21 @@ async function renderOffline() {
   if (!st) return;
   const bar = $('offline-progress');
   $('offline-install').hidden = st.installed || st.installing;
-  $('offline-voice-wrap').hidden = !st.installed;
+  const copies = $('offline-voice'); // 5.17: the human-sounding samples first, then his offline voices
+  if (!audarSample(copies.options[0]?.value)) copies.prepend(...AUDAR_SAMPLES.map((s) => new Option(s.label, s.id)));
+  for (const o of copies.options) o.hidden = o.disabled = !audarSample(o.value) && !st.installed;
   bar.hidden = !st.installing;
   bar.value = st.progress || 0;
-  $('offline-voice').value = st.voice || 'boy';
+  copies.value = st.copies || AUDAR_SAMPLES[0].id;
   $('offline-status').textContent = st.installed ? ''
-    : st.installing ? `ينزل الصوت اللي يقلّده Audar… ${Math.round((st.progress || 0) * 100)}٪`
-      : `Audar يحتاج صوت أساسي يقلّده (حوالي ${st.sizeMB} ميجا، مرة وحدة).${st.error ? ' ما كمل التنزيل آخر مرة، جرّب مرة ثانية.' : ''}`;
+    : st.installing ? `ينزل الصوت الاحتياطي… ${Math.round((st.progress || 0) * 100)}٪`
+      : `الصوت الاحتياطي يتكلم لما يتأخر Audar (حوالي ${st.sizeMB} ميجا، مرة وحدة).${st.error ? ' ما كمل التنزيل آخر مرة، جرّب مرة ثانية.' : ''}`;
   clearTimeout(offlineTimer);
   if (st.installing) offlineTimer = setTimeout(renderOffline, 1000);
 }
 $('offline-install')?.addEventListener('click', async () => { await bridge.localVoice?.install().catch(() => null); renderOffline(); });
 // the voice Audar copies: heard in Audar's voice when Audar is installed
-$('offline-voice')?.addEventListener('change', async () => { await saveVoiceSettings({ offlineVoice: $('offline-voice').value }); if (!$('audar-try').hidden) $('audar-try').click(); });
+$('offline-voice')?.addEventListener('change', async () => { const v = $('offline-voice').value; await saveVoiceSettings({ audarSample: v, ...(audarSample(v) ? {} : { offlineVoice: v }) }); if (!$('audar-try').hidden) $('audar-try').click(); });
 bridge.localVoice?.onReady?.(() => { applyCloud(); renderOffline(); });
 // 5.2 «صوت Audar الخليجي» (main/voice/audar-voice.js): his free token, install, hear it
 let audarTimer = null;

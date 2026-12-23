@@ -72,7 +72,7 @@ import { createAudarVoice } from './voice/audar-voice.js';
 import { audarBalance } from './voice/audar-cloud.js';
 import { AUDAR_CLOUD_VOICE_IDS, AUDAR_CLOUD_VOICES, audarCloudVoice, creditLine } from '../core/audar-cloud.js';
 import { SETTINGS_VOICE_PROVIDERS, trimSettings } from '../core/settings-trim.js';
-import { HF_PAGES, catchHfToken } from '../core/audar-voice.js';
+import { HF_PAGES, catchHfToken, audarSample } from '../core/audar-voice.js';
 import { bmpFromBgra } from './brain/bmp.js';
 import { buildCorpus } from '../core/voice-corpus.js';
 import { prepareForTTS } from '../core/voice-text.js';
@@ -902,6 +902,7 @@ function sanitizeSettingsPatch(patch) {
   if ('myVoiceAuto' in patch) out.myVoiceAuto = patch.myVoiceAuto !== false;
   if ('geminiVoice' in patch && GEMINI_VOICE_IDS.includes(patch.geminiVoice)) out.geminiVoice = patch.geminiVoice;
   if ('offlineVoice' in patch && LOCAL_VOICE_IDS.includes(patch.offlineVoice)) out.offlineVoice = patch.offlineVoice;
+  if ('audarSample' in patch && (audarSample(patch.audarSample) || LOCAL_VOICE_IDS.includes(patch.audarSample))) out.audarSample = patch.audarSample; // 5.17: what Audar copies
   if ('audarCloudVoice' in patch && AUDAR_CLOUD_VOICE_IDS.includes(patch.audarCloudVoice)) out.audarCloudVoice = patch.audarCloudVoice; // 5.17
   if ('offlineVoiceAuto' in patch && typeof patch.offlineVoiceAuto === 'boolean') out.offlineVoiceAuto = patch.offlineVoiceAuto;
   if ('voiceMood' in patch && VOICE_MOODS.includes(patch.voiceMood)) out.voiceMood = patch.voiceMood; // 3.19
@@ -1078,6 +1079,7 @@ function setupIpc(stores, executor) {
     engineDir: audarEngine, dataDir: join(app.getPath('userData'), 'audar-voice'),
     workerScript: () => placeWorker(join(ROOT, 'src', 'main', 'voice', 'audar_worker.py'), audarEngine, 'khalfoun_audar_voice.py'),
     spawnFn: spawn, log: (...a) => diag.write(...a),
+    sample: async (file) => new Uint8Array(await readFile(join(ROOT, 'assets', 'voice', file))), // 5.17
     makeRef: async (v, text) => {
       if (!localVoice.ready) return null;
       const r = await localVoice.speak(prepareForTTS(text), { voice: v, rate: 0, timeoutMs: 60000 });
@@ -1229,7 +1231,7 @@ function setupIpc(stores, executor) {
   // ----- 3.25: the offline voice in settings (download, progress, a sample)
   const AUDAR_SAMPLE = 'هلا والله يا شباب! اليوم عندنا مسألة حلوة. خمسة زائد سبعة، كم يطلع؟ لا تستعجلوا، فكروا شوي.'; // 5.17
   const OFFLINE_SAMPLE = 'هلا يا شباب! أنا خلفون، وهذا صوتي الجديد. ثلاثة زائد أربعة يساوي سبعة، صح؟';
-  ipcMain.handle('localvoice:status', (event) => (fromApp(event) ? { ...localVoice.status(), voice: voice.voiceFor('offline'), auto: settings.offlineVoiceAuto !== false } : null));
+  ipcMain.handle('localvoice:status', (event) => (fromApp(event) ? { ...localVoice.status(), voice: voice.voiceFor('offline'), copies: voice.voiceFor('audar'), auto: settings.offlineVoiceAuto !== false } : null));
   ipcMain.handle('localvoice:install', (event) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
     localVoice.install().then((r) => { if (r.ok) win?.webContents.send('localvoice:ready'); }).catch(() => {});
@@ -1301,7 +1303,7 @@ function setupIpc(stores, executor) {
   });
   ipcMain.handle('audar:preview', async (event) => {
     if (!fromApp(event)) return { ok: false, error: 'forbidden' };
-    if (!localVoice.ready) return { ok: false, error: 'no_local_voice' };
+    if (!localVoice.ready && !audarSample(voice.voiceFor('audar'))) return { ok: false, error: 'no_local_voice' };
     await audarVoice.warm();
     for (let i = 0; i < 120 && audarVoice.status().warming; i += 1) await new Promise((r) => setTimeout(r, 1000)); // the first load takes a while
     const r = await audarVoice.speak(prepareForTTS(OFFLINE_SAMPLE), { voice: voice.voiceFor('audar'), timeoutMs: 120000 });

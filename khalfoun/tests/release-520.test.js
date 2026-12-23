@@ -171,7 +171,7 @@ function router({ audar, offline = true, use = {}, provider = 'audar' } = {}) {
   const local = { ready: offline, speak: async (text, o) => { said.push({ by: 'offline', text, voice: o.voice }); return { ok: true, audio: new Uint8Array([1]) }; } };
   const r = createVoiceRouter({
     secrets: { data: { use: { voice: true, ...use } }, azure: null, eleven: null },
-    settings: () => ({ voiceProvider: provider, offlineVoice: 'woman' }), local, audar,
+    settings: () => ({ voiceProvider: provider, offlineVoice: 'woman', audarSample: 'woman' }), local, audar,
   });
   return { r, said };
 }
@@ -181,7 +181,7 @@ test('5.2: chosen as his voice, Audar speaks; warming or slow, his offline voice
   const audar = { ready: true, speak: async (text, o) => { calls.push({ text, voice: o.voice }); return calls.length === 1 ? { ok: false, error: 'warming' } : { ok: true, audio: new Uint8Array([9]) }; } };
   const { r, said } = router({ audar });
   assert.equal(r.provider(), 'audar');
-  assert.equal(r.voiceFor('audar'), 'woman', 'Audar copies the offline voice he chose');
+  assert.equal(r.voiceFor('audar'), 'woman', 'Audar copies the voice he chose for it (5.17: a human-sounding sample when he chose none)');
   const a = await r.speak('هلا');
   assert.equal(a.ok, true);
   assert.equal(a.provider, 'offline');
