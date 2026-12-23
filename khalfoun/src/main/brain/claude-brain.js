@@ -129,14 +129,15 @@ export class ClaudeBrain {
     // a key reaches Claude's program only when the teacher chose «مفتاح API» (never by accident)
     if (!this.o.apiKeyChosen) { delete env.ANTHROPIC_API_KEY; delete env.ANTHROPIC_AUTH_TOKEN; delete env.CLAUDE_CODE_OAUTH_TOKEN; }
     // web search yes; fetching any page no — a page could carry instructions, and student names are in every turn
-    const allowed = [...this.o.toolNames.map((n) => `mcp__khalfoun__${n}`), 'WebSearch'];
+    // (5.18 bare: the quick plan's own talk has no tools at all)
+    const allowed = this.o.bare ? [] : [...this.o.toolNames.map((n) => `mcp__khalfoun__${n}`), 'WebSearch'];
     return {
       model: this.model,
       ...(this.o.exePath ? { pathToClaudeCodeExecutable: this.o.exePath } : {}),
       cwd: this.o.cwd,
       systemPrompt: this.o.persona(),
-      tools: ['WebSearch'],
-      mcpServers: { khalfoun: this.o.makeServer() },
+      tools: this.o.bare ? [] : ['WebSearch'],
+      mcpServers: this.o.bare ? {} : { khalfoun: this.o.makeServer() },
       settingSources: [],
       strictMcpConfig: true,
       permissionMode: 'default',

@@ -55,7 +55,7 @@ import { LessonLibrary } from './lesson-library.js';
 import { parseLessonRequest } from '../core/lesson-intents.js';
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
-import { createPilotUi } from './pilot-ui.js';
+import { createPilotUi, planDoor } from './pilot-ui.js';
 import { QuizBoard } from './quiz-board.js';
 import { GameShowBoard } from './game-show.js';
 import { mathsRound } from '../core/class-quiz.js';
@@ -609,7 +609,10 @@ const inkOrders = createInkOrders({
   find: async (text) => { const r = await bridge.runAction({ type: 'find_on_screen', params: { text } }); return r?.ok ? r.data?.boxes || [] : []; },
   pen: (hex) => { character.setPenColor(hex); animator.play('write'); },
 });
+const quickDoor = planDoor(bridge.pilot);
 const pilotUi = bridge.pilot ? createPilotUi({
+  plan: quickDoor.plan, think: (on) => setStatus(on ? 'thinking' : 'idle'), penNow: () => ink.items.slice(-4).map((i) => `${i.kind} «${String(i.text || i.src || i.shape || '').slice(0, 40)}» ${i.color || ''}`).join(' | '),
+  learned: { all: () => brain?.memory?.data?.orders || [], keep: (orders) => brain.memory.set({ orders }) },
   ink: (s) => inkOrders.do(s), inkState: () => ({ there: ink.hasInk, at: ink.usedAt }),
   pilot: bridge.pilot, gate, steps: (p) => safety.steps(p), note: (t) => bridge.note?.(t),
   show: (t, mood, long) => showBubble(t === 'تم 👍' && heldCard() ? 'تم 👍 والشرح واقف، قول «كمل» لما تجهز.' : t, mood, long),
@@ -1870,6 +1873,8 @@ function hearNow(text, opts = {}) {
     if (isFast(quick) && !mind.question) noteLatency('local', opts);
     if (!isFast(quick) || mind.question) {
       followUntil = Date.now() + 9000;
+      // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
+      if (!mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
       bridge.note?.(`heard «${t}» → claude`);
       // Claude will click and type on the screen: Khalfoun's window must let the mouse through,
       // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
@@ -3876,6 +3881,7 @@ async function start() {
       case 'live': if (ev.kind === 'start') startLive('phone'); else if (livePick.source === 'phone') livePick.close(); break;
       case 'stt-partial': if (streaming && ev.text) onLiveWords(String(ev.text)); break;
       case 'hands-at': safety.clearOf(ev.x, ev.y); break;
+      case 'plan-step': quickDoor.step(ev); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
       case 'audar-token': audarToken(ev); break; // 5.2

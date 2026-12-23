@@ -17,6 +17,7 @@ import { mkdir } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as realSdk from '@anthropic-ai/claude-agent-sdk';
+import { createQuickPlanner } from './quick-planner.js';
 import { ClaudeBrain, MODELS } from './claude-brain.js';
 import { providerEnv, providerKind } from './provider.js';
 import { khalfounTools, khalfounServer } from './tools.js';
@@ -215,6 +216,22 @@ export function createClaudeMind(deps) {
       teacherTitle: st.teacherTitle || '', classGender: st.classGender || 'mixed', stage: st.stage || '', humor: humorNow, mind: typeof mind === 'string' ? mind : 'claude' });
   }
 
+  // 5.18 «الخطة السريعة»: an order the PC does not know goes to a small talk of its own first (no tools, the fast model)
+  const quick = deps.quick || createQuickPlanner({
+    sdk, exePath: exe(), cwd: join(deps.userData, 'claude-work'), log,
+    env: () => childEnv(process.env, providerKind(deps.getSettings()), { apiKey: deps.getApiKey?.() || null }), apiKeyChosen: () => providerKind(deps.getSettings()) === 'apikey',
+    ready: () => deps.getSettings().mind === 'claude' && deps.getSettings().quickPlan !== false && !router.cooling('claude') && (!router.pinned || router.pinned === 'claude') && (auth.loggedIn || deps.exePath !== undefined),
+  });
+  /** His order → steps, one by one, with the names of the window in front. */
+  async function planOrder(o, onStep) {
+    const gen = stopGen;
+    if (checkRequest(o.text).verdict === 'block') return { ok: false, end: 'mind', steps: 0 };
+    const window = windowNow && deps.front ? await Promise.race([windowNow(350, true).catch(() => ''), new Promise((r) => { setTimeout(() => r(''), 450).unref?.(); })]) : '';
+    if (gen !== stopGen) return { ok: false, end: 'stopped', steps: 0 };
+    // the class list goes out as «طالب N», like everything else, and comes back as the names
+    return quick.plan({ ...o, text: gateText(o.text, gated()), window: gateText(window, gated()) }, (s) => { if (gen === stopGen) onStep(restoreDeep(s, gated())); });
+  }
+
   function makeBrain() {
     const s = deps.getSettings();
     return new ClaudeBrain({
@@ -379,6 +396,7 @@ export function createClaudeMind(deps) {
   }
 
   async function signOut() {
+    quick.shut();
     brain?.close();
     brain = null;
     const r = await run(['auth', 'logout'], 15000);
@@ -396,7 +414,7 @@ export function createClaudeMind(deps) {
   function prefetch(when = 'end', o = {}) {
     if (eyes.ahead) eyes.ahead(when, o).catch(() => {});
     else if (when === 'end' && !(early && Date.now() - early.at < 5000)) early = { at: Date.now(), promise: eyes.look().catch(() => null) };
-    if (when === 'start') return;
+    if (when === 'start') { quick.warm(); return; }
     // 4.5: the screen state too, so a «حل» lands beside the question without a second wait
     screenWatch.get({ maxAge: 1500 }).catch(() => null);
     // 5.6: a mind with a key opens its line now (Gemini), while his words are still being recognised
@@ -638,6 +656,7 @@ export function createClaudeMind(deps) {
     brain = makeBrain();
     brain.start();
     ocrInit();
+    setTimeout(() => { quick.warm(); }, 6000).unref?.();
   }
 
   return {
@@ -657,11 +676,12 @@ export function createClaudeMind(deps) {
     toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },
-    stop: () => { stopGen += 1; deps.pilot?.()?.stop(); early = null; brain?.stop(); brains.each((b) => b.stop?.()); },
+    stop: () => { stopGen += 1; quick.stop(); deps.pilot?.()?.stop(); early = null; brain?.stop(); brains.each((b) => b.stop?.()); },
     reset: () => { brain?.reset(); brains.each((b) => b.reset?.()); },
     setModel: (m) => brain?.setModel(m),
     brains,
-    close: () => { brain?.close(); brain = null; brains.each((b) => b.close?.()); handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },
+    plan: planOrder, stopPlan: () => quick.stop(),
+    close: () => { quick.shut(); brain?.close(); brain = null; brains.each((b) => b.close?.()); handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },
     tools,
   };
 }

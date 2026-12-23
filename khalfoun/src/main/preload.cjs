@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
   pilot: {
     step: (s) => ipcRenderer.invoke('pilot:step', s), begin: () => ipcRenderer.send('pilot:begin'),
     stop: () => ipcRenderer.send('pilot:stop'), done: (lines) => ipcRenderer.send('pilot:done', lines),
+    plan: (o) => ipcRenderer.invoke('pilot:plan', o),
   },
   // 5.15 «عين حية»: he began to speak; look: his words are for Khalfoun
   eye: { soon: (look) => ipcRenderer.send('eye:soon', { look: look === true }) },

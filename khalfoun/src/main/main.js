@@ -1842,7 +1842,7 @@ function setupIpc(stores, executor) {
     return r;
   });
 
-  registerPilotIpc({ ipcMain, fromApp, pilot: () => pilot, begin: () => handsGuard.reset(), done: (lines) => mind?.noteDone?.(lines) });
+  registerPilotIpc({ ipcMain, fromApp, pilot: () => pilot, plan: (o, onStep) => (mind?.plan ? mind.plan(o, onStep) : { ok: false, end: 'off', steps: 0 }), stopPlan: () => mind?.stopPlan?.(), send, begin: () => handsGuard.reset(), done: (lines) => mind?.noteDone?.(lines) });
 
   let sttBusy = false;
   let sttQueue = Promise.resolve();
