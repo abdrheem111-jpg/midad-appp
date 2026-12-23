@@ -3,7 +3,8 @@
 // Never in the middle of a lesson: a new version downloads quietly in the background and is
 // installed when he is closed (or at once, when the teacher picks «ثبّت التحديث الحين» from his
 // icon by the clock). No internet is normal in a school: a failed check is written down, never
-// shown.
+// shown. Once the project is private the check finds nothing: that is quiet too (5.18), and new versions are
+// downloaded by hand from the project's page.
 //
 // The updater (electron-updater's autoUpdater) is passed in, so tests run with a fake one.
 
@@ -22,6 +23,7 @@ export function createUpdater(d) {
   const u = d.updater;
   let ready = null; // the version waiting to be installed
   let checking = false;
+  let closed = false; // the project's page is not open to everyone (private): asked again only the next time he starts
 
   u.autoDownload = true;
   u.autoInstallOnAppQuit = true; // installed when he is closed, never while he works
@@ -41,12 +43,13 @@ export function createUpdater(d) {
   u.on('error', (err) => log('update check failed', String(err?.message || err).slice(0, 200)));
 
   async function check() {
-    if (checking || ready || !enabled()) return false;
+    if (checking || ready || closed || !enabled()) return false;
     checking = true;
     try {
       await u.checkForUpdates();
       return true;
     } catch (err) {
+      closed = /\b40[134]\b/.test(String(err?.message || err));
       log('update check failed', String(err?.message || err).slice(0, 200));
       return false;
     } finally {

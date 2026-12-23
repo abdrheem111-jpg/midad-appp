@@ -151,7 +151,7 @@ const migration = process.env.KHALFOUN_USER_DATA && !process.env.KHALFOUN_MIGRAT
 let win = null;
 let tray = null;
 let updates = null; // 3.21: self-updating from the project's releases (installed copies only)
-let settingsStore = null; // for the tray's «تحديث تلقائي» switch
+let settingsStore = null; // for the tray's switch of the update check
 let settings = { ...DEFAULT_SETTINGS };
 let voice = null; // the speaking-voice router (main/voice/providers.js)
 let voicePrint = null; // 3.39 «بصمة صوتك» (main/voice/voice-print-model.js)
@@ -471,7 +471,7 @@ function trayItems(showAnd, canAutoStart, wake) {
     { label: 'سجل خلفون (لو في مشكلة)', click: () => { shell.openPath(diag.file || '').catch(() => {}); } },
     { label: 'إخفاء / إظهار', click: () => { if (!win) return; if (win.isVisible()) win.hide(); else wake(); } },
     ...(canAutoStart ? [{ label: 'تشغيل مع بدء الجهاز', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) }] : []),
-    ...(updates ? [{ label: 'تحديث تلقائي', type: 'checkbox', checked: settings.autoUpdate !== false, click: (item) => { settings = { ...settings, autoUpdate: item.checked }; settingsStore?.write(settings).catch(() => {}); } }] : []),
+    ...(updates ? [{ label: 'يشيك لو فيه نسخة جديدة', type: 'checkbox', checked: settings.autoUpdate !== false, click: (item) => { settings = { ...settings, autoUpdate: item.checked }; settingsStore?.write(settings).catch(() => {}); } }] : []),
     ...(updates?.ready ? [{ label: 'ثبّت التحديث الحين', click: () => updates.installNow() }] : []),
     { label: 'خروج', click: () => app.quit() },
   ];

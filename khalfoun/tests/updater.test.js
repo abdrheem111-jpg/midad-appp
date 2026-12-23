@@ -75,3 +75,11 @@ test('the installer is published to this project\'s GitHub releases, unsigned up
   // building never publishes by itself: CI publishes only from Khalfoun's main branch
   assert.match(pkg.scripts['dist:win'], /--publish never/);
 });
+
+test('5.18: the project is private: nothing is shown, and it is not asked again until he starts again', async () => {
+  let asked = 0; const lines = []; const u = { on() {}, checkForUpdates: async () => { asked += 1; throw new Error('HttpError: 404 "method: GET url: https://github.com/…/releases.atom"'); } };
+  let told = 0; const up = createUpdater({ updater: u, log: (...a) => lines.push(a.join(' ')), onReady: () => { told += 1; } });
+  assert.equal(await up.check(), false); assert.equal(await up.check(), false); assert.equal(asked, 1); assert.equal(told, 0); assert.equal(lines.length, 1);
+  // no internet is another thing: asked again later
+  let n = 0; const off = createUpdater({ updater: { on() {}, checkForUpdates: async () => { n += 1; throw new Error('net::ERR_INTERNET_DISCONNECTED'); } } }); await off.check(); await off.check(); assert.equal(n, 2);
+});
