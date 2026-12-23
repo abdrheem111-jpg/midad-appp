@@ -45,8 +45,10 @@ try {
   const shut = await ev("window.khalfoun.runAction({ type: 'close_app', params: { app: 'browser' } }).then((r) => JSON.stringify(r).slice(0, 120))"); await sleep(4000); const now = held();
   const alive = await ev('Boolean(window.__khalfoun.voiceOut.farReady)');
   say(his > 0 && seen() === 0 && now.ear.n > 0 && now.voice.n > 0 && alive, `«سكر المتصفح» closes his window (${his} → ${seen()}) and leaves the ear and the voice (${before.ear.n}/${before.voice.n} → ${now.ear.n}/${now.voice.n}, ready ${alive}; ${shut})`);
-  // «قفل على صوت المنادي»: the voice print inside the real app
   const wav = (name) => `Uint8Array.from(atob('${readFileSync(join(folder, `${name}.wav`)).toString('base64')}'), (c) => c.charCodeAt(0))`;
+  const still = await ev(`window.khalfoun.transcribe(${wav('timer')}, 'command').then((r) => JSON.stringify({ text: r?.text, by: r?.service, ms: r?.ms }))`);
+  say(/مؤقت|موقت/.test(still || '') && /chrome/.test(still || ''), `and after that he still hears (${still})`);
+  // «قفل على صوت المنادي»: the voice print inside the real app
   const off = await ev('window.khalfoun.voicePrint.status()'); say(off?.ownerOn === false && off?.lockOn === false, 'the voice lock is off unless he turns it on');
   const got = await ev('window.khalfoun.voicePrint.install()'); say(got?.ok !== false, `its model comes down (${JSON.stringify(got).slice(0, 120)})`);
   await ev('window.khalfoun.voicePrint.settings({ ownerOn: false, lockOn: true })');
