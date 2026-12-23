@@ -44,14 +44,20 @@ export function fadeEdges(samples, rate, ms = 6) {
 
 /**
  * The pause after a piece, from how its text ends: a full stop or a question is a breath, a
- * comma a short rest, anything else (a piece cut for length) almost none.
+ * comma a short rest, anything else (a piece cut for length) almost none. 5.17: the same pause after
+ * every sentence is a machine's: a real question is left hanging a little, and a long sentence is
+ * followed by a fuller breath.
  * @param {string} text
  * @returns {number} seconds
  */
 export function gapAfter(text) {
   const t = String(text || '').replace(/[\s‏‎]+$/u, '');
   if (!t) return 0.05;
-  if (/[.!?؟…]$/u.test(t)) return 0.24;
+  if (/[.!?؟…]$/u.test(t)) {
+    const last = t.split(/(?<=[.!?؟…])\s+/u).pop();
+    if (/[?؟]$/u.test(t)) return last.split(/\s+/).length >= 3 ? 0.38 : 0.24; // «صح؟» is quick, «كم يطلع الجواب؟» waits
+    return last.length > 70 ? 0.34 : 0.24;
+  }
   if (/[،,؛;:]$/u.test(t)) return 0.13;
   return 0.05;
 }

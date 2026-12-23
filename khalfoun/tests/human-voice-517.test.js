@@ -14,6 +14,7 @@ import { CloudSecrets, DEFAULT_CLOUD } from '../src/main/secrets.js';
 import { KEY_PAGES, catchKey, guessKey } from '../src/core/key-links.js';
 import { SETTINGS_VOICE_PROVIDERS } from '../src/core/settings-trim.js';
 import { CHUNK_MAX, FIRST_MAX } from '../src/core/voice-text.js';
+import { gapAfter } from '../src/core/audio-join.js';
 import { OUTBOUND } from '../src/core/approval-record.js';
 
 const KEY = `ak_${'t3st'.repeat(8)}`; // made up here, not a real key
@@ -228,4 +229,12 @@ test('5.17: his own invented voice is added to the account once, when the servic
   const y = router({ fetchFn: async (u) => { assert.ok(!u.endsWith('/speakers')); return answer(404, '{}'); }, settings: { audarCloudVoice: 'Aisha' } });
   assert.equal((await y.r.speak('هلا', { provider: 'audarcloud', voice: 'Aisha' })).error, 'no_voice');
   assert.equal((await addAudarVoice(KEY, { name: 'x', text: 'y', wav: null })).error, 'no_sample');
+});
+
+test('5.17: pauses like a speaker, not a metronome', () => {
+  assert.equal(gapAfter('خلصنا.'), 0.24);
+  assert.ok(gapAfter('كم يطلع الجواب؟') > gapAfter('بسيطة، صح؟'), 'a real question waits for the class');
+  const long = 'نطرح خمسة من الطرفين عشان نعزل المجهول، وبعدين نقسم الطرفين على اثنين ونشوف شو يطلع معنا.';
+  assert.ok(gapAfter(long) > gapAfter('افتحوا الكتاب.'));
+  assert.equal(gapAfter(`${long} يلا.`), 0.24, 'the last sentence of the piece decides');
 });
