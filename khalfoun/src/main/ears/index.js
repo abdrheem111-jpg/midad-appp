@@ -28,6 +28,15 @@ function joined(pieces, size) {
   for (const p of pieces) { all.set(p, at); at += p.length; }
   return all;
 }
+const AGAIN = [6400, 56000]; // 0.4 to 3.5 s: worth asking twice
+/** The same sound at a good level, after a quarter of a second of silence. */
+function louder(x) {
+  let peak = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
+  const g = peak > 0.001 ? Math.min(20, 0.7 / peak) : 1;
+  const out = new Float32Array(x.length + 4000);
+  for (let i = 0; i < x.length; i += 1) out[4000 + i] = x[i] * g;
+  return out;
+}
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /**
@@ -39,6 +48,7 @@ export function createEars(o) {
   const now = o.now || (() => Date.now());
   const on = o.on || (() => true);
   const failedAt = new Map();
+  let busy = false; // a new sentence is being said
   let closing = null; // the last sentence, while its last words are on their way
   const azure = o.azure ? { name: 'azure', get usable() { return o.azure.usable(); }, get ready() { return o.azure.usable(); }, session: (s) => o.azure.session(s) } : null;
   const all = [o.chrome, o.gemini, azure].filter(Boolean);
@@ -96,6 +106,7 @@ export function createEars(o) {
     stream(s) {
       const e = first();
       if (!e) return null;
+      busy = true;
       let live = null; let kept = []; let size = 0; let over = false;
       const open = () => {
         if (over) return;
@@ -105,11 +116,12 @@ export function createEars(o) {
       // The sentence before this one still waits for its last words: this one's sound is kept a moment,
       // so two sentences said one after the other never mix or cut each other.
       const opened = closing ? Promise.race([closing, sleep(o.turnMs ?? 900)]).then(open) : null;
-      if (!opened) { open(); if (!live) return null; }
+      if (!opened) { open(); if (!live) { busy = false; return null; } }
       return {
         service: e.name,
         push(x) { if (size < KEEP) { kept.push(x); size += x.length; } live?.push(x); },
         end(waitMs) {
+          busy = false;
           const work = (async () => {
             await opened;
             const r = live ? await live.end(waitMs) : { ok: false, error: 'not_open' };
@@ -119,6 +131,12 @@ export function createEars(o) {
             const sound = joined(kept, size); kept = [];
             const other = sound.length < 4000 ? null : await second(sound, () => s.wav(sound), new Set([e.name]));
             if (other) { log('ears', `${e.name} gave nothing (${r?.error || 'empty'}), ${other.service} heard it`); return other; }
+            // A short call in a loud class («خلفون») sometimes comes back with nothing: once more, louder and with
+            // a breath of silence before it, unless he is already saying the next thing.
+            if (r?.error === 'empty' && sound.length >= AGAIN[0] && sound.length <= AGAIN[1] && !busy) {
+              const again = await whole(e, louder(sound));
+              if (again?.ok && again.text) { log('ears', `${e.name} heard it the second time`); return tidy(again, e.name); }
+            }
             // it listened to the end and there were no words in it: a cough, a chair
             return r?.error === 'empty' ? { ok: true, text: '', ms: r.ms || 0, service: e.name } : r;
           })();
@@ -126,7 +144,7 @@ export function createEars(o) {
           closing = mine;
           return work;
         },
-        cancel() { over = true; kept = []; live?.cancel(); },
+        cancel() { busy = false; over = true; kept = []; live?.cancel(); },
       };
     },
 

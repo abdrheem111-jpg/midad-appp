@@ -8,6 +8,7 @@ on:
       - 'khalfoun/src/ear/**'
       - 'khalfoun/src/main/ears/**'
       - 'khalfoun/tools/ear-check.mjs'
+      - 'khalfoun/tools/ear-app-check.mjs'
       - '.github/workflows/khalfoun-ears-real.yml'
 concurrency:
   group: khalfoun-ears-real
@@ -56,3 +57,19 @@ jobs:
         with: { name: cmd-real, path: khalfoun/clips }
       - run: node tools/ear-check.mjs clips/${{ matrix.kind }} ${{ matrix.what }} ${{ matrix.count }} ${{ matrix.from }}
         env: { EAR_GAIN: '${{ matrix.gain }}' }
+  app:
+    name: the whole app hears a voice
+    needs: sentences
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: khalfoun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: khalfoun/package-lock.json }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: cmd-real, path: khalfoun/clips }
+      - run: node tools/ear-app-check.mjs clips/cmd

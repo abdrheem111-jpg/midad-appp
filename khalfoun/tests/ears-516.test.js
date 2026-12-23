@@ -126,6 +126,18 @@ test('5.16: no words in the sound is an answer (a cough), not a failure', async 
   assert.equal((await ears.batch(wavOf(sound(300)))).ok, true);
 });
 
+test('5.16: a short call that came back empty is asked about once more, louder; not while he says the next thing', async () => {
+  let n = 0; const sizes = [];
+  const chrome = fakeEar('chrome', { answer: (one) => { n += 1; sizes.push(one.sound); return n === 2 ? { ok: true, text: 'خلفون' } : { ok: false, error: 'empty' }; } });
+  const ears = createEars({ chrome });
+  const s = ears.stream({ wav: wavOf }); s.push(sound(900));
+  assert.equal((await s.end()).text, 'خلفون');
+  assert.deepEqual(sizes, [14400, 18400]);
+  const long = ears.stream({ wav: wavOf }); long.push(sound(5000)); assert.equal((await long.end()).text, ''); assert.equal(n, 3, 'a long one is not');
+  const a = ears.stream({ wav: wavOf }); a.push(sound(900)); const end = a.end(); const b = ears.stream({ wav: wavOf });
+  assert.equal((await end).text, ''); assert.equal(n, 4); b.cancel();
+});
+
 test('5.16: two sentences one after the other keep their own words and their order', async () => {
   let n = 0;
   const chrome = fakeEar('chrome', { endMs: 40, answer: (one) => { n += 1; return { ok: true, text: `${n}:${one.sound / 16}` }; } });
