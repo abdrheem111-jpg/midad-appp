@@ -3395,6 +3395,7 @@ function renderVoiceService() {
   audar.hidden = audar.disabled = !cloudInfo?.audar && p !== 'audar';
   $('voice-provider').value = p;
   $('voice-note').textContent = p === 'offline' ? ''
+    : !brain.memory.data.speak ? 'علّم على «خلفون يتكلم بصوت» فوق عشان تسمعه.'
     : cloudInfo?.use?.voice === false ? 'أصوات السحابة مقفلة تحت في «السحابة»، فيتكلم بصوته اللي بدون نت.'
       : p === 'edge' && !voiceOut.farReady ? 'عبدالله يحتاج إنترنت ومتصفح Edge اللي يجي مع ويندوز. لين يجهز، يتكلم بصوته اللي بدون نت.'
         : p === 'edge' ? 'لو انقطع النت، يكمل بصوته اللي بدون نت.' : '';
@@ -3492,6 +3493,7 @@ $('pron-say')?.addEventListener('click', () => {
 $('st-speak').addEventListener('change', () => {
   handle(brain.hear($('st-speak').checked ? 'تكلم' : 'لا تتكلم'));
   $('st-speak').checked = !!brain.memory.data.speak;
+  renderVoiceService(); // 5.17: the note under his voice
 });
 // 5.8 the speech bubble: the settings box and the button beside the microphone
 $('st-bubble')?.addEventListener('change', () => setBubbleHidden(!$('st-bubble').checked, { via: 'settings' }));

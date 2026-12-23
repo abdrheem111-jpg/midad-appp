@@ -1241,7 +1241,8 @@ await check('5.17: the settings offer عبدالله online, his voice of before
     assert(await opage.locator(`#${id}`).count() === 0, `${id} still in the settings`);
   }
   assert(await opage.locator('#voice-provider').inputValue() === 'edge', 'he does not start on عبدالله');
-  assert(/Edge/.test(await opage.locator('#voice-note').textContent()), 'no word about what عبدالله needs');
+  const note = await opage.evaluate(() => [document.getElementById('voice-note').textContent, Boolean(window.__khalfoun.brain.memory.data.speak)]);
+  assert(note[1] ? /Edge/.test(note[0]) : /يتكلم بصوت/.test(note[0]), `no word about what عبدالله needs: ${note}`);
   await opage.locator('#voice-svc-row').scrollIntoViewIfNeeded();
   await opage.screenshot({ path: `${outDir}/517-voices.png` });
   await opage.selectOption('#voice-provider', 'offline');
