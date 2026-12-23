@@ -1,0 +1,61 @@
+name: Khalfoun ears (class sentences)
+# The 60 class sentences of core/ear-bench.js and his name said 20 ways, in synthetic voices. Measuring only.
+on:
+  push:
+    branches: ['claude/khalfoon-ears']
+    paths:
+      - '.github/khalfoun-ears-cmd/**'
+      - '.github/workflows/khalfoun-ears-cmd.yml'
+concurrency:
+  group: khalfoun-ears-cmd
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  sentences:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install -q sherpa-onnx soundfile soxr numpy
+      - run: |
+          curl -sSL -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
+          tar xjf m.tar.bz2
+          python3 .github/khalfoun-ears-cmd/commands.py sherpa-onnx-supertonic-3-tts-int8-2026-05-11 clips khalfoun/src/core/ear-bench.js 0/1 noisy
+      - uses: actions/upload-artifact@v4
+        with: { name: cmd, path: clips, retention-days: 1 }
+  whisper:
+    needs: sentences
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: ggml-base.bin, kind: cmd }
+          - { model: ggml-base.bin, kind: cmdnoisy }
+          - { model: ggml-large-v3-turbo-q5_0.bin, kind: cmd }
+          - { model: ggml-large-v3-turbo-q5_0.bin, kind: cmdnoisy }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: cmd, path: clips }
+      - run: git clone -q --depth 1 -b v1.8.2 https://github.com/ggml-org/whisper.cpp && cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build whisper.cpp/build -j 4 --target whisper-cli > /dev/null
+      - run: bash .github/khalfoun-ears/whisper.sh ${{ matrix.model }} ${{ matrix.kind }}
+  browser:
+    needs: sentences
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { lang: ar-OM, kind: cmd }
+          - { lang: ar-OM, kind: cmdnoisy }
+          - { lang: ar-SA, kind: cmd }
+          - { lang: ar-EG, kind: cmd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: cmd, path: clips }
+      - run: node .github/khalfoun-ears/browser.mjs chrome ${{ matrix.lang }} ${{ matrix.kind }} 80 headless
