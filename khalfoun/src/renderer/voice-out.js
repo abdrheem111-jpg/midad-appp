@@ -47,6 +47,10 @@ const FINAL_ERRORS = new Set(['bad_key', 'not_configured', 'use_windows', 'quota
 /** A cloud piece that has not arrived after this long is given up (then asked for once more). */
 export const PIECE_LIMIT_MS = 50 * 1000;
 
+/** 5.17: the longest piece given to the online voice at once, and the pause after its last word. */
+const FAR_MAX = 900;
+const FAR_TAIL_MS = 260;
+
 /** Polite lines (a reminder, a new download) waiting for the end of the current reply, at most. */
 const LATER_MAX = 3;
 
@@ -91,7 +95,7 @@ export class VoiceOut {
     this.seq = 0;
     this.audio = null; // the <audio> element when there is no AudioContext
     this.lines = []; // pieces still to say: {text, audio: Promise|null} (cloud) or strings (Windows voice)
-    this.reply = null; // {mode: 'cloud'|'local', played: boolean} while a reply is being said
+    this.reply = null; // {mode: 'far'|'cloud'|'local', played: boolean} while a reply is being said
     this.cloudFailedAt = 0;
     this.pumping = false;
     this.sources = new Set(); // scheduled pieces in the AudioContext
@@ -114,7 +118,13 @@ export class VoiceOut {
     this.ahead = new Map(); // piece text → audio promise, fetched before it is said (prefetch)
     /** @type {null | ((w: {text: string, inMs: number, dur: number}) => void)} a piece sounds in `inMs` ms, for `dur` ms */
     this.onWindow = null;
+    /** 5.17 @type {null | {ready: boolean, speak: Function, cancel: Function}} the online voice in Edge (renderer/edge-synth.js) */
+    this.far = null;
+    this.farBusy = false;
   }
+
+  /** 5.17: the online voice can speak right now. */
+  get farReady() { return Boolean(this.far?.ready); }
 
   get voice() {
     return this.synth ? pickArabicVoice(this.synth.getVoices()) : null;
@@ -130,7 +140,7 @@ export class VoiceOut {
   }
 
   get available() {
-    return this.cloudPlayable || this.localAvailable;
+    return this.farReady || this.cloudPlayable || this.localAvailable;
   }
 
   /** The cloud voice is used for a new reply (it has not failed a moment ago). */
@@ -182,6 +192,7 @@ export class VoiceOut {
       this.reply = this.turn || this.newReply();
     }
     if (this.reply.mode === 'none') return false;
+    if (this.reply.mode === 'far') { this.addFar(line); return true; } // 5.17
     if (this.reply.mode === 'local') { this.addLocal(line); return true; }
     if (this.reply.failed) return true; // this reply stays in the bubble now (never a second voice)
     const token = this.seq;
@@ -212,6 +223,7 @@ export class VoiceOut {
     this.replies = (this.replies || 0) + 1;
     this.reply = { id: this.replies, mode: base.mode, played: false, filler: true };
     this.speaking = true; this.onStart?.();
+    if (base.mode === 'far') { this.addFar(line, true); return true; } // 5.17
     if (base.mode === 'local') { this.fillerLines.add(line); this.addLocal(line); return true; }
     this.lines.push({ text: line, audio: null, filler: true });
     if (!this.pumping) this.pump(this.seq);
@@ -225,7 +237,7 @@ export class VoiceOut {
    * @returns {number} how many pieces were asked for
    */
   prefetch(lines) {
-    if (!this.enabled || !this.cloudReady || typeof this.remote !== 'function') return 0;
+    if (!this.enabled || this.farReady || !this.cloudReady || typeof this.remote !== 'function') return 0; // (the online voice starts at once: nothing to fetch)
     const max = Math.max(200, Number(this.maxChunk) || 1500);
     let n = 0;
     for (const text of [].concat(lines || [])) {
@@ -468,7 +480,7 @@ export class VoiceOut {
   /** A reply: its voice is chosen once; its number tells main which pieces belong together (his own voice). */
   newReply() {
     this.replies = (this.replies || 0) + 1;
-    return { id: this.replies, mode: this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false };
+    return { id: this.replies, mode: this.farReady ? 'far' : this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none'), played: false };
   }
   /** The answer is complete: the next one chooses again. */
   endTurn() { this.turn = null; }
@@ -476,6 +488,7 @@ export class VoiceOut {
   maybeFinish() {
     if (this.pumping || this.lines.length || this.sources.size || this.audio) return;
     if (this.reply?.mode === 'local' && (this.synth?.speaking || this.localBusy)) return;
+    if (this.farBusy) return;
     this.finish();
   }
 
@@ -491,6 +504,66 @@ export class VoiceOut {
     const text = this.later.shift();
     const go = () => { if (!this.speaking && this.enabled) this.speak(text); };
     if (typeof setTimeout !== 'undefined') setTimeout(go, 350); else go();
+  }
+
+  // ---------------------------------------------------------------- 5.17: the online voice in Edge
+
+  addFar(line, filler = false) {
+    this.lines.push({ text: line, filler });
+    if (!this.farBusy) this.pumpFar();
+  }
+
+  /** What is waiting goes as one piece: one tune, and no pause between requests. */
+  pumpFar() {
+    const item = this.lines.shift();
+    if (!item) { this.farBusy = false; this.maybeFinish(); return; }
+    while (!item.filler && this.lines.length && !this.lines[0].filler && item.text.length + this.lines[0].text.length < FAR_MAX) item.text = `${item.text}\n${this.lines.shift().text}`;
+    this.farBusy = true;
+    const token = this.seq;
+    const text = item.text;
+    let sounded = false; let over = false; let tail = null; let watchdog = null;
+    const done = () => { if (over) return; over = true; clearTimeout(tail); clearTimeout(watchdog); if (token === this.seq) this.pumpFar(); };
+    const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+    const lastWord = words.length ? words[words.length - 1].index : 0;
+    this.far.speak(text, {
+      start: () => { if (token === this.seq && !this.speaking) { this.speaking = true; this.onStart?.(); } },
+      word: (i, n) => {
+        if (token !== this.seq || over) return;
+        if (!sounded) { // the first word is the first sound (measured: within 50 ms)
+          sounded = true;
+          if (!item.filler) this.reply.played = true;
+          if (!item.filler) this.onWindow?.({ text, inMs: 0, dur: estimateSeconds(text) * 1000 });
+          this.pieceStarts(item, 0);
+        }
+        this.onWord?.();
+        const word = wordAt(text, i, n);
+        if (word) { this.wordVisemes.clear(); this.wordVisemes.add(word, this.now() / 1000, Math.max(0.12, estimateSeconds(word))); this.watchWords(); }
+        // Edge ends every piece with nearly a second of silence: he goes on (and listens again) once the last word is out
+        if (i >= lastWord) { clearTimeout(tail); tail = setTimeout(done, FAR_TAIL_MS + 110 * Math.max(3, n || word.length)); tail?.unref?.(); }
+      },
+      end: done,
+      error: (why) => {
+        if (over || token !== this.seq) return;
+        over = true; clearTimeout(tail); clearTimeout(watchdog);
+        this.farFailed(item, why);
+      },
+    });
+    watchdog = setTimeout(done, Math.round(estimateSeconds(text) * 2500) + 9000);
+    watchdog?.unref?.();
+  }
+
+  /** The online voice could not say it: nothing said yet → the usual voices say the whole reply; else the rest stays in the bubble (never a second voice in one reply). */
+  farFailed(item, why) {
+    this.farBusy = false;
+    const rest = [item, ...this.lines].filter((l) => !l.filler).map((l) => l.text);
+    this.lines = [];
+    this.onCloudFail?.(`edge: ${why}`);
+    if (!rest.length || this.reply?.played) { if (this.reply) this.reply.failed = this.reply.played; this.maybeFinish(); return; }
+    this.reply.mode = this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none');
+    if (this.reply.mode === 'local') { this.addLocal(rest.join('\n')); return; }
+    if (this.reply.mode === 'none') { this.maybeFinish(); return; }
+    for (const t of rest) for (const c of voiceChunks(t, { max: Math.max(200, Number(this.maxChunk) || 1500), firstAlone: true, ...this.firstCut() })) this.lines.push({ text: c, audio: null });
+    if (!this.pumping) this.pump(this.seq);
   }
 
   // ---------------------------------------------------------------- the Windows voice
@@ -580,6 +653,7 @@ export class VoiceOut {
     this.onLevel?.(0);
     if (this.audio) { try { this.audio.pause(); } catch { /* gone */ } this.audio = null; }
     if (this.synth && (this.speaking || this.synth.speaking)) this.synth.cancel();
+    if (this.farBusy || this.far?.speaking) { this.farBusy = false; this.far?.cancel(); }
     this.utterances.clear();
     this.reply = null;
     if (this.speaking) { this.speaking = false; this.onEnd?.(); }
