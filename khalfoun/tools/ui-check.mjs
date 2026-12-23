@@ -1263,8 +1263,8 @@ await check('5.17: a reply said by عبدالله (Edge): his mouth moves with t
     const K = window.__khalfoun; const v = K.voiceOut; const was = v.enabled; const far = v.far; const log = [];
     const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     const { EdgeSynth } = await import('./edge-synth.js');
-    v.far = new EdgeSynth({ say: (id, text) => { log.push(text); setTimeout(() => { v.far.event({ t: 'start', id }); [...text.matchAll(/\p{L}+/gu)].forEach((m, i) => setTimeout(() => v.far.event({ t: 'word', id, i: m.index, n: m[0].length }), i * 60)); }, 30); }, hush: () => log.push('hush') });
-    v.far.event({ t: 'ready', ok: true }); v.setEnabled(true);
+    const mine = v.far = new EdgeSynth({ say: (id, text) => { log.push(text); setTimeout(() => { mine.event({ t: 'start', id }); [...text.matchAll(/\p{L}+/gu)].forEach((m, i) => setTimeout(() => mine.event({ t: 'word', id, i: m.index, n: m[0].length }), i * 60)); }, 30); }, hush: () => log.push('hush') });
+    mine.event({ t: 'ready', ok: true }); v.setEnabled(true);
     v.speak('هلا يا شباب، اليوم بنحل معادلة.'); await wait(150);
     const during = v.speaking; await wait(1800); const after = v.speaking;
     v.speak('كلام طويل ثاني عن الدرس.'); await wait(60); v.stop();
