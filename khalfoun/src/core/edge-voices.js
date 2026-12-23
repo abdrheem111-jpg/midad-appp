@@ -1,10 +1,10 @@
 // Khalfoon 5.17: the natural Omani voices Microsoft Edge gives web pages, for his online voice
 // (main/voice/edge-voice.js). The ids are Azure's (the same two voices). `names`: Edge writes the name
-// in Arabic or in English letters, depending on the computer. `rate`: his usual pace. عبدالله a little calmer than
-// his own pace: his ح and his last ط were taken for other letters half as often (10 class sentences, Whisper: 21 → 11
-// letters of 100), and he still sounds like himself.
+// in Arabic or in English letters, depending on the computer. `rate`: 1 is how the teacher heard and
+// picked عبدالله. Slower (0.95, 0.9, 0.85), vowel marks and more punctuation were measured on 20 class sentences: none
+// made him clearer (about 11 letters of 100 misheard each way; his ح is the voice's own), so he is left as he is.
 export const EDGE_VOICES = Object.freeze([
-  { id: 'ar-OM-AbdullahNeural', lang: 'ar-OM', names: ['عبدالله', 'عبد الله', 'Abdullah'], rate: 0.9 },
+  { id: 'ar-OM-AbdullahNeural', lang: 'ar-OM', names: ['عبدالله', 'عبد الله', 'Abdullah'], rate: 1 },
   { id: 'ar-OM-AyshaNeural', lang: 'ar-OM', names: ['عائشة', 'Aysha'], rate: 1 },
 ].map((v) => Object.freeze({ ...v, names: Object.freeze(v.names) })));
 

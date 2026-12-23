@@ -18,7 +18,7 @@ export const KEY_PAGES = Object.freeze({
   gemini: { name: 'Gemini', url: 'https://aistudio.google.com/apikey', field: 'geminiKey', free: true, steps: 'سجّل دخول بحساب Google، اضغط «Create API key» ثم انسخه.' },
   azure: { name: 'Azure Speech', url: 'https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices', field: 'azureKey', free: true, steps: 'سوّ خدمة Speech بالخطة المجانية F0 ومنطقة uaenorth، بعدين من «Keys and Endpoint» انسخ Key 1.' },
   eleven: { name: 'ElevenLabs', url: 'https://elevenlabs.io/app/settings/api-keys', field: 'elevenKey', free: true, steps: 'سجّل دخول، اضغط «Create API Key» ثم انسخه.' },
-  audar: { name: 'Audar', url: 'https://account.audarai.com', field: 'audarKey', free: true, steps: 'سجّل دخول أو سوّ حساب مجاني، من «API & Usage» افتح «API Keys» واضغط «Create» ثم انسخ المفتاح.' }, // 5.17
+  audar: { name: 'Audar', url: 'https://account.audarai.com', field: 'audarKey', free: true, steps: 'سجّل دخول أو سوّ حساب مجاني، من «API & Usage» افتح «API Keys» واضغط «Create API Key» (النوع secret) ثم انسخ المفتاح.' }, // 5.17
   deepseek: { name: 'DeepSeek', url: 'https://platform.deepseek.com/api_keys', field: 'deepseekKey', free: false, steps: 'سجّل دخول، اضغط «Create new API key» ثم انسخه. (مدفوع من رصيدك عندهم)' },
   kimi: { name: 'Kimi', url: 'https://platform.moonshot.ai/console/api-keys', field: 'kimiKey', free: false, steps: 'سجّل دخول، اضغط «Create API Key» ثم انسخه. (مدفوع من رصيدك عندهم)' },
   claude: { name: 'Claude API', url: 'https://console.anthropic.com/settings/keys', field: 'claudeKey', free: false, steps: 'سجّل دخول، اضغط «Create Key» ثم انسخه. (مدفوع؛ اشتراكك العادي ما يحتاج مفتاح)' },

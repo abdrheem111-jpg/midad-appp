@@ -120,7 +120,8 @@ export const AUDAR_CLOUD_ERRORS = Object.freeze({
 
 /** The steps beside the button: the account and its terms are his own to open and accept. */
 export const AUDAR_CLOUD_STEPS = Object.freeze([
-  'سوّ حساب مجاني في Audar أو ادخل لحسابك. معه ١٠٠ دولار رصيد تجربة. لا تضيف بطاقة، فما ينسحب منك شي.',
-  'من «API & Usage» افتح «API Keys» واضغط «Create» وسمّه خلفون.',
-  'انسخ المفتاح (يبدأ بـ ak_). أنا ألقطه لحالي وأحفظه مشفّر.',
+  'ادخل بحساب Google، أو اضغط «Create account» وسوّ حساب مجاني. صفحة أسعارهم تقول إن لكل حساب ١٠٠ دولار رصيد تجربة. لا تضيف بطاقة، فما ينسحب منك شي.',
+  'افتح «API & Usage» ثم «API Keys» واضغط «Create API Key»، وخلّ النوع «secret».',
+  'انسخ المفتاح (يبدأ بـ ak_). أنا ألقطه لحالي وأحفظه مشفّر، ويصير «Audar السحابي» خيار في «صوته».',
+  'لو قال لك الموقع «waitlist»، حسابك ينتظر موافقتهم. ولو طوّلت وما لقطت المفتاح، اضغط الزر مرة ثانية وانسخه من جديد.',
 ]);
