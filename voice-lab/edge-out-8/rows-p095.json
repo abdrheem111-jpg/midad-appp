@@ -1,0 +1,532 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 227,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft عبدالله Online (Natural) - Arabic (Oman)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044910709,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "00",
+  "letters": 56,
+  "start": 1128,
+  "end": 8332,
+  "error": "",
+  "at": 1798044911610,
+  "marks": 10,
+  "first": [
+   [
+    1333,
+    "word",
+    0,
+    3,
+    1333
+   ],
+   [
+    1649,
+    "word",
+    4,
+    5,
+    1649
+   ],
+   [
+    2003,
+    "word",
+    10,
+    2,
+    2003
+   ]
+  ],
+  "last": [
+   [
+    6990,
+    "word",
+    51,
+    4,
+    6990
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044921445,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "01",
+  "letters": 39,
+  "start": 284,
+  "end": 4603,
+  "error": "",
+  "at": 1798044922345,
+  "marks": 7,
+  "first": [
+   [
+    441,
+    "word",
+    0,
+    4,
+    441
+   ],
+   [
+    888,
+    "word",
+    5,
+    4,
+    888
+   ],
+   [
+    1363,
+    "word",
+    10,
+    2,
+    1363
+   ]
+  ],
+  "last": [
+   [
+    3231,
+    "word",
+    34,
+    4,
+    3231
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044928450,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "02",
+  "letters": 27,
+  "start": 183,
+  "end": 4434,
+  "error": "",
+  "at": 1798044929351,
+  "marks": 6,
+  "first": [
+   [
+    331,
+    "word",
+    0,
+    2,
+    331
+   ],
+   [
+    700,
+    "word",
+    3,
+    4,
+    700
+   ],
+   [
+    976,
+    "word",
+    8,
+    2,
+    976
+   ]
+  ],
+  "last": [
+   [
+    3042,
+    "word",
+    22,
+    4,
+    3041
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044935287,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "03",
+  "letters": 51,
+  "start": 368,
+  "end": 5247,
+  "error": "",
+  "at": 1798044936188,
+  "marks": 8,
+  "first": [
+   [
+    528,
+    "word",
+    0,
+    6,
+    528
+   ],
+   [
+    1002,
+    "word",
+    7,
+    6,
+    1002
+   ],
+   [
+    1463,
+    "word",
+    14,
+    4,
+    1463
+   ]
+  ],
+  "last": [
+   [
+    3884,
+    "word",
+    45,
+    5,
+    3884
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044942937,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "04",
+  "letters": 33,
+  "start": 197,
+  "end": 3692,
+  "error": "",
+  "at": 1798044943838,
+  "marks": 5,
+  "first": [
+   [
+    394,
+    "word",
+    0,
+    6,
+    394
+   ],
+   [
+    973,
+    "word",
+    7,
+    5,
+    973
+   ],
+   [
+    1407,
+    "word",
+    13,
+    5,
+    1407
+   ]
+  ],
+  "last": [
+   [
+    2236,
+    "word",
+    25,
+    7,
+    2236
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044949032,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "05",
+  "letters": 30,
+  "start": 235,
+  "end": 3506,
+  "error": "",
+  "at": 1798044949932,
+  "marks": 5,
+  "first": [
+   [
+    382,
+    "word",
+    0,
+    7,
+    382
+   ],
+   [
+    1093,
+    "word",
+    8,
+    5,
+    1093
+   ],
+   [
+    1527,
+    "word",
+    14,
+    5,
+    1527
+   ]
+  ],
+  "last": [
+   [
+    2225,
+    "word",
+    24,
+    5,
+    2225
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044954940,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "06",
+  "letters": 35,
+  "start": 228,
+  "end": 4771,
+  "error": "",
+  "at": 1798044955840,
+  "marks": 6,
+  "first": [
+   [
+    394,
+    "word",
+    0,
+    3,
+    394
+   ],
+   [
+    762,
+    "word",
+    4,
+    5,
+    762
+   ],
+   [
+    1145,
+    "word",
+    10,
+    2,
+    1145
+   ]
+  ],
+  "last": [
+   [
+    3407,
+    "word",
+    29,
+    5,
+    3407
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044962114,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "07",
+  "letters": 35,
+  "start": 211,
+  "end": 3622,
+  "error": "",
+  "at": 1798044963014,
+  "marks": 6,
+  "first": [
+   [
+    347,
+    "word",
+    0,
+    5,
+    347
+   ],
+   [
+    809,
+    "word",
+    6,
+    4,
+    809
+   ],
+   [
+    1190,
+    "word",
+    11,
+    4,
+    1190
+   ]
+  ],
+  "last": [
+   [
+    2374,
+    "word",
+    29,
+    5,
+    2374
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044968138,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "08",
+  "letters": 28,
+  "start": 237,
+  "end": 4586,
+  "error": "",
+  "at": 1798044969038,
+  "marks": 5,
+  "first": [
+   [
+    406,
+    "word",
+    0,
+    5,
+    405
+   ],
+   [
+    959,
+    "word",
+    6,
+    2,
+    959
+   ],
+   [
+    1077,
+    "word",
+    9,
+    4,
+    1077
+   ]
+  ],
+  "last": [
+   [
+    3182,
+    "word",
+    22,
+    5,
+    3181
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798044975126,
+  "rate": 0.95,
+  "pitch": 1,
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "lang": "ar-OM",
+  "id": "09",
+  "letters": 35,
+  "start": 245,
+  "end": 4156,
+  "error": "",
+  "at": 1798044976026,
+  "marks": 6,
+  "first": [
+   [
+    429,
+    "word",
+    0,
+    4,
+    429
+   ],
+   [
+    876,
+    "word",
+    5,
+    3,
+    876
+   ],
+   [
+    1244,
+    "word",
+    9,
+    5,
+    1244
+   ]
+  ],
+  "last": [
+   [
+    2850,
+    "word",
+    30,
+    4,
+    2850
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]
