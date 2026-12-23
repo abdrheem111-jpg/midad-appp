@@ -41,6 +41,17 @@ test('5.16: what the ears write by habit is put right, and nothing else is touch
   for (const t of ['يخلفون حل المعادلة', 'يخلفون افتح البوربوينت', 'خلفونمسح سبورة']) assert.equal(findWakeWord(cleanHeard(t)).found, true, t);
 });
 
+test('5.16: what goes into his documents is spelled right, and «his» stays «his»', () => {
+  for (const [was, is] of [
+    ['مساحه المثلث تساوي نص القاعده في الارتفاع', 'مساحة المثلث تساوي نص القاعدة في الارتفاع'], ['اكتبوا على السبوره السؤال الثاني', 'اكتبوا على السبورة السؤال الثاني'],
+    ['ابغاك تسوي اختبار قصير عشر اسئله', 'ابغاك تسوي اختبار قصير عشر أسئلة'], ['المتوسط الحسابي للاعداد اربعه وسته وثمانيه', 'المتوسط الحسابي للأعداد أربعة وستة وثمانية'],
+    ['يا خلفون اكتب بالاحمر', 'يا خلفون اكتب بالأحمر'], ['خلفون اشرح المساله', 'خلفون اشرح المسألة'], ['عيدها مره ثانيه بشويش', 'عيدها مرة ثانية بشويش'],
+  ]) assert.equal(cleanHeard(was), is);
+  // his notebook, his hand, write it, the clock's alarm, and words already right
+  for (const t of ['اللي يخلص يجيب دفتره', 'يرفع يده', 'امسح اللي كتبته', 'المنبه', 'بسم الله', 'الوجه الثاني', 'الاتجاه', 'مساحة المثلث', 'سكرها']) assert.equal(cleanHeard(t), t);
+  assert.equal(cleanHeard('سكرها النافذه'), 'سكرها النافذة');
+});
+
 test('5.16: his name alone, cut short by the ear, still wakes him; a pupil called خلف does not', () => {
   assert.deepEqual(findWakeWord('خلف'), { found: true, rest: '' });
   assert.deepEqual(findWakeWord('يا خلف.'), { found: true, rest: '' });

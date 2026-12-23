@@ -177,6 +177,14 @@ function createPreviewBridge() {
       const queue = window.__fakeTranscripts || [];
       return { ok: true, text: queue.length ? queue.shift() : '' };
     },
+    // 5.16: live hearing in the preview: window.__fakeLive holds the answers, in order
+    stt: {
+      pushed: 0, cancelled: 0,
+      async streamStart() { return { ok: Array.isArray(window.__fakeLive) }; },
+      streamPush(f) { this.pushed += f.length; },
+      async streamEnd() { return window.__fakeLive?.shift() || { ok: false, error: 'none' }; },
+      streamCancel() { this.cancelled += 1; },
+    },
     async speak() { return { ok: false, error: 'not_configured' }; },
     // his VRM body in a browser: none (window.__fakeVrm can hold bytes for UI checks)
     avatar: { pick: async () => ({ ok: false, error: 'canceled' }), load: async () => window.__fakeVrm || null },

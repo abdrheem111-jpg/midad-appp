@@ -32,12 +32,13 @@ async function say(samples) {
   return { ...r, first, lag: Date.now() - stop, partial: last };
 }
 const files = (await readdir(folder)).filter((f) => f.endsWith('.wav')).sort().slice(Number(from), Number(from) + Number(count));
-const load = async (f) => wavSamples(new Uint8Array(await readFile(join(folder, f))));
+const gain = Number(process.env.EAR_GAIN) || 1; // a quiet microphone: 0.04 is 28 dB down
+const load = async (f) => wavSamples(new Uint8Array(await readFile(join(folder, f)))).map((v) => Math.round(v * gain * 32767) / 32767);
 
 if (what === 'say') {
   for (const f of files) {
     const r = await say(await load(f));
-    console.log('HYP ' + JSON.stringify({ e: 'khalfoun-chrome-ear', k: folder.split(/[\\/]/).pop(), n: Number(f.slice(0, 3)), t: r.text || '', err: r.ok ? '' : r.error, first: r.first, lag: r.lag }));
+    console.log('HYP ' + JSON.stringify({ e: 'khalfoun-chrome-ear', k: `${folder.split(/[\\/]/).pop()}${gain === 1 ? '' : `×${gain}`}`, n: Number(f.slice(0, 3)), t: r.text || '', err: r.ok ? '' : r.error, first: r.first, lag: r.lag }));
     await wait(250);
   }
 } else if (what === 'order') { // the next sentence begins the moment the last one ends
