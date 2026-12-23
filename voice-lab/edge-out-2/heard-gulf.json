@@ -1,0 +1,362 @@
+[
+ {
+  "k": "say",
+  "voice": "Microsoft عائشة Online (Natural) - Arabic (Oman)",
+  "id": "1-hello",
+  "onstart_ms": 620,
+  "heard_ms": 916,
+  "peak": 0.829,
+  "end_ms": 7672
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عائشة Online (Natural) - Arabic (Oman)",
+  "id": "2-explain",
+  "onstart_ms": 100,
+  "heard_ms": 0,
+  "peak": 0.648,
+  "end_ms": 10168
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عائشة Online (Natural) - Arabic (Oman)",
+  "id": "3-praise",
+  "onstart_ms": 95,
+  "heard_ms": 500,
+  "peak": 0.891,
+  "end_ms": 6437
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عائشة Online (Natural) - Arabic (Oman)",
+  "id": "4-comfort",
+  "onstart_ms": 241,
+  "heard_ms": 0,
+  "peak": 0.66,
+  "end_ms": 6558
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عائشة Online (Natural) - Arabic (Oman)",
+  "id": "5-quiet",
+  "onstart_ms": 154,
+  "heard_ms": 0,
+  "peak": 0.564,
+  "end_ms": 7760
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "id": "1-hello",
+  "onstart_ms": 360,
+  "heard_ms": 579,
+  "peak": 0.622,
+  "end_ms": 7140
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "id": "2-explain",
+  "onstart_ms": 421,
+  "heard_ms": 0,
+  "peak": 0.647,
+  "end_ms": 10508
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "id": "3-praise",
+  "onstart_ms": 135,
+  "heard_ms": 494,
+  "peak": 0.617,
+  "end_ms": 6417
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "id": "4-comfort",
+  "onstart_ms": 164,
+  "heard_ms": 1021,
+  "peak": 0.621,
+  "end_ms": 6337
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft عبدالله Online (Natural) - Arabic (Oman)",
+  "id": "5-quiet",
+  "onstart_ms": 236,
+  "heard_ms": 0,
+  "peak": 0.61,
+  "end_ms": 7701
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حامد Online (Natural) - Arabic (Saudi Arabia)",
+  "id": "1-hello",
+  "onstart_ms": 265,
+  "heard_ms": 77,
+  "peak": 0.703,
+  "end_ms": 8242
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حامد Online (Natural) - Arabic (Saudi Arabia)",
+  "id": "2-explain",
+  "onstart_ms": 230,
+  "heard_ms": 0,
+  "peak": 0.738,
+  "end_ms": 12355
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حامد Online (Natural) - Arabic (Saudi Arabia)",
+  "id": "3-praise",
+  "onstart_ms": 117,
+  "heard_ms": 777,
+  "peak": 0.701,
+  "end_ms": 7479
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حامد Online (Natural) - Arabic (Saudi Arabia)",
+  "id": "4-comfort",
+  "onstart_ms": 198,
+  "heard_ms": 0,
+  "peak": 0.661,
+  "end_ms": 7800
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حامد Online (Natural) - Arabic (Saudi Arabia)",
+  "id": "5-quiet",
+  "onstart_ms": 155,
+  "heard_ms": 0,
+  "peak": 0.705,
+  "end_ms": 9003
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "id": "1-hello",
+  "onstart_ms": 158,
+  "heard_ms": 52,
+  "peak": 0.717,
+  "end_ms": 8543
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "id": "2-explain",
+  "onstart_ms": 279,
+  "heard_ms": 0,
+  "peak": 0.768,
+  "end_ms": 13153
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "id": "3-praise",
+  "onstart_ms": 151,
+  "heard_ms": 950,
+  "peak": 0.72,
+  "end_ms": 7901
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "id": "4-comfort",
+  "onstart_ms": 168,
+  "heard_ms": 0,
+  "peak": 0.684,
+  "end_ms": 8161
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates)",
+  "id": "5-quiet",
+  "onstart_ms": 208,
+  "heard_ms": 0,
+  "peak": 0.715,
+  "end_ms": 9524
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "id": "1-hello",
+  "onstart_ms": 247,
+  "heard_ms": 911,
+  "peak": 0.689,
+  "end_ms": 7862
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "id": "2-explain",
+  "onstart_ms": 285,
+  "heard_ms": 0,
+  "peak": 0.726,
+  "end_ms": 11910
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "id": "3-praise",
+  "onstart_ms": 195,
+  "heard_ms": 760,
+  "peak": 0.692,
+  "end_ms": 7239
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "id": "4-comfort",
+  "onstart_ms": 233,
+  "heard_ms": 0,
+  "peak": 0.647,
+  "end_ms": 7459
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "id": "5-quiet",
+  "onstart_ms": 273,
+  "heard_ms": 0,
+  "peak": 0.704,
+  "end_ms": 8663
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "id": "1-hello",
+  "onstart_ms": 531,
+  "heard_ms": 0,
+  "peak": 0.751,
+  "end_ms": 7981
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "id": "2-explain",
+  "onstart_ms": 258,
+  "heard_ms": 0,
+  "peak": 0.74,
+  "end_ms": 11350
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "id": "3-praise",
+  "onstart_ms": 151,
+  "heard_ms": 658,
+  "peak": 0.689,
+  "end_ms": 6999
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "id": "4-comfort",
+  "onstart_ms": 180,
+  "heard_ms": 0,
+  "peak": 0.643,
+  "end_ms": 6998
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "id": "5-quiet",
+  "onstart_ms": 184,
+  "heard_ms": 0,
+  "peak": 0.649,
+  "end_ms": 8622
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "id": "1-hello",
+  "onstart_ms": 235,
+  "heard_ms": 582,
+  "peak": 0.711,
+  "end_ms": 7139
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "id": "2-explain",
+  "onstart_ms": 513,
+  "heard_ms": 0,
+  "peak": 0.727,
+  "end_ms": 10990
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "id": "3-praise",
+  "onstart_ms": 127,
+  "heard_ms": 452,
+  "peak": 0.693,
+  "end_ms": 6536
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "id": "4-comfort",
+  "onstart_ms": 166,
+  "heard_ms": 0,
+  "peak": 0.719,
+  "end_ms": 6437
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "id": "5-quiet",
+  "onstart_ms": 213,
+  "heard_ms": 0,
+  "peak": 0.774,
+  "end_ms": 8041
+ },
+ {
+  "k": "short",
+  "voice": null,
+  "id": null,
+  "onstart_ms": 451,
+  "heard_ms": 1533,
+  "peak": 0.696,
+  "end_ms": 2438
+ },
+ {
+  "k": "short",
+  "voice": null,
+  "id": null,
+  "onstart_ms": 346,
+  "heard_ms": 1267,
+  "peak": 0.661,
+  "end_ms": 2306
+ },
+ {
+  "k": "short",
+  "voice": null,
+  "id": null,
+  "onstart_ms": 212,
+  "heard_ms": 0,
+  "peak": 0.774,
+  "end_ms": 2827
+ },
+ {
+  "k": "long",
+  "voice": null,
+  "id": null,
+  "onstart_ms": 214,
+  "heard_ms": 530,
+  "peak": 0.904,
+  "end_ms": 37058
+ },
+ {
+  "k": "after-idle",
+  "voice": null,
+  "id": null,
+  "onstart_ms": 338,
+  "heard_ms": 670,
+  "peak": 0.788,
+  "end_ms": 7380
+ }
+]

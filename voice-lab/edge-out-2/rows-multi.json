@@ -1,0 +1,511 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 101,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft شاكر Online (Natural) - Arabic (Egypt)",
+   "Microsoft سلمى Online (Natural) - Arabic (Egypt)"
+  ],
+  "missing": [
+   "AndrewMultilingual",
+   "BrianMultilingual",
+   "AvaMultilingual",
+   "EmmaMultilingual",
+   "RemyMultilingual",
+   "FlorianMultilingual"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft شاكر Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 4102,
+  "end": 11991,
+  "error": "",
+  "at": 1798034387259,
+  "marks": 10,
+  "first": [
+   [
+    4328,
+    "word",
+    0,
+    3,
+    4328
+   ],
+   [
+    4666,
+    "word",
+    4,
+    5,
+    4666
+   ],
+   [
+    5179,
+    "word",
+    10,
+    2,
+    5179
+   ]
+  ],
+  "last": [
+   [
+    10665,
+    "word",
+    51,
+    4,
+    10665
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft شاكر Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 1242,
+  "end": 13218,
+  "error": "",
+  "at": 1798034399952,
+  "marks": 18,
+  "first": [
+   [
+    1433,
+    "word",
+    0,
+    5,
+    1433
+   ],
+   [
+    1845,
+    "word",
+    6,
+    4,
+    1845
+   ],
+   [
+    2895,
+    "word",
+    12,
+    3,
+    2895
+   ]
+  ],
+  "last": [
+   [
+    11808,
+    "word",
+    93,
+    2,
+    11808
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft شاكر Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 735,
+  "end": 7844,
+  "error": "",
+  "at": 1798034413872,
+  "marks": 11,
+  "first": [
+   [
+    898,
+    "word",
+    0,
+    4,
+    898
+   ],
+   [
+    1287,
+    "word",
+    5,
+    4,
+    1287
+   ],
+   [
+    1724,
+    "word",
+    10,
+    2,
+    1724
+   ]
+  ],
+  "last": [
+   [
+    6711,
+    "word",
+    50,
+    2,
+    6711
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft شاكر Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 768,
+  "end": 8426,
+  "error": "",
+  "at": 1798034422419,
+  "marks": 11,
+  "first": [
+   [
+    932,
+    "word",
+    0,
+    4,
+    932
+   ],
+   [
+    1419,
+    "word",
+    5,
+    2,
+    1419
+   ],
+   [
+    1581,
+    "word",
+    8,
+    4,
+    1580
+   ]
+  ],
+  "last": [
+   [
+    7268,
+    "word",
+    51,
+    5,
+    7268
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft شاكر Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 883,
+  "end": 8927,
+  "error": "",
+  "at": 1798034431548,
+  "marks": 15,
+  "first": [
+   [
+    1043,
+    "word",
+    0,
+    4,
+    1043
+   ],
+   [
+    1430,
+    "word",
+    5,
+    3,
+    1430
+   ],
+   [
+    1806,
+    "word",
+    9,
+    7,
+    1806
+   ]
+  ],
+  "last": [
+   [
+    7693,
+    "word",
+    78,
+    4,
+    7693
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft سلمى Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 231,
+  "end": 8245,
+  "error": "",
+  "at": 1798034441178,
+  "marks": 10,
+  "first": [
+   [
+    376,
+    "word",
+    0,
+    3,
+    376
+   ],
+   [
+    726,
+    "word",
+    4,
+    5,
+    726
+   ],
+   [
+    1177,
+    "word",
+    10,
+    2,
+    1177
+   ]
+  ],
+  "last": [
+   [
+    6851,
+    "word",
+    51,
+    4,
+    6851
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft سلمى Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 632,
+  "end": 13039,
+  "error": "",
+  "at": 1798034450125,
+  "marks": 18,
+  "first": [
+   [
+    810,
+    "word",
+    0,
+    5,
+    810
+   ],
+   [
+    1259,
+    "word",
+    6,
+    4,
+    1259
+   ],
+   [
+    2060,
+    "word",
+    12,
+    3,
+    2060
+   ]
+  ],
+  "last": [
+   [
+    11659,
+    "word",
+    93,
+    2,
+    11659
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft سلمى Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 143,
+  "end": 7684,
+  "error": "",
+  "at": 1798034463866,
+  "marks": 11,
+  "first": [
+   [
+    302,
+    "word",
+    0,
+    4,
+    302
+   ],
+   [
+    715,
+    "word",
+    5,
+    4,
+    715
+   ],
+   [
+    1166,
+    "word",
+    10,
+    2,
+    1166
+   ]
+  ],
+  "last": [
+   [
+    6417,
+    "word",
+    50,
+    2,
+    6416
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft سلمى Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 197,
+  "end": 7824,
+  "error": "",
+  "at": 1798034472252,
+  "marks": 11,
+  "first": [
+   [
+    346,
+    "word",
+    0,
+    4,
+    346
+   ],
+   [
+    771,
+    "word",
+    5,
+    2,
+    771
+   ],
+   [
+    921,
+    "word",
+    8,
+    4,
+    921
+   ]
+  ],
+  "last": [
+   [
+    6296,
+    "word",
+    51,
+    5,
+    6296
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "voice": "Microsoft سلمى Online (Natural) - Arabic (Egypt)",
+  "lang": "ar-EG",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 181,
+  "end": 9206,
+  "error": "",
+  "at": 1798034480778,
+  "marks": 15,
+  "first": [
+   [
+    317,
+    "word",
+    0,
+    4,
+    317
+   ],
+   [
+    831,
+    "word",
+    5,
+    3,
+    830
+   ],
+   [
+    1218,
+    "word",
+    9,
+    7,
+    1217
+   ]
+  ],
+  "last": [
+   [
+    7804,
+    "word",
+    78,
+    4,
+    7804
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]
