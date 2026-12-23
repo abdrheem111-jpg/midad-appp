@@ -561,7 +561,7 @@ export function writeInside(w, says, place) {
   let from = null;
   if (/^(?:في|داخل|علي)$/.test(w[i] || '')) from = i + 1; else if (/^بال/.test(w[i] || '')) from = i;
   if (from === null) return null;
-  for (const n of [2, 1]) { const p = place(w.slice(from, from + n).join(' ').replace(/^بال/, 'ال')); if (isProgram(p) && w.length > from + n) return [...go(p), { op: 'type', text: says.slice(from + n).filter(Boolean).join(' ').replace(/^[:،]\s*/, '').replace(/[.،,؛;]+$/, '') }]; }
+  for (const n of [2, 1]) { const p = place(w.slice(from, from + n).join(' ').replace(/^بال/, 'ال')); if (p && ['word', 'powerpoint', 'excel'].includes(p.app)) return null; /* Office's own road writes there, open or not */ if (isProgram(p) && w.length > from + n) return [...go(p), { op: 'type', text: says.slice(from + n).filter(Boolean).join(' ').replace(/^[:،]\s*/, '').replace(/[.،,؛;]+$/, '') }]; }
   return null;
 }
 

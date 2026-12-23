@@ -806,6 +806,8 @@ function doubt(text, o) {
   if (/(?:^| )(?:ال|بال)?زو+م(?: |$)/.test(n) && /(?:^| )(?:ال|لل)?(?:طالب|طلاب|انتظار|انتضار|غرفه|اجتماع|حصه|مشاركين)/.test(n) && o.steps.some((s) => /^zoom/.test(s.key || ''))) return true; // the meeting, not the size of the page
   // «انقل كل صور الرحلة»: many files, and one is what is moved here
   if (/(?:^| )(?:كل|جميع|كلهم|كلهن|كلها) /.test(n) && o.steps.some((s) => s.op === 'filedo') && !/(?:^| )كل (?:شي|يوم|مره)(?: |$)/.test(n)) return true;
+  // «تراجع عن الترتيب»: that is taken back by what did it, not by Ctrl+Z
+  if (/(?:^| )(?:تراجع|الغ|كنسل) عن (?!(?:ال)?(?:اخر|خطوه|حركه|تغيير|تعديل|حذف|مسح)|هذا|هذي|اللي|كل)/.test(n) && has('key')) return true;
   // «طلع لي الملف اللي سويته أمس»: which one is what matters, and a scroll or a key does not say it
   if (/(?:^| )(?:ال|هال)?(?:ملف|ورقه|صوره|كتاب|درس) (?:اللي|بو) (?!قدام|مفتوح|فاتح|محدد|تحت|فوق)/.test(n) && only('scroll', 'key', 'window')) return true;
   if (/(?:^| )(?:بقلمك|كتبته بقلمك|رسمتها|رسمته)(?: |$)/.test(n) && only('key', 'format', 'scroll')) return true; // his pen's own, not the page

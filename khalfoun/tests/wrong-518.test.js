@@ -88,3 +88,8 @@ test('the last set nobody had seen: a place for the table, a video to be found, 
   assert.equal(read('صور الشاشة واحفظها عندك بحتاجها في التقرير'), 'shot'); assert.equal(read('دور لي في هالصفحة وين كاتبين نظرية فيثاغورس'), 'find نظرية فيثاغورس');
   const r = recognize('شوف لي كم تاريخ اليوم بالهجري'); assert.equal(isFast(r) && !notJustThat('شوف لي كم تاريخ اليوم بالهجري', r), false);
 });
+
+test('«اكتب في الوورد: …» stays with Office\'s own road (Word may not be open), and «تراجع عن الترتيب» is not Ctrl+Z', () => {
+  for (const t of ['اكتب في الوورد: السلام عليكم يا طلاب الصف 5', 'اكتب في الوورد عنوان الدرس الجذور', 'تراجع عن الترتيب']) assert.equal(read(t), null, t);
+  assert.equal(read('تراجع'), 'key undo'); assert.equal(read('تراجع عن آخر خطوة'), 'key undo'); assert.equal(read('اكتب في المفكرة السلام عليكم'), 'focus notepad > type السلام عليكم');
+});

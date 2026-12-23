@@ -27,9 +27,14 @@ child.stdout.on('data', (d) => { out += d; });
 child.stderr.on('data', (d) => { out += d; });
 // A real voice download (KHALFOUN_SMOKE_SETUP=1) needs more time than the usual checks.
 const timer = setTimeout(() => child.kill('SIGKILL'), process.env.KHALFOUN_SMOKE_SETUP === '1' ? 600000 : 90000);
-child.on('close', async (code) => {
+// (a program it started may keep the pipe open after the app itself has gone: a few seconds are given, no more)
+let done = false;
+child.on('exit', (code) => setTimeout(() => finish(code), 5000).unref?.());
+child.on('close', (code) => finish(code));
+async function finish(code) {
+  if (done) return; done = true;
   clearTimeout(timer);
-  await rm(userData, { recursive: true, force: true });
+  await rm(userData, { recursive: true, force: true }).catch(() => {}); // (held by a program still going away)
   const line = out.split('\n').find((l) => l.startsWith('KHALFOUN_SMOKE '));
   if (!line) { console.error(out.slice(-3000)); console.error('لم يكتمل الفحص.'); process.exit(1); }
   const report = JSON.parse(line.slice('KHALFOUN_SMOKE '.length));
@@ -37,4 +42,4 @@ child.on('close', async (code) => {
   for (const e of report.errors) console.log(`error: ${e}`);
   console.log(report.ok ? '\nالتطبيق الحقيقي اشتغل ونجحت كل الخطوات.' : '\nفي خطوات فشلت.');
   process.exit(report.ok && code === 0 ? 0 : 1);
-});
+}
