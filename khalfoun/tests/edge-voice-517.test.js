@@ -261,6 +261,11 @@ test('5.17: a voice the echo canceller does not know: its loud moments do not st
   assert.ok(heard >= 0 && heard <= 12, `heard after ${heard} frames`);
 });
 
+test('5.17: his voice without the internet works inside the real app: the engine is told that this is Electron', () => {
+  // (found by tools/edge-voice-check.mjs in the real app on Windows; plain Node never shows it)
+  assert.match(read('src/main/voice/local-voice-worker.cjs'), /enableExternalBuffer: false/);
+});
+
 test('5.17: the settings: three voices, Audar only with his key; the record says what goes to Microsoft', () => {
   const html = read('src/renderer/index.html'); const overlay = read('src/renderer/overlay.js'); const main = read('src/main/main.js');
   const sel = /<select id="voice-provider">(.*?)<\/select>/s.exec(html)[1];

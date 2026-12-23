@@ -44,6 +44,7 @@ parentPort.on('message', (m) => {
   try {
     const out = engine.generate({
       text: m.text,
+      enableExternalBuffer: false, // 5.17: inside Electron the engine may not lend its own memory («External buffers are not allowed»): every sentence failed there
       generationConfig: { sid: m.sid | 0, speed: m.speed || 1, numSteps: m.steps || 8, extra: { lang: 'ar' } },
     });
     const samples = Float32Array.from(out.samples);

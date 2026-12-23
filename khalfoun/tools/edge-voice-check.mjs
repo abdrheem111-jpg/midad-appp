@@ -69,7 +69,9 @@ if (what !== 'module') {
     const ready = await until(async () => await ev('Boolean(window.__khalfoun?.voiceOut?.farReady)').catch(() => false), 45000);
     say(ready, `the app: عبدالله is ready ${Date.now() - opened} ms after Khalfoun was opened, by itself`);
     const off = await ev('(async () => { const st = await window.khalfoun.localVoice.status(); return st.installed ? { ok: true } : window.khalfoun.localVoice.install(); })()');
-    console.log('     his voice without the internet:', JSON.stringify(off));
+    say(await until(async () => await ev('window.khalfoun.localVoice.status().then((s) => s.installed)'), 180000), `the app: his voice without the internet is on the PC (${JSON.stringify(off?.status?.sizeMB)} MB)`);
+    const alone = await ev('window.khalfoun.localVoice.preview("boy").then((r) => ({ ok: r.ok, error: r.error, bytes: r.audio?.length, ms: r.ms }))');
+    say(alone.ok === true && alone.bytes > 50000, `the app: and it speaks (${JSON.stringify(alone)})`);
     await sleep(1500);
     await ev(`(() => { const v = window.__khalfoun.voiceOut; const L = window.__L = []; const t0 = performance.now(); window.__at = () => Math.round(performance.now() - t0);
       const word = v.onWord; v.onWord = () => { L.push(['word', window.__at(), v.reply?.mode]); word?.(); };
