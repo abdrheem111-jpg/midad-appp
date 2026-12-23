@@ -856,7 +856,8 @@ async function takeFocus() {
     if (!win || win.isDestroyed()) return;
   }
   // 5.18: words on their way into his program must not land in the command box he just asked for
-  if (pilot?.writing) { await Promise.race([pilot.writing, new Promise((r) => { setTimeout(r, 2500); })]); if (!win || win.isDestroyed()) return; }
+  const waited = Boolean(pilot?.writing);
+  if (waited) { await Promise.race([pilot.writing, new Promise((r) => { setTimeout(r, 2500); })]); if (!win || win.isDestroyed()) return; }
   clearTimeout(focusTimer);
   if (!win.isFocused()) {
     // Remember who had the focus, so typing later goes back to that program.
@@ -870,6 +871,14 @@ async function takeFocus() {
   if (!win.isFocusable()) win.setFocusable(true); // (see focusableAgain)
   win.show();
   win.focus();
+  // Windows gives the front only right after the shortcut's own press; after a wait it refuses, and what he
+  // types would go on into his program: the hands bring the box there (nothing is sent when it already is)
+  if (waited) {
+    const h = win.getNativeWindowHandle();
+    await handsHost?.call('win_do', { hwnd: String(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0)), op: 'focus' }, 1500).catch(() => null);
+    if (!win || win.isDestroyed()) return;
+    win.focus();
+  }
   keepOnTop();
 }
 

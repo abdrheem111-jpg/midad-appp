@@ -213,10 +213,63 @@ await check('«افتح الإعدادات على الواي فاي»-style page
   return `in front: ${w?.process} «${w?.title}»`;
 });
 
+const PROBE_LANG = String.raw`
+Add-Type -ReferencedAssemblies System.Core @'
+using System; using System.Text; using System.Runtime.InteropServices; using System.Threading; using System.Collections.Generic;
+public static class PL {
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint t);
+  [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int n, [Out] IntPtr[] l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, uint f);
+  [DllImport("user32.dll")] static extern IntPtr ActivateKeyboardLayout(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern void keybd_event(byte v, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [StructLayout(LayoutKind.Sequential)] struct G { public int cb, fl; public IntPtr act, foc, cap, menu, mv, car; public int l, t, r, b; }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref G g);
+  static string C(IntPtr h) { var s = new StringBuilder(128); GetClassName(h, s, 128); return s.ToString(); }
+  static string X(IntPtr p) { return (p.ToInt64() & 0xFFFFFFFF).ToString("X8"); }
+  static string L() { var a = new IntPtr[32]; int n = GetKeyboardLayoutList(32, a); var s = ""; for (int i = 0; i < n; i++) s += X(a[i]) + " "; return s; }
+  static void Key(params byte[] k) { foreach (var b in k) keybd_event(b, 0, 0, UIntPtr.Zero); for (int i = k.Length - 1; i >= 0; i--) keybd_event(k[i], 0, 2, UIntPtr.Zero); }
+  public static string Run() {
+    var o = new StringBuilder(); IntPtr w = GetForegroundWindow(); uint p; uint t = GetWindowThreadProcessId(w, out p);
+    G g = new G(); g.cb = Marshal.SizeOf(typeof(G)); bool gi = GetGUIThreadInfo(t, ref g); IntPtr f = g.foc != IntPtr.Zero ? g.foc : w; uint ft = GetWindowThreadProcessId(f, out p);
+    o.AppendLine("front " + C(w) + " focus " + gi + " " + C(f) + " same thread " + (t == ft) + " layout " + X(GetKeyboardLayout(t)) + " list " + L());
+    IntPtr ar = LoadKeyboardLayout("00000401", 0), en = LoadKeyboardLayout("00000409", 0);
+    o.AppendLine("ar " + X(ar) + " en " + X(en) + " list " + L());
+    string[] names = { "post top 0", "post focus 0", "post top 1", "post top 2", "post top 4", "send top 0", "send focus 0", "alt+shift", "win+space", "attach+activate", "post top 0 en|FFFFFFFF" };
+    for (int m = 0; m < names.Length; m++) {
+      IntPtr r; PostMessage(w, 0x50, IntPtr.Zero, ar); Thread.Sleep(250); string a = X(GetKeyboardLayout(t));
+      if (m == 0) PostMessage(w, 0x50, IntPtr.Zero, en);
+      if (m == 1) PostMessage(f, 0x50, IntPtr.Zero, en);
+      if (m == 2) PostMessage(w, 0x50, (IntPtr)1, en);
+      if (m == 3) PostMessage(w, 0x50, (IntPtr)2, en);
+      if (m == 4) PostMessage(w, 0x50, (IntPtr)4, en);
+      if (m == 5) SendMessageTimeout(w, 0x50, IntPtr.Zero, en, 2, 500, out r);
+      if (m == 6) SendMessageTimeout(f, 0x50, IntPtr.Zero, en, 2, 500, out r);
+      if (m == 7) Key(0xA4, 0xA0);
+      if (m == 8) Key(0x5B, 0x20);
+      if (m == 9) { uint me = GetCurrentThreadId(); AttachThreadInput(me, t, true); ActivateKeyboardLayout(en, 0x100); AttachThreadInput(me, t, false); }
+      if (m == 10) PostMessage(w, 0x50, IntPtr.Zero, (IntPtr)(int)(en.ToInt64() & 0xFFFFFFFF));
+      Thread.Sleep(80); string b1 = X(GetKeyboardLayout(t)); Thread.Sleep(400);
+      o.AppendLine(names[m] + ": " + a + " -> " + b1 + " -> " + X(GetKeyboardLayout(t)) + "  mine " + X(GetKeyboardLayout(0)) + " front " + C(GetForegroundWindow()));
+    }
+    PostMessage(w, 0x50, IntPtr.Zero, en); Thread.Sleep(200); o.AppendLine("end " + X(GetKeyboardLayout(t)));
+    return o.ToString();
+  }
+}
+'@
+[PL]::Run()
+`;
 // 5.18: the PC's own dials, a folder, the newest file, a page of a PDF: on real Windows
 await check('5.18: the keyboard to English and back, an exact volume; a screen without a brightness of its own says so', async () => {
   await fly('افتح المفكرة'); await sleep(800);
   const lang = () => ps(`Add-Type -Name L -Namespace Q -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p); [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint t);'; ([Q.L]::GetKeyboardLayout([Q.L]::GetWindowThreadProcessId([Q.L]::GetForegroundWindow(), [IntPtr]::Zero)).ToInt64() -band 0x3FF)`).trim();
+  console.log('     PROBE\n' + ps(PROBE_LANG).trim().split('\n').map((l) => `     ${l}`).join('\n'));
   const seen = [lang()];
   const ar = await pilot.step({ op: 'pc', what: 'language', value: 'ar' }); await sleep(500); seen.push(lang());
   const en = await pilot.step({ op: 'pc', what: 'language', value: 'en' }); await sleep(500); seen.push(lang());
