@@ -112,7 +112,7 @@ export const AUDAR_CLOUD_ERRORS = Object.freeze({
 
 /** The steps beside the button: the account and its terms are his own to open and accept. */
 export const AUDAR_CLOUD_STEPS = Object.freeze([
-  'سوّ حساب مجاني في Audar أو ادخل لحسابك. معه ١٠٠ دولار رصيد تجربة، وما يحتاج بطاقة.',
+  'سوّ حساب مجاني في Audar أو ادخل لحسابك. معه ١٠٠ دولار رصيد تجربة. لا تضيف بطاقة، فما ينسحب منك شي.',
   'من «API & Usage» افتح «API Keys» واضغط «Create» وسمّه خلفون.',
   'انسخ المفتاح (يبدأ بـ ak_). أنا ألقطه لحالي وأحفظه مشفّر.',
 ]);
