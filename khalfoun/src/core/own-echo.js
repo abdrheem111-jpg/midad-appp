@@ -43,3 +43,11 @@ export function withoutOwnWords(heard, said) {
   if (cut >= 4 && h.length - cut <= Math.floor(cut / 4)) cut = h.length;
   return raw.slice(cut).join(' ');
 }
+
+const SURELY_SPOKE_MS = 1100;
+/**
+ * The teacher stopped him by speaking over him and went on, and what came live is nothing but his own last
+ * word: the live hearing hung on to his voice and missed the order. The whole sound is read once more, fresh.
+ * @param {{barged?: boolean, left: string, voicedMs?: number}} o  left: what is left without his own words
+ */
+export const missedOverHim = ({ barged, left, voicedMs = 0 }) => Boolean(barged) && !String(left || '').trim() && voicedMs >= SURELY_SPOKE_MS;

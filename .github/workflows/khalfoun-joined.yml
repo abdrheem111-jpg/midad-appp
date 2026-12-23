@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { echo: [15, 35] }
+      matrix: { echo: [15, 25, 35] }
     defaults: { run: { working-directory: khalfoun } }
     steps:
       - uses: actions/checkout@v4

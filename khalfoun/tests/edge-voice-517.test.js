@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { createEdgeVoice, edgeArgs, findEdge } from '../src/main/voice/edge-voice.js';
 import { EDGE_VOICES, edgeRate, edgeVoice } from '../src/core/edge-voices.js';
 import { DEFAULT_VOICE, SETTINGS_VOICE_PROVIDERS } from '../src/core/settings-trim.js';
-import { withoutOwnWords } from '../src/core/own-echo.js';
+import { withoutOwnWords, missedOverHim } from '../src/core/own-echo.js';
 import { BargeIn } from '../src/core/turn-taking.js';
 import { createVoiceRouter } from '../src/main/voice/providers.js';
 import { EdgeSynth } from '../src/renderer/edge-synth.js';
@@ -278,4 +278,13 @@ test('5.17: the settings: three voices, Audar only with his key; the record says
   // the page Edge opens is ours and small, and it asks for nothing but the voices every web page may use
   const page = read('src/edge/voice.js');
   assert.match(page, /speechSynthesis/); assert.doesNotMatch(page, /https?:\/\/(?!127)/);
+});
+
+test('5.18: he spoke over him and only Khalfoun\u2019s own word came live: the sound is read once more', () => {
+  const left = withoutOwnWords('وبعدين', 'نطرح ثلاثة من الطرفين وبعدين');
+  assert.equal(left, '');
+  assert.equal(missedOverHim({ barged: true, left, voicedMs: 2144 }), true);
+  assert.equal(missedOverHim({ barged: true, left, voicedMs: 600 }), false); // only the end of his own echo
+  assert.equal(missedOverHim({ barged: false, left, voicedMs: 2144 }), false); // nobody interrupted: it was only him
+  assert.equal(missedOverHim({ barged: true, left: 'شغل المؤقت', voicedMs: 2144 }), false);
 });

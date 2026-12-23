@@ -81,9 +81,12 @@ try {
   await ev('window.__khalfoun.startSession()'); await speak(`${HIS[2]} ${HIS[3]} ${HIS[2]} ${HIS[3]}`); await until(async () => (await S()).words >= 5, 8000); n = mark(); let t0 = Date.now(); teacherNow('stop');
   const stopped = await until(async () => !(await S()).speaking, 9000); const s1 = await S();
   say(stopped && s1.words < 30, `«خلاص» over his voice stops him (${s1.words} words said, ${Date.now() - t0} ms from the teacher's first sound)`); await quiet(); await sleep(2500);
-  await ev('window.__khalfoun.startSession()'); await speak(`${HIS[2]} ${HIS[3]} ${HIS[2]}`); await until(async () => (await S()).words >= 5, 8000); n = mark(); teacherNow('over');
-  const got = await until(() => since(n).find((l) => /heard «.*(?:المؤقت|مؤقت)/.test(l) || /action .*(?:timer|remind)/.test(l)), 15000);
-  say(Boolean(got), `an order over his voice is heard (${got ? got.slice(24, 200) : since(n).filter((l) => /voice|barge|hear/.test(l)).map((l) => l.slice(24, 160)).join(' | ')})`); await quiet(); await sleep(3000);
+  for (const [k, from] of [5, 9, 14].entries()) { // over the start, the middle and further on
+    await ev('window.__khalfoun.startSession()'); await speak(`${HIS[2]} ${HIS[3]} ${HIS[2]}`); await until(async () => (await S()).words >= from, 12000); n = mark(); teacherNow('over');
+    const got = await until(() => since(n).find((l) => /heard «.*(?:المؤقت|مؤقت)/.test(l) || /action .*(?:timer|remind)/.test(l)), 18000);
+    const more = since(n).some((l) => /read once more/.test(l)) ? ', read a second time' : '';
+    say(Boolean(got), `an order over his voice is heard, ${k + 1} of 3${more} (${got ? got.slice(24, 200) : since(n).filter((l) => /voice|barge|hear/.test(l)).map((l) => l.slice(24, 160)).join(' | ')})`); await quiet(); await sleep(3000);
+  }
   // an order right after him
   await ev('window.__khalfoun.startSession()'); await speak(HIS[2]); await until(async () => (await S()).words > 3, 8000); await until(async () => !(await S()).speaking, 20000); await sleep(250); n = mark(); teacher('timer');
   const after = await until(() => since(n).find((l) => /heard «.*(?:المؤقت|مؤقت)/.test(l)), 9000);

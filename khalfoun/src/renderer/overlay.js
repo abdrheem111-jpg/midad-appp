@@ -19,7 +19,7 @@ import { toArabicDigits } from '../core/arabic.js';
 import { DesktopWatcher } from '../core/desktop.js';
 import { VoiceOut } from './voice-out.js';
 import { EdgeSynth } from './edge-synth.js'; // 5.17
-import { withoutOwnWords } from '../core/own-echo.js'; // 5.17
+import { withoutOwnWords, missedOverHim } from '../core/own-echo.js'; // 5.17
 import { getBridge } from './bridge.js';
 import { SoundPlayer, ANIMATION_SOUND } from './sounds.js';
 import { Effects } from './effects.js';
@@ -2789,7 +2789,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
   // Did the ear hear his name during this sentence (or just before it)?
   // 3.31: the clock starts when he stopped talking, not when the silence after it was long enough
   const cutAt = Date.now();
-  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut), live, echo: voiceOut.farWords(cutAt - (ms || 3000) - 1000) };
+  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut), voicedMs: info?.voicedMs || 0, live, echo: voiceOut.farWords(cutAt - (ms || 3000) - 1000) };
   times = new SentenceTimes(meta.t0);
   times.mark('cut', cutAt);
   if (live?.st.stopped) return; // «خلاص» over his voice: already done
@@ -2822,7 +2822,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
 }
 
 async function readWakeSentence(wav, head = wav, meta = {}) {
-  const live = meta.live ? await meta.live.words : null; // {ok, text}: heard while he said it
+  let live = meta.live ? await meta.live.words : null; // {ok, text}: heard while he said it
   // 5.17: his online voice is not in the echo canceller: his own words are taken off what was heard, whoever heard it
   const others = (t) => {
     const text = meta.echo ? withoutOwnWords(t, meta.echo) : String(t || '');
@@ -2834,6 +2834,10 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     const res = live?.ok ? live : await bridge.transcribe(head, 'command');
     if (res?.ok && isStopWords(others(res.text))) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); } // 5.3: the work too
     return;
+  }
+  if (live?.ok && missedOverHim({ barged: meta.barged, left: others(live.text), voicedMs: meta.voicedMs })) {
+    bridge.note?.(`hearing: he spoke over him and only «${live.text}» came: read once more`);
+    live = null; head = wav;
   }
   if (brain.dictation) {
     // Dictation: every sentence counts, read with the accurate model.
