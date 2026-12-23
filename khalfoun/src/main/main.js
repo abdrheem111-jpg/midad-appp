@@ -166,15 +166,30 @@ let audarVoice = null; // 5.2 trial: the Audar Gulf voice made on this PC (main/
 let whisper = { available: false, bin: null, model: null, wakeModel: null };
 // 3.32: whisper-server keeps the speech model in memory (whisper-cli stays the fallback)
 let whisperServer = null;
+// 5.16: the accurate model needs a strong computer (44 s a sentence on 4 processors, measured), so it is
+// timed once on a second of quiet; until it proves quick, and if it does not, the small one hears.
+const STRONG_OK_MS = 6000;
+let strongEar = 'unknown'; // unknown | quick | slow
+const hasStrong = () => Boolean(whisper.wakeModel && whisper.wakeModel !== whisper.model && /large|medium/.test(basename(whisper.model || '')));
 async function startWhisperServer() {
   try { whisperServer?.stop(); } catch { /* gone */ }
   whisperServer = null;
-  if (!whisper.available || process.env.KHALFOUN_NO_WHISPER_SERVER) return;
+  if (!whisper.available || process.env.KHALFOUN_NO_WHISPER_SERVER || (hasStrong() && strongEar === 'slow')) return;
   const program = await findServer(whisper.bin);
   if (!program) return;
   const threads = Math.min(8, Math.max(2, cpus().length - 1));
   whisperServer = createWhisperServer({ program, model: whisper.model, threads, log: (...a) => diag.write(...a) });
-  whisperServer.start().catch(() => {});
+  const mine = whisperServer;
+  mine.start().then(async (up) => {
+    if (!up || !hasStrong() || strongEar !== 'unknown') return;
+    const t0 = Date.now();
+    const quiet = Float32Array.from({ length: 16000 }, () => (Math.random() - 0.5) * 0.002);
+    try { await mine.transcribe(encodeWav(quiet, 16000), { timeoutMs: 90000 }); } catch { /* stopped, or far too slow */ }
+    if (whisperServer !== mine) return; // a free ear came back meanwhile: asked again next time
+    strongEar = Date.now() - t0 <= STRONG_OK_MS ? 'quick' : 'slow';
+    diag.write(`the accurate ear on this computer: ${strongEar} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    if (strongEar === 'slow') restWhisper();
+  }).catch(() => {});
 }
 /** A free ear hears him: the heavy model leaves the memory (it starts again when no ear answers). */
 function restWhisper() { try { whisperServer?.stop(); } catch { /* gone */ } whisperServer = null; }
@@ -1945,7 +1960,7 @@ function setupIpc(stores, executor) {
       if (!isWake) {
         try { words = Object.keys((await stores.memory.read()).aliases || {}); } catch { words = []; }
       }
-      const res = await transcribe(whisper, bytes, { purpose: isWake ? 'wake' : 'command', threads, words, fast: sttFast, server: whisperServer });
+      const res = await transcribe(whisper, bytes, { purpose: isWake ? 'wake' : 'command', threads, words, fast: sttFast || (hasStrong() && strongEar !== 'quick'), server: whisperServer });
       if (!isWake && res.ok) {
         if (res.model !== whisper.model || res.ms > 9000) sttFast = Boolean(whisper.wakeModel && whisper.wakeModel !== whisper.model);
         else if (res.ms < 5000) sttFast = false;

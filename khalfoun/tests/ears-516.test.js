@@ -379,6 +379,7 @@ test('5.16: the wiring: every sentence takes its own words, and nothing of the k
   assert.match(overlay, /const live = recorder\.active \? null : liveEar\.take\(\);/);
   assert.doesNotMatch(overlay, /streaming\.named/);
   assert.match(overlay, /onReady: \(\) => \{ sounds\.cue\('start'\);/, 'the sound comes when the microphone is open');
+  assert.match(main, /fast: sttFast \|\| \(hasStrong\(\) && strongEar !== 'quick'\)/, 'the heavy local model hears only where it is quick');
   assert.match(main, /settings\.kidsMode \? '' : secrets\.geminiKey/);
   assert.match(main, /ears\?\.stop\(\); whisperServer\?\.stop\(\)/, 'his Chrome closes with him');
   assert.match(read('src/renderer/index.html'), /id="hear-now"/);
