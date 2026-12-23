@@ -750,7 +750,8 @@ function readSaid(text, ctx) {
   // the mind's own Office tools open the program themselves: opening it first would leave two
   if (rest && steps.every((s) => s.op === 'open' && OFFICE.has(s.app))) return null;
   // class commands alone have their own quick road already
-  if (steps.every((s) => s.op === 'local') && !(got.round && (ctx.named || ctx.recent))) return null;
+  // (but «خل الصوت أهدى شوي» only means one of them, in words that road does not know)
+  if (steps.every((s) => s.op === 'local') && !((got.round || (ctx.meaning && !rest && steps.length === 1 && normalize(steps[0].text) !== all.map((x) => x.n).join(' '))) && (ctx.named || ctx.recent))) return null;
   return { steps, rest };
 }
 
@@ -766,6 +767,8 @@ export function pressByName(text) {
   const w = all.map((x) => x.n);
   if (w.length < 2 || w.length > 7 || SECRET.test(w.join(' ')) || /[؟?]\s*$/.test(String(text)) || !startsOrder(`و${w[0]}`)) return null;
   const name = w.slice(1).filter((x, i, l) => !(/^(?:لي|لنا|لهم|علي|في|ع|الحين|تو|هني|هنا|بس|لو|سمحت|بسرعه|هذا|هذي)$/.test(x) && (i === 0 || i === l.length - 1))).join(' ');
+  // «الملف اللي سويته أمس», «شي ثاني»: told about, not the name on a button
+  if (/(?:^| )(?:اللي|الي|امس|اليوم|بكره|قبل|بعد|شي|واحد|كل|غير|مثل|عشان|حق|نفس|اخر)(?: |$)/.test(name)) return null;
   return name.length >= 3 && name.split(' ').length <= 4 && !w.slice(1).some((x) => startsOrder(x) || THEN.has(x)) ? { steps: [{ op: 'press', target: { roles: null, roleWord: '', name, ordinal: null }, soft: true }], rest: '' } : null;
 }
 

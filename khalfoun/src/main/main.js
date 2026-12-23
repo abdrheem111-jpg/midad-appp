@@ -646,6 +646,7 @@ let returnHwnd = null; // its exact window (one program can have several, like N
 // UI Automation is inside that program (Windows 11 Notepad) can leave the keys in the program, so
 // the command box waits for the read to end first (it takes well under a second).
 let pageRead = null;
+let mindSince = 0; // 5.18: when the full mind was last asked, until it does something
 let boxAt = 0; // 5.13: when Khalfoun last took the focus (the pilot brings nothing over a box opened since)
 let takingFocus = 0; // the command box is taking the focus now: no page read starts meanwhile
 
@@ -1763,6 +1764,7 @@ function setupIpc(stores, executor) {
     if (c.via === 'typed') voicePrint?.typed(); else voicePrint?.spoken();
     handsGuard.reset(); // a new request: his hands are free again
     watchEsc?.(true);
+    mindSince = Number(c.t0) > Date.now() - 60000 ? Number(c.t0) : Date.now(); // 5.18: until its first action
     return mind.ask(text, {
       name: String(c.name || '').slice(0, 60), via: c.via === 'typed' ? 'typed' : 'voice', session: c.session === true, voice: c.voice === true,
       students: Array.isArray(c.students) ? c.students.map((x) => String(x).slice(0, 40)).slice(0, 40) : [],
@@ -2630,6 +2632,7 @@ async function start() {
   });
   // the mind's hands and the pilot's (5.13): the same checks, and the keys always reach his program
   const handsRun = async (action, who = 'action (claude)') => {
+    if (mindSince && !/^(?:ui_list|active_window|window_list|find_files|find_on_screen|read_)/.test(action?.type || '')) { const ms = Date.now() - mindSince; mindSince = 0; if (meter?.note('mind_act', ms)) { metricsDirty = true; diag.write('speed: full mind, first action', action.type, `${ms} ms`); send('mind-acts', { ms }); } }
     // Keys and typing must reach the teacher's program, never Khalfoun's own window.
     if (['type_text', 'key_combo', 'slide'].includes(action?.type) && win && !win.isDestroyed() && win.isFocused()) {
       await giveFocusBack();

@@ -30,8 +30,9 @@ test('a pause after «افتح المفكرة» is enough, longer when his name 
   assert.equal(say(reader(), 'افتح المفكرة', { named: false })[0][3], 300 + STILL_UNNAMED_MS);
 });
 
+// (5.18: scrolling, zoom and the size of a window begin on a pause too: tests/pilot-meaning-518)
 test('nothing but opening starts early: no typing, pressing, closing, searching or sending', () => {
-  for (const s of ['اكتب مرحبا يا صف', 'اضغط على زر حفظ', 'سكر الوورد', 'ابحث عن الدائرة في قوقل', 'انزل تحت', 'احفظ الملف', 'صغر النافذة']) assert.deepEqual(say(reader(), s), [], s);
+  for (const s of ['اكتب مرحبا يا صف', 'اضغط على زر حفظ', 'سكر الوورد', 'ابحث عن الدائرة في قوقل', 'احفظ الملف']) assert.deepEqual(say(reader(), s), [], s);
 });
 
 test('«لا تفتح…», the class, and half a name start nothing', () => {

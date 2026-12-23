@@ -56,6 +56,7 @@ import { parseLessonRequest } from '../core/lesson-intents.js';
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
 import { createPilotUi, planDoor } from './pilot-ui.js';
+import { runSpeedTest, wantsSpeedTest } from './speed-test.js';
 import { QuizBoard } from './quiz-board.js';
 import { GameShowBoard } from './game-show.js';
 import { mathsRound } from '../core/class-quiz.js';
@@ -628,8 +629,20 @@ const pilotUi = bridge.pilot ? createPilotUi({
   perched: () => Boolean(motion.support),
   // (his voice is not known until the sentence ends: with the voice lock on, nothing starts early)
   early: () => pilotOn() && brain.memory.data.pilotEarly !== false && !gate.busy && !mind?.busy && !mind?.question && !brain.dictation && !haltedUi && !recording && !turn?.held && !voicePrintState.lockOn && !voicePrintState.ownerOn,
-  onDone: (kind, opts) => { if (kind === 'first') { animator.play('point'); noteLatency('pilot', opts); } },
+  onDone: (kind, opts) => { if (kind === 'first') { animator.play('point'); noteLatency(opts.road === 'plan' ? 'plan' : 'pilot', opts); } else if (!opts.road) noteLatency('pilot_all', opts); },
 }) : null;
+// 5.18 «اختبر سرعتك»: a minute, on his own computer (speed-test.js)
+let mindActs = null; let measuring = false;
+async function measureSpeed() {
+  if (measuring) return; measuring = true;
+  try {
+    await runSpeedTest({
+      step: (s) => bridge.pilot.step(s), begin: () => { closeCommand({ forceGiveBack: true }); setInteractive(false); bridge.pilot.begin(); }, plan: mind?.on ? quickDoor.plan : null,
+      ask: mind?.on ? (text) => new Promise((ok) => { const end = setTimeout(() => { mindActs = null; ok(null); }, 40000); mindActs = (ms) => { mindActs = null; clearTimeout(end); setTimeout(() => ok(ms), 2500); }; mind.ask(text, { via: 'typed', silent: true }); }) : null,
+      show: (x, long) => showBubble(x, 'happy', long), note: (l) => bridge.note?.(l),
+    });
+  } finally { measuring = false; }
+}
 // 5.14: an explanation and an order for the computer in the same minute
 let held = null; // the explanation that stands still because he was taken to another program
 const heldCard = () => Boolean(held && liveExplain.open && liveExplain.scene === held && liveExplain.paused);
@@ -1604,6 +1617,7 @@ function hearNow(text, opts = {}) {
   if (safety.counting && /^(لا|الغ|الغيه|الغي|كنسل|وقف|لا تسوي|لا تسويها|خلها|اتركها|لا لا)( يا خلفون)?$/.test(nt)) { safety.cancel(); return; }
   // 3.20 the suggestion chip / «تقصد هذا ولا هذا؟» answered by voice; «وش هذا» shown on the page when Claude is off
   if (screenUi.hearHook(t, opts)) return;
+  if (pilotUi && wantsSpeedTest(t) && !mind?.busy) { measureSpeed(); return; } // 5.18 «اختبر سرعتك»
   // While dictating, his words are the dictation's: typed as they are («خلاص», «امسح آخر جملة» and
   // «الغ الإملاء» are handled there). No other feature or Claude may take a sentence meant for the page
   // («تراجع», a sum, «اشرح…», a sign word…).
@@ -3884,6 +3898,7 @@ async function start() {
       case 'stt-partial': if (streaming && ev.text) onLiveWords(String(ev.text)); break;
       case 'hands-at': safety.clearOf(ev.x, ev.y); break;
       case 'plan-step': quickDoor.step(ev); break;
+      case 'mind-acts': mindActs?.(ev.ms); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
       case 'audar-token': audarToken(ev); break; // 5.2

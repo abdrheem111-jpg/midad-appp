@@ -5,6 +5,9 @@ export const TARGETS = Object.freeze({
   wake: { ms: 300, name: 'سماع «يا خلفون»' },
   local: { ms: 1000, name: 'الأمر السريع (بدون Claude)' },
   pilot: { ms: 1000, name: 'أول خطوة من أمرك على الجهاز' }, // 5.13
+  pilot_all: { ms: 2500, name: 'أمرك كامل على الجهاز' }, // 5.18
+  plan: { ms: 3000, name: 'أول خطوة من أمر جديد (الطريق السريع)' },
+  mind_act: { ms: 8000, name: 'أول حركة من Claude الكامل' },
   claude_first: { ms: 2500, name: 'بداية رد Claude' },
   stt: { ms: 1500, name: 'تحويل الكلام لنص' },
   first_audio: { ms: 1500, name: 'أول صوت بعد ما تخلص كلامك' },

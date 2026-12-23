@@ -148,6 +148,12 @@ const NOT_STEPS = /^(?:(?:يا )?خلف[وا]ن )?(?:ليش|ليه|لماذا|ك
 /** Things of the computer: with one of these in it a sentence is worth the quick talk, whatever its verb. */
 const PC_THING = /(?:^|\s)(?:و|ب|ل|لل|بال|وال|عال)?(?:ال|ه|هال)?(?:نافذه|نوافذ|شاشه|صفحه|تبويب|تبويبات|تاب|ملف|ملفات|مجلد|فولدر|زر|قايمه|ماوس|كيبورد|لوحه المفاتيح|فيديو|مقطع|متصفح|كروم|ايدج|برنامج|شريحه|سلايد|عرض|خط|لون|الوان|بالاحمر|بالازرق|بالاخضر|كتابه|رسمه|قلم|زوم|لقطه|سكرين|تنزيلات|ديسكتوب|سطح المكتب|اعدادات|واي فاي|وايفاي|بلوتوث|طابعه|بروجكتر|رابط|خانه|جدول|عمود|صف جديد|خليه|عنوان|نص|كلام|ويندوز|موقع|بوابه|علامه صح|سطر)(?:ها|ه|ي|ك)?(?:\s|$)/;
 
+/** «ابغى أشارك هالشي مع الإدارة»: he wants something done, in a verb no list has. It says «not mine» in a second when it is talk. */
+const WANTS = /^(?:(?:يا )?خلف[وا]ن )?(?:ابغي|ابغا|ابا|اباه|ابي|اريد|اريدك|ودي|احتاج|ممكن|تقدر|خلني|خلنا|خلينا|لو سمحت|حاول|جرب)\s+\S+\s+\S/;
+
+/** Explaining, solving, writing something new, talk: the full mind has it at once. */
+const FOR_THE_MIND = /(?:^|\s)(?:[تني]?شرح|اشرح|اعرف|[تني]?فهم\S*|[تن]?حل|احل|[تن]?لخص|[تن]?ترجم|[تن]?حسب|سوال|اسيله|اسئله|تمرين|تمارين|اختبار|مسابقه|لعبه|قصه|نكته|فكره|افكار|رايك|نصيحه|[تن]?سولف|[تن]?قول|معلومه|مثال|امثله|خطه|تحضير|تقرير|رساله|بحث|درس)(?:\s|$)/;
+
 /**
  * A quick class command that is not what he asked: «اكتب فوق تاريخ اليوم» is not «وش تاريخ اليوم», and
  * «نط على شريحة ستة لا سبعة» is not six.
@@ -167,6 +173,7 @@ export function worthAPlan(text) {
   if (n.split(' ').length <= 3 && /(?:^|\s)(?:هذا|هذي|هذاك|هذيك|ذا|ذي|هني|هنا|هناك)$/.test(n)) return false;
   if (soundsLikeControl(text)) return true;
   if (PC_THING.test(n)) return true;
+  if (WANTS.test(n) && !FOR_THE_MIND.test(n)) return true;
   const w = n.split(' ');
   // an order word further on («عند خانة الشعبة اكتب…»), or a colour («بالنحاسي سجل…»)
   if (w.length >= 2 && (w.some((x) => orderIn(x) || /^و?(?:ارسم|دون|سجل)$/.test(x)) || findColour(w))) return true;

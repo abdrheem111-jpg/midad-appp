@@ -20,7 +20,7 @@ const DOING = {
   BACK: 'ارجع رجع رجعني رجعنا رد ردني ردنا عود استرجع',
   MAKE: 'خل خلي سو سوي سويلي حط اجعل اعمل ضيف اضف زيد دخل ادخل ادرج انشي انشئ عطه ركب ثبت',
   MIN: 'خوز وخر ابعد خفي اخفي طيح لم غط غطي نزل شيل',
-  BIGGER: 'كبر قرب وسع اكبر مكبر تكبير وضح',
+  BIGGER: 'كبر قرب وسع اكبر مكبر تكبير وضح اوضح',
   SMALLER: 'صغر بعد اصغر تصغير ضيق',
   DOWN: 'نزل انزل نزول هبط نزلني',
   UP: 'اطلع طلع اصعد ارفع ارتفع رفع طلعني صعد',
@@ -226,6 +226,12 @@ function putAside(t) {
   const verb = (x) => x.strong && !x.aside;
   for (let i = 0; i < t.length; i += 1) {
     const x = t[i]; const b = x.w.replace(/^(?:و|ل|ب|ع)?(?:هال|ال)?/, '');
+    // «للي ورا», «حق اللي قاعدين في الأخير»: whom it is for
+    if (i && (x.w === 'للي' || (x.w === 'اللي' && /^(?:حق|عشان|لاجل)$/.test(t[i - 1].w)))) {
+      if (x.w === 'اللي') { t[i - 1].aside = true; t[i - 1].c = []; }
+      x.aside = true; x.c = [];
+      for (let k = i + 1; k < t.length && /^(?:قاعد\S*|جالس\S*|يقعد\S*|في|ف|ب|ورا|وراء|بالاخير|الاخير|اخر|قدام|هناك|بعيد|بعيدين|الصف|بالخلف|الخلف)$/.test(t[k].w); k += 1) { t[k].aside = true; t[k].c = []; t[k].strong = false; }
+    }
     if (PEOPLE.has(b) && !/^صف/.test(b)) { x.aside = true; x.c = []; x.strong = false; if (/^(?:قدام|عند|ورا|مع|حق|عن)$/.test(t[i - 1]?.w)) { t[i - 1].aside = true; t[i - 1].c = []; } if (t[i + 1]?.w === 'اللي') { t[i + 1].aside = true; if (t[i + 2] && !verb(t[i + 2])) { t[i + 2].aside = true; t[i + 2].c = []; if (/^(?:في|من|اخر)$/.test(t[i + 2].w) && t[i + 3]) { t[i + 3].aside = true; t[i + 3].c = []; } } } continue; }
     if ((i > 1 && WANTS.has(x.w) && t.slice(0, i).some(verb)) || REASON.has(b) || REASON.has(x.w) || REASON.has(`${x.w} ${t[i + 1]?.w || ''}`.replace(' ', '_')) || (/^(?:ما|مو|مب|محد)$/.test(x.w) && t[i + 1] && !(t[i + 1].strong && /^ا/.test(t[i + 1].w)))) {
       // to the next word that asks for something
@@ -236,6 +242,9 @@ function putAside(t) {
   }
   return t;
 }
+
+/** «أكبر», «أوضح»: what is asked for by a word that compares. */
+const MORE = { اكبر: 'BIGGER', اوضح: 'BIGGER', اقرب: 'BIGGER', اوسع: 'BIGGER', اصغر: 'SMALLER', اضيق: 'SMALLER', ابعد: 'SMALLER', اعلي: 'RAISE', اقوي: 'RAISE', اهدي: 'LOWER', اوطي: 'LOWER', اخفض: 'LOWER', اخف: 'LOWER', اقل: 'LOWER', اكثر: 'RAISE', اسرع: 'FASTER', ابطا: 'SLOWER' };
 
 /** «ستة لا سبعة», «ثمانية وعشرين بدل عشرين», «خمس صفوف لا خلها ست»: only what he settled on. @returns {object[]|null} */
 function settled(t) {
@@ -562,6 +571,9 @@ export function meaningOf(words, o) {
     if (/^(?:ب|في)?(?:ال)?(?:ميه|مئه)$/.test(t[i].w) && t[i - 1]?.num !== undefined) { t[i].c = []; t[i].small = true; delete t[i].num; }
   }
   t = putAside(t);
+  // «خلي الصفحة أوضح», «خل الصوت أهدى»: the one word that says how much more is what he wants done
+  const mk = t.findIndex((x) => !x.aside && x.c.includes('MAKE')); const more = mk < 0 ? -1 : t.findIndex((x, i) => i > mk && !x.aside && MORE[x.w]);
+  if (more > 0 && !t.some((x) => !x.aside && x.c.includes('SORT')) && (!/RAISE|LOWER/.test(MORE[t[more].w]) || t.some((x) => x.c.some((c) => c === 'SOUND' || c === 'BRIGHT')))) { t[more].c = [MORE[t[more].w]]; t[more].strong = true; t[mk] = { ...t[mk], aside: true, strong: false, c: [] }; }
   const said = w.join(' ');
   // «في الوورد», «بالوورد»: where it is done, when something else is what he wants
   let where = null;

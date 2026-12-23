@@ -2,7 +2,7 @@
 // programs, and how long they take beside the way 5.10 did the same steps (its fixed waits, without
 // the mind's own time, which needs his Claude account). Needs no packages.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,10 +10,11 @@ import { createPlatform } from '../src/main/actions/platform.js';
 import { createExecutor } from '../src/main/actions/index.js';
 import { createPilot, parseFront } from '../src/main/actions/pilot.js';
 import { OfficeHost } from '../src/main/office/office-host.js';
-import { parseOrder } from '../src/core/pilot.js';
+import { parseOrder, pressByName } from '../src/core/pilot.js';
 import { parseUiLines } from '../src/core/ui-resolve.js';
 import { TurnGate } from '../src/core/turn-gate.js';
 import { createPilotUi } from '../src/renderer/pilot-ui.js';
+import { runSpeedTest } from '../src/renderer/speed-test.js';
 
 if (process.platform !== 'win32') { console.log('هذا الفحص لويندوز فقط.'); process.exit(0); }
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -247,6 +248,51 @@ await check('5.18: «سو مجلد جديد باسم…», «افتح مجلد�
     else if (!r.ok) { const l = await call('ui_list', { quick: true, budget: 2500, fresh: true }); out.push(`boxes: ${parseUiLines(l.data).filter((e) => ['Edit', 'Spinner', 'ComboBox'].includes(e.type)).map((e) => `${e.type} «${e.name}»`).join(', ')} | in front: ${(await front())?.title}`); }
   }
   return out.join('; ');
+});
+
+// 5.18: orders read by their meaning, on real programs: what the window says afterwards, not only «ok»
+await check('5.18: «قرب الصفحة شوي», «وصلني لآخر الصفحة», «ارجعني لأول الصفحة», the first result, and a button by its own name, in a real browser', async () => {
+  const page = join(dir, 'results.html');
+  writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>wait</title><body style="font:20px Arial">
+<a href="#home">Search engine home page</a><p><a id="ad" href="#ad">إعلان: دورة رياضيات كاملة 1 minute, 2 seconds</a></p>
+<p><a id="r1" href="#r1">نشيد جدول ضرب 6 للأطفال 2 minutes, 41 seconds</a></p><p><a id="r2" href="#r2">جدول الضرب كامل 10 minutes</a></p>
+<button id="b">المشاركة</button><div style="height:4000px"></div><p>end</p><script>
+let hit='-'; const z0=devicePixelRatio; const say=()=>{document.title='z='+Math.round(100*devicePixelRatio/z0)+' y='+(scrollY<50?'top':scrollY+innerHeight>document.documentElement.scrollHeight-60?'end':'mid')+' hit='+hit;};
+for (const a of document.querySelectorAll('a')) a.onclick=(e)=>{e.preventDefault();hit=a.id||'home';say();}; document.getElementById('b').onclick=()=>{hit='share';say();};
+addEventListener('scroll',say); addEventListener('resize',say); setInterval(say,200);</script>`);
+  start('cmd', ['/c', 'start', '', 'msedge', '--no-first-run', '--new-window', `file:///${page.replace(/\\/g, '/')}`]);
+  let w = null; for (let i = 0; i < 60; i += 1) { await sleep(400); w = await front(); if (/z=\d+/.test(w?.title || '')) break; }
+  assert(/z=100 y=top hit=-/.test(w?.title || ''), `the page is not in front: ${w?.process} «${w?.title}»`);
+  const meant = async (said, want) => {
+    const o = parseOrder(said, { named: true, recent: true }); assert(o && !o.rest, `not read: ${said} ${JSON.stringify(o)}`);
+    const t0 = Date.now(); for (const s of o.steps) { const r = await pilot.step(s); assert(r.ok, `${said}: ${s.op} ${JSON.stringify(r)}`); } const ms = Date.now() - t0;
+    let title = ''; for (let i = 0; i < 25; i += 1) { title = (await front())?.title || ''; if (want.test(title)) return `«${said}» ${ms} ms`; await sleep(150); }
+    throw new Error(`«${said}» → ${o.steps.map((s) => s.op).join(' ')}, and the page says «${title}»`);
+  };
+  pilot.begin(); const out = [];
+  out.push(await meant('العيال اللي ورا ما يشوفوا قرب الصفحة شوي', /z=1[01]\d /)); out.push(await meant('وصلني لآخر الصفحة مرة وحدة', /y=end/)); out.push(await meant('ارجعني لأول الصفحة', /y=top/));
+  const f = await pilot.step({ op: 'first', engine: 'youtube', query: 'نشيد جدول ضرب ستة' }); await sleep(700); const t1 = (await front())?.title; assert(f.ok && /hit=r1/.test(t1), `first result: ${JSON.stringify(f)} «${t1}»`); out.push(`first result ${f.ms} ms`);
+  const b = pressByName('فعل المشاركة'); const pr = await pilot.step(b.steps[0]); await sleep(500); const t2 = (await front())?.title; assert(pr.ok && /hit=share/.test(t2), `by name: ${JSON.stringify(pr)} «${t2}»`); out.push(`by name ${pr.ms} ms`);
+  const no = await pilot.step(pressByName('فعل الميكروفون الخارجي').steps[0]); assert(!no.ok, 'something was pressed for a name that is not there'); out.push(`a name that is not there: ${no.why} in ${no.ms} ms`);
+  return out.join('; ');
+});
+await check('5.18: his files: copied to a folder, the one he picked in Explorer given a name, then moved; nothing written over', async () => {
+  const home = join(dir, 'files'); mkdirSync(join(home, 'الصف السابع'), { recursive: true }); writeFileSync(join(home, 'درجات الفصل.txt'), 'new'); writeFileSync(join(home, 'الصف السابع', 'درجات الفصل.txt'), 'old');
+  const mine = createPlatform({ shell: { openExternal: async () => {}, openPath: async () => '' }, clipboard: { readText: () => '', writeText: () => {} }, paths: { downloads: home, documents: home, pictures: home, desktop: home } });
+  const ex = createExecutor({ platform: mine, hands: { call }, getSettings: () => ({ level: 3 }), downloadsDir: home, journal: null, scheduleReminder() {}, fileRoots: [home], activeWindow: async () => ({ ok: false }) });
+  const p = createPilot({ run: (a) => ex.run(a), hands: call, ownPids: () => [process.pid], log: (...y) => lines.push(y.join(' ')) }); lines.length = 0; p.begin(); const out = [];
+  const go = async (said) => { const o = parseOrder(said, { named: true, recent: true }); assert(o && !o.rest && o.steps.length === 1, `not read: ${said} ${JSON.stringify(o)}`); const r = await p.step(o.steps[0]); assert(r.ok, `${said}: ${JSON.stringify(r)}\n     ${lines.join('\n     ')}`); out.push(`«${said}» ${r.ms} ms`); };
+  await go('انسخ ملف درجات الفصل إلى مجلد الصف السابع');
+  const there = readdirSync(join(home, 'الصف السابع')); assert(there.length === 2 && readFileSync(join(home, 'الصف السابع', 'درجات الفصل.txt'), 'utf8') === 'old', `written over: ${there.join(', ')}`);
+  start('explorer.exe', [`/select,${join(home, 'درجات الفصل.txt')}`]); let picked = ''; for (let i = 0; i < 40 && !picked; i += 1) { await sleep(500); picked = (await call('picked', {})).data || ''; }
+  assert(/درجات الفصل\.txt/.test(picked), `Explorer says: ${picked}`);
+  await go('بدل اسم هذا الملف وسمه كشف الشهر'); await sleep(600); assert(existsSync(join(home, 'كشف الشهر.txt')) && !existsSync(join(home, 'درجات الفصل.txt')), readdirSync(home).join(', '));
+  await go('انقل ملف كشف الشهر إلى مجلد الصف السابع'); assert(existsSync(join(home, 'الصف السابع', 'كشف الشهر.txt')) && !existsSync(join(home, 'كشف الشهر.txt')), readdirSync(home).join(', '));
+  return out.join('; ');
+});
+await check('5.18 «اختبر سرعتك»: the whole test of the first road, on real Windows', async () => {
+  const said = []; pilot.begin(); const r = await runSpeedTest({ step: (s) => pilot.step(s), plan: null, ask: null, show: (x) => said.push(x), note: () => {} });
+  assert(r.here.every((x) => x.ok), JSON.stringify(r.here)); return `${r.here.map((x) => `«${x.said}» ${x.ms}`).join(' · ')}\n     ${said.at(-1).replace(/\n/g, ' ')}`;
 });
 
 for (const i of ['notepad.exe', 'msedge.exe']) kill(i);

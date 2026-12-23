@@ -13,6 +13,10 @@ import { EARLY_OPS, sameStep } from './pilot.js';
 export const STILL_MS = 260;
 export const STILL_UNNAMED_MS = 420;
 
+/** 5.18: things that hurt nothing and are undone in a word may begin on this pause, when they are all he asked for. */
+export const STILL_EASY_MS = 400;
+export const isEasy = (s) => s?.op === 'scroll' || (s?.op === 'key' && ['zoom_in', 'zoom_out', 'zoom_reset', 'page_down', 'page_up', 'top', 'bottom'].includes(s.key)) || (s?.op === 'window' && s.do !== 'close') || (s?.op === 'pc' && ['volume', 'brightness'].includes(s.what)) || s?.op === 'focus';
+
 /** What may open on a pause alone, before anything follows it: a name heard half-way is not enough for the rest. */
 const ON_A_PAUSE = new Set(['open', 'settings', 'folder', 'url']);
 /** The mind's Office tools open these themselves, and a search opens its own site: only once the next part is known. */
@@ -53,6 +57,7 @@ export class LiveOrder {
     const still = now - this.since >= (this.named ? STILL_MS : STILL_UNNAMED_MS);
     for (let i = this.started.length; i < steps.length; i += 1) {
       const s = steps[i];
+      if (this.easy() && now - this.since >= STILL_EASY_MS) { this.started.push(s); out.push(s); break; }
       if (!EARLY_OPS.has(s.op)) break;
       const next = steps[i + 1];
       // «افتح يوتيوب وابحث…»: the search opens the site; «افتح الوورد وسوي ورقة»: the mind does both
@@ -63,9 +68,13 @@ export class LiveOrder {
     return out;
   }
 
+  /** All he asked for so far is one easy thing, and he said Khalfoun's name or wrote it. */
+  easy() { return Boolean(this.named && this.order && !this.order.rest && this.order.steps.length === 1 && !this.started.length && isEasy(this.order.steps[0])); }
+
   /** How long until the words count as said, or null when nothing waits on that. */
   waitMs(now) {
     if (this.off || !this.order) return null;
+    if (this.easy()) return Math.max(0, STILL_EASY_MS - (now - this.since));
     const s = this.order.steps[this.started.length];
     if (!s || !EARLY_OPS.has(s.op) || !ON_A_PAUSE.has(s.op) || LATER(s)) return null;
     return Math.max(0, (this.named ? STILL_MS : STILL_UNNAMED_MS) - (now - this.since));
@@ -79,6 +88,9 @@ export class LiveOrder {
    */
   settle(steps) {
     let skip = 0;
+    // «كبر الصفحة… مرتين»: once is done already
+    const [a, b] = [this.started[0], steps?.[0]];
+    if (this.started.length === 1 && b && a.op === 'key' && b.op === 'key' && a.key === b.key && (b.times || 1) > (a.times || 1)) { steps[0] = { ...b, times: (b.times || 1) - (a.times || 1) }; return { skip: 0, extra: [] }; }
     while (skip < this.started.length && steps?.[skip] && sameStep(this.started[skip], steps[skip])) skip += 1;
     return { skip, extra: this.started.slice(skip) };
   }

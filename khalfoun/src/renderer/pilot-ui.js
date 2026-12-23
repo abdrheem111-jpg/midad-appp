@@ -6,7 +6,8 @@
 import { parseOrder, pressByName, stepText, ownedElsewhere } from '../core/pilot.js';
 import { worthAPlan } from '../core/quick-plan.js';
 import { learnFrom, matchLearned, learnMeant, meantBefore, whatHeMeant, isNo } from '../core/learned-orders.js';
-import { LiveOrder } from '../core/pilot-live.js';
+import { LiveOrder, isEasy } from '../core/pilot-live.js';
+import { normalize } from '../core/arabic.js';
 import { checkRequest } from '../core/request-guard.js';
 import { keysNeedConsent } from '../core/claude-persona.js';
 
@@ -15,6 +16,10 @@ export const RECENT_MS = 25000;
 /** 5.18: this long after something was written or drawn on the screen, «خلها حمرا» is about it. */
 export const INK_MS = 90000;
 
+/** 5.18: his words the same this long: the quick plan is asked already, before the sentence is closed. */
+export const GUESS_MS = 420;
+/** A sentence that ends like this is not over: «افتح الملف اللي في…». */
+const HANGING = /(?:^| )(?:و|في|على|من|الى|عن|مع|اللي|بعدين|ثم|و?بعد|لين|عشان|يعني|ال|هذا|هذي|حق)$/;
 /** 5.18: his answer to a short question is waited for this long. */
 export const ANSWER_MS = 25000;
 
@@ -70,7 +75,24 @@ export function createPilotUi(d) {
     const wasPen = pen.there && now() - pen.at < INK_MS && pen.at >= last.at - 1500; // (the mind's writing counts too)
     return { named, recent: recent || wasPen, perched: Boolean(d.perched?.()), lastOp: wasPen ? 'ink' : recent ? last.op : null, ink: pen.there };
   };
-  const live = new LiveOrder({ read: (t, named) => parseOrder(t, { ...ctx(named), meaning: false }) }); // (half a sentence is not read by its meaning)
+  // half a sentence is read by its meaning only for things that hurt nothing («كبر الصفحة»)
+  const live = new LiveOrder({ read: (t, named) => {
+    const a = parseOrder(t, { ...ctx(named), meaning: false }); if (a || !named) return a;
+    const b = parseOrder(t, ctx(true)); return b && !b.rest && b.steps.length === 1 && isEasy(b.steps[0]) ? b : null;
+  } });
+  /** A plan asked for while he was finishing his sentence: {text, buf, on, end}. One for each sentence at most. */
+  let guess = null; let guessTimer = null; let guessed = false;
+  function dropGuess() { clearTimer(guessTimer); guessTimer = null; guess = null; guessed = false; }
+  function guessPlan(text, named) {
+    clearTimer(guessTimer); guessTimer = null;
+    if (guessed || !named || !d.plan || !d.mindOn() || live.order || text.trim().split(/\s+/).length < 3 || HANGING.test(normalize(text))) return;
+    guessTimer = setTimer(() => {
+      if (guessed || live.order || (d.early && !d.early()) || !worthAPlan(text) || checkRequest(text).verdict !== 'ok' || matchLearned(text, d.learned?.all() || [])) return;
+      guessed = true; const g = { at: now(), text: normalize(text), buf: [], on: null, end: null };
+      g.end = d.plan({ text, pen: d.penNow?.() || '', done: [], note: '' }, (s) => { if (g.on) g.on(s); else g.buf.push(s); }).catch(() => null);
+      guess = g; note(`quick plan asked while he finishes: «${text}»`);
+    }, GUESS_MS);
+  }
   /** Steps started from live words, still being done: each waits for the one before it. */
   let ahead = []; let timer = null; let chain = Promise.resolve();
 
@@ -81,7 +103,7 @@ export function createPilotUi(d) {
     return p;
   }
 
-  function forget() { clearTimer(timer); timer = null; live.reset(); ahead = []; }
+  function forget() { clearTimer(guessTimer); guessTimer = null; guessed = false; clearTimer(timer); timer = null; live.reset(); ahead = []; }
 
   function startEarly(steps) {
     if (steps.length) d.away?.();
@@ -97,6 +119,7 @@ export function createPilotUi(d) {
   function words(text, named) {
     if (d.early && !d.early()) return;
     startEarly(live.words(text, now(), named));
+    guessPlan(text, named);
     clearTimer(timer);
     const ms = live.waitMs(now());
     timer = ms === null ? null : setTimer(() => { if (!d.early || d.early()) startEarly(live.due(now())); }, ms + 5);
@@ -227,7 +250,8 @@ export function createPilotUi(d) {
     if (!d.plan || !d.mindOn() || !toHim(opts) || !worthAPlan(t) || checkRequest(t).verdict !== 'ok') return false;
     d.think?.(true);
     note(`heard «${t}» → quick plan`);
-    d.gate.begin(`plan «${t.slice(0, 40)}»`, (id) => flyPlan(id, t, opts, { said: t }), { key: o.key ?? null, supersede: Boolean(o.supersede) });
+    const g = guess && now() - guess.at < 9000 && guess.text === normalize(t) ? guess : null; dropGuess();
+    d.gate.begin(`plan «${t.slice(0, 40)}»`, (id) => flyPlan(id, t, opts, { said: t, guess: g }), { key: o.key ?? null, supersede: Boolean(o.supersede) });
     return true;
   }
 
@@ -239,10 +263,11 @@ export function createPilotUi(d) {
   async function flyPlan(id, t, opts, p) {
     const mine = ++run; const on = () => d.gate.live(id) && mine === run;
     const queue = []; let ended = null; let wake = () => {};
-    const did = [...(p.did || [])]; const done = [];
+    const did = [...(p.did || [])]; const done = []; const t0 = opts.t0 || now(); let firstAt = 0;
     const toMind = () => { d.think?.(false); d.steps(null); d.pilot.done(did); later(() => d.toMind(p.said, opts)); };
     if (!did.length) { d.ready?.(); d.pilot.begin(); }
-    Promise.resolve(d.plan({ text: t, pen: d.penNow?.() || '', done: did, note: p.mark || '' }, (s) => { queue.push(s); wake(); })).catch(() => null).then((r) => { ended = r || { ok: false, end: 'slow' }; wake(); });
+    const asks_ = p.guess ? (o, on) => { for (const s of p.guess.buf) on(s); p.guess.on = on; return p.guess.end; } : d.plan;
+    Promise.resolve(asks_({ text: t, pen: d.penNow?.() || '', done: did, note: p.mark || '' }, (s) => { queue.push(s); wake(); })).catch(() => null).then((r) => { ended = r || { ok: false, end: 'slow' }; wake(); });
     for (let i = 0; ; i += 1) {
       while (i >= queue.length && !ended) await new Promise((r) => { wake = r; });
       if (!on()) return;
@@ -254,7 +279,7 @@ export function createPilotUi(d) {
       if (queue.length > 1) d.steps({ items, at: i, state: 'doing' }); else d.show(`${items[i]}…`, 'happy');
       const r = await one(s, on);
       if (!on() || !r) return;
-      if (r.ok) { did.push(items[i]); done.push(s); noteStep(s); if (i === 0) d.onDone?.('first', opts); if (queue.length > 1) d.steps({ items: queue.map(stepText), at: i, state: 'done' }); continue; }
+      if (r.ok) { did.push(items[i]); done.push(s); noteStep(s); if (i === 0) { d.onDone?.('first', { ...opts, road: 'plan' }); firstAt = now(); } if (queue.length > 1) d.steps({ items: queue.map(stepText), at: i, state: 'done' }); continue; }
       if (queue.length > 1) d.steps({ items, at: i, state: 'failed' });
       if (r.why === 'stopped') { d.pilot.done(did); d.steps(null); d.show('وقفت 👍', 'calm'); return; }
       if (QUIET.has(r.why)) { d.pilot.done(did); return; }
@@ -274,7 +299,8 @@ export function createPilotUi(d) {
       note(`quick plan: ${ended.end}${done.length ? ` after ${done.length} steps` : ''}, the mind takes it`);
       toMind(); return;
     }
-    d.onDone?.('all', opts); d.pilot.done(did);
+    d.onDone?.('all', { ...opts, road: 'plan' }); d.pilot.done(did);
+    note(`speed: quick plan${p.guess ? ' (asked early)' : ''}, first step ${firstAt - t0} ms, all ${now() - t0} ms, ${done.length} steps «${t}»`);
     before = { at: now(), said: t, steps: done, guessed: true };
     if (p.means && d.learned) { const key = learnMeant(p.means, done, d.learned); if (key) { taught = { at: now(), key }; note(`learned what he means by «${key}»`); } }
     if (!p.did?.length && !p.mark && d.learned) { taught = { at: now(), key: learnFrom(t, done, d.learned) }; if (taught.key) note(`learned: «${taught.key}»`); }
@@ -286,7 +312,7 @@ export function createPilotUi(d) {
     const on = () => d.gate.live(id) && mine === run;
     const items = steps.map(stepText);
     const many = steps.length > 1;
-    const did = [...already];
+    const did = [...already]; const t0 = opts.t0 || now(); let firstAt = 0;
     if (steps.some((s) => OPENS.has(s.op) || s.op === 'type')) d.away?.();
     if (!waiting.length) { d.ready?.(); d.pilot.begin(); }
     if (!many) d.show(`${items[0]}…`, 'happy');
@@ -298,7 +324,7 @@ export function createPilotUi(d) {
       if (!on() || !r) return;
       if (r?.ok) {
         did.push(items[i]); noteStep(s);
-        if (i === 0) d.onDone?.('first', opts);
+        if (i === 0) { d.onDone?.('first', opts); firstAt = now(); }
         if (many) d.steps({ items, at: i, state: 'done' });
         continue;
       }
@@ -320,6 +346,7 @@ export function createPilotUi(d) {
     }
     d.onDone?.('all', opts);
     d.pilot.done(did);
+    note(`speed: here${waiting.length ? ' (began while he talked)' : ''}, first step ${firstAt - t0} ms, all ${now() - t0} ms, ${steps.length} steps «${t}»`);
     if (rest) {
       d.steps(null);
       if (d.plan && worthAPlan(rest)) later(() => { d.gate.begin(`plan «${rest.slice(0, 40)}»`, (n) => flyPlan(n, rest, opts, { said: t, did })); });

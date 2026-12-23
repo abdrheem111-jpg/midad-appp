@@ -259,7 +259,7 @@ export class MindClient {
       asked = Promise.resolve(this.d.bridge.mind.ask(text, {
       via: opts.via || 'voice', session: Boolean(opts.session), voice: Boolean(this.d.voiceOut?.enabled) && !this.silent, name: m.name || '', students: m.classroom?.students || [], hideNames: m.hideNames === true, notes: m.claudeNotes || [],
       period: this.d.periodNow?.() || '', lesson: this.d.lessonText?.() || '', humor: Math.min([0, 1, 2].includes(m.humor) ? m.humor : 1, this.d.humorCap?.() ?? 2), ...(opts.deixis ? { deixis: String(opts.deixis).slice(0, 400) } : {}),
-      turn,
+      turn, ...(opts.t0 ? { t0: opts.t0 } : {}),
     }, opts.image || null)).catch((err) => ({ ok: false, error: 'failed', detail: String(err?.message || err) }));
     } catch (err) { asked = Promise.resolve({ ok: false, error: 'failed', detail: String(err?.message || err) }); }
     const res = await Promise.race([asked, stop]);

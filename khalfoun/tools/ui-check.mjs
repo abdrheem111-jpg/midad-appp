@@ -3022,7 +3022,7 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
     window.__khalfounPilot = {
       step: (s) => { if (s.op !== 'land') window.__flown.push({ at: Date.now(), ...s }); return Promise.resolve({ ok: true, ms: 1 }); }, begin() {}, stop() {}, done() {},
       // a Claude that writes one step every 300 ms
-      plan: async (o) => { window.__planned.push(o); const p = window.__plan(o.text); let n = 0; for (const step of p.steps) { await new Promise((r) => { setTimeout(r, 300); }); window.__khalfoun.bridge._emit({ type: 'plan-step', id: o.id, step }); n += 1; } await new Promise((r) => { setTimeout(r, 300); }); return { ok: p.end === 'done', end: p.end, steps: n }; },
+      plan: async (o) => { window.__planned.push(o); const p = window.__plan(o.text); let n = 0; for (const step of p.steps) { await new Promise((r) => { setTimeout(r, 300); }); window.__khalfoun.bridge._emit({ type: 'plan-step', id: o.id, step }); n += 1; } await new Promise((r) => { setTimeout(r, 300); }); return { ok: p.end === 'done', end: p.end, steps: n, ...(p.ask ? { ask: p.ask } : {}) }; },
     };
     window.__plan = (t) => (/العنابي|لون/.test(t) ? { end: 'done', steps: [{ op: 'focus', app: 'word' }, { op: 'format', fmt: 'color', value: '#7B1E3A' }] } : { end: 'mind', steps: [] });
   });
@@ -3046,6 +3046,22 @@ const B0 = (p, fn, arg) => p.evaluate(fn, arg);
     assert(st.p === 1 && st.f.length === 2 && st.f[0].app === 'excel' && st.f[1].value === '#93C572', JSON.stringify(st));
     await tell('لا مو كذا'); await qpage.waitForTimeout(300);
     assert(!(await Q(() => JSON.parse(localStorage.getItem('khalfoun.memory')).orders || [])).length, 'not forgotten');
+  });
+  await check('5.18: one thing is missing: a short question, and his two words finish the order', async () => {
+    await Q(() => { window.__flown = []; window.__planned = []; const was = window.__plan; window.__plan = (t) => (/أمس/.test(t) && window.__planned.length < 2 ? { end: 'ask', ask: 'الدرجات ولا الخطة؟', steps: [] } : /أمس/.test(t) ? { end: 'done', steps: [{ op: 'file', query: 'الخطة' }] } : was(t)); });
+    await tell('طلع لي الملف اللي سويته أمس'); await qpage.waitForTimeout(700);
+    const q = await Q(() => document.querySelector('#bubble-text')?.textContent); assert(/الدرجات ولا الخطة/.test(q), q);
+    await tell('الخطة'); await qpage.waitForTimeout(1000);
+    const st = await Q(() => ({ f: window.__flown, n: window.__planned.map((x) => x.note), m: window.__khalfoun.bridge._mindAsks?.length ?? 0 }));
+    assert(st.f.length === 1 && st.f[0].op === 'file' && /He answers: «الخطة»/.test(st.n[1]), JSON.stringify(st));
+  });
+  await check('5.18 «اختبر سرعتك»: timed on the three roads, shown in one bubble', async () => {
+    await Q(() => { window.__flown = []; window.__planned = []; });
+    await tell('اختبر سرعتك');
+    for (let i = 0; i < 100 && !(await Q(() => /أول حركة/.test(document.querySelector('#bubble-text')?.textContent || ''))); i += 1) { if (i === 25) await Q(() => window.__khalfoun.bridge._emit({ type: 'mind-acts', ms: 4200 })); await qpage.waitForTimeout(200); }
+    const st = await Q(() => ({ said: document.querySelector('#bubble-text')?.textContent, f: window.__flown.map((s) => s.op), p: window.__planned.length }));
+    assert(/أوامر أعرفها/.test(st.said) && /أمر جديد علي/.test(st.said) && /٤٫٢/.test(st.said) && st.p === 3 && st.f[0] === 'open', JSON.stringify(st));
+    await qpage.screenshot({ path: `${outDir}/518-speed.png` });
   });
   await check('5.18: a question or a lesson never goes to the quick plan', async () => {
     await Q(() => { window.__planned = []; });
