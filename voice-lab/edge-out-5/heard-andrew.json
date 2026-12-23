@@ -1,0 +1,67 @@
+[
+ {
+  "name": "AndrewMultilingual_en-US_r1p1_1-hello",
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "1-hello",
+  "onstart_ms": 1187,
+  "heard_ms": -570,
+  "said_s": 8.51,
+  "end_ms": 8196,
+  "peak": 0.989
+ },
+ {
+  "name": "AndrewMultilingual_en-US_r1p1_1-hello",
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "1-hello",
+  "onstart_ms": 1073,
+  "heard_ms": -731,
+  "said_s": 8.61,
+  "end_ms": 8019,
+  "peak": 0.994
+ },
+ {
+  "name": "AndrewMultilingual_en-US_r1p1_2-explain",
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "2-explain",
+  "onstart_ms": 982,
+  "heard_ms": -550,
+  "said_s": 12.9,
+  "end_ms": 12306,
+  "peak": 1.0
+ },
+ {
+  "name": "AndrewMultilingual_en-US_r1p1_2-explain",
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "2-explain",
+  "onstart_ms": 1163,
+  "heard_ms": -580,
+  "said_s": 13.07,
+  "end_ms": 12478,
+  "peak": 1.0
+ },
+ {
+  "name": "AndrewMultilingual_en-US_r1p1_3-praise",
+  "voice": "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "3-praise",
+  "onstart_ms": 567,
+  "heard_ms": -650,
+  "said_s": 7.68,
+  "end_ms": 7082,
+  "peak": 0.997
+ }
+]

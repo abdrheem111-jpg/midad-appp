@@ -1,0 +1,67 @@
+[
+ {
+  "name": "BrianMultilingual_en-US_r1p1_1-hello",
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "1-hello",
+  "onstart_ms": 1189,
+  "heard_ms": 1469,
+  "said_s": 8.5,
+  "end_ms": 8080,
+  "peak": 1.0
+ },
+ {
+  "name": "BrianMultilingual_en-US_r1p1_2-explain",
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "2-explain",
+  "onstart_ms": 305,
+  "heard_ms": 610,
+  "said_s": 10.47,
+  "end_ms": 11548,
+  "peak": 0.643
+ },
+ {
+  "name": "BrianMultilingual_en-US_r1p1_3-praise",
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "3-praise",
+  "onstart_ms": 225,
+  "heard_ms": 420,
+  "said_s": 5.65,
+  "end_ms": 6537,
+  "peak": 0.54
+ },
+ {
+  "name": "BrianMultilingual_en-US_r1p1_4-comfort",
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "4-comfort",
+  "onstart_ms": 1479,
+  "heard_ms": 2020,
+  "said_s": 8.45,
+  "end_ms": 8580,
+  "peak": 0.991
+ },
+ {
+  "name": "BrianMultilingual_en-US_r1p1_5-quiet",
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "rate": 1,
+  "pitch": 1,
+  "id": "5-quiet",
+  "onstart_ms": 218,
+  "heard_ms": 420,
+  "said_s": 7.52,
+  "end_ms": 8464,
+  "peak": 0.574
+ }
+]

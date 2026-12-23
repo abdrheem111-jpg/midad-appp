@@ -1,0 +1,297 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 143,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042626495,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 1189,
+  "end": 8080,
+  "error": "",
+  "at": 1798042627396,
+  "marks": 10,
+  "first": [
+   [
+    1390,
+    "word",
+    0,
+    3,
+    1390
+   ],
+   [
+    1868,
+    "word",
+    4,
+    5,
+    1868
+   ],
+   [
+    2265,
+    "word",
+    10,
+    2,
+    2265
+   ]
+  ],
+  "last": [
+   [
+    7139,
+    "word",
+    51,
+    4,
+    7139
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042637280,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 305,
+  "end": 11548,
+  "error": "",
+  "at": 1798042638180,
+  "marks": 18,
+  "first": [
+   [
+    543,
+    "word",
+    0,
+    5,
+    543
+   ],
+   [
+    1041,
+    "word",
+    6,
+    4,
+    1041
+   ],
+   [
+    1942,
+    "word",
+    12,
+    3,
+    1942
+   ]
+  ],
+  "last": [
+   [
+    10641,
+    "word",
+    93,
+    2,
+    10641
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042651531,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 225,
+  "end": 6537,
+  "error": "",
+  "at": 1798042652431,
+  "marks": 11,
+  "first": [
+   [
+    361,
+    "word",
+    0,
+    4,
+    361
+   ],
+   [
+    873,
+    "word",
+    5,
+    4,
+    873
+   ],
+   [
+    1335,
+    "word",
+    10,
+    2,
+    1335
+   ]
+  ],
+  "last": [
+   [
+    5887,
+    "word",
+    50,
+    2,
+    5887
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042660771,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 1479,
+  "end": 8580,
+  "error": "",
+  "at": 1798042661671,
+  "marks": 11,
+  "first": [
+   [
+    1963,
+    "word",
+    0,
+    4,
+    1963
+   ],
+   [
+    2451,
+    "word",
+    5,
+    2,
+    2450
+   ],
+   [
+    2588,
+    "word",
+    8,
+    4,
+    2588
+   ]
+  ],
+  "last": [
+   [
+    7637,
+    "word",
+    51,
+    5,
+    7637
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798042672054,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 218,
+  "end": 8464,
+  "error": "",
+  "at": 1798042672954,
+  "marks": 15,
+  "first": [
+   [
+    361,
+    "word",
+    0,
+    4,
+    361
+   ],
+   [
+    923,
+    "word",
+    5,
+    3,
+    923
+   ],
+   [
+    1323,
+    "word",
+    9,
+    7,
+    1323
+   ]
+  ],
+  "last": [
+   [
+    7572,
+    "word",
+    78,
+    4,
+    7572
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]
