@@ -162,6 +162,7 @@ const FOR_THE_MIND = /(?:^|\s)(?:[تني]?شرح|اشرح|اعرف|[تني]?فه
  */
 export function notJustThat(text, r) {
   const n = normalize(String(text || ''));
+  if (r?.intent === 'date' && /هجري/.test(n)) return true;
   if (['date', 'time'].includes(r?.intent)) return /(?:^|\s)(?:اكتب|اكتبي|سجل|دون|حط)(?:\s|$)/.test(n);
   const w = n.split(' ');
   // «تعال شغل لي مقطع عن…», «كنت شغال… رجع النافذة…»: a word for Khalfoun himself inside an order for the computer

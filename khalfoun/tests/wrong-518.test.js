@@ -79,3 +79,12 @@ test('a long order for the computer is not swallowed by «تعال» or by its f
   assert.equal(r('تعال شغل لي مقطع عن مساحة الدائرة من اليوتيوب'), false); assert.equal(r('علي الصوت للآخر وشغل المقطع اللي فاتح في الكروم'), false);
   assert.equal(r('تعال هنا'), true); assert.equal(r('اكتم الصوت بسرعة المدير داخل علينا'), true); assert.equal(r('علي الصوت شوي'), true);
 });
+
+test('the last set nobody had seen: a place for the table, a video to be found, the size and not the last step, the meeting and not the zoom', () => {
+  for (const t of ['حط لي جدول ثلاثة أعمدة وخمس صفوف تحت السؤال الثاني', 'واجد كبير صار رجعه مثل ما كان', 'عندي طالب مريض ينتظر في الزوم من ربع ساعة دخله من غرفة الانتظار وافتح لي الكاميرا']) assert.equal(read(t), null, t);
+  assert.doesNotMatch(read('شغل لي مقطع في اليوتوب عن مساحة الدايرة يكون قصير ما يعدي خمس دقايق') || '', /mediaplay/);
+  assert.equal(read('حط لي جدول ثلاثة أعمدة وخمس صفوف'), 'office table 5 3'); assert.equal(read('رجع مثل ما كان'), 'key undo');
+  assert.equal(read('وين راح البوربوينت مالي'), 'focus powerpoint'); assert.equal(read('كبرها تملي الشاشة'), 'window maximize'); assert.equal(read('اضغط موافق وخلصنا'), 'press موافق');
+  assert.equal(read('صور الشاشة واحفظها عندك بحتاجها في التقرير'), 'shot'); assert.equal(read('دور لي في هالصفحة وين كاتبين نظرية فيثاغورس'), 'find نظرية فيثاغورس');
+  const r = recognize('شوف لي كم تاريخ اليوم بالهجري'); assert.equal(isFast(r) && !notJustThat('شوف لي كم تاريخ اليوم بالهجري', r), false);
+});

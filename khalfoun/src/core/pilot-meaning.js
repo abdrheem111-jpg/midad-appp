@@ -526,6 +526,8 @@ function byName(w, raw, o) {
   if (m && m[2] !== m[4]) { const a = o.place(m[1]); const b = o.place(m[3]); if (isProgram(a) && isProgram(b)) return { steps: [...win(m[2] === 'يمين' ? 'right' : 'left', a), ...win(m[4] === 'يمين' ? 'right' : 'left', b)], kind: 'windows' }; }
   // «شغل أول واحد», «افتح أول نتيجة» after a search
   if (/^(?:شغل|افتح|بطل|فج|اختار|اختر|حط|ادخل|اضغط|خذ|هات|روح)(?: لي)?(?: علي| ل)? ?(?:ال)?(?:اول|اولي)(?: (?:واحد|واحده|وحده|نتيجه|فيديو|مقطع|موقع|رابط|شي|خيار|وحده تطلع|واحد يطلع))?(?: (?:يطلع|تطلع|طلع|منهم|فيهم|لي))*$/.test(said) && (o.prev?.op === 'search' || /نتيجه|فيديو|مقطع|موقع|رابط/.test(said))) return { steps: [{ op: 'first', ...(o.prev?.op === 'search' ? { query: o.prev.query, engine: o.prev.engine } : /فيديو|مقطع/.test(said) ? { engine: 'youtube' } : {}) }], kind: 'browser' };
+  // «كبرها تملي الشاشة»: the window
+  if (/^(?:كبر|وسع)(?:ها|ه) (?:و?(?:خل|خلي)(?:ها|ه) )?(?:تملي|تملا|يملي|يملا|تاخذ|ياخذ|ملي|ملء|علي قد) (?:ال)?شاشه(?: كلها| كامله)?$/.test(said)) return { steps: win('maximize'), kind: 'windows' };
   // «خلي الصفحة تطلع كاملة على الشاشة»: fitted, the window stays as it is
   if (/^(?:خل|خلي) (?:ال|هال)?(?:صفحه|ورقه) (?:تطلع|تبان|تبين|تظهر) (?:كامله|كلها)(?: (?:علي|في) (?:ال)?شاشه)?$/.test(said)) return { steps: [{ op: 'combo', keys: 'ctrl+backslash' }], kind: 'page' };
   // «افتح النتيجة الثالثة», «شغل ثاني فيديو»: by its place in the list of results

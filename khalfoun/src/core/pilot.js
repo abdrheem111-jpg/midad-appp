@@ -579,7 +579,7 @@ function searchStep(v, r, says, prev) {
     if (engineOf(last) && (r[b - 2] === 'في' || /^ب/.test(last))) { engine = engineOf(last); b -= r[b - 2] === 'في' ? 2 : 1; } else if (PAGE_WORD.test(last || '') && r[b - 2] === 'في') { inPage = true; b -= 2; }
   }
   if (a < b && r[a] !== 'و' && /^و/.test(r[a]) && headOf(r[a])?.and) return null; // «ابحث في النت وقول لي…»
-  while (a < b && (/^(?:عن|علي|كلمه|لي)$/.test(r[a]) || (inPage && /^(?:هذي|هذا|هنا|هني|ذي)$/.test(r[a])))) { if (r[a] === 'كلمه') inPage = inPage || (!engine && !site); a += 1; }
+  while (a < b && (/^(?:عن|علي|كلمه|لي)$/.test(r[a]) || (inPage && a < b - 1 && /^(?:وين|مكتوب\S*|كاتبين|جايبين|ذاكرين|موجود\S*)$/.test(r[a])) || (inPage && /^(?:هذي|هذا|هنا|هني|ذي)$/.test(r[a])))) { if (r[a] === 'كلمه') inPage = inPage || (!engine && !site); a += 1; }
   if (a >= b || b - a > 14) return null;
   const query = written(says.slice(a, b)).replace(/[؟?!]+$/, '');
   if (/^(?:شي|حاجه|افضل|احسن|انسب)(?: |$)/.test(r.slice(a, b).join(' '))) return null; // choosing is the mind's
@@ -721,6 +721,8 @@ export function parseOrder(text, ctx = {}) {
     const t = heardRight(text, KNOWS); const o = t !== text ? parseOrder(t, { ...ctx, heard: true }) : null;
     if (o && !o.rest) return o;
   }
+  // «اضغط موافق وخلصنا»: the last word asks for nothing; «صور الشاشة واحفظها»: a picture of the screen is kept already
+  if (ctx.named && /(?:^|\s)(?:و?خلصنا|و?بس|و?خلاص)\s*$/.test(String(text)) && String(text).trim().split(/\s+/).length > 2) { const o = parseOrder(String(text).replace(/\s+(?:و?خلصنا|و?بس|و?خلاص)\s*$/, ''), ctx); if (o && !o.rest) return o; }
   const first = readSaid(text, ctx);
   // 5.18: words nobody wrote down here: by what they mean (only what is surely said to Khalfoun)
   if ((first && !first.rest && !(ctx.named && doubt(text, first))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
@@ -793,8 +795,15 @@ function doubt(text, o) {
   const typed = o.steps.find((s) => s.op === 'type'); const only = (...ops) => o.steps.every((s) => ops.includes(s.op));
   // where to write is not what to write: «اكتب تحت السؤال الثالث اوجد قيمة س»
   if (typed && /^(?:تحت|فوق|جنب|عند|قبل|بعد|عقب|اسفل|في) (?:ال|كل|اخر|اول|هذا|هذي|ه)\S*/.test(normalize(typed.text || ''))) return true;
+  // the table, the row, the slide «تحت السؤال الثاني»: the place is not where he stands now
+  if (/(?:^| )(?:تحت|فوق|بعد|قبل|جنب|عند) (?:ال)?(?:سوال|اسئله|فقره|عنوان|صوره|جدول|تمرين|مثال)/.test(n) && o.steps.some((s) => s.op === 'office' && /^(?:table|insert_row|insert_col|page_break|new_slide)$/.test(s.do || ''))) return true;
+  // «شغل لي مقطع عن مساحة الدائرة»: a video to be found, not the one that is stopped
+  if (/(?:^| )(?:ال)?(?:مقطع|فيديو|فلم|نشيد|انشوده)(?: \S+){0,3} (?:عن|يشرح|يتكلم)(?: |$)/.test(n) && only('combo', 'key')) return true;
+  // «كبير صار، رجعه مثل ما كان»: the size, which taking the last step back does not touch
+  if (/(?:^| )(?:كبير\S*|صغير\S*) (?:صار|طلع|واجد|وايد)|(?:صار|طلع|واجد|وايد) (?:كبير|صغير)/.test(n) && only('key') && o.steps[0].key === 'undo') return true;
   // the meeting's microphone or camera, not the computer's sound or a window
-  if (/(?:^| )(?:ال|بال|لل)?(?:مايك\S*|ميكروفون\S*|مكرفون\S*|ماي?كروفون\S*|كاميرا\S*|كاميره|كاميرتي)(?: |$)/.test(n) && only('local', 'pc', 'window', 'close', 'key', 'focus')) return true;
+  if (/(?:^| )(?:ال|بال|لل)?(?:مايك\S*|ميكروفون\S*|مكرفون\S*|ماي?كروفون\S*|كاميرا\S*|كاميره|كاميرتي)(?: |$)/.test(n) && only('local', 'pc', 'window', 'close', 'key', 'focus', 'program', 'open')) return true;
+  if (/(?:^| )(?:ال|بال)?زو+م(?: |$)/.test(n) && /(?:^| )(?:ال|لل)?(?:طالب|طلاب|انتظار|انتضار|غرفه|اجتماع|حصه|مشاركين)/.test(n) && o.steps.some((s) => /^zoom/.test(s.key || ''))) return true; // the meeting, not the size of the page
   // «انقل كل صور الرحلة»: many files, and one is what is moved here
   if (/(?:^| )(?:كل|جميع|كلهم|كلهن|كلها) /.test(n) && o.steps.some((s) => s.op === 'filedo') && !/(?:^| )كل (?:شي|يوم|مره)(?: |$)/.test(n)) return true;
   // «طلع لي الملف اللي سويته أمس»: which one is what matters, and a scroll or a key does not say it
@@ -1014,6 +1023,7 @@ function tidy(steps) {
     if (s.op === 'search' && prev && ((prev.op === 'url' && prev.app === s.engine) || (prev.op === 'open' && prev.app === 'browser'))) out.pop();
     if (s.op === 'url' && prev?.op === 'open' && prev.app === 'browser') out.pop();
     if (s.op === 'window' && prev && sameStep(s, prev)) continue; // «وخر هالنافذة نزلها تحت»: once
+    if (s.op === 'key' && s.key === 'save' && prev?.op === 'shot') continue; // it is in his pictures already
     if (s.op === 'focus' && s.app && prev?.op === 'open' && prev.app === s.app) continue;
     out.push(s);
   }
