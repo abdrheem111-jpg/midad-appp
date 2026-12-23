@@ -258,8 +258,7 @@ function madeStep(w) {
   if (!MAKE.has(w[0])) return null;
   const said = strip(w.slice(1), FOR_ME).join(' ').replace(/ (?:حق |لل|ل|مال )?(?:ال)?(?:كلام|نص|ملف)(?: (?:ال)?محدد)?$/, '');
   if (Object.hasOwn(MADE, said)) return [{ op: 'key', key: MADE[said] }];
-  const f = formatStep(w.join(' '), w);
-  return f ? [f] : null;
+  return looksOf(w);
 }
 
 /** «دليل المعلم اللي في الصفحة», «البوربوينت اللي كان مفتوح», «الإعدادات مال الويندوز»: how many words name it, or 0. */
@@ -290,9 +289,9 @@ function parseClause(w, raw, env) {
   // ---- «سكره», «كبرها», «حطها يمين»: the window he just worked on
   if (it) {
     // «كبر الخط وخله أحمر», «…وبعده وسطه»: the same words again
-    if (prev?.op === 'type' && !prev.field) { const f = formatStep([v, 'الكلام', ...r].join(' '), [v, 'الكلام', ...r]); return f ? [{ ...f, on: 'typed' }] : null; }
-    if (prev?.op === 'key' && prev.key === 'select_all') { const f = formatStep([v, 'الكلام', ...r].join(' '), [v, 'الكلام', ...r]); return f ? [f] : null; }
-    if (prev?.op === 'format') { const f = formatStep([v, 'الخط', ...r].join(' '), [v, 'الخط', ...r]); return f ? [f] : null; }
+    if (prev?.op === 'type' && !prev.field) { const f = looksOf([v, 'الكلام', ...r]); return f ? f.map((x) => ({ ...x, on: 'typed' })) : null; }
+    if (prev?.op === 'key' && prev.key === 'select_all') return looksOf([v, 'الكلام', ...r]);
+    if (prev?.op === 'format') return looksOf([v, 'الخط', ...r]);
     if (CLOSE.has(v) && !r.length) return [{ op: 'window', do: 'close' }];
     if (['slide', 'scroll', 'find', 'back', 'key'].includes(prev?.op) && (GROW.has(v) || SHRINK.has(v)) && /^(?:شوي|كمان|بعد)?$/.test(rest)) return [{ op: 'key', key: GROW.has(v) ? 'zoom_in' : 'zoom_out' }];
     if (prev?.op !== 'shot' && !isWindowStep(prev)) return null;
@@ -492,8 +491,8 @@ function parseClause(w, raw, env) {
   }
 
   // ---- the look of the text (the Office program in front)
-  const fmt = formatStep(said, w);
-  if (fmt) return [fmt];
+  const fmt = looksOf(w);
+  if (fmt) return fmt;
 
   // ---- opening
   if (OPEN.has(v)) {
@@ -591,6 +590,26 @@ function searchStep(v, r, says, prev) {
   const pics = (engine || 'google') === 'google' ? /^(?:صور|صوره) (?:عن |ل|حق )?(.{3,}?)(?:[،,]? صور)?(?: (?:مب|مو|مش) \S+)?$/.exec(query) : null;
   if (pics) return [{ op: 'search', engine: 'images', query: pics[1].replace(/[،,]$/, '') }];
   return [{ op: 'search', engine: engine || 'google', query }];
+}
+
+const AND_A_LOOK = /^و(?!سط|ردي|رد$|اضح|اطي)(?:في|علي|باللون|بلون|لون|ال?|م|ع|غ|ك|ص|تحت|ب|ر|س|ن|ت|ف|خ|ز|ذ|ح)\S*$/;
+/**
+ * The look of the text, all that he said of it: «خل العنوان أكبر وعريض وفي الوسط» is three. One of them not
+ * known, and none is done here (half an order done is an order done wrong): the mind reads it whole.
+ */
+function looksOf(w) {
+  const cuts = w.map((x, i) => (i >= 2 && AND_A_LOOK.test(x) ? i : 0)).filter(Boolean);
+  if (!cuts.length) { const f = formatStep(w.join(' '), w); return f ? [f] : null; }
+  const of = w.findIndex((x, i) => i > 0 && i < cuts[0] && /^(?:ال|ه|هال)?(?:خط|كلام|عنوان|نص|كتابه|سطر|فقره|كلمه|جمله|مكتوب|كلمات)$/.test(x));
+  if (of < 0) return null;
+  const head = w.slice(0, of + 1); const looks = [];
+  for (let k = 0; k <= cuts.length; k += 1) {
+    const one = w.slice(k ? cuts[k - 1] : of + 1, cuts[k] ?? w.length); if (k) one[0] = one[0].slice(1);
+    const said = [...head, ...one].filter(Boolean); const f = one.length ? formatStep(said.join(' '), said) : null;
+    if (!f) return null;
+    looks.push(f);
+  }
+  return looks;
 }
 
 function formatStep(said, w) {

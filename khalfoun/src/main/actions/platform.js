@@ -129,7 +129,8 @@ function activate(pid) {
  *   capture?: () => Promise<Buffer>, paths: Record<string, string>, home?: string,
  *   beforeType?: () => (number|null|void), wait?: (ms: number) => Promise<void>,
  *   keysHost?: {available: boolean, call: (op: string, args?: object, timeoutMs?: number) => Promise<{ok: boolean, data?: any, error?: string}>},
- *   log?: (...a: any[]) => void, now?: () => number}} deps
+ *   ownPids?: () => number[],
+ *   log?: (...a: any[]) => void, now?: () => number}} deps   ownPids: the browsers Khalfoun himself opened out of sight
  */
 export function createPlatform(deps) {
   const platform = deps.platform || process.platform;
@@ -249,9 +250,11 @@ export function createPlatform(deps) {
       }
       const names = WIN_PROCESSES[app];
       if (!names) return { ok: false, error: 'cannot_close' };
+      // 5.18: his ear and his voice live in a Chrome and an Edge of their own, out of sight: those stay
+      const ours = app === 'browser' ? (deps.ownPids?.() || []).filter((p) => pidOf(p)).flatMap((p) => ['/FI', `PID ne ${p}`]) : [];
       let closed = false;
       for (const name of names) {
-        const r = await run('taskkill.exe', ['/IM', name]);
+        const r = await run('taskkill.exe', ['/IM', name, ...ours]);
         if (r.ok) closed = true;
       }
       return closed ? { ok: true } : { ok: false, error: 'not_running' };

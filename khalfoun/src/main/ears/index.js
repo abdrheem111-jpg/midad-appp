@@ -180,6 +180,7 @@ export function createEars(o) {
     async look() { await o.chrome?.look(); return usable().length > 0; },
     /** Chrome's page opens before the first sentence, so nothing waits for it. */
     warm() { if (o.chrome && usable().includes(o.chrome) && !o.chrome.ready) o.chrome.start(); },
+    pids: () => all.map((e) => e.pid).filter(Boolean),
     stop() { for (const e of all) e.stop?.(); },
   };
 }

@@ -173,6 +173,8 @@ export function createChromeEar(o) {
     get ready() { return ok; },
     /** Chrome is here and it is not resting: it can be counted on. */
     get usable() { return Boolean(exe) && !stopped && (ok || now() >= restUntil); },
+    /** The hidden Chrome's own process («سكر المتصفح» leaves it). */
+    get pid() { return child?.pid || 0; },
     stop() { stopped = true; close('stopped'); try { child?.kill(); } catch { /* gone */ } },
   };
 }

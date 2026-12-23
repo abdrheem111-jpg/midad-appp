@@ -17,7 +17,7 @@ const read = (f) => { try { return readFileSync(f, 'utf8'); } catch { return '';
 let bad = 0; const say = (ok, t) => { if (!ok) bad += 1; console.log(`${ok ? 'ok' : 'not ok'} - ${t}`); };
 const tmp = mkdtempSync(join(tmpdir(), 'khalfoun-joined-')); const data = join(tmp, 'app'); mkdirSync(data); const mic = join(tmp, 'mic.wav'); writeFileSync(mic, encodeWav(new Float32Array(16000 * 5), 16000));
 /** Processes whose command line holds a word, and the memory that is only theirs. */
-const held = () => JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `$all=Get-CimInstance Win32_Process; function G($n,$w){ $p=@($all | Where-Object { $_.Name -eq $n -and $_.CommandLine -like $w }); $mb=0; foreach($x in $p){ $q=Get-Process -Id $x.ProcessId -ErrorAction SilentlyContinue; if($q){ $mb+=$q.PrivateMemorySize64/1MB } }; @{n=$p.Count; mb=[math]::Round($mb)} }; @{ khalfoun=(G 'electron.exe' '*'); ear=(G 'chrome.exe' '*chrome-ear*'); voice=(G 'msedge.exe' '*edge-voice*'); hands=(G 'powershell.exe' '*khalfoun-*') } | ConvertTo-Json -Compress`], { encoding: 'utf8' }));
+const held = () => JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `$all=Get-CimInstance Win32_Process; function G($n,$w){ $p=@($all | Where-Object { $_.Name -eq $n -and $_.CommandLine -like $w -and $_.CommandLine -notlike '*Get-CimInstance*' }); $mb=0; foreach($x in $p){ $q=Get-Process -Id $x.ProcessId -ErrorAction SilentlyContinue; if($q){ $mb+=$q.PrivateMemorySize64/1MB } }; @{n=$p.Count; mb=[math]::Round($mb)} }; @{ khalfoun=(G 'electron.exe' '*'); ear=(G 'chrome.exe' '*chrome-ear*'); voice=(G 'msedge.exe' '*edge-voice*'); hands=(G 'powershell.exe' '*khalfoun-*') } | ConvertTo-Json -Compress`], { encoding: 'utf8' }));
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ onboarded: true, level: 3, kidsMode: false }));
 writeFileSync(join(data, 'memory.json'), JSON.stringify({ name: 'تجربة', humor: 1, onboarded: true, level: 3, interactions: 5, alwaysListen: true, speak: true, sounds: false }));
 const env = { ...process.env, KHALFOUN_SOFTGL: '1', KHALFOUN_USER_DATA: data }; delete env.NODE_OPTIONS;
@@ -59,6 +59,21 @@ try {
 const gone = await until(() => app.exitCode !== null || app.signalCode, 10000); say(gone, 'Khalfoun closes by itself when he closes it'); try { app.kill(); } catch { /* closed */ }
 const clean = await until(() => { const m = held(); return m.ear.n + m.voice.n + m.hands.n === 0 ? m : null; }, 15000);
 say(Boolean(clean), `closed: no ear, no voice, no hands left behind (${JSON.stringify(clean || held())})`);
-if (!clean) console.log(execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*khalfoun-*' } | ForEach-Object { '     left: ' + $_.ProcessId + ' of ' + $_.ParentProcessId + ' since ' + $_.CreationDate.ToString('HH:mm:ss') + ' ' + $_.CommandLine }"], { encoding: 'utf8' }));
+// what the two cost when he opens Khalfoun: the same computer, a second opening, without them and with them
+const openTime = async (both) => {
+  const d = mkdtempSync(join(tmp, 'open-')); writeFileSync(join(d, 'settings.json'), JSON.stringify({ onboarded: true, level: 3, kidsMode: false, ...(both ? {} : { voiceProvider: 'offline' }) })); if (!both) writeFileSync(join(d, 'cloud.json'), JSON.stringify({ use: { hear: false, brain: true, voice: true } })); writeFileSync(join(d, 'memory.json'), read(join(data, 'memory.json')) || '{}');
+  const t0 = Date.now(); const p = spawn(electron, ['--remote-debugging-port=9337', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${mic}`, root], { env: { ...env, KHALFOUN_USER_DATA: d }, stdio: 'ignore' });
+  const page = await until(async () => { try { return (await (await fetch('http://127.0.0.1:9337/json')).json()).find((x) => x.type === 'page' && /index\.html/.test(x.url)); } catch { return null; } }, 40000);
+  const w = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { w.onopen = r; }); let n = 0; const back = new Map(); w.onmessage = (m) => { const x = JSON.parse(m.data); back.get(x.id)?.(x.result?.result?.value); };
+  const ask = (expression) => new Promise((r) => { n += 1; back.set(n, r); w.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } })); });
+  await until(() => ask("document.documentElement.dataset.ready === '1'"), 40000); const ms = Date.now() - t0;
+  await sleep(4000); await Promise.race([ask('window.khalfoun.quit()'), sleep(1000)]); await until(() => p.exitCode !== null, 12000); if (p.exitCode === null) p.kill(); await sleep(1500); return ms;
+};
+try {
+  const t = { without: [], with: [] };
+  for (let i = 0; i < 3; i += 1) { t.without.push(await openTime(false)); t.with.push(await openTime(true)); }
+  console.log(`     on the screen, opened again: without the new ear and voice ${t.without.join(', ')} ms; with them ${t.with.join(', ')} ms`);
+} catch (err) { console.log(`     opening times: ${String(err?.message || err).slice(0, 200)}`); }
+if (!clean) console.log(execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*khalfoun-*' -and $_.CommandLine -notlike '*Get-CimInstance*' } | ForEach-Object { '     left: ' + $_.ProcessId + ' of ' + $_.ParentProcessId + ' since ' + $_.CreationDate.ToString('HH:mm:ss') + ' ' + $_.CommandLine }"], { encoding: 'utf8' }));
 if (bad) console.log(log().split('\n').slice(-60).map((l) => `     ${l.slice(0, 220)}`).join('\n'));
 process.exit(bad ? 1 : 0);

@@ -182,6 +182,8 @@ export function createEdgeVoice(o) {
     get online() { return net; },
     /** It can speak right now. */
     get ready() { return ok && Boolean(line); },
+    /** The hidden Edge's own process («سكر المتصفح» leaves it). */
+    get pid() { return child?.pid || 0; },
     /**
      * Says one piece (replacing the one being said).
      * @param {number} id @param {string} text prepared for a voice @param {{voice?: string, rate?: number, volume?: number}} [s]

@@ -69,3 +69,15 @@ test('5.18: the PC\'s dials, the projector, Excel, a PDF page, the newest file, 
   assert.deepEqual(steps('روح الخلية بي أربعة وحط فيها تسعة وعشرين'), [{ op: 'cell', ref: 'B4' }, { op: 'type', text: '29' }]);
   assert.equal(steps('خفف الإضاءة', false), null); // the lights of the classroom
 });
+
+test('5.18: several looks in one breath are all done, and one he does not know leaves the whole to the mind', () => {
+  const looks = (t) => parseOrder(t, { named: true, recent: true })?.steps.map((s) => (s.op === 'format' ? `${s.fmt}${s.value ? `=${s.value}` : ''}${s.on ? '@typed' : ''}` : s.op)).join(' ') ?? null;
+  assert.equal(looks('خل العنوان أكبر وفي الوسط'), 'office grow center');
+  assert.equal(looks('خل العنوان في الوسط وأكبر'), 'office center grow');
+  assert.equal(looks('خل النص أكبر وعريض'), 'grow bold');
+  assert.equal(looks('خل الخط أحمر وعريض'), 'color=red bold');
+  assert.equal(looks('خل العنوان عريض وأحمر وفي الوسط'), 'office bold color=red center');
+  assert.equal(looks('افتح المفكرة واكتب مرحبا وخله أحمر وعريض'), 'open type color=red@typed bold@typed');
+  assert.equal(looks('خل العنوان أكبر وواضح'), null);
+  assert.equal(looks('خل الخط وردي'), 'color=pink'); // «و» of its own, not «and»
+});

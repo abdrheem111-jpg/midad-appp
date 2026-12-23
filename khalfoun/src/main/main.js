@@ -2659,6 +2659,7 @@ async function start() {
     capture: captureScreen,
     beforeType: releaseFocus,
     keysHost,
+    ownPids: () => [...(ears?.pids?.() || []), edgeVoice?.pid],
     log: (...a) => diag.write(...a),
     home: app.getPath('home'),
     paths: { downloads: downloadsDir, documents: app.getPath('documents'), pictures: app.getPath('pictures'), desktop: app.getPath('desktop') },

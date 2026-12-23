@@ -224,3 +224,13 @@ test('an unrelated office command after a sentence he did not get is not offered
   const follow = brain.actionResult(r.action.id, { ok: true, data: { mode: 'inserted', file: 'x.pdf' } });
   assert.notEqual(follow?.situation, 'learn_offer');
 });
+
+test('5.18: «سكر المتصفح» closes his browser, never the hidden Chrome and Edge that hear and speak for Khalfoun', async () => {
+  const calls = [];
+  const platform = createPlatform({ platform: 'win32', shell: {}, paths: {}, ownPids: () => [4321, 0, undefined, 87], run: async (cmd, args) => { calls.push([cmd, ...args]); return { ok: true, code: 0, stdout: '' }; } });
+  assert.deepEqual(await platform.closeApp('browser'), { ok: true });
+  assert.deepEqual(calls[0], ['taskkill.exe', '/IM', 'msedge.exe', '/FI', 'PID ne 4321', '/FI', 'PID ne 87']);
+  assert.ok(calls.every((c) => c.includes('PID ne 4321')));
+  calls.length = 0; await platform.closeApp('notepad');
+  assert.deepEqual(calls, [['taskkill.exe', '/IM', 'notepad.exe']]);
+});
