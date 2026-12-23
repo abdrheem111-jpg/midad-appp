@@ -11,15 +11,18 @@ fr = x[:len(x) // n * n].reshape(-1, n); w = np.hanning(n)
 F = np.abs(np.fft.rfft(fr * w, axis=1)); tone = F[:, 30] / (F.sum(1) + 1e-6); rms = np.sqrt((fr ** 2).mean(1))
 is_tone = (tone > 0.25) & (rms > 0.02)
 loud = (rms > 0.008) & ~is_tone
-for r in rows:
-    if r.get('k') != 'say' or not r.get('beep') or r.get('error'):
-        continue
-    a = int((r['beep'] / 1000 - t0 - 0.5) * 100)
-    hit = np.flatnonzero(is_tone[max(0, a):a + 400])
-    if not len(hit):
-        print('no tone for', r['voice'], r['id']); continue
-    b = max(0, a) + int(hit[0])
-    f = np.flatnonzero(loud[b + 12:b + 1200])
+# the tones are found in order: one for every row that asked for one
+starts = [i for i in range(1, len(is_tone) - 3) if is_tone[i] and not is_tone[i - 1] and is_tone[i:i + 4].all()]
+starts = [s for k, s in enumerate(starts) if k == 0 or s - starts[k - 1] > 60]
+asked = [r for r in rows if r.get('beep')]
+print('tones', len(starts), 'asked', len(asked), 'recorded', round(len(x) / SR), 's')
+for k, r in enumerate(asked):
+    if k >= len(starts):
+        print('no tone for', r.get('voice'), r.get('id')); continue
+    if r.get('error'):
+        print('error', r['error']); continue
+    b = starts[k]
+    f = np.flatnonzero(loud[b + 12:(starts[k + 1] if k + 1 < len(starts) else b + 3000)])
     if not len(f):
         print('silent', r['voice'], r['id']); continue
     first = b + 12 + int(f[0]); heard = (first - b) * 10 - (r['at'] - r['beep'])

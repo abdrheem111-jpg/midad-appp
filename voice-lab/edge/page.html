@@ -40,8 +40,18 @@ if (plan.names?.length) await say({ k: 'picked', names: picked.map((p) => p.v.na
       const beep = plan.beep ? await blip() : 0; if (beep) await wait(900);
       const r = await speak(s.say, v, { rate, pitch });
       await say({ k: 'say', beep, rate, pitch, voice: v.name, lang, id: s.id, letters: s.say.length, start: r.start, end: r.end, error: r.error, at: r.at, marks: r.marks.length, first: r.marks.slice(0, 3), last: r.marks.slice(-1) });
-      await wait(plan.beep ? 2500 : 700);
+      await wait(plan.beep ? 1800 : 700);
     }
+  }
+}
+if (plan.warm) {
+  const w = picked[0].v;
+  for (const kind of ['cold', 'warmed', 'cold', 'warmed']) {
+    await wait(60000);
+    if (kind === 'warmed') { const u = new SpeechSynthesisUtterance('آه'); u.voice = w; u.volume = 0; window.keep2 = u; T.speak(u); await wait(900); T.cancel(); }
+    const beep = await blip(); await wait(400);
+    const r = await speak(sentences[0].say, w);
+    await say({ k: 'say', beep, rate: 1, pitch: 1, voice: w.name, lang: w.lang, id: `${kind}`, start: r.start, end: r.end, error: r.error, at: r.at });
   }
 }
 const v = byLang('ar-OM') || voices.find((x) => online(x) && /^ar/.test(x.lang));

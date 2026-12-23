@@ -17,24 +17,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { set: gulf1, names: 'عبدالله,عائشة,حامد,حمدان' }
-          - { set: gulf2, names: 'فهد,معاذ,علي,زارية,فاطمة' }
-          - { set: multi, names: 'Andrew Multilingual,Brian Multilingual,Ava Multilingual,Emma Multilingual,William Multilingual' }
-          - { set: lively, names: 'عبدالله|1.08|1.1,عبدالله|1.1|1.2,عبدالله|1.12|1,حامد|1.1|1.1' }
+          - { set: oman, names: 'عبدالله,عائشة', mode: window, more: only }
+          - { set: saudi, names: 'حامد,زارية', mode: window, more: only }
+          - { set: uae, names: 'حمدان,فاطمة', mode: window, more: only }
+          - { set: north, names: 'فهد,معاذ,علي', mode: window, more: only }
+          - { set: multi1, names: 'Andrew Multilingual,Brian Multilingual', mode: window, more: only }
+          - { set: multi2, names: 'Ava Multilingual,Emma Multilingual,William Multilingual', mode: window, more: only }
+          - { set: lively1, names: 'عبدالله|1.08|1.1,عبدالله|1.1|1.2', mode: window, more: only }
+          - { set: lively2, names: 'عبدالله|1.12|1,حامد|1.1|1.1', mode: window, more: only }
+          - { set: headless, names: 'عبدالله', mode: headless, more: warm }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils xvfb dbus-x11
           pip install -q numpy soundfile
-          pulseaudio --start --exit-idle-time=-1; sleep 1
+          pulseaudio --start --exit-idle-time=-1; sleep 1; pactl unload-module module-suspend-on-idle || true
           pactl load-module module-null-sink sink_name=lab && pactl set-default-sink lab
           python3 -c "import time; print(time.time())" > /tmp/t0; parec -d lab.monitor --format=s16le --rate=48000 --channels=1 --latency-msec=20 > /tmp/lab.raw &
           sleep 1
-          xvfb-run -a dbus-launch --exit-with-session node voice-lab/edge/run.mjs window x 20 "$NAMES" only 2>&1 | grep -v ':ERROR:' || true
+          xvfb-run -a dbus-launch --exit-with-session node voice-lab/edge/run.mjs ${{ matrix.mode }} x 20 "$NAMES" ${{ matrix.more }} 2>&1 | grep -v ':ERROR:' || true
           kill %1 || true
-          python3 voice-lab/edge/cut.py /tmp/lab.raw "$(cat /tmp/t0)" voice-lab/out/edge/linux-window.json /tmp/clips
-          mkdir -p voice-lab/out && mv voice-lab/out/edge/linux-window.json "voice-lab/out/rows-$SET.json"; cp /tmp/clips/heard.json "voice-lab/out/heard-$SET.json"
+          python3 voice-lab/edge/cut.py /tmp/lab.raw "$(cat /tmp/t0)" voice-lab/out/edge/linux-${{ matrix.mode }}.json /tmp/clips
+          mkdir -p voice-lab/out && mv voice-lab/out/edge/linux-${{ matrix.mode }}.json "voice-lab/out/rows-$SET.json"; cp /tmp/clips/heard.json "voice-lab/out/heard-$SET.json"
           # the recordings are for one private listen: locked with our key before they leave this machine
           tar czf - -C /tmp/clips . | openssl cms -encrypt -aes256 -binary -stream -outform DER -out "voice-lab/out/clips-$SET.cms" voice-lab/edge/lab.crt
         env: { NAMES: '${{ matrix.names }}', SET: '${{ matrix.set }}' }
