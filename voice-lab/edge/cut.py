@@ -11,22 +11,30 @@ fr = x[:len(x) // n * n].reshape(-1, n); w = np.hanning(n)
 F = np.abs(np.fft.rfft(fr * w, axis=1)); tone = F[:, 30] / (F.sum(1) + 1e-6); rms = np.sqrt((fr ** 2).mean(1))
 is_tone = (tone > 0.25) & (rms > 0.02)
 loud = (rms > 0.008) & ~is_tone
-# the tones are found in order: one for every row that asked for one
-starts = [i for i in range(1, len(is_tone) - 3) if is_tone[i] and not is_tone[i - 1] and is_tone[i:i + 4].all()]
-starts = [s for k, s in enumerate(starts) if k == 0 or s - starts[k - 1] > 60]
+# each tone is looked for where the page's clock says it must be, counted from the first one
+starts = [i for i in range(1, len(is_tone) - 8) if is_tone[i] and not is_tone[i - 1] and is_tone[i:i + 5].all() and not loud[max(0, i - 25):i].any()]
 asked = [r for r in rows if r.get('beep')]
 print('tones', len(starts), 'asked', len(asked), 'recorded', round(len(x) / SR), 's')
+sf.write(os.path.join(out, 'whole.flac'), x, SR)
+def lined(first):
+    got = []
+    for r in asked:
+        want = first + (r['beep'] - asked[0]['beep']) / 10
+        near = [s for s in starts if abs(s - want) <= 60]
+        got.append(min(near, key=lambda s: abs(s - want)) if near else None)
+    return got
+best = max((lined(s) for s in starts), key=lambda g: sum(v is not None for v in g), default=[])
 for k, r in enumerate(asked):
-    if k >= len(starts):
+    if not best or best[k] is None:
         print('no tone for', r.get('voice'), r.get('id')); continue
     if r.get('error'):
         print('error', r['error']); continue
-    b = starts[k]
-    f = np.flatnonzero(loud[b + 12:(starts[k + 1] if k + 1 < len(starts) else b + 3000)])
+    b = best[k]
+    f = np.flatnonzero(loud[b + 12:b + 700])
     if not len(f):
         print('silent', r['voice'], r['id']); continue
     first = b + 12 + int(f[0]); heard = (first - b) * 10 - (r['at'] - r['beep'])
-    end = first + int((r['end'] + 600) / 10)
+    end = first + int(((r.get('last') or [[r['end'] - 1300]])[0][0] - heard + 800) / 10)  # a little after the last word began
     q = np.flatnonzero(loud[first:end]); stop = first + int(q[-1]) + 1
     name = '_'.join([r['voice'].replace('Microsoft ', '').split(' Online')[0].replace(' ', ''), r['lang'], f"r{r['rate']}p{r['pitch']}", r['id']])
     seg = x[max(0, first - 4) * n:(stop + 15) * n]
