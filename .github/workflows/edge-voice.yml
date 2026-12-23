@@ -2,7 +2,7 @@ name: Voice lab (Edge's own voices)
 on:
   push:
     branches: ['claude/khalfoon-voice-lab']
-    paths: ['voice-lab/edge/page.html', 'voice-lab/edge/run.mjs', 'voice-lab/edge/cut.py']
+    paths: ['voice-lab/edge/page.html', 'voice-lab/edge/run.mjs', 'voice-lab/edge/cut.py', '.github/workflows/edge-voice.yml']
 permissions:
   contents: read
 concurrency:
@@ -17,14 +17,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { set: plain, names: 'عبدالله|1|1', mode: window, more: only, text: abd-plain.json }
-          - { set: slow, names: 'عبدالله|0.9|1', mode: window, more: only, text: abd-plain.json }
-          - { set: quick, names: 'عبدالله|1.1|1', mode: window, more: only, text: abd-plain.json }
-          - { set: marks, names: 'عبدالله|1|1', mode: window, more: only, text: abd-marks.json }
-          - { set: marksslow, names: 'عبدالله|0.92|1', mode: window, more: only, text: abd-marks.json }
-          - { set: punct, names: 'عبدالله|1|1', mode: window, more: only, text: abd-punct.json }
-          - { set: hamdan, names: 'حمدان|1|1', mode: window, more: only, text: abd-plain.json }
-          - { set: aysha, names: 'عائشة|1|1', mode: window, more: only, text: abd-plain.json }
+          - { set: n1, names: 'عبدالله|1|1', mode: window, more: only, text: abd-new.json }
+          - { set: p1, names: 'عبدالله|1|1', mode: window, more: only, text: abd-plain.json }
+          - { set: n095, names: 'عبدالله|0.95|1', mode: window, more: only, text: abd-new.json }
+          - { set: p095, names: 'عبدالله|0.95|1', mode: window, more: only, text: abd-plain.json }
+          - { set: n09, names: 'عبدالله|0.9|1', mode: window, more: only, text: abd-new.json }
+          - { set: p09, names: 'عبدالله|0.9|1', mode: window, more: only, text: abd-plain.json }
+          - { set: n085, names: 'عبدالله|0.85|1', mode: window, more: only, text: abd-new.json }
+          - { set: p085, names: 'عبدالله|0.85|1', mode: window, more: only, text: abd-plain.json }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
