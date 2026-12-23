@@ -1,0 +1,769 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 317,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+   "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+   "Microsoft علي Online (Natural) - Arabic (Bahrain)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035851028,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "lang": "ar-KW",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 1068,
+  "end": 8843,
+  "error": "",
+  "at": 1798035851929,
+  "marks": 10,
+  "first": [
+   [
+    1340,
+    "word",
+    0,
+    3,
+    1340
+   ],
+   [
+    1674,
+    "word",
+    4,
+    5,
+    1674
+   ],
+   [
+    2138,
+    "word",
+    10,
+    2,
+    2138
+   ]
+  ],
+  "last": [
+   [
+    7507,
+    "word",
+    51,
+    4,
+    7507
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035862575,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "lang": "ar-KW",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 260,
+  "end": 11795,
+  "error": "",
+  "at": 1798035863476,
+  "marks": 18,
+  "first": [
+   [
+    404,
+    "word",
+    0,
+    5,
+    404
+   ],
+   [
+    817,
+    "word",
+    6,
+    4,
+    817
+   ],
+   [
+    1535,
+    "word",
+    12,
+    3,
+    1535
+   ]
+  ],
+  "last": [
+   [
+    10485,
+    "word",
+    93,
+    2,
+    10485
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035877074,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "lang": "ar-KW",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 159,
+  "end": 7198,
+  "error": "",
+  "at": 1798035877974,
+  "marks": 11,
+  "first": [
+   [
+    299,
+    "word",
+    0,
+    4,
+    299
+   ],
+   [
+    656,
+    "word",
+    5,
+    4,
+    656
+   ],
+   [
+    1096,
+    "word",
+    10,
+    2,
+    1096
+   ]
+  ],
+  "last": [
+   [
+    6107,
+    "word",
+    50,
+    2,
+    6107
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035886974,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "lang": "ar-KW",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 155,
+  "end": 7373,
+  "error": "",
+  "at": 1798035887875,
+  "marks": 11,
+  "first": [
+   [
+    311,
+    "word",
+    0,
+    4,
+    311
+   ],
+   [
+    740,
+    "word",
+    5,
+    2,
+    740
+   ],
+   [
+    918,
+    "word",
+    8,
+    4,
+    918
+   ]
+  ],
+  "last": [
+   [
+    5929,
+    "word",
+    51,
+    5,
+    5929
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035897051,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft فهد Online (Natural) - Arabic (Kuwait)",
+  "lang": "ar-KW",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 256,
+  "end": 8789,
+  "error": "",
+  "at": 1798035897951,
+  "marks": 15,
+  "first": [
+   [
+    497,
+    "word",
+    0,
+    4,
+    497
+   ],
+   [
+    937,
+    "word",
+    5,
+    3,
+    937
+   ],
+   [
+    1294,
+    "word",
+    9,
+    7,
+    1294
+   ]
+  ],
+  "last": [
+   [
+    7483,
+    "word",
+    78,
+    4,
+    7483
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035908542,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "lang": "ar-QA",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 1137,
+  "end": 8510,
+  "error": "",
+  "at": 1798035909442,
+  "marks": 10,
+  "first": [
+   [
+    1266,
+    "word",
+    0,
+    3,
+    1266
+   ],
+   [
+    1602,
+    "word",
+    4,
+    5,
+    1602
+   ],
+   [
+    2065,
+    "word",
+    10,
+    2,
+    2065
+   ]
+  ],
+  "last": [
+   [
+    7214,
+    "word",
+    51,
+    4,
+    7214
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035919755,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "lang": "ar-QA",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 1446,
+  "end": 12538,
+  "error": "",
+  "at": 1798035920655,
+  "marks": 18,
+  "first": [
+   [
+    1617,
+    "word",
+    0,
+    5,
+    1617
+   ],
+   [
+    2000,
+    "word",
+    6,
+    4,
+    2000
+   ],
+   [
+    2775,
+    "word",
+    12,
+    3,
+    2775
+   ]
+  ],
+  "last": [
+   [
+    11249,
+    "word",
+    93,
+    2,
+    11249
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035934996,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "lang": "ar-QA",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 198,
+  "end": 7094,
+  "error": "",
+  "at": 1798035935896,
+  "marks": 11,
+  "first": [
+   [
+    371,
+    "word",
+    0,
+    4,
+    371
+   ],
+   [
+    746,
+    "word",
+    5,
+    4,
+    746
+   ],
+   [
+    1134,
+    "word",
+    10,
+    2,
+    1134
+   ]
+  ],
+  "last": [
+   [
+    6033,
+    "word",
+    50,
+    2,
+    6033
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035944793,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "lang": "ar-QA",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 269,
+  "end": 6932,
+  "error": "",
+  "at": 1798035945693,
+  "marks": 11,
+  "first": [
+   [
+    418,
+    "word",
+    0,
+    4,
+    418
+   ],
+   [
+    843,
+    "word",
+    5,
+    2,
+    843
+   ],
+   [
+    968,
+    "word",
+    8,
+    4,
+    968
+   ]
+  ],
+  "last": [
+   [
+    5717,
+    "word",
+    51,
+    5,
+    5717
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035954428,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft معاذ Online (Natural) - Arabic (Qatar)",
+  "lang": "ar-QA",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 500,
+  "end": 8893,
+  "error": "",
+  "at": 1798035955328,
+  "marks": 15,
+  "first": [
+   [
+    626,
+    "word",
+    0,
+    4,
+    626
+   ],
+   [
+    1013,
+    "word",
+    5,
+    3,
+    1013
+   ],
+   [
+    1376,
+    "word",
+    9,
+    7,
+    1376
+   ]
+  ],
+  "last": [
+   [
+    7600,
+    "word",
+    78,
+    4,
+    7600
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035966023,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "lang": "ar-BH",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 941,
+  "end": 7860,
+  "error": "",
+  "at": 1798035966924,
+  "marks": 10,
+  "first": [
+   [
+    1077,
+    "word",
+    0,
+    3,
+    1077
+   ],
+   [
+    1386,
+    "word",
+    4,
+    5,
+    1386
+   ],
+   [
+    1815,
+    "word",
+    10,
+    2,
+    1815
+   ]
+  ],
+  "last": [
+   [
+    6612,
+    "word",
+    51,
+    4,
+    6612
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035976586,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "lang": "ar-BH",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 894,
+  "end": 11297,
+  "error": "",
+  "at": 1798035977487,
+  "marks": 18,
+  "first": [
+   [
+    1060,
+    "word",
+    0,
+    5,
+    1060
+   ],
+   [
+    1412,
+    "word",
+    6,
+    4,
+    1412
+   ],
+   [
+    2150,
+    "word",
+    12,
+    3,
+    2150
+   ]
+  ],
+  "last": [
+   [
+    10065,
+    "word",
+    93,
+    2,
+    10065
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035990585,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "lang": "ar-BH",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 477,
+  "end": 6978,
+  "error": "",
+  "at": 1798035991486,
+  "marks": 11,
+  "first": [
+   [
+    682,
+    "word",
+    0,
+    4,
+    682
+   ],
+   [
+    1040,
+    "word",
+    5,
+    4,
+    1039
+   ],
+   [
+    1385,
+    "word",
+    10,
+    2,
+    1385
+   ]
+  ],
+  "last": [
+   [
+    5968,
+    "word",
+    50,
+    2,
+    5968
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798036000266,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "lang": "ar-BH",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 455,
+  "end": 6735,
+  "error": "",
+  "at": 1798036001167,
+  "marks": 11,
+  "first": [
+   [
+    614,
+    "word",
+    0,
+    4,
+    614
+   ],
+   [
+    1005,
+    "word",
+    5,
+    2,
+    1005
+   ],
+   [
+    1124,
+    "word",
+    8,
+    4,
+    1124
+   ]
+  ],
+  "last": [
+   [
+    5576,
+    "word",
+    51,
+    5,
+    5576
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798036009703,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft علي Online (Natural) - Arabic (Bahrain)",
+  "lang": "ar-BH",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 190,
+  "end": 8000,
+  "error": "",
+  "at": 1798036010604,
+  "marks": 15,
+  "first": [
+   [
+    323,
+    "word",
+    0,
+    4,
+    323
+   ],
+   [
+    680,
+    "word",
+    5,
+    3,
+    680
+   ],
+   [
+    1001,
+    "word",
+    9,
+    7,
+    1001
+   ]
+  ],
+  "last": [
+   [
+    6798,
+    "word",
+    78,
+    4,
+    6798
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]

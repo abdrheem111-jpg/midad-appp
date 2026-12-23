@@ -1,0 +1,769 @@
+[
+ {
+  "k": "voices",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "total": 321,
+  "online": 321,
+  "readyMs": 154,
+  "arabic": [
+   "ar-AE | Microsoft فاطمة Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-AE | Microsoft حمدان Online (Natural) - Arabic (United Arab Emirates) | online",
+   "ar-BH | Microsoft ليلى Online (Natural) - Arabic (Bahrain) | online",
+   "ar-BH | Microsoft علي Online (Natural) - Arabic (Bahrain) | online",
+   "ar-DZ | Microsoft أمينة Online (Natural) - Arabic (Algeria) | online",
+   "ar-DZ | Microsoft إسماعيل Online (Natural) - Arabic (Algeria) | online",
+   "ar-EG | Microsoft سلمى Online (Natural) - Arabic (Egypt) | online",
+   "ar-EG | Microsoft شاكر Online (Natural) - Arabic (Egypt) | online",
+   "ar-IQ | Microsoft رنا Online (Natural) - Arabic (Iraq) | online",
+   "ar-IQ | Microsoft باسل Online (Natural) - Arabic (Iraq) | online",
+   "ar-JO | Microsoft سناء Online (Natural) - Arabic (Jordan) | online",
+   "ar-JO | Microsoft تيم Online (Natural) - Arabic (Jordan) | online",
+   "ar-KW | Microsoft نورا Online (Natural) - Arabic (Kuwait) | online",
+   "ar-KW | Microsoft فهد Online (Natural) - Arabic (Kuwait) | online",
+   "ar-LB | Microsoft ليلى Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LB | Microsoft رامي Online (Natural) - Arabic (Lebanon) | online",
+   "ar-LY | Microsoft إيمان Online (Natural) - Arabic (Libya) | online",
+   "ar-LY | Microsoft أحمد Online (Natural) - Arabic (Libya) | online",
+   "ar-MA | Microsoft منى Online (Natural) - Arabic (Morocco) | online",
+   "ar-MA | Microsoft جمال Online (Natural) - Arabic (Morocco) | online",
+   "ar-OM | Microsoft عائشة Online (Natural) - Arabic (Oman) | online",
+   "ar-OM | Microsoft عبدالله Online (Natural) - Arabic (Oman) | online",
+   "ar-QA | Microsoft أمل Online (Natural) - Arabic (Qatar) | online",
+   "ar-QA | Microsoft معاذ Online (Natural) - Arabic (Qatar) | online",
+   "ar-SA | Microsoft زارية Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SA | Microsoft حامد Online (Natural) - Arabic (Saudi Arabia) | online",
+   "ar-SY | Microsoft أماني Online (Natural) - Arabic (Syria) | online",
+   "ar-SY | Microsoft ليث Online (Natural) - Arabic (Syria) | online",
+   "ar-TN | Microsoft ريم Online (Natural) - Arabic (Tunisia) | online",
+   "ar-TN | Microsoft هادي Online (Natural) - Arabic (Tunisia) | online",
+   "ar-YE | Microsoft مريم Online (Natural) - Arabic (Yemen) | online",
+   "ar-YE | Microsoft صالح Online (Natural) - Arabic (Yemen) | online"
+  ],
+  "visible": "visible"
+ },
+ {
+  "k": "picked",
+  "names": [
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft William Multilingual Online (Natural) - English (Australia)"
+  ],
+  "multilingual": [
+   "Microsoft William Multilingual Online (Natural) - English (Australia)",
+   "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+   "Microsoft Andrew Multilingual Online (Natural) - English (United States)",
+   "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+   "Microsoft Brian Multilingual Online (Natural) - English (United States)",
+   "Microsoft Giuseppe Multilingual Online (Natural) - Italian (Italy)",
+   "Microsoft Hyunsu Multilingual Online (Natural) - Korean (Korea)"
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035856453,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 1740,
+  "end": 7631,
+  "error": "",
+  "at": 1798035857354,
+  "marks": 10,
+  "first": [
+   [
+    1988,
+    "word",
+    0,
+    3,
+    1988
+   ],
+   [
+    2314,
+    "word",
+    4,
+    5,
+    2314
+   ],
+   [
+    3298,
+    "word",
+    10,
+    2,
+    3298
+   ]
+  ],
+  "last": [
+   [
+    6775,
+    "word",
+    51,
+    4,
+    6775
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035866788,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 864,
+  "end": 10461,
+  "error": "",
+  "at": 1798035867688,
+  "marks": 18,
+  "first": [
+   [
+    1043,
+    "word",
+    0,
+    5,
+    1043
+   ],
+   [
+    1406,
+    "word",
+    6,
+    4,
+    1406
+   ],
+   [
+    2182,
+    "word",
+    12,
+    3,
+    2181
+   ]
+  ],
+  "last": [
+   [
+    9729,
+    "word",
+    93,
+    2,
+    9729
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035879952,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 632,
+  "end": 6049,
+  "error": "",
+  "at": 1798035880853,
+  "marks": 11,
+  "first": [
+   [
+    798,
+    "word",
+    0,
+    4,
+    798
+   ],
+   [
+    1136,
+    "word",
+    5,
+    4,
+    1136
+   ],
+   [
+    1536,
+    "word",
+    10,
+    2,
+    1536
+   ]
+  ],
+  "last": [
+   [
+    5535,
+    "word",
+    50,
+    2,
+    5535
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035888705,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 762,
+  "end": 6863,
+  "error": "",
+  "at": 1798035889605,
+  "marks": 11,
+  "first": [
+   [
+    933,
+    "word",
+    0,
+    4,
+    933
+   ],
+   [
+    1333,
+    "word",
+    5,
+    2,
+    1333
+   ],
+   [
+    1445,
+    "word",
+    8,
+    4,
+    1445
+   ]
+  ],
+  "last": [
+   [
+    5982,
+    "word",
+    51,
+    5,
+    5982
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035898270,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 637,
+  "end": 7895,
+  "error": "",
+  "at": 1798035899171,
+  "marks": 15,
+  "first": [
+   [
+    839,
+    "word",
+    0,
+    4,
+    839
+   ],
+   [
+    1202,
+    "word",
+    5,
+    3,
+    1202
+   ],
+   [
+    1539,
+    "word",
+    9,
+    7,
+    1539
+   ]
+  ],
+  "last": [
+   [
+    7064,
+    "word",
+    78,
+    4,
+    7064
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035908868,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 523,
+  "end": 7756,
+  "error": "",
+  "at": 1798035909768,
+  "marks": 10,
+  "first": [
+   [
+    722,
+    "word",
+    0,
+    3,
+    722
+   ],
+   [
+    1086,
+    "word",
+    4,
+    5,
+    1085
+   ],
+   [
+    1585,
+    "word",
+    10,
+    2,
+    1585
+   ]
+  ],
+  "last": [
+   [
+    6784,
+    "word",
+    51,
+    4,
+    6784
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035919327,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 882,
+  "end": 12365,
+  "error": "",
+  "at": 1798035920227,
+  "marks": 18,
+  "first": [
+   [
+    1058,
+    "word",
+    0,
+    5,
+    1057
+   ],
+   [
+    1570,
+    "word",
+    6,
+    4,
+    1570
+   ],
+   [
+    2545,
+    "word",
+    12,
+    3,
+    2545
+   ]
+  ],
+  "last": [
+   [
+    11581,
+    "word",
+    93,
+    2,
+    11581
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035934395,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 485,
+  "end": 7083,
+  "error": "",
+  "at": 1798035935295,
+  "marks": 11,
+  "first": [
+   [
+    677,
+    "word",
+    0,
+    4,
+    677
+   ],
+   [
+    1076,
+    "word",
+    5,
+    4,
+    1076
+   ],
+   [
+    1577,
+    "word",
+    10,
+    2,
+    1577
+   ]
+  ],
+  "last": [
+   [
+    6439,
+    "word",
+    50,
+    2,
+    6439
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035944180,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 711,
+  "end": 7675,
+  "error": "",
+  "at": 1798035945080,
+  "marks": 11,
+  "first": [
+   [
+    908,
+    "word",
+    0,
+    4,
+    908
+   ],
+   [
+    1309,
+    "word",
+    5,
+    2,
+    1309
+   ],
+   [
+    1471,
+    "word",
+    8,
+    4,
+    1471
+   ]
+  ],
+  "last": [
+   [
+    6696,
+    "word",
+    51,
+    5,
+    6696
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035954558,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft Emma Multilingual Online (Natural) - English (United States)",
+  "lang": "en-US",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 782,
+  "end": 9614,
+  "error": "",
+  "at": 1798035955458,
+  "marks": 15,
+  "first": [
+   [
+    953,
+    "word",
+    0,
+    4,
+    952
+   ],
+   [
+    1528,
+    "word",
+    5,
+    3,
+    1528
+   ],
+   [
+    1941,
+    "word",
+    9,
+    7,
+    1941
+   ]
+  ],
+  "last": [
+   [
+    8677,
+    "word",
+    78,
+    4,
+    8677
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035966875,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft William Multilingual Online (Natural) - English (Australia)",
+  "lang": "en-AU",
+  "id": "1-hello",
+  "letters": 56,
+  "start": 594,
+  "end": 7606,
+  "error": "",
+  "at": 1798035967775,
+  "marks": 10,
+  "first": [
+   [
+    779,
+    "word",
+    0,
+    3,
+    779
+   ],
+   [
+    1217,
+    "word",
+    4,
+    5,
+    1217
+   ],
+   [
+    1754,
+    "word",
+    10,
+    2,
+    1754
+   ]
+  ],
+  "last": [
+   [
+    6716,
+    "word",
+    51,
+    4,
+    6716
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035977183,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft William Multilingual Online (Natural) - English (Australia)",
+  "lang": "en-AU",
+  "id": "2-explain",
+  "letters": 96,
+  "start": 819,
+  "end": 11379,
+  "error": "",
+  "at": 1798035978083,
+  "marks": 18,
+  "first": [
+   [
+    990,
+    "word",
+    0,
+    5,
+    990
+   ],
+   [
+    1390,
+    "word",
+    6,
+    4,
+    1389
+   ],
+   [
+    2228,
+    "word",
+    12,
+    3,
+    2228
+   ]
+  ],
+  "last": [
+   [
+    10501,
+    "word",
+    93,
+    2,
+    10501
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798035991264,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft William Multilingual Online (Natural) - English (Australia)",
+  "lang": "en-AU",
+  "id": "3-praise",
+  "letters": 53,
+  "start": 695,
+  "end": 7130,
+  "error": "",
+  "at": 1798035992164,
+  "marks": 11,
+  "first": [
+   [
+    860,
+    "word",
+    0,
+    4,
+    860
+   ],
+   [
+    1423,
+    "word",
+    5,
+    4,
+    1422
+   ],
+   [
+    1935,
+    "word",
+    10,
+    2,
+    1935
+   ]
+  ],
+  "last": [
+   [
+    6497,
+    "word",
+    50,
+    2,
+    6497
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798036001096,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft William Multilingual Online (Natural) - English (Australia)",
+  "lang": "en-AU",
+  "id": "4-comfort",
+  "letters": 57,
+  "start": 754,
+  "end": 7199,
+  "error": "",
+  "at": 1798036001996,
+  "marks": 11,
+  "first": [
+   [
+    967,
+    "word",
+    0,
+    4,
+    967
+   ],
+   [
+    1417,
+    "word",
+    5,
+    2,
+    1417
+   ],
+   [
+    1567,
+    "word",
+    8,
+    4,
+    1567
+   ]
+  ],
+  "last": [
+   [
+    6341,
+    "word",
+    51,
+    5,
+    6341
+   ]
+  ]
+ },
+ {
+  "k": "say",
+  "beep": 1798036010998,
+  "rate": 1,
+  "pitch": 1,
+  "voice": "Microsoft William Multilingual Online (Natural) - English (Australia)",
+  "lang": "en-AU",
+  "id": "5-quiet",
+  "letters": 83,
+  "start": 701,
+  "end": 8523,
+  "error": "",
+  "at": 1798036011898,
+  "marks": 15,
+  "first": [
+   [
+    894,
+    "word",
+    0,
+    4,
+    894
+   ],
+   [
+    1373,
+    "word",
+    5,
+    3,
+    1373
+   ],
+   [
+    1786,
+    "word",
+    9,
+    7,
+    1786
+   ]
+  ],
+  "last": [
+   [
+    7647,
+    "word",
+    78,
+    4,
+    7647
+   ]
+  ]
+ },
+ {
+  "k": "end"
+ }
+]
