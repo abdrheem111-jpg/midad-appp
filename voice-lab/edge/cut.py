@@ -12,7 +12,7 @@ F = np.abs(np.fft.rfft(fr * w, axis=1)); tone = F[:, 30] / (F.sum(1) + 1e-6); rm
 is_tone = (tone > 0.25) & (rms > 0.02)
 loud = (rms > 0.008) & ~is_tone
 # each tone is looked for where the page's clock says it must be, counted from the first one
-starts = [i for i in range(1, len(is_tone) - 8) if is_tone[i] and not is_tone[i - 1] and is_tone[i:i + 5].all() and not loud[max(0, i - 25):i].any()]
+starts = [i for i in range(1, len(is_tone) - 8) if is_tone[i] and not is_tone[i - 1] and is_tone[i:i + 5].all()]
 asked = [r for r in rows if r.get('beep')]
 print('tones', len(starts), 'asked', len(asked), 'recorded', round(len(x) / SR), 's')
 sf.write(os.path.join(out, 'whole.flac'), x, SR)

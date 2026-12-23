@@ -40,7 +40,7 @@ if (plan.names?.length) await say({ k: 'picked', names: picked.map((p) => p.v.na
       const beep = plan.beep ? await blip() : 0; if (beep) await wait(900);
       const r = await speak(s.say, v, { rate, pitch });
       await say({ k: 'say', beep, rate, pitch, voice: v.name, lang, id: s.id, letters: s.say.length, start: r.start, end: r.end, error: r.error, at: r.at, marks: r.marks.length, first: r.marks.slice(0, 3), last: r.marks.slice(-1) });
-      await wait(plan.beep ? 1800 : 700);
+      await wait(plan.beep ? 1500 : 700);
     }
   }
 }

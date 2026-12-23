@@ -10,7 +10,7 @@ const [, , mode = 'window', langs = 'ar-OM', idle = '45', names = '', only = '']
 const here = new URL('./', import.meta.url);
 const EXE = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe', '/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable'].find(existsSync);
 if (!EXE) { console.log('no Edge here'); process.exit(1); }
-const sentences = JSON.parse(await readFile(new URL('../sentences.json', here), 'utf8'));
+const sentences = JSON.parse(await readFile(process.env.SENTENCES ? new URL(process.env.SENTENCES, here) : new URL('../sentences.json', here), 'utf8'));
 const rows = []; let finish; const over = new Promise((r) => { finish = r; });
 const srv = createServer(async (q, s) => {
   if (q.url === '/plan') { s.end(JSON.stringify({ sentences, plan: { langs: langs.split(','), idleMs: Number(idle) * 1000, names: names ? names.split(',') : [], only: Boolean(only), beep: Boolean(names), warm: only === 'warm' } })); return; }

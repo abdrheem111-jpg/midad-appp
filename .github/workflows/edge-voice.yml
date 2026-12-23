@@ -17,8 +17,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { set: hamdan, names: 'حمدان|1.12|1', mode: window, more: only }
-          - { set: andrew, names: 'Andrew Multilingual', mode: window, more: only }
+          - { set: plain, names: 'عبدالله|1|1', mode: window, more: only, text: abd-plain.json }
+          - { set: slow, names: 'عبدالله|0.9|1', mode: window, more: only, text: abd-plain.json }
+          - { set: quick, names: 'عبدالله|1.1|1', mode: window, more: only, text: abd-plain.json }
+          - { set: marks, names: 'عبدالله|1|1', mode: window, more: only, text: abd-marks.json }
+          - { set: marksslow, names: 'عبدالله|0.92|1', mode: window, more: only, text: abd-marks.json }
+          - { set: punct, names: 'عبدالله|1|1', mode: window, more: only, text: abd-punct.json }
+          - { set: hamdan, names: 'حمدان|1|1', mode: window, more: only, text: abd-plain.json }
+          - { set: aysha, names: 'عائشة|1|1', mode: window, more: only, text: abd-plain.json }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -35,7 +41,7 @@ jobs:
           mkdir -p voice-lab/out && mv voice-lab/out/edge/linux-${{ matrix.mode }}.json "voice-lab/out/rows-$SET.json"; cp /tmp/clips/heard.json "voice-lab/out/heard-$SET.json"
           # the recordings are for one private listen: locked with our key before they leave this machine
           tar czf - -C /tmp/clips . | openssl cms -encrypt -aes256 -binary -stream -outform DER -out "voice-lab/out/clips-$SET.cms" voice-lab/edge/lab.crt
-        env: { NAMES: '${{ matrix.names }}', SET: '${{ matrix.set }}' }
+        env: { NAMES: '${{ matrix.names }}', SET: '${{ matrix.set }}', SENTENCES: '${{ matrix.text }}' }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'edge-linux-${{ matrix.set }}', path: voice-lab/out, retention-days: 3 }
