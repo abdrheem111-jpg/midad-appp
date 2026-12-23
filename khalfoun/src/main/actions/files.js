@@ -58,8 +58,14 @@ export async function findFiles(roots, query, opts = {}) {
       if (scanned++ > limit) return;
       if (e.name.startsWith('.') || e.name.startsWith('~$') || /^(node_modules|AppData|\$RECYCLE\.BIN)$/i.test(e.name)) continue;
       const full = join(dir, e.name);
-      if (e.isDirectory()) { if (depth > 0) await walk(full, depth - 1); continue; }
-      if (!e.isFile() || !exts.has(extname(e.name).toLowerCase())) continue;
+      if (e.isDirectory()) {
+        // 5.18 «افتح مجلد الصف التاسع»: one of his own folders, by its name
+        const fits = opts.kind === 'folder' && query ? matchScore(query, `${e.name}.`) : 0;
+        if (fits >= 0.5) found.push({ path: full, name: e.name, score: fits, modified: 0 });
+        if (depth > 0) await walk(full, depth - 1);
+        continue;
+      }
+      if (opts.kind === 'folder' || !e.isFile() || !exts.has(extname(e.name).toLowerCase())) continue;
       const score = query ? matchScore(query, e.name) : 1;
       if (score < 0.5) continue;
       let modified = 0;
@@ -75,9 +81,9 @@ export async function findFiles(roots, query, opts = {}) {
 
 /** True when `file` really lies inside one of the roots (links resolved) and may be opened. */
 export async function insideRoots(roots, file) {
-  if (typeof file !== 'string' || !isAbsolute(file) || !OPENABLE.has(extname(file).toLowerCase())) return false;
+  if (typeof file !== 'string' || !isAbsolute(file)) return false;
   let real;
-  try { real = await realpath(resolve(file)); } catch { return false; }
+  try { real = await realpath(resolve(file)); if (!OPENABLE.has(extname(file).toLowerCase()) && !(await stat(real)).isDirectory()) return false; } catch { return false; }
   for (const r of roots.filter(Boolean)) {
     let base;
     try { base = await realpath(r); } catch { continue; }

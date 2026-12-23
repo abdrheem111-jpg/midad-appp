@@ -51,7 +51,7 @@ const ALIASES = [
   ['حفظ', 'save'], ['حفظ باسم', 'save as'], ['فتح', 'open'], ['موافق', 'ok'], ['نعم', 'yes'], ['لا', 'no'], ['الغاء', 'cancel'],
   ['طباعه', 'print'], ['اغلاق', 'close'], ['التالي', 'next'], ['السابق', 'back'], ['انهاء', 'finish'], ['تطبيق', 'apply'],
   ['بحث', 'search'], ['ادراج', 'insert'], ['الصفحه الرييسيه', 'home'], ['ملف', 'file'], ['تصميم', 'design'], ['عرض', 'view'],
-  ['تشغيل', 'play'], ['ايقاف', 'stop'], ['مشاركه', 'share'], ['نسخ', 'copy'], ['لصق', 'paste'], ['قص', 'cut'], ['تحديث', 'refresh'],
+  ['تشغيل', 'play'], ['تخطي', 'skip'], ['تخطي الاعلان', 'skip ad'], ['ملء الشاشه', 'full screen'], ['ملء الشاشه', 'fullscreen'], ['تسجيل الدخول', 'sign in'], ['تسجيل الدخول', 'log in'], ['دخول', 'login'], ['انضمام', 'join'], ['تنزيل', 'download'], ['رفع', 'upload'], ['تعديل', 'edit'], ['المزيد', 'more'], ['خيارات', 'options'], ['اعدادات', 'settings'], ['تخطيط', 'layout'], ['مراجعه', 'review'], ['مراجع', 'references'], ['رسم', 'draw'], ['انتقالات', 'transitions'], ['حركات', 'animations'], ['عرض الشرايح', 'slide show'], ['صيغ', 'formulas'], ['بيانات', 'data'], ['جدول', 'table'], ['صوره', 'pictures'], ['اشكال', 'shapes'], ['رموز', 'symbol'], ['معادله', 'equation'], ['جديد', 'new'], ['مستند فارغ', 'blank document'], ['عرض تقديمي فارغ', 'blank presentation'], ['مصنف فارغ', 'blank workbook'], ['اعاده تسميه', 'rename'], ['فرز', 'sort'], ['قايمه', 'menu'], ['متابعه', 'continue'], ['قبول', 'accept'], ['رفض', 'decline'], ['لا تحفظ', "don't save"], ['عدم الحفظ', "don't save"], ['تكبير', 'maximize'], ['كتم', 'mute'], ['كتم الصوت', 'mute'], ['ايقاف', 'stop'], ['مشاركه', 'share'], ['نسخ', 'copy'], ['لصق', 'paste'], ['قص', 'cut'], ['تحديث', 'refresh'],
 ];
 
 const VERB = /^(?:اضغط|اضغطي|ضغط|دوس|دس|اكبس|انقر|كليك|كلك|اختار|اختر|اختاري|افتح|افتحي)$/;
@@ -106,9 +106,10 @@ export function parseTarget(text) {
     if (FILLER.has(x)) continue;
     words.push(x);
   }
-  const name = words.join(' ').trim();
   // «الملف الثاني» / «ثاني ملف» / «الملف رقم ٣»: the ordinal sits next to its role word
-  if (ordinal != null && roleWord && Math.abs(ordAt - roleAt) > 2) return null;
+  // («ملف درجات الشهر الأول»: far after it, it belongs to the name)
+  if (ordinal != null && roleWord && ordAt - roleAt > 2 && ordAt === w.length - 1 && words.length >= 2) { words.push(w[ordAt]); ordinal = null; } else if (ordinal != null && roleWord && Math.abs(ordAt - roleAt) > 2) return null;
+  const name = words.join(' ').trim();
   if (!name && ordinal == null) return null;
   if (!name && !roleWord) return null; // «اختار الثاني»: the second of what?
   if (name.length > 60) return null;

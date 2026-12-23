@@ -17,6 +17,7 @@ import { APPS, recognize } from './intents.js';
 import { KNOWN_APP_WORDS } from './app-match.js';
 import { KEYS, keyFor } from './keys.js';
 import { colourValue, readColour } from './colours.js';
+import { saidStep, windowSaid, whereWord, turnRound } from './pilot-said.js';
 import { inkClause, cleanInk, inkText, colourOfWords } from './ink-orders.js';
 import { parseTarget } from './ui-resolve.js';
 import { isFast } from './fast-layer.js';
@@ -38,7 +39,7 @@ const PRESS = set('اضغط اضغطي ضغط دوس دس اكبس انقر كل
 const CHOOSE = set('اختار اختر اختاري');
 const TYPE = set('اكتب اكتبي اكتبلي دون');
 const SEARCH = set('ابحث ابحثي ابحثلي دور دوري دورلي سيرش سرتش');
-const SHRINK = set('صغر نزل خفي خوز');
+const SHRINK = set('صغر نزل خفي خوز وخر ابعد طيح');
 const GROW = set('كبر');
 const PUT = set('حط خل خلي حرك وده ودي');
 const SCROLL = set('انزل نزل اطلع اصعد');
@@ -54,6 +55,8 @@ const FOR_THE_MIND = set('سو سوي سويلي جهز جهزلي اشرح تر
 /** 5.18: said only about the pen on the screen (core/ink-orders.js); alone in the middle of a sentence they start nothing. */
 const FOR_THE_PEN = set('حوط حوطي ظللي اشر علملي خطط غمق فتح اصبغ صبغ لونلي نظف شل ازل دير كتبلي رسملي ارسمي ارسملي حرك كنسل');
 /** «و» before these is often part of the words themselves («وغير ذلك», «وحل»…): inside a text they are only words. */
+/** Said only in a few ways of saying one step (core/pilot-said.js); alone they start nothing. */
+const RARE = set('ملي تخط تخطي تخطا طوف سكب تجاوز عدي جدد نعش رفرش الغ الغي كنسل امحي غلطت قلب مش امش خزن سيف ثبت لم كوبي');
 const SOFT = set('غير حل دور قص صور كمل وقف نزل رد سير حضر قرب شوف قول خذ قدم عيد');
 /** Words that only join two orders. */
 const THEN = set('ثم وبعدين بعدين وبعدها بعدها وبعده وعقب عقب وعقبها عقبها وثم');
@@ -98,6 +101,7 @@ function orderWord(x) {
   if (keyFor(x)) return { v: x, it: false };
   if (FOR_THE_MIND.has(x)) return { v: x, it: false, mind: true };
   if (FOR_THE_PEN.has(x)) return { v: x, it: false, pen: true };
+  if (RARE.has(x)) return { v: x, it: false, rare: true };
   const m = PRONOUN.exec(x);
   if (m) for (const stem of [m[1], `${m[1]}ي`]) { if (VERBS.has(stem)) return { v: stem, it: true }; if (FOR_THE_MIND.has(stem)) return { v: stem, it: true, mind: true }; if (FOR_THE_PEN.has(stem)) return { v: stem, it: true, pen: true }; }
   return null;
@@ -250,6 +254,14 @@ function madeStep(w) {
   return f ? [f] : null;
 }
 
+/** «دليل المعلم اللي في الصفحة», «البوربوينت اللي كان مفتوح», «الإعدادات مال الويندوز»: how many words name it, or 0. */
+function pointed(w) {
+  const m = / (?:اللي (?:في|علي|ب)? ?(?:ال|ه|هال|بال|بهال)?(?:صفحه|شاشه|نافذه|قدامي|قدامك|شريط|يمين|يسار)|(?:اللي )?(?:كان |كنت |كنا |من )?(?:مفتوح|مفتوحه|المفتوح|المفتوحه|فاتحه|فاتحنه|فاتحينه|شغال|شغاله|اشتغل عليه|نشتغل عليه)|(?:مال|حق|حقت|مالت) (?:ال)?(?:ويندوز|كمبيوتر|جهاز|لابتوب))(?: (?:من )?(?:قبل|اول|تحت|شوي|ورا|الحين))*$/.exec(w.join(' '));
+  if (!m) return 0;
+  const n = w.join(' ').slice(0, m.index).split(' ').length;
+  return n >= 2 ? n : 0;
+}
+
 /**
  * One part of an order → its steps, or null when it is not understood for sure.
  * @param {string[]} w its normalized words, the order word first  @param {string[]} raw the same words as said
@@ -258,6 +270,8 @@ function madeStep(w) {
 function parseClause(w, raw, env) {
   while (w.length > 1 && TAIL.has(w[w.length - 1])) { w = w.slice(0, -1); raw = raw.slice(0, -1); }
   if (!w.length) return null;
+  if (!TYPE.has(w[0]) && !SEARCH.has(w[0])) { const n = pointed(w); if (n) { w = w.slice(0, n); raw = raw.slice(0, n); } }
+  if (PRESS.has(w[0]) || GO.has(w[0]) || OPEN.has(w[0])) { const at = w.findIndex((x, i) => i > 0 && x === 'اللي' && /^(?:مكتوب|اسمه|اسمها|يقول)$/.test(w[i + 1] || '')); if (at > 0) { const n = /^(?:عليه|عليها|فيه|فيها)$/.test(w[at + 2] || '') ? 3 : 2; if (w.length > at + n) { const but = (l) => [...l.slice(0, at), ...l.slice(at + n)]; w = but(w); raw = but(raw); env = { ...env, says: but(env.says || raw) }; } } }
   const { prev, ctx, it } = env;
   const v = w[0]; const said = w.join(' ');
   const r = strip(w.slice(1), FOR_ME); const rawRest = r.length ? raw.slice(-r.length) : [];
@@ -272,11 +286,12 @@ function parseClause(w, raw, env) {
     if (prev?.op === 'key' && prev.key === 'select_all') { const f = formatStep([v, 'الكلام', ...r].join(' '), [v, 'الكلام', ...r]); return f ? [f] : null; }
     if (prev?.op === 'format') { const f = formatStep([v, 'الخط', ...r].join(' '), [v, 'الخط', ...r]); return f ? [f] : null; }
     if (CLOSE.has(v) && !r.length) return [{ op: 'window', do: 'close' }];
+    if (['slide', 'scroll', 'find', 'back', 'key'].includes(prev?.op) && (GROW.has(v) || SHRINK.has(v)) && /^(?:شوي|كمان|بعد)?$/.test(rest)) return [{ op: 'key', key: GROW.has(v) ? 'zoom_in' : 'zoom_out' }];
     if (prev?.op !== 'shot' && !isWindowStep(prev)) return null;
     // «خذ صورة للشاشة وحطها في الوورد»
     if (prev?.op === 'shot') { const p = PUT.has(v) ? placeAtEnd([v, ...r]) : null; return p && p.words === 1 ? [focusOf(p.place), { op: 'key', key: 'paste' }] : null; }
     if ((GROW.has(v) && !r.length) || (PUT.has(v) && /^(?:كبير|كبيره|ملي الشاشه|كامل الشاشه|علي كامل الشاشه)(?: علي (?:ال)?شاشه)?$/.test(rest))) return [{ op: 'window', do: 'maximize' }];
-    if (SHRINK.has(v) && !r.length) return [{ op: 'window', do: 'minimize' }];
+    if (SHRINK.has(v) && /^(?:تحت)?$/.test(rest)) return [{ op: 'window', do: 'minimize' }];
     const side = PUT.has(v) ? sideOf(r.filter((x) => !/^(?:علي|ع|في|جهه|الجهه|نص|نصف|هني|هنا|شاشه|الشاشه)$/.test(x)).join(' ')) : null;
     return side ? [{ op: 'window', do: side }] : null;
   }
@@ -285,6 +300,17 @@ function parseClause(w, raw, env) {
   if (GROW.has(v) && THIS_WINDOW.test(rest)) return [{ op: 'window', do: 'maximize' }];
   const key = keyFor(said) || keyFor(said.replace(/ (?:هذا|هذي|هال\S+|الملف|المستند|الكلام|النص|المحدد|الكلام المحدد)$/, '')) || KEY_SAID.find(([re]) => re.test(said))?.[1];
   if (key) return [{ op: 'key', key }];
+  const other = saidStep(said, prev, Boolean(ctx.named || ctx.recent || prev));
+  if (other !== undefined) return other;
+  const ws = windowSaid(said);
+  if (ws) {
+    if (THIS_WINDOW.test(ws.name) || ws.name === 'هذا') return [{ op: 'window', do: ws.do }];
+    const p = windowed(findPlace(ws.name.replace(/^(?:نافذه|برنامج) /, '')));
+    if (isProgram(p)) return [{ op: 'window', do: ws.do, ...whose(p) }];
+  }
+  // «احفظ الوورد»: go there, then save
+  const whom = /^(?:احفظ|سيف) (?:لي )?(?:ملف )?(\S+)$/.exec(said); const its = whom ? findPlace(whom[1]) : null;
+  if (its?.op === 'open' && OFFICE.has(its.app)) return [focusOf(its), { op: 'key', key: 'save' }];
   if (prev?.op === 'format' && /^(?:خلي|خل|كبر|حط) حجمه (\S+)$/.test(said)) { const n = parseNumberToken(w[w.length - 1]); return n >= 6 && n <= 120 ? [{ op: 'format', fmt: 'size', value: n }] : null; }
   if (/^الصق (?:الصوره|الجدول|الرابط|النص|الكلام)$/.test(said)) return [{ op: 'key', key: 'paste' }];
   if (/^اطبع ?(?:الصفحه|الورقه|المستند|هالورقه)?$/.test(said)) return [{ op: 'key', key: 'print' }];
@@ -304,7 +330,7 @@ function parseClause(w, raw, env) {
     const f = /^(?:في|ب) ?(?:خانه|مربع|حقل) (\S+) (.+)$/.exec(rest);
     if (f) return [{ op: 'type', field: f[1], text: written(sayRest.slice(-f[2].split(' ').length)) }];
     let from = 0;
-    if (/^(?:فيه|فيها|هنا|هني)$/.test(r[0])) from = 1;
+    if (/^(?:فيه|فيها|هنا|هني|مكانه|مكانها|بداله|بدالها|بدله)$/.test(r[0])) from = 1;
     const what = r.slice(from).join(' ');
     if (!from && ELSEWHERE.test(what) && !placeAtEnd(r)) return null;
     if (TO_SOMEONE.test(what)) return null;
@@ -411,14 +437,19 @@ function parseClause(w, raw, env) {
     const to = toName(strip(r, TO)).join(' ');
     const p = findPlace(to);
     if (p) return [focusOf(p)];
-    const w1 = siteStep(to); if (w1) return w1;
+    if (/^(?:ال)?عرض$/.test(to)) return [{ op: 'focus', app: 'powerpoint' }];
+    const w1 = siteStep(to) || fileStep(to); if (w1) return w1;
+    // «ادخل على رابط دليل المعلم»
+    if (/^(?:ال)?(?:رابط|لينك|زر|ايقونه) \S/.test(to)) return pressStep(to.split(' '), {});
     if ((v === 'ادخل' || v === 'خش') && ['open', 'program', 'press', 'settings'].includes(prev?.op) && !/^(?:اول|اخر) /.test(to)) return pressStep(to.split(' '), {});
     if (v !== 'ادخل' && v !== 'خش') return null;
   }
   if (BRING.has(v)) {
     const p = findPlace(r.filter((x) => !/^(?:قدام|قدامي|لقدام)$/.test(x)).join(' '));
     if (p) return [focusOf(p)];
-    const w1 = siteStep(rest); if (w1) return w1;
+    const w1 = siteStep(rest) || fileStep(rest); if (w1) return w1;
+    // «عطني تبويب إدراج», «هات قائمة ملف»
+    if (/^(?:ال)?(?:تبويب|تاب|قايمه) \S/.test(rest) && r.length <= 4 && !/جديد|ثاني|فاضي/.test(rest)) return pressStep(r, {});
   }
   // «نزل الصفحة تحت شوي»: a little further, not to its end
   const pull = /^(نزل|ارفع|طلع) (?:ال|ه|هال)?صفحه (?:تحت|فوق)(?: شوي)?$/.exec(said);
@@ -451,8 +482,8 @@ function parseClause(w, raw, env) {
 
   // ---- opening
   if (OPEN.has(v)) {
-    const page = /^(?:ال)?اعدادات (.+)$/.exec(rest);
-    if (page) { const id = PAGES.get(page[1]) || PAGES.get(bare(page[1])); if (id) return [{ op: 'settings', page: id }]; }
+    const page = /^(?:صفحه )?(?:ال)?اعدادات (?:ال)?(.+)$/.exec(rest);
+    if (page) { const id = PAGES.get(page[1]) || PAGES.get(`ال${page[1]}`) || PAGES.get(bare(page[1])); if (id) return [{ op: 'settings', page: id }]; }
     const p = findPlace(toName(strip(r, TO)).join(' ')) || findPlace(rest);
     if (p) return [p];
     const w1 = siteStep(rest); if (w1) return w1;
@@ -463,9 +494,7 @@ function parseClause(w, raw, env) {
     if (t?.roles && t.ordinal != null) return pressStep(r, { clicks: /^(?:ال)?(?:ملف|مجلد|فايل|فولدر)$/.test(t.roleWord) ? 2 : undefined });
     // «افتح قائمة ملف», «افتح تبويب إدراج»
     if (/^(?:ال)?(?:قايمه|تبويب|تاب) \S/.test(rest) && r.length <= 4 && !/جديد/.test(rest)) return pressStep(r, {});
-    // «افتح ملف الكسور»: one of his own files, by its name
-    const file = /^(ملف|بي دي اف|pdf|عرض|بوربوينت|مستند) (?:بي دي اف |حق |مال |درس |اسمه )?(.{3,40})$/.exec(rest.replace(/ (?:اللي |الي )?(?:علي|في) (?:ال)?(?:سطح المكتب|ديسكتوب|مستندات|تنزيلات)$/, ''));
-    if (file && file[2].split(' ').length <= 5 && !/(?:جديد|ثاني|اول|اخير|فاضي)|\sو/.test(file[2])) return [{ op: 'file', query: file[2], ...(/pdf|بي دي/.test(rest) ? { kind: 'pdf' } : /عرض|بوربوينت/.test(file[1]) ? { kind: 'powerpoint' } : {}) }];
+    const file = fileStep(rest); if (file) return file;
   }
   if (/^(?:وقف|اوقف) (?:ال)?(?:فيديو|مقطع) (?:شوي|لحظه|ثانيه)$/.test(said)) return [{ op: 'combo', keys: 'mediaplay', times: 1 }];
   if (/^(?:خذ|صور) (?:ال)?(?:لقطه|شاشه|صوره)(?: (?:ل|لل)?(?:ال)?شاشه)?$/.test(`${v} ${rest}`)) return [{ op: 'shot' }];
@@ -477,8 +506,21 @@ function parseClause(w, raw, env) {
 
 /** «موقع البوابة التعليمية»: a site whose address is not known here is looked up, never guessed. */
 function siteStep(rest) {
+  const door = /^(?:علي |في |ل)?((?:ال)?(?:بوابه|منصه) .{3,40})$/.exec(rest);
+  if (door && door[1].split(' ').length <= 5 && !BY_LOOK.test(door[1])) return [{ op: 'search', engine: 'google', query: door[1] }];
   const m = /^(?:علي |ل)?موقع (.{3,50})$/.exec(rest);
   return m && m[1].split(' ').length <= 6 && !BY_LOOK.test(m[1]) ? [{ op: 'search', engine: 'google', query: m[1] }] : null;
+}
+
+const KIND_SAID = [[/وورد|مستند/, 'word'], [/اكسل|جدول/, 'excel'], [/بوربوينت|عرض/, 'powerpoint'], [/pdf|بي دي اف/, 'pdf'], [/صوره/, 'picture'], [/فيديو/, 'video'], [/مجلد|فولدر/, 'folder']];
+/** «ملف الكسور», «الإكسل مال درجات التاسع», «مجلد الصف العاشر»: one of his own files or folders, by its name. */
+function fileStep(rest) {
+  rest = rest.replace(/ (?:اللي |الي )?(?:علي|في) (?:ال)?(?:سطح المكتب|ديسكتوب|مستندات|تنزيلات)$/, '');
+  const m = /^(?:علي |لي |ل)?(ملف|بي دي اف|pdf|عرض|بوربوينت|مستند|مجلد|فولدر) (?:بي دي اف |حق |مال |درس |اسمه |باسم )?(.{3,40})$/.exec(rest)
+    || /^(?:علي |لي |ل)?((?:ال)?(?:ملف|وورد|اكسل|بوربوينت|عرض|مستند|مجلد|فولدر|بي دي اف|pdf)) (?:مال|حق|حقت|مالت|اسمه|باسم|اللي اسمه|اللي فيه) (.{3,40})$/.exec(rest);
+  if (!m || m[2].split(' ').length > 5 || /(?:جديد|جديده|ثاني|اول|اخير|فاضي|فاضيه|امس|اليوم|اخر|هذا|هذي)(?: |$)|\sو/.test(`${m[2]} `.replace(/^(?:ال)?صف (?:ال)?\S+ /, '')) || /(?:^| )اللي /.test(m[2])) return null;
+  const kind = (/pdf|بي دي/.test(rest) ? 'pdf' : KIND_SAID.find(([re]) => re.test(m[1]))?.[1]);
+  return [{ op: 'file', query: m[2], ...(kind && !(m[1] === 'مستند') ? { kind } : {}) }];
 }
 
 const ORDINALS = { اولي: 1, الاولي: 1, ثانيه: 2, الثانيه: 2, ثالثه: 3, الثالثه: 3, رابعه: 4, الرابعه: 4, خامسه: 5, الخامسه: 5, سادسه: 6, سابعه: 7, ثامنه: 8, تاسعه: 9, عاشره: 10 };
@@ -528,12 +570,13 @@ function searchStep(v, r, says, prev) {
 }
 
 function formatStep(said, w) {
-  w = w.filter((x, i) => i === 0 || !/^(?:شوي|شويه|اللي|المحدد|محدد|حددته|ب|في)$/.test(x) || (x === 'في' && /^(?:النص|الوسط)$/.test(w[i + 1] || '')));
+  w = w.filter((x, i) => i === 0 || !/^(?:شوي|شويه|اللي|المحدد|محدد|محدده|المحدده|حددته|هذا|هذي|يجي|يصير|يكون|تصير|تكون|درجه|درجتين|اكثر|زياده|ب|في)$/.test(x) || (x === 'في' && /^(?:ال)?(?:نص|وسط)$/.test(w[i + 1] || '')));
   if (!/^(?:خل|خلي|سو|سوي|اجعل|حط|لون|وسط|كبر|صغر|غير)$/.test(w[0]) || w.length < 2 || w.length > 6) return null;
   said = w.join(' ');
   const size = /^(?:خل|خلي|سو|سوي|اجعل|حط|كبر|صغر|غير) (?:حجم |مقاس )?(?:ال)?(?:خط|كلام) (?:حجم |مقاس |حجمه |الي |ل)?(\S+)$/.exec(said);
   if (size) { const n = parseNumberToken(size[1]); if (Number.isInteger(n) && n >= 6 && n <= 120) return { op: 'format', fmt: 'size', value: n }; }
-  if (!/(?:الخط|الكلام|العنوان|النص|الكتابه)/.test(said)) return null;
+  said = said.replace(/(?:ال|ه|هال)(?:سطر|فقره|كلمه|جمله|مكتوب|كتابه|كلمات)(?= |$)/, 'الكلام').replace(/ في (?:ال)?(?:نص|وسط)(?: (?:ال)?(?:صفحه|سطر|ورقه))?$/, ' في النص');
+  if (!/(?:الخط|الكلام|العنوان|النص|الكتابه)/.test(said.replace(/ في النص$/, ''))) return null;
   // any colour, of one word or more: «خلي الخط أحمر», «لون العنوان أزرق غامق», «خط بلون عنابي»
   for (let n = Math.min(5, w.length - 2); n >= 1; n -= 1) {
     const words = w.slice(-n); words[0] = words[0].replace(/^(?:باللون|بلون|اللون|لونه|لونها)$/, 'لون').replace(/^(?:بال|لل)(?=..)/, '').replace(/^ب(?=ال)/, '');
@@ -546,8 +589,8 @@ function formatStep(said, w) {
   if (/^(?:ال)?مايل$/.test(last)) return { op: 'format', fmt: 'italic' };
   if (/تحته خط|^حط خط تحت/.test(said)) return { op: 'format', fmt: 'underline' };
   if (/في (?:النص|الوسط)$|^وسط /.test(said)) return { op: 'format', fmt: 'center' };
-  if (/^كبر (?:الخط|الكلام|الكتابه)$/.test(said)) return { op: 'format', fmt: 'grow' };
-  if (/^صغر (?:الخط|الكلام|الكتابه)$/.test(said)) return { op: 'format', fmt: 'shrink' };
+  if (/^كبر (?:حجم )?(?:الخط|الكلام|الكتابه|العنوان)$/.test(said) || / اكبر$/.test(said)) return { op: 'format', fmt: 'grow' };
+  if (/^صغر (?:حجم )?(?:الخط|الكلام|الكتابه|العنوان)$/.test(said) || / اصغر$/.test(said)) return { op: 'format', fmt: 'shrink' };
   return null;
 }
 
@@ -596,6 +639,17 @@ function wordsOf(text) {
 /** Words as he wants them on the page; the comma or full stop that only ended the sentence goes. */
 const written = (says) => says.filter(Boolean).join(' ').replace(/[.،,؛;]+$/, '');
 
+/** «تفتح» → افتح, «وتسكره» → وسكره, «تنزلي» → نزل: an order in the polite form, or null. */
+function youForm(x) {
+  if (YOU[x]) return YOU[x];
+  const and = /^وت/.test(x); const w = and ? x.slice(1) : x;
+  if (YOU[w]) return `و${YOU[w]}`;
+  if (!/^ت\S{2,}$/.test(w) || headOf(w)) return null;
+  const stem = w.slice(1);
+  for (const c of [stem, `ا${stem}`, stem.replace(/لي$/, ''), `ا${stem.replace(/لي$/, '')}`]) { const h = c.length > 1 ? headOf(c) : null; if (h && !h.and) return and ? `و${c}` : c; }
+  return null;
+}
+
 /** Without «يا خلفون», «لو سمحت», «ممكن…»; the polite «تفتح» becomes «افتح». */
 function trimPolite(all) {
   let i = 0; let asked = false;
@@ -607,12 +661,22 @@ function trimPolite(all) {
     break;
   }
   let list = all.slice(i);
+  // «لا لا غلطت، رجع اللي كان»
+  if (/^(?:لا|لاء)$/.test(list[0]?.n || '')) { let k = 0; while (/^(?:لا|لاء)$/.test(list[k]?.n || '')) k += 1; if (/^(?:غلطت|رجع|رجعه|رجعها|تراجع)$/.test(list[k]?.n || '')) list = list.slice(k); }
+  if (/^(?:غلطت|غلط)$/.test(list[0]?.n || '') && /^(?:رجع|ارجع|تراجع)/.test(list[1]?.n || '')) list = list.slice(1);
   // «باغي صفحة الواي فاي», «ابغى المفكرة»
-  if (all.slice(0, i).some((x) => WANT.has(x.n)) && list.length && !headOf(list[0].n) && (A_THING.test(list[0].n) || findPlace(list.map((x) => x.n).join(' ')))) list = [{ n: 'افتح', raw: 'افتح', say: 'افتح' }, ...list];
-  if (asked) list = list.map((x) => (YOU[x.n] ? { ...x, n: YOU[x.n], raw: YOU[x.n], say: YOU[x.n] } : YOU[x.n.slice(1)] && x.n[0] === 'و' ? { ...x, n: `و${YOU[x.n.slice(1)]}`, raw: `و${YOU[x.n.slice(1)]}`, say: `و${YOU[x.n.slice(1)]}` } : x));
+  const lead = all.slice(0, i); let end = list.length; while (end > 1 && (TAIL.has(list[end - 1].n) || LEAD.has(list[end - 1].n))) end -= 1;
+  const what = list.slice(0, end).map((x) => x.n).join(' ');
+  if (lead.some((x) => WANT.has(x.n)) && list.length && !headOf(list[0].n) && windowSaid(`خل ${what}`)) list = [{ n: 'خل', raw: 'خل', say: 'خل' }, ...list.slice(0, end)]; // «ابغى الوورد في نص الشاشة اليمين»
+  else if (lead.some((x) => WANT.has(x.n)) && /^(?:ا?شوف|تطلع لي|اطلع)$/.test(list[0]?.n) && findPlace(list.slice(1, end).map((x) => x.n).join(' '))) list = [{ n: 'روح', raw: 'روح', say: 'روح' }, ...list.slice(1)];
+  else if (list.length && !headOf(list[0].n) && ((lead.some((x) => WANT.has(x.n)) && (A_THING.test(list[0].n) || findPlace(what))) || (lead.some((x) => /^خلف[وا]ن$/.test(x.n)) && /^(?:open|url)$/.test(findPlace(what)?.op)))) list = [{ n: 'افتح', raw: 'افتح', say: 'افتح' }, ...list];
+  if (asked) { let words = false; list = list.map((x) => { const y = words && x.n[0] !== 'و' ? null : youForm(x.n); if (y && TYPE.has(headOf(y)?.v)) words = true; return y ? { ...x, n: y, raw: y, say: y } : x; }); }
+  else if (all.slice(0, i).some((x) => WANT.has(x.n)) && list.length) { const y = /^ا(?=..)/.test(list[0].n) && !headOf(list[0].n) ? list[0].n.slice(1) : null; if (y && headOf(y)) list = [{ ...list[0], n: y, raw: y, say: y }, ...list.slice(1)]; }
   // the reason after a complete order goes, but never out of words he wants written or looked for
   const why = list.findIndex((x, i) => i >= 2 && (BECAUSE.test(x.n) && (x.n !== 'قبل' || /^(?:لا|ما)$/.test(list[i + 1]?.n || '')) && (x.n !== 'عن' || /^[يت]/.test(list[i + 1]?.n || ''))));
   if (why > 0 && !list.slice(0, why).some((x) => { const h = headOf(x.n); return h && (TYPE.has(h.v) || SEARCH.has(h.v) || h.mind); })) list = list.slice(0, why);
+  const aside = list.findIndex((x, i) => i >= 2 && ((/^(?:انا|احنا|الجرس|الطلاب|الشباب|اللي|الحصه|الوقت)$/.test(x.n) && /^(?:طالع|رايح|بطلع|طالعين|بيدق|دق|يدق|بيخلص|خلص|خلصت|ي\S{3,}|ما|ورا|مستعجل\S*)$/.test(list[i + 1]?.n || '') && !(x.n === 'اللي' && list[i + 1].n !== 'ورا'))));
+  if (aside > 0 && !list.slice(0, aside).some((x) => { const h = headOf(x.n); return h && (TYPE.has(h.v) || SEARCH.has(h.v) || h.mind || h.pen); })) list = list.slice(0, aside);
   for (let m = null; list.length > 2 && (m = THANKS.exec(list.map((x) => x.n).join(' '))); ) { const n = m[0].trim().split(' ').length; if (n >= list.length || (m[0].trim() === 'شوي' && /^(?:تحت|فوق|يمين|يسار|اغمق|افتح|اكبر|اصغر|كبير\S*|صغير\S*|غامق|فاتح)$/.test(list[list.length - 2].n))) break; list = list.slice(0, -n); }
   return list;
 }
@@ -626,8 +690,10 @@ function trimPolite(all) {
  * @returns {null | {steps: object[], rest: string}} rest: what is left for the mind
  */
 export function parseOrder(text, ctx = {}) {
-  if (/[؟?]\s*$/.test(String(text || ''))) return null;
+  if (/[؟?]\s*$/.test(String(text || '')) && !(ctx.named && /^\s*(?:يا\s+)?(?:خلف\S+\s+)?(?:وين|ممكن|تقدر|فين)\s/.test(String(text)))) return null;
   const all = trimPolite(wordsOf(text));
+  const where = ctx.named ? whereWord(all.map((x) => x.n)) : null;
+  if (where && !SECRET.test(all.map((x) => x.n).join(' '))) return { steps: [{ op: 'find', text: where }], rest: '' };
   if (!all.length || all.length > 60 || NOT_AN_ORDER.has(all[0].n)) return null;
   // «في التيمز اضغط الانضمام», «في خانة البحث اكتب…»: the place first
   const FIELD = /^(?:خانه|مربع|حقل)$/;
@@ -639,6 +705,9 @@ export function parseOrder(text, ctx = {}) {
   // «اضغط على يساوي يا طلال»: somebody else is called (inside words to write it is only words)
   const call = all.findIndex((x, i) => x.n === 'يا' && all[i + 1] && !/^خلف[وا]ن$/.test(all[i + 1].n));
   if (call >= 0 && !all.slice(0, call).some((x, i) => (i > 0 || ctx.named) && TYPE.has(headOf(x.n)?.v))) return null;
+  // «سكر التاب بس لا تسكر الكروم كله»: what he says not to do only makes it clearer, for a step that touches nothing else
+  const not = all.findIndex((x, i) => i >= 2 && x.n === 'بس' && all[i + 1]?.n === 'لا');
+  if (not > 0) { const o = readOrder(all.slice(0, not), ctx, null, 0); return o && !o.rest.length && o.steps.length && o.steps.every((s) => ['key', 'scroll', 'format', 'ink', 'combo'].includes(s.op)) ? { steps: o.steps, rest: '' } : null; }
   const got = readOrder(all, ctx, null, 0);
   if (!got || !got.steps.length) return null;
   const { steps } = got;
@@ -646,7 +715,7 @@ export function parseOrder(text, ctx = {}) {
   // the mind's own Office tools open the program themselves: opening it first would leave two
   if (rest && steps.every((s) => s.op === 'open' && OFFICE.has(s.app))) return null;
   // class commands alone have their own quick road already
-  if (steps.every((s) => s.op === 'local')) return null;
+  if (steps.every((s) => s.op === 'local') && !(got.round && (ctx.named || ctx.recent))) return null;
   return { steps, rest };
 }
 
@@ -664,6 +733,9 @@ function headOf(x) {
  */
 function readOrder(all, ctx, before, depth) {
   if (depth > MAX_STEPS) return { steps: [], rest: all };
+  // «الوورد سكره», «العنوان اللي محدد خله عريض»
+  const round = turnRound(all, headOf);
+  if (round) { const o = readOrder(round, ctx, before, depth + 1); if (o?.steps.length) return { ...o, round: true }; }
   const h = headOf(all[0].n);
   const env = { ctx, prev: before, it: Boolean(h?.it) };
   const words = (to) => all.slice(0, to).map((x, i) => (i === 0 && h ? h.v : x.n));
@@ -672,17 +744,20 @@ function readOrder(all, ctx, before, depth) {
   const known = (to) => {
     if (h) {
       const ws = words(to); const skip = ws.length - strip(ws.slice(1), FOR_ME).length;
-      const pen = SECRET.test(ws.join(' ')) ? undefined : inkClause(h.v, ws.slice(skip), env.says.slice(skip, to), { it: h.it, prev: before, ctx, theirs, written });
+      // «افتح الإكسل وخله كبير»: the window, not the writing on the screen
+      const pen = SECRET.test(ws.join(' ')) || (h.it && isWindowStep(before)) ? undefined : inkClause(h.v, ws.slice(skip), env.says.slice(skip, to), { it: h.it, prev: before, ctx, theirs, written });
       if (pen !== undefined) return pen;
-      if (h.pen) return null;
+      if (h.pen || h.rare) return h.it ? null : saidStep(ws.filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before)) || null;
+      // «شوف لي في قوقل موعد الإجازة», «طلع لي من النت صور مثلثات»
+      if (/^(?:شوف|طلع|هات|جيب|عطني)$/.test(h.v) && /^(?:في|من)$/.test(ws[skip] || '') && engineOf(ws[skip + 1]) && ws.length > skip + 2) return parseClause(['ابحث', 'في', ...ws.slice(skip + 1)], ['ابحث', 'في', ...raws(to).slice(skip + 1)], { ...env, says: ['ابحث', 'في', ...env.says.slice(skip + 1, to)] });
     }
-    if (h?.mind) return h.it ? null : madeStep(words(to));
+    if (h?.mind) return h.it ? null : saidStep(words(to).filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before)) || madeStep(words(to));
     if (h && VERBS.has(h.v)) return parseClause(words(to), raws(to), env);
     // «اضغط ملف ثم حفظ باسم ثم موافق»: names alone go on pressing; «ثم انتر» is the key
     const combo = keyCombo(words(to));
     if (combo) return [{ op: 'combo', ...combo }];
     if (before?.op === 'press' && !before.button && to <= 4) return pressStep(words(to), {});
-    return keyFor(words(to).join(' ')) ? parseClause(words(to), raws(to), env) : null;
+    return keyFor(words(to).join(' ')) ? parseClause(words(to), raws(to), env) : saidStep(words(to).filter((x) => !TAIL.has(x)).join(' '), before, Boolean(ctx.named || ctx.recent || before)) || null;
   };
   const after = (k, prev) => (k < all.length ? readOrder(all.slice(k), ctx, prev, depth + 1) : { steps: [], rest: [] });
   const join = (mine, next) => ({ steps: tidy([...mine, ...next.steps]), rest: next.rest });
@@ -737,6 +812,7 @@ function tidy(steps) {
     const prev = out[out.length - 1];
     if (s.op === 'search' && prev && ((prev.op === 'url' && prev.app === s.engine) || (prev.op === 'open' && prev.app === 'browser'))) out.pop();
     if (s.op === 'url' && prev?.op === 'open' && prev.app === 'browser') out.pop();
+    if (s.op === 'window' && prev && sameStep(s, prev)) continue; // «وخر هالنافذة نزلها تحت»: once
     if (s.op === 'focus' && s.app && prev?.op === 'open' && prev.app === s.app) continue;
     out.push(s);
   }
@@ -773,7 +849,7 @@ export function stepText(s) {
   switch (s.op) {
     case 'open': case 'program': case 'url': case 'folder': return `أفتح ${nameOf(s)}`;
     case 'settings': return 'أفتح الإعدادات';
-    case 'file': return `أفتح ملف «${cut(s.query)}»`;
+    case 'file': return `أفتح ${s.kind === 'folder' ? 'مجلد' : 'ملف'} «${cut(s.query)}»`;
     case 'focus': return `أروح ${nameOf(s).replace(/^ال/, 'لل')}`;
     case 'window': return `${WIN_AR[s.do]} ${s.app || s.name ? nameOf(s) : 'النافذة'}`;
     case 'close': return `أسكّر ${nameOf(s)}`;
@@ -827,7 +903,7 @@ export function cleanStep(s) {
     case 'url': return SITES.has(s.app) ? { op: 'url', app: s.app, url: SITES.get(s.app) } : null;
     case 'folder': return FOLDER_IDS.has(s.folder) ? { op: 'folder', folder: s.folder } : null;
     case 'settings': return SETTINGS_PAGES[s.page] ? { op: 'settings', page: s.page } : null;
-    case 'file': return text(s.query, 60) ? { op: 'file', query: s.query, ...(['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video'].includes(s.kind) ? { kind: s.kind } : {}) } : null;
+    case 'file': return text(s.query, 60) ? { op: 'file', query: s.query, ...(['pdf', 'word', 'powerpoint', 'excel', 'picture', 'video', 'folder'].includes(s.kind) ? { kind: s.kind } : {}) } : null;
     case 'focus': { const p = prog(); return p ? { op: 'focus', ...p } : null; }
     case 'window': if ((s.app || s.name) && !prog()) return null; return ['minimize', 'maximize', 'restore', 'close', 'left', 'right'].includes(s.do) ? { op: 'window', do: s.do, ...(prog() || {}) } : null;
     case 'close': return APP_IDS.has(s.app) || FOLDER_IDS.has(s.app) ? { op: 'close', app: s.app } : null;
