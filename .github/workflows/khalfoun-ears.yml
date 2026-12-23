@@ -1,0 +1,62 @@
+name: Khalfoun ears (measuring)
+# How well each free way of hearing understands real Omani speakers. Measuring only: nothing is built or released.
+on:
+  push:
+    branches: ['claude/khalfoon-ears']
+    paths:
+      - '.github/khalfoun-ears/**'
+      - '.github/workflows/khalfoun-ears.yml'
+concurrency:
+  group: khalfoun-ears
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  clips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install -q huggingface_hub pyarrow soundfile soxr numpy
+      - run: python3 .github/khalfoun-ears/prepare.py clips 120
+      - uses: actions/upload-artifact@v4
+        with: { name: clips, path: clips, retention-days: 1 }
+  whisper:
+    needs: clips
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: ggml-base.bin, kind: clean }
+          - { model: ggml-base.bin, kind: noisy }
+          - { model: ggml-small.bin, kind: clean }
+          - { model: ggml-large-v3-turbo-q5_0.bin, kind: clean }
+          - { model: ggml-large-v3-turbo-q5_0.bin, kind: noisy }
+          - { model: ggml-large-v3-q5_0.bin, kind: clean }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: clips, path: clips }
+      - run: git clone -q --depth 1 -b v1.8.2 https://github.com/ggml-org/whisper.cpp && cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build whisper.cpp/build -j 4 --target whisper-cli > /dev/null
+      - run: bash .github/khalfoun-ears/whisper.sh ${{ matrix.model }} ${{ matrix.kind }}
+  browser:
+    needs: clips
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: edge, lang: ar-OM, kind: clean, count: 60 }
+          - { which: edge, lang: ar-SA, kind: clean, count: 40 }
+          - { which: chrome, lang: ar-OM, kind: clean, count: 60 }
+          - { which: chrome, lang: ar-SA, kind: clean, count: 40 }
+          - { which: chrome, lang: ar-EG, kind: clean, count: 40 }
+          - { which: chrome, lang: ar-OM, kind: clean, count: 15, mode: headless }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: clips, path: clips }
+      - run: node .github/khalfoun-ears/browser.mjs ${{ matrix.which }} ${{ matrix.lang }} ${{ matrix.kind }} ${{ matrix.count }} ${{ matrix.mode }}
