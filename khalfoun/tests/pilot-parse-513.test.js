@@ -82,7 +82,7 @@ const CASES = {
   'شغل الفيديو': 'combo:mediaplay',
   'وقف الفيديو': 'combo:mediaplay',
   'خذ صورة للشاشة': 'shot',
-  'وسط العنوان': 'office format:center',
+  'وسط العنوان': 'office | format:center',
   'خل الخط عريض': 'format:bold',
   'خلي الكلام أحمر': 'format:color:red',
   'كبر الخط': 'format:grow',
