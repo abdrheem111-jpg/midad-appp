@@ -7,6 +7,9 @@ const T = speechSynthesis;
 const online = (v) => /online/i.test(v.name) || v.localService === false;
 const t0 = performance.now();
 let voices = []; let firstOnline = 0;
+let ac = null;
+/** a short tone at a known moment: the recording is lined up with it */
+async function blip() { ac ||= new AudioContext(); await ac.resume(); const o = ac.createOscillator(); o.frequency.value = 3000; o.connect(ac.destination); const at = Date.now(); o.start(); o.stop(ac.currentTime + 0.08); return at; }
 for (let i = 0; i < 150; i += 1) {
   voices = T.getVoices();
   if (voices.some((v) => online(v) && /^ar/i.test(v.lang))) { firstOnline = performance.now() - t0; break; }
@@ -14,9 +17,9 @@ for (let i = 0; i < 150; i += 1) {
 }
 await say({ k: 'voices', ua: navigator.userAgent, total: voices.length, online: voices.filter(online).length, readyMs: Math.round(firstOnline), arabic: voices.filter((v) => /^ar/i.test(v.lang)).map((v) => `${v.lang} | ${v.name} | ${v.localService ? 'local' : 'online'}`), visible: document.visibilityState });
 const byLang = (l) => voices.find((v) => v.lang === l && online(v));
-function speak(text, voice, { rate = 1, cancelAfter = 0 } = {}) {
+function speak(text, voice, { rate = 1, pitch = 1, cancelAfter = 0 } = {}) {
   return new Promise((resolve) => {
-    const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.lang = voice.lang; u.rate = rate;
+    const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.lang = voice.lang; u.rate = rate; u.pitch = pitch;
     const r = { at: Date.now(), marks: [], start: 0, end: 0, error: '' };
     const s = performance.now(); let cancelled = 0; let done = false;
     const fin = () => { if (done) return; done = true; clearTimeout(limit); resolve(r); };
@@ -28,15 +31,16 @@ function speak(text, voice, { rate = 1, cancelAfter = 0 } = {}) {
     window.keep = u; T.speak(u);
   });
 }
-const picked = plan.names?.length ? plan.names.map((n) => voices.find((x) => online(x) && x.name.toLowerCase().includes(n.toLowerCase()))).filter(Boolean) : plan.langs.flatMap((l) => voices.filter((x) => x.lang === l && online(x)));
-if (plan.names?.length) await say({ k: 'picked', names: picked.map((v) => v.name), missing: plan.names.filter((n) => !picked.some((v) => v.name.toLowerCase().includes(n.toLowerCase()))), multilingual: voices.filter((v) => /multilingual/i.test(v.name)).map((v) => v.name) });
+const picked = plan.names?.length ? plan.names.map((n) => n.split('|')).map(([n, rate, pitch]) => ({ v: voices.find((x) => online(x) && x.name.toLowerCase().includes(n.toLowerCase())), rate: Number(rate) || 1, pitch: Number(pitch) || 1 })).filter((p) => p.v) : plan.langs.flatMap((l) => voices.filter((x) => x.lang === l && online(x))).map((v) => ({ v, rate: 1, pitch: 1 }));
+if (plan.names?.length) await say({ k: 'picked', names: picked.map((p) => p.v.name), multilingual: voices.filter((v) => /multilingual/i.test(v.name)).map((v) => v.name) });
 {
-  for (const v of picked) {
+  for (const { v, rate, pitch } of picked) {
     const lang = v.lang;
     for (const s of sentences) {
-      const r = await speak(s.say, v);
-      await say({ k: 'say', voice: v.name, lang, id: s.id, letters: s.say.length, start: r.start, end: r.end, error: r.error, at: r.at, marks: r.marks.length, first: r.marks.slice(0, 3), last: r.marks.slice(-1) });
-      await wait(700);
+      const beep = plan.beep ? await blip() : 0; if (beep) await wait(900);
+      const r = await speak(s.say, v, { rate, pitch });
+      await say({ k: 'say', beep, rate, pitch, voice: v.name, lang, id: s.id, letters: s.say.length, start: r.start, end: r.end, error: r.error, at: r.at, marks: r.marks.length, first: r.marks.slice(0, 3), last: r.marks.slice(-1) });
+      await wait(plan.beep ? 2500 : 700);
     }
   }
 }

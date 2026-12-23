@@ -13,7 +13,7 @@ if (!EXE) { console.log('no Edge here'); process.exit(1); }
 const sentences = JSON.parse(await readFile(new URL('../sentences.json', here), 'utf8'));
 const rows = []; let finish; const over = new Promise((r) => { finish = r; });
 const srv = createServer(async (q, s) => {
-  if (q.url === '/plan') { s.end(JSON.stringify({ sentences, plan: { langs: langs.split(','), idleMs: Number(idle) * 1000, names: names ? names.split(',') : [], only: Boolean(only) } })); return; }
+  if (q.url === '/plan') { s.end(JSON.stringify({ sentences, plan: { langs: langs.split(','), idleMs: Number(idle) * 1000, names: names ? names.split(',') : [], only: Boolean(only), beep: Boolean(names) } })); return; }
   if (q.url === '/log') { let b = ''; for await (const c of q) b += c; s.end('ok'); const o = JSON.parse(b); rows.push(o); console.log('ROW ' + JSON.stringify({ mode, ...o })); if (o.k === 'end') finish(); return; }
   s.setHeader('content-type', 'text/html; charset=utf-8'); s.end(await readFile(new URL('page.html', here)));
 }).listen(0, '127.0.0.1', async () => {
