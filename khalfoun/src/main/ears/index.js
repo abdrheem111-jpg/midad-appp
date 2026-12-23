@@ -148,6 +148,16 @@ export function createEars(o) {
       return last;
     },
 
+    /** One of them alone, for the hearing test with his own voice. */
+    async by(name, wav) {
+      const e = all.find((x) => x.name === name);
+      if (!e || !e.usable) return { ok: false, error: 'not_usable' };
+      if (name === 'azure') return o.azure.batch(wav, {});
+      if (name === 'chrome' && !e.ready && !(await e.start())) return { ok: false, error: 'not_ready' };
+      const r = await whole(e, wavSamples(wav));
+      return r?.ok ? tidy(r, name) : r;
+    },
+
     /** Which of them this computer has (looked for once, quick). */
     async look() { await o.chrome?.look(); return usable().length > 0; },
     /** Chrome's page opens before the first sentence, so nothing waits for it. */

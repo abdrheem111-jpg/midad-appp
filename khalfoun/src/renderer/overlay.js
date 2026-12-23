@@ -1960,6 +1960,8 @@ async function listen() {
     setTimeout(() => { if (phoneCommandUntil && Date.now() >= phoneCommandUntil) { phoneCommandUntil = 0; els.mic.classList.remove('recording'); } }, 9200);
     return;
   }
+  const listening = wake.active && !wake.paused;
+  if (listening) wake.pause(); // one sentence, one ear: the always-on listener does not take it too
   try {
     const vad = await buttonVad();
     const press = { vad };
@@ -1980,7 +1982,7 @@ async function listen() {
     console.warn('microphone error', err);
     bridge.note?.(`mic error: ${err?.name || ''} ${err?.message || err}`);
     handle(brain.event('mic_error'));
-  }
+  } finally { if (listening) wake.resume(); }
 }
 
 /** 5.16: the voice detector for the button (none yet: the loudness decides, as before). */

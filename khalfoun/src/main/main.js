@@ -265,9 +265,18 @@ const azureCounts = () => ears?.name === 'azure';
 /** What the page may know about hearing: which ear, and whether his name can be listened for freely. */
 const hearInfo = () => ({ on: secrets.data.use?.hear !== false, now: ears?.name || (whisper.available ? 'whisper' : ''), free: Boolean(ears?.free), list: ears?.list() || [] });
 let streamSdk = null;
+/** Every quarter of a minute: an ear that rested opens again before he talks, and the page knows who hears. */
+let hearTold = '';
+function keepHearing() {
+  if (!ears) return;
+  ears.warm();
+  const h = hearInfo(); const k = `${h.on} ${h.now} ${h.free}`;
+  if (k !== hearTold) { hearTold = k; diag.write('hearing with', h.now || 'nothing', h.list.map((e) => `${e.name}:${e.ready ? 'ready' : e.usable ? 'can' : e.problem || 'no'}`).join(' ')); send('hear', h); }
+  if (!cloudHears() && whisper.available && !whisperServer && !SMOKE) startWhisperServer().catch(() => {});
+}
 function makeEars() {
   const log = (...a) => diag.write(...a);
-  const told = () => { send('hear', hearInfo()); if (cloudHears()) restWhisper(); };
+  const told = () => { setImmediate(keepHearing); if (cloudHears()) restWhisper(); };
   const chrome = process.env.KHALFOUN_NO_CHROME_EAR || (SMOKE && !process.env.KHALFOUN_CHROME_EAR) ? null : createChromeEar({ dir: join(app.getPath('userData'), 'chrome-ear'), Server: WebSocketServer, log, onChange: told });
   const gemini = createGeminiEar({
     WebSocket, log, words: () => EAR_WORDS,
@@ -1598,6 +1607,8 @@ function setupIpc(stores, executor) {
     engines: () => {
       const out = {};
       if (whisper.available) out['Whisper على الجهاز'] = (b) => transcribe(whisper, b, { purpose: 'command', threads: Math.min(8, Math.max(2, cpus().length - 1)), words: [], fast: false, server: whisperServer });
+      if (ears?.list().some((e) => e.name === 'chrome' && e.usable)) out['أذن كروم'] = (b) => ears.by('chrome', b); // 5.16
+      if (ears?.list().some((e) => e.name === 'gemini' && e.usable)) out['أذن Gemini الحية'] = (b) => ears.by('gemini', b);
       if (secrets.azure) out.Azure = (b) => transcribeAzure(secrets.azure, b, { timeoutMs: 10000 });
       if (secrets.geminiKey) out.Gemini = (b) => { geminiEars ||= new GeminiAgent({ key: secrets.geminiKey, fetchFn: (url, init) => net.fetch(url, init) }); return geminiEars.transcribe(b, { timeoutMs: 12000 }); };
       return out;
@@ -2532,6 +2543,8 @@ async function start() {
   ears = makeEars();
   await ears.look(); // is Chrome here? (the page asks at once whether he can hear)
   if (!SMOKE && !cloudHears()) startWhisperServer();
+  setTimeout(keepHearing, 1500); // his ear is open before his first «يا خلفون»
+  setInterval(keepHearing, 15000).unref();
   diag.write('start', { version: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged, level: settings.level, kidsMode: settings.kidsMode, onboarded: settings.onboarded, voice: whisper.available ? { bin: whisper.bin, model: whisper.model } : 'not installed' });
 
   let downloadsDir = app.getPath('downloads');
