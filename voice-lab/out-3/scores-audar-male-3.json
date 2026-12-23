@@ -1,0 +1,57 @@
+[
+ {
+  "voice": "audar-male-3",
+  "id": "3-praise",
+  "take": 3,
+  "file": "audar-male-3/3-praise-3.flac",
+  "secs": 7.28,
+  "made_s": 240.9,
+  "cer": 0.026,
+  "heard": "الله عليك يا سالم إجابتك صح مية في المية صف قوله",
+  "utmos": 3.9
+ },
+ {
+  "voice": "audar-male-3",
+  "id": "3-praise",
+  "take": 4,
+  "file": "audar-male-3/3-praise-4.flac",
+  "secs": 7.52,
+  "made_s": 227.2,
+  "cer": 0.026,
+  "heard": "الله عليك يا سالم إجابتك صح مية في المية صف قوله",
+  "utmos": 3.83
+ },
+ {
+  "voice": "audar-male-3",
+  "id": "sample",
+  "take": 1,
+  "file": "audar-male-3/sample-1.flac",
+  "secs": 14.88,
+  "made_s": 317.8,
+  "cer": 0.0,
+  "heard": "هلا والله يا شباب أنا خلفون جاهزين اليوم بنلعب بالأرقام وبتشوفوا إن الرياضيات أسهل مما تتخيلون",
+  "utmos": 3.77
+ },
+ {
+  "voice": "audar-male-3",
+  "id": "sample",
+  "take": 2,
+  "file": "audar-male-3/sample-2.flac",
+  "secs": 14.49,
+  "made_s": 318.5,
+  "cer": 0.013,
+  "heard": "هل والله يا شباب أنا خلفون جاهزين؟ اليوم بنلعب بالأرقام وبتشوفوا إن الرياضيات أسهل مما تتخيلون",
+  "utmos": 3.93
+ },
+ {
+  "voice": "audar-male-3",
+  "id": "sample",
+  "take": 3,
+  "file": "audar-male-3/sample-3.flac",
+  "secs": 14.88,
+  "made_s": 321.1,
+  "cer": 0.0,
+  "heard": "هلا والله يا شباب أنا خلفون جاهزين اليوم بنلعب بالأرقام وبتشوفوا إن الرياضيات أسهل مما تتخيلون",
+  "utmos": 3.72
+ }
+]
