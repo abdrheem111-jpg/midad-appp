@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import {
   AUDAR_API, AUDAR_CLOUD_VOICES, AUDAR_CLOUD_VOICE_IDS, AUDAR_CLOUD_MODELS, AUDAR_CLOUD_STEPS, audarCloudVoice, audarTag, audarLine, audarSpeed, createPace, readBalance, creditLine,
 } from '../src/core/audar-cloud.js';
-import { speakAudarCloud, audarBalance } from '../src/main/voice/audar-cloud.js';
+import { speakAudarCloud, audarBalance, addAudarVoice } from '../src/main/voice/audar-cloud.js';
 import { levelWav, readWav16 } from '../src/main/voice/level.js';
 import { speechRms } from '../src/main/voice/local-voice.js';
 import { createVoiceRouter, pcmToWav, PROVIDERS } from '../src/main/voice/providers.js';
@@ -94,7 +94,7 @@ function router({ key = true, use = { voice: true }, fetchFn, audar, local = { r
   const cache = { get: async (k) => store.get(k) || null, put: async (k, a) => { store.set(k, a); }, has: async (k) => store.has(k) };
   const r = createVoiceRouter({
     secrets: { audarKey: key ? KEY : '', data: { use } }, settings: () => ({ voiceProvider: provider, ...settings }),
-    fetchFn: fetchFn || (async () => answer(200, tone(0.3))), cache, local, audar, now: () => clock.t, sleep: async () => {}, log: (...a) => logs.push(a.join(' ')),
+    fetchFn: fetchFn || (async () => answer(200, tone(0.3))), cache, local, audar, sample: async () => new Uint8Array([82, 73, 70, 70]), now: () => clock.t, sleep: async () => {}, log: (...a) => logs.push(a.join(' ')),
   });
   return { r, store, logs, clock };
 }
@@ -210,4 +210,22 @@ test('5.17: Audar on his PC copies a human-sounding sample, with its exact words
   const audar = { ready: true, speak: async () => ({ ok: true, audio: new Uint8Array([9]) }) };
   assert.equal(router({ audar, key: false }).r.voiceFor('audar'), AUDAR_SAMPLES[0].id);
   assert.equal(router({ audar, key: false, settings: { audarSample: 'man' } }).r.voiceFor('audar'), 'man');
+});
+
+test('5.17: his own invented voice is added to the account once, when the service does not know it', async () => {
+  const seen = []; let known = false;
+  const fetchFn = async (url, init) => {
+    if (url.endsWith('/audio/speakers')) { seen.push(['add', init.body.get('name'), init.body.get('transcript').slice(0, 9), init.body.get('audio_file').size, init.headers['X-API-Key'] === KEY]); known = true; return answer(200, '{}'); }
+    seen.push(['say', JSON.parse(init.body).voice]);
+    return known ? answer(200, tone(0.3)) : answer(404, '{"code":404}');
+  };
+  const x = router({ fetchFn });
+  assert.equal(x.r.voiceFor('audarcloud'), 'Khalfoon-natural', 'the same voice as on his PC unless he picks another');
+  assert.equal((await x.r.speak('هلا يا شباب.')).ok, true);
+  assert.equal((await x.r.speak('يلا نبدا.')).ok, true);
+  assert.deepEqual(seen, [['say', 'Khalfoon-natural'], ['add', 'Khalfoon-natural', 'هلا والله', 4, true], ['say', 'Khalfoon-natural'], ['say', 'Khalfoon-natural']]);
+  // a voice of the service's own is never added
+  const y = router({ fetchFn: async (u) => { assert.ok(!u.endsWith('/speakers')); return answer(404, '{}'); }, settings: { audarCloudVoice: 'Aisha' } });
+  assert.equal((await y.r.speak('هلا', { provider: 'audarcloud', voice: 'Aisha' })).error, 'no_voice');
+  assert.equal((await addAudarVoice(KEY, { name: 'x', text: 'y', wav: null })).error, 'no_sample');
 });

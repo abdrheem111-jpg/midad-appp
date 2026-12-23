@@ -40,6 +40,26 @@ export async function speakAudarCloud(cfg, text, { fetchFn = fetch, timeoutMs = 
   }
 }
 
+/**
+ * Khalfoun's own invented voice added to the teacher's account, private to it (their form: name,
+ * transcript, the sound file). Done once, the first time the service does not know the voice.
+ */
+export async function addAudarVoice(key, { name, text, wav }, { fetchFn = fetch, timeoutMs = 30000 } = {}) {
+  if (!AUDAR_KEY_RE.test(key || '')) return { ok: false, error: 'bad_key' };
+  if (!name || !text || !wav?.length) return { ok: false, error: 'no_sample' };
+  const form = new FormData();
+  form.set('name', name);
+  form.set('transcript', text);
+  form.set('language', 'Arabic');
+  form.set('description', 'Khalfoon: an invented voice, no real person');
+  form.set('audio_file', new Blob([wav], { type: 'audio/wav' }), `${name}.wav`);
+  try {
+    const { res } = await fetchWhole(fetchFn, `${AUDAR_API}/speech/audio/speakers`, { method: 'POST', headers: { 'X-API-Key': key, Accept: 'application/json' }, body: form }, { firstMs: timeoutMs, read: async () => null });
+    if (res.ok || res.status === 409) return { ok: true }; // 409: it is there already
+    return { ok: false, error: STATUS[res.status] || `http_${res.status}` };
+  } catch (err) { return { ok: false, error: errorName(err) }; }
+}
+
 /** The key tried without spending anything: what is left of his credit, or why not. */
 export async function audarBalance(key, { fetchFn = fetch, timeoutMs = 10000, now = Date.now } = {}) {
   if (!AUDAR_KEY_RE.test(key || '')) return { ok: false, error: 'bad_key' };

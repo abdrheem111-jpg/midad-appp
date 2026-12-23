@@ -12,9 +12,14 @@ export const AUDAR_API = 'https://api.audarai.com/v1';
 /** What his secret key looks like. */
 export const AUDAR_KEY_RE = /^ak_[A-Za-z0-9_-]{16,200}$/;
 
-/** The service's Arabic voices offered here, by the name the service knows (men first: he is a boy). */
+/**
+ * The voices offered here, by the name the service knows (men first: he is a boy). «own» is
+ * Khalfoun's own invented voice: the sample the Audar on his PC copies is added once to the
+ * teacher's account (private to it), so he sounds the same from the cloud and from the PC.
+ */
 export const AUDAR_CLOUD_VOICES = Object.freeze([
-  Object.freeze({ id: 'Fahad', label: 'فهد (خليجي، حيوي) ★' }),
+  Object.freeze({ id: 'Khalfoon-natural', label: 'خلفون الطبيعي ★', own: 'natural' }),
+  Object.freeze({ id: 'Fahad', label: 'فهد (خليجي، حيوي)' }),
   Object.freeze({ id: 'Zain', label: 'زين (إماراتي)' }),
   Object.freeze({ id: 'Rashid', label: 'راشد (إماراتي)' }),
   Object.freeze({ id: 'Saeed', label: 'سعيد (إماراتي)' }),
@@ -24,6 +29,8 @@ export const AUDAR_CLOUD_VOICES = Object.freeze([
   Object.freeze({ id: 'Fatima', label: 'فاطمة (خليجية)' }),
 ]);
 export const AUDAR_CLOUD_VOICE_IDS = Object.freeze(AUDAR_CLOUD_VOICES.map((v) => v.id));
+/** The shipped sample a voice of his own is made from, or ''. */
+export const ownSample = (id) => AUDAR_CLOUD_VOICES.find((v) => v.id === id)?.own || '';
 export const audarCloudVoice = (id) => (AUDAR_CLOUD_VOICE_IDS.includes(id) ? id : AUDAR_CLOUD_VOICE_IDS[0]);
 
 /** The models, the most natural first; a slow answer steps down one (see createPace). */

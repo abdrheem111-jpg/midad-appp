@@ -1075,11 +1075,12 @@ function setupIpc(stores, executor) {
   localVoice.check().catch(() => {});
   // 5.2 «صوت Audar الخليجي»: a Gulf voice made on this PC, copying his offline voice
   const audarEngine = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Khalfoun3', 'audar-voice');
+  const voiceSample = async (file) => new Uint8Array(await readFile(join(ROOT, 'assets', 'voice', file))); // 5.17: the voices that come with him
   audarVoice = createAudarVoice({
     engineDir: audarEngine, dataDir: join(app.getPath('userData'), 'audar-voice'),
     workerScript: () => placeWorker(join(ROOT, 'src', 'main', 'voice', 'audar_worker.py'), audarEngine, 'khalfoun_audar_voice.py'),
     spawnFn: spawn, log: (...a) => diag.write(...a),
-    sample: async (file) => new Uint8Array(await readFile(join(ROOT, 'assets', 'voice', file))), // 5.17
+    sample: voiceSample,
     makeRef: async (v, text) => {
       if (!localVoice.ready) return null;
       const r = await localVoice.speak(prepareForTTS(text), { voice: v, rate: 0, timeoutMs: 60000 });
@@ -1090,7 +1091,7 @@ function setupIpc(stores, executor) {
   const phrases = openPhraseMemory(join(app.getPath('userData'), 'voice-phrases.json'), { log: (...a) => diag.write(...a) });
   app.on('before-quit', () => { localVoice.close(); audarVoice?.stop(); whisperServer?.stop(); phrases.save().catch(() => {}); });
   voice = createVoiceRouter({
-    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice, phrases,
+    secrets, settings: () => settings, fetchFn: (url, init) => net.fetch(url, init), cache: voiceCache, mine: myVoice, local: localVoice, audar: audarVoice, phrases, sample: voiceSample,
     log: (...a) => diag.write(...a),
     saveVoice: (provider, name) => {
       if (provider !== 'azure' || !VOICE_IDS.includes(name)) return;
@@ -1311,7 +1312,7 @@ function setupIpc(stores, executor) {
   });
   setInterval(() => audarVoice.tick(), 60000).unref?.();
   // chosen as his voice: the engine starts a little after Khalfoun opens, so the first lesson is ready
-  setTimeout(() => { if (!SMOKE && settings.voiceProvider === 'audar') audarVoice.warm().catch(() => {}); }, 20000).unref?.();
+  setTimeout(() => { if (!SMOKE && voice.provider() === 'audar') audarVoice.warm().catch(() => {}); }, 20000).unref?.();
   // a teacher with no cloud voice gets his natural voice on the first day, without a button:
   // downloaded quietly once (off in settings for a slow or metered connection)
   setTimeout(async () => {

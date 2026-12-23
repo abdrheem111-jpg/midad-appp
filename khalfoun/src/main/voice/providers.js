@@ -21,10 +21,10 @@ import { CHUNK_MAX, FIRST_MAX } from '../../core/voice-text.js';
 import { fromElevenAlignment } from '../../core/speech-timing.js';
 import { buildAzureSsml, geminiStyle, elevenSettings, moodOf, feelingOf } from '../../core/prosody.js';
 import { LOCAL_VOICE_IDS } from './local-voice.js';
-import { speakAudarCloud } from './audar-cloud.js';
+import { speakAudarCloud, addAudarVoice } from './audar-cloud.js';
 import { levelWav } from './level.js';
-import { audarCopies } from '../../core/audar-voice.js';
-import { AUDAR_API, audarCloudVoice, audarLine, audarTag, audarSpeed, createPace } from '../../core/audar-cloud.js';
+import { audarCopies, audarSample } from '../../core/audar-voice.js';
+import { AUDAR_API, audarCloudVoice, audarLine, audarTag, audarSpeed, createPace, ownSample } from '../../core/audar-cloud.js';
 
 export const PROVIDERS = ['auto', 'azure', 'gemini', 'elevenlabs', 'offline', 'audar', 'audarcloud', 'windows'];
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -169,6 +169,7 @@ export const audioKey = (...parts) => createHash('sha256').update(parts.map(Stri
  *   d.local: 3.25, the offline voice (local-voice.js): {ready, speak(text, {voice, feeling, rate})}
  *   d.audar: 5.2, the Audar voice (audar-voice.js): {ready, speak(text, {voice}), warm(), status()}
  *   d.phrases: 5.7 «ذاكرة الكلام» (core/phrase-memory.js): {record(text), top(n)}
+ *   d.sample: 5.17, a shipped voice sample's bytes by file name (assets/voice)
  *   d.now: the clock (tests)
  */
 export function createVoiceRouter(d) {
@@ -322,7 +323,14 @@ export function createVoiceRouter(d) {
       if (res.error === 'no_model') geminiModel = null; // looked up again next time
     } else if (p === 'audarcloud') {
       const model = pace.model();
-      res = await speakAudarCloud({ key: d.secrets.audarKey, voice, model, speed: audarSpeed(rate) }, audarLine(line, emotion), { fetchFn, sleep: d.sleep });
+      const ask = () => speakAudarCloud({ key: d.secrets.audarKey, voice, model, speed: audarSpeed(rate) }, audarLine(line, emotion), { fetchFn, sleep: d.sleep });
+      res = await ask();
+      const own = audarSample(ownSample(voice));
+      if (res.error === 'no_voice' && own) { // his own voice is not in the account yet: added once, then asked again
+        const added = await addAudarVoice(d.secrets.audarKey, { name: voice, text: own.text, wav: await d.sample?.(own.file).catch(() => null) }, { fetchFn });
+        log('voice: audar cloud, his own voice added', added.ok ? 'ok' : added.error);
+        if (added.ok) res = await ask();
+      }
       if (res.ok) {
         res.audio = levelWav(res.audio);
         log('voice: audar cloud', model, `${line.length} letters in ${res.ms} ms`);
