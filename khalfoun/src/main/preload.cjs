@@ -59,7 +59,7 @@ contextBridge.exposeInMainWorld('khalfoun', {
     report: () => ipcRenderer.invoke('metrics:report'),
   },
   stt: {
-    streamStart: () => ipcRenderer.invoke('stt:stream-start'),
+    streamStart: (toHim) => ipcRenderer.invoke('stt:stream-start', toHim === true),
     streamPush: (samples) => { if (samples instanceof Float32Array) ipcRenderer.send('stt:stream-push', samples); },
     streamEnd: () => ipcRenderer.invoke('stt:stream-end'),
     streamCancel: () => ipcRenderer.send('stt:stream-cancel'),

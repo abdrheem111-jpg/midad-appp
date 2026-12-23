@@ -17,7 +17,8 @@ export class LiveEar {
   /**
    * He starts talking.
    * @param {Float32Array} pre the sound from just before
-   * @param {{wait?: boolean} & Record<string, any>} [about] wait: keep the sound here until open();
+   * @param {{wait?: boolean, toHim?: boolean} & Record<string, any>} [about] wait: keep the sound here until open();
+   *   toHim: said in a session or after the button (else what the class said is not written in the log);
    *   the rest stays with the sentence (what the page wants to know about it when its words come)
    */
   begin(pre, about = {}) {
@@ -36,7 +37,7 @@ export class LiveEar {
     st.waits = false;
     const before = this.turn;
     this.turn = new Promise((r) => { st.sent = r; });
-    st.opening = before.then(() => (st.over ? null : this.stt.streamStart())).then((r) => {
+    st.opening = before.then(() => (st.over ? null : this.stt.streamStart(Boolean(st.toHim || st.press || st.named)))).then((r) => {
       if (st.over) { if (r?.ok) this.stt.streamCancel(); st.sent(); return false; }
       if (!r?.ok) { st.buf = null; st.sent(); return false; }
       for (const f of st.buf) this.stt.streamPush(f);

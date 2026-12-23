@@ -1405,15 +1405,15 @@ function setupIpc(stores, executor) {
   });
   ipcMain.handle('metrics:report', (event) => (fromApp(event) ? { report: meter.report(), lines: meter.lines() } : null));
   // ----- hearing while he talks: the words are ready when he stops (5.16: the best free ear that works now)
-  let stream = null; let streamSamples = 0;
-  ipcMain.handle('stt:stream-start', async (event) => {
+  let stream = null; let streamSamples = 0; let streamToHim = false;
+  ipcMain.handle('stt:stream-start', async (event, toHim) => {
     if (!fromApp(event)) return { ok: false };
     handsReady();
     if (!cloudHears() || settings.streamStt === false) return { ok: false, error: 'off' };
     try {
       if (secrets.azure) streamSdk ??= (await import('microsoft-cognitiveservices-speech-sdk')).default;
       stream?.cancel();
-      streamSamples = 0;
+      streamSamples = 0; streamToHim = toHim === true;
       stream = ears.stream({ onPartial: (text) => send('stt-partial', { text }), wav: (samples) => encodeWav(samples, 16000) });
       return stream ? { ok: true, service: stream.service } : { ok: false, error: 'not_ready' };
     } catch (err) { diag.write('stream stt could not start', String(err?.message || err)); stream = null; return { ok: false, error: 'failed' }; }
@@ -1431,8 +1431,10 @@ function setupIpc(stores, executor) {
   ipcMain.handle('stt:stream-end', async (event) => {
     if (!fromApp(event) || !stream) return { ok: false, error: 'none' };
     const s = stream; stream = null;
-    const seconds = countStream(); const t0 = Date.now();
+    const seconds = countStream(); const t0 = Date.now(); const toHim = streamToHim;
     const r = await s.end();
+    // what the class said is not written down: only that something was heard
+    if (r.ok && !toHim && !/خل.?ف|خالف|حلفو/.test(r.text)) { wakeHeard.checks += 1; return r; }
     diag.write(`voice (live, ${r.service || s.service}, ${seconds.toFixed(1)} s) →`, r.ok ? `«${r.text}» ${Date.now() - t0} ms after he stopped` : `failed: ${r.error}`);
     return r;
   });

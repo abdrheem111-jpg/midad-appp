@@ -2568,7 +2568,7 @@ const wake = new WakeListener({
     const open = inSession() || brain.dictation || Date.now() < followUntil;
     const ownEar = ear?.mode === 'on';
     if ((!open && !ownEar && !hearInfo.free) || (voiceOut.speaking && !hearInfo.free)) { liveEar.drop(); return; }
-    liveEar.begin(pre, { wait: !open && ownEar && !voiceOut.speaking, overHim: voiceOut.speaking });
+    liveEar.begin(pre, { wait: !open && ownEar && !voiceOut.speaking, overHim: voiceOut.speaking, toHim: open });
   },
   onSpeechFrame: (f) => { if (!recorder.active) liveEar.frame(f); },
   onSpeechNothing: () => { if (!recorder.active) liveEar.drop(); },
