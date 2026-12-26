@@ -291,6 +291,12 @@ export function createClaudeMind(deps) {
     return res;
   }
 
+  /** Another model: a limit can be of the one before it only («Opus limit»), so this one is asked at once. */
+  function switchModel(m) {
+    if (resting?.error === 'limit') { resting = null; router.clear('claude'); }
+    brain?.setModel(m);
+  }
+
   // 4.1 «عقل مدموج»: Claude is one brain of several. The router sends each sentence to the first
   // one that can answer and moves on at once when one is signed out, out of credit or offline.
   const claudeBrain = {
@@ -635,7 +641,7 @@ export function createClaudeMind(deps) {
     // 3.32 «تلقائي»: a command goes to Haiku, an explanation to Sonnet, preparing to Opus
     if (deps.getSettings().mindModel === 'auto') {
       const want = nextModel(text, autoModel);
-      if (want !== autoModel) { log('claude route', autoModel, '→', want); autoModel = want; brain?.setModel(want); }
+      if (want !== autoModel) { log('claude route', autoModel, '→', want); autoModel = want; switchModel(want); }
     }
     if (stopped()) return { ok: false, error: 'stopped' }; // «وقف» while the screen was being read
     turnSteps = [];
@@ -742,7 +748,7 @@ export function createClaudeMind(deps) {
     forgetAll: async () => { await notesReady; return notes.clear(); },
     stop: () => { stopGen += 1; quick.stop(); deps.pilot?.()?.stop(); early = null; brain?.stop(); brains.each((b) => b.stop?.()); },
     reset: () => { brain?.reset(); brains.each((b) => b.reset?.()); },
-    setModel: (m) => brain?.setModel(m),
+    setModel: switchModel,
     brains,
     plan: planOrder, stopPlan: () => quick.stop(),
     close: () => { clearTimeout(authAgain); resting = null; quick.shut(); brain?.close(); brain = null; brains.each((b) => b.close?.()); handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },

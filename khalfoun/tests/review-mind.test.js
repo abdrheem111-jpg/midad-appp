@@ -134,6 +134,13 @@ test('MIND-1: at the limit Claude is not asked again at every sentence, and he i
   limited = false; await wait(1100);
   assert.equal((await soon.mind.ask('سؤال ثاني', {})).ok, true);
   soon.close();
+  // a limit of one model only («You've hit your Opus limit»): another model he picks is asked at once
+  let model = 'best';
+  const opus = joined({ sdk: sdkOf(async () => (model === 'best' ? limitNow(at(600)) : ok('من سونيت'))) });
+  assert.equal((await opus.mind.ask('سؤال', {})).error, 'limit');
+  model = 'smart'; opus.mind.setModel('fast');
+  assert.equal((await opus.mind.ask('سؤال ثاني', {})).say, 'من سونيت');
+  opus.close();
 });
 
 test('MIND-12: whatever the program says of its trouble, the class hears no English', async () => {
