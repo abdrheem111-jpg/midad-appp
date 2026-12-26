@@ -173,7 +173,7 @@ export class VoiceOut {
   speak(text, opts = {}) {
     if (!this.enabled || !this.available) return false;
     if (!speakableText(text, this.lexicon())) return false;
-    if (opts.priority === 'polite' && this.speaking && !this.reply?.filler) {
+    if (opts.priority === 'polite' && (this.speaking || this.farBusy) && !this.reply?.filler) { // (on its way to Edge counts too: 0.3 to 3 s)
       if (this.later.length >= LATER_MAX) this.later.shift();
       this.later.push(text);
       return true;
@@ -267,7 +267,7 @@ export class VoiceOut {
 
   /** Resolves true when the reply being said first sounds, false if it is stopped first. */
   started() {
-    if (!this.speaking) return Promise.resolve(false);
+    if (!this.speaking && !this.farBusy) return Promise.resolve(false);
     if (this.reply?.sounded) return Promise.resolve(true);
     return new Promise((resolve) => this.startWaiters.push(resolve));
   }
@@ -505,6 +505,7 @@ export class VoiceOut {
   }
 
   finish() {
+    this.sounded(false); // (a reply that never sounded: nobody waits for its first word any more)
     this.reply = null;
     if (this.speaking) { this.speaking = false; this.onEnd?.(); }
     this.sayLater();
@@ -514,7 +515,7 @@ export class VoiceOut {
   sayLater() {
     if (!this.later.length || this.speaking) return;
     const text = this.later.shift();
-    const go = () => { if (!this.speaking && this.enabled) this.speak(text); };
+    const go = () => { if (this.speaking || this.farBusy) this.later.unshift(text); else if (this.enabled) this.speak(text); };
     if (typeof setTimeout !== 'undefined') setTimeout(go, 350); else go();
   }
 

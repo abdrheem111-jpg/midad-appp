@@ -300,3 +300,40 @@ test('review VOICE-2: the mic button and the phone\'s button interrupt the same 
     assert.match(page5.slice(at, at + 260), /voiceOut\.stop\(\);[^\n]*\n\s*mind\?\.hush\?\.\(/, f);
   }
 });
+
+// ------------------------------------------------------------------ on its way to Edge is already «talking»
+
+/** The page's player with an Edge that answers only when told. */
+function far() {
+  const asked = []; const hushed = [];
+  const vo = new VoiceOut({ synth: null, Audio: null, AudioContext: audioOf(() => {}) });
+  vo.far = new EdgeSynth({ say: (id, text) => asked.push({ id, text }), hush: () => hushed.push(1) });
+  vo.far.event({ t: 'ready', ok: true }); vo.setEnabled(true); hushed.length = 0;
+  return { vo, asked, hushed, ev: (t, o = {}) => vo.far.event({ t, id: asked.at(-1).id, ...o }) };
+}
+
+test('review VOICE-8: a reminder in the moment before Edge begins waits for the answer, it does not wipe it out', async () => {
+  const p = far();
+  p.vo.speak('الجواب خمسة وعشرين.');
+  p.vo.speak('باقي خمس دقايق على الحصة.', { priority: 'polite' });
+  assert.deepEqual([p.asked.length, p.hushed.length], [1, 0], 'the answer goes on');
+  p.ev('start'); p.ev('word', { i: 0, n: 6 }); p.ev('end');
+  await until(() => p.asked.length === 2); assert.match(p.asked[1].text, /باقي خمس دقايق/);
+  p.vo.stop();
+  // a new reply that began just before the reminder's turn is not cut either
+  const q = far(); q.vo.speak('أول.'); q.vo.speak('تذكير.', { priority: 'polite' }); q.ev('start'); q.ev('word', { i: 0, n: 3 }); q.ev('end');
+  q.vo.queue('ثاني.'); await wait(450); assert.equal(q.asked.length, 2); assert.match(q.asked[1].text, /ثاني/);
+  q.ev('end'); await until(() => q.asked.length === 3); assert.match(q.asked[2].text, /تذكير/); q.vo.stop();
+});
+
+test('review VOICE-8: started() waits for his first word, and says no when it never comes', async () => {
+  const p = far(); let got = null;
+  p.vo.speak('نجمع البسط.'); p.vo.started().then((v) => { got = v; });
+  await wait(20); assert.equal(got, null, 'the movement of a beat waits for the voice');
+  p.ev('start'); p.ev('word', { i: 0, n: 4 }); await wait(5); assert.equal(got, true);
+  p.vo.stop();
+  const q = far(); let no = null; q.vo.speak('نجمع.'); q.vo.started().then((v) => { no = v; }); q.vo.stop(); await wait(5); assert.equal(no, false);
+  const z = far(); let gone = null; z.vo.speak('نجمع.'); z.vo.started().then((v) => { gone = v; }); z.ev('error', { why: 'late' }); await wait(5);
+  assert.equal(gone, false, 'no voice at all: nobody waits for ever');
+  assert.equal(await far().vo.started(), false);
+});
