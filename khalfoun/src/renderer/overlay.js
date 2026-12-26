@@ -1947,6 +1947,11 @@ function localHear(t, opts = {}) {
   bridge.note?.(`heard «${t}» → ${reply?.situation || 'nothing'}${reply?.action ? ` (action ${reply.action.type})` : ''}${reply?.awaitingConfirm ? ' (asks to confirm)' : ''}`);
   if (opts.quietIfUnknown && !reply?.action && (reply?.situation === 'not_understood' || !orderToHim(t))) cameOfIt = 'nothing'; else followUntil = Date.now() + 9000;
   if (opts.quietIfUnknown && reply?.situation === 'not_understood') return;
+  // Claude could not take it, and it is not one of his own: said as it is (not «ما وصلتني»), unless Claude's own line about it has just come
+  if (reply?.situation === 'not_understood' && opts.local && mind?.on) {
+    if (Date.now() - Math.max(mind.limitSaidAt || 0, mind.slowSaidAt || 0) < 6000) return;
+    reply = { say: 'هذي أحتاج لها Claude، وما يرد علي الحين. جرّبها بعد شوي.', situation: 'mind_away', emotion: { emotion: 'sorry', intensity: 1 } };
+  }
   handle(reply);
 }
 
@@ -2850,6 +2855,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
   }
 }
 
+const calledByName = (text) => /(?:^| )(?:يا[ خح]|يخلف)/.test(normalize(text));
 async function readWakeSentence(wav, head = wav, meta = {}) {
   let live = meta.live ? await meta.live.words : null; // {ok, text}: heard while he said it
   // 5.17: his online voice is not in the echo canceller: his own words are taken off what was heard, whoever heard it
@@ -2973,7 +2979,8 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     if (SESSION_END.has(normalize(said))) { endSession('words'); return; }
     if (hit.found) sessionUntil = Date.now() + SESSION_MS(); // (without his name: only when something comes of it, keepListening)
     // He may be talking to the class, not to Khalfoun: Claude is told so, and stays quiet then.
-    const opts = { quietIfUnknown: true, session: !hit.found, t0: meta.t0 };
+    // Called by name he always answers («يا خلفون …»; the bare name may be only about him).
+    const opts = { quietIfUnknown: !(hit.found && calledByName(res.text)), session: !hit.found, t0: meta.t0 };
     // «افتح الوورد و…», «اكتب»: the rest is probably coming — held a moment and joined to it
     if (!turn.hold(said, (t) => hear(t, opts), { cut: meta.cut })) hear(said, opts);
     return;
@@ -2994,7 +3001,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     // «يا خلفون افتح الحاسبة» in one breath: do it, and keep listening for the next one.
     if (!SESSION_END.has(normalize(hit.rest))) startSession(); // («شكرا يا خلفون» does not begin one)
     showHeard(hit.rest);
-    hear(hit.rest, { quietIfUnknown: !/(?:^| )(?:يا[ خح]|يخلف)/.test(normalize(res.text)) }); // (his name without «يا»: maybe only about him)
+    hear(hit.rest, { quietIfUnknown: !calledByName(res.text) }); // (his name without «يا»: maybe only about him)
     return;
   }
   if (brain.memory.data.voiceSession !== false) {

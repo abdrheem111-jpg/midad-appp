@@ -12,7 +12,8 @@ import { commandKind } from '../src/core/turn-gate.js';
 // Claude: he answers what is for him, and says nothing to what is for the pupils
 const CLASS = ['شباب افتحوا الكتاب صفحة ثلاثة وأربعين', 'من يعرف كيف نحل هالمسألة', 'أحمد قوم اكتب الحل على السبورة', 'لا هذا غلط شوف الإشارة', 'أحسنت يا سالم', 'اللي ورا اسكتوا شوي', 'نطرح ثلاثة من الطرفين', 'كم الناتج يا محمد', 'انقلوا السؤال في الدفتر', 'صح', 'كم الساعة الحين', 'خلونا نراجع درس أمس', 'ليش ضربنا في سالب واحد', 'حلوا التمرين الثاني لحالكم', 'تعال هنا يا أحمد', 'الواجب صفحة عشرين'];
 let slow = 0; // how long Claude thinks
-const p = await openPage({ claude: true, voice: true, mind: (t) => [{ wait: slow }, { text: CLASS.includes(t) ? '[quiet]' : 'أبشر، هذا هو.' }] });
+let fails = ''; // why he cannot
+const p = await openPage({ claude: true, voice: true, mind: (t) => fails ? [{ error: fails }] : [{ wait: slow }, { text: CLASS.includes(t) ? '[quiet]' : 'أبشر، هذا هو.' }] });
 const { k } = p;
 const later = (ms, f) => setTimeout(f, ms);
 /** In an open session, nothing said, nothing waiting. */
@@ -213,6 +214,18 @@ test('EARS-7: the end of a session by itself is shown, never said over the lesso
   await inSession(); const rng = k.brain.rng; k.brain.rng = () => 0; await run(5.1 * 60000); k.brain.rng = rng;
   const got = p.take();
   assert.equal(k.inSession, false); assert.ok(got.shown.some((t) => t.includes('نادني')), got.shown.join('|')); assert.deepEqual(got.said, []);
+});
+
+test('CLASS-13: called by name in a session, he always answers, also when Claude cannot and his own rules do not know the words', async () => {
+  const ASK = 'يا خلفون اشرح لهم الفرق بين المحيط والمساحة';
+  for (const why of ['limit', 'offline', 'failed']) {
+    await inSession(); fails = why; k.mind.limitSaidAt = 0; k.mind.slowSaidAt = 0;
+    for (let i = 0; i < 2; i += 1) { p.take(); await p.says(ASK, { after: 9000 }); const { shown } = p.take(); assert.ok(shown.some((t) => /Claude/.test(t)), `${why}, time ${i + 1}: ${JSON.stringify(shown)}`); }
+    p.take(); await p.says('اشرح لهم الفرق بين المحيط والمساحة', { after: 9000 }); assert.deepEqual(p.take().shown, [], 'without his name it may be for the class: nothing');
+  }
+  fails = ''; await inSession(); window.__mindLoggedIn = false; await k.mind.refresh(); assert.equal(Boolean(k.mind.on), false); p.take();
+  await p.says(ASK, { after: 5000 }); assert.equal(p.take().shown.length, 1, 'Claude off: one line');
+  window.__mindLoggedIn = true; await k.mind.refresh(); assert.equal(Boolean(k.mind.on), true);
 });
 
 test('EARS-7: what his local rules know and still is not for him', () => {
