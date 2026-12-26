@@ -2,7 +2,7 @@ name: Khalfoun joined (ear, voice and hands together)
 # 5.12.0: the new ear and the online voice in one app: does he hear himself, what they cost, what stays behind.
 on:
   push:
-    branches: ['claude/khalfoon-joined']
+    branches: ['claude/khalfoon-joined', 'claude/khalfoon-review']
     paths:
       - 'khalfoun/src/**'
       - 'khalfoun/tools/**'
