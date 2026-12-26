@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync } from 'node:fs';
+import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ClaudeBrain } from '../src/main/brain/claude-brain.js';
@@ -550,4 +550,34 @@ test('MIND-10: a tool says «done» only when the page did it', async () => {
     assert.equal((await silent[name].handler(input)).isError, true, `${name} with no answer from the page`);
   }
   assert.match((await refused.screen_fx.handler({ effect: 'confetti' })).content[0].text, /وقت جد/);
+});
+
+// ---------------------------------------------------------------- MIND-14
+
+test('MIND-14: a setting changed (or a sign-in finished) while he works: the work is done once, and the next sentence has the new instructions', async () => {
+  for (const how of ['reset', 'restart']) {
+    const typed = [];
+    const sdk = sdkOf(async function* (text) {
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__khalfoun__type_text', input: { text } }] } };
+      typed.push(text); await wait(60); yield* ok('كتبتها');
+    });
+    let persona = 'قديم'; const b = brainOf(sdk, { persona: () => persona });
+    const p = b.ask('السؤال الأول'); await wait(20);
+    persona = 'جديد'; b[how]();
+    const q = b.ask('السؤال الثاني');
+    assert.equal((await p).ok, true); assert.equal((await q).ok, true);
+    assert.deepEqual(typed, ['السؤال الأول', 'السؤال الثاني'], how);
+    assert.equal(sdk.opened.length, 2); assert.equal(sdk.opened[1].systemPrompt, 'جديد');
+    assert.equal(sdk.opened[1].resume, how === 'reset' ? undefined : 's1');
+    b.close();
+  }
+  // a sentence nothing was heard of yet is asked again in the new session, as before
+  const quiet = sdkOf(async function* (text, n) { if (n === 1) await never(); yield* ok('تم'); });
+  const b = brainOf(quiet); const p = b.ask('سؤال'); await wait(10); b.reset();
+  assert.equal((await p).ok, true); assert.equal(quiet.opened.length, 2); b.close();
+});
+
+test('MIND-14: the choice of digits reaches the open talk like his title and the class', () => {
+  const src = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  assert.match(/function personaChanged[\s\S]*?\n}/.exec(src)[0], /'digits'/);
 });

@@ -940,7 +940,7 @@ async function takeFocus() {
 
 /** 3.24: the settings that are part of the persona (a change starts a fresh Claude session). */
 function personaChanged(a, b) {
-  return ['teacherTitle', 'classGender', 'stage', 'kidsMode'].some((k) => (a?.[k] ?? '') !== (b?.[k] ?? ''));
+  return ['teacherTitle', 'classGender', 'stage', 'kidsMode', 'digits'].some((k) => (a?.[k] ?? '') !== (b?.[k] ?? ''));
 }
 
 function sanitizeSettingsPatch(patch) {

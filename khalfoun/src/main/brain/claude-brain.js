@@ -121,6 +121,7 @@ export class ClaudeBrain {
     // the review: how big the talk is (its last request's tokens, the pictures sent in it)
     this.tokens = 0; this.bytes = 0; this.full = false;
     this.lastText = ''; this.carry = '';
+    this.later = null; // 'reset' or 'restart': wanted while he worked on a sentence, done after it
   }
 
   /** True while the stopped turns' last messages may still come (nothing of them is used). */
@@ -319,10 +320,12 @@ export class ClaudeBrain {
 
   next() {
     if (this.draining) return; // the stopped turn's last messages first (endDrain starts the next)
-    if (!this.current && (this.full || this.tokens > BIG_TOKENS || this.bytes > BIG_BYTES)) {
-      this.log('claude: the talk grew big, a fresh one begins', this.tokens, 'tokens', Math.round(this.bytes / 1e6), 'MB of pictures');
-      const running = this.session;
-      this.reset(this.lastText ? `[كلام جديد. آخر رد لك قبله: «${this.lastText}»]\n` : '');
+    const big = this.full || this.tokens > BIG_TOKENS || this.bytes > BIG_BYTES;
+    if (!this.current && (this.later || big)) {
+      const { later, session: running } = this;
+      if (!later) this.log('claude: the talk grew big, a fresh one begins', this.tokens, 'tokens', Math.round(this.bytes / 1e6), 'MB of pictures');
+      this.later = null;
+      if (later === 'restart') this.restart(); else this.reset(!later && this.lastText ? `[كلام جديد. آخر رد لك قبله: «${this.lastText}»]\n` : '');
       if (running && !this.session) this.start(); // ready before his next sentence
       return;
     }
@@ -463,12 +466,14 @@ export class ClaudeBrain {
 
   /** «انسى»: a new conversation (`carry`: one line of the last one, for a talk that only grew too big). */
   reset(carry = '') {
+    if (this.current?.begun) { this.later = 'reset'; return; } // (what he is doing is neither cut nor done twice)
     this.sessionId = null;
     this.tokens = 0; this.bytes = 0; this.full = false; this.lastText = ''; this.carry = carry;
     this.restart();
   }
 
   restart() {
+    if (this.current?.begun) { this.later ||= 'restart'; return; }
     const s = this.session;
     this.session = null;
     this.owed = 0;
