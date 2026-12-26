@@ -607,7 +607,8 @@ export function meaningOf(words, o) {
     if (rest.some((x) => x.c.some((c) => c in THINGS && c !== 'WINDOW') || x.num !== undefined)) { where = t[li].place; t = rest; }
   }
   // «كبرها»: what was just worked on
-  if (its && o.prev && !t.some((x) => x.place || x.c.some((c) => c in THINGS && c !== 'SCREEN' && c !== 'TEXT'))) { const c = itsThing(o.prev); if (c) t = [...t, { w: '(ها)', at: 99, c: [c], strong: false }]; }
+  let byIt = false; // only «ها» says what
+  if (its && o.prev && !t.some((x) => x.place || x.c.some((c) => c in THINGS && c !== 'SCREEN' && c !== 'TEXT'))) { const c = itsThing(o.prev); if (c) byIt = true; if (c) t = [...t, { w: '(ها)', at: 99, c: [c], strong: false }]; }
   let best = null; let second = null;
   for (const [kind, all, may, f] of FRAMES) {
     const got = fit(t, all, may, o.exact); if (!got) continue;
@@ -620,6 +621,9 @@ export function meaningOf(words, o) {
     if (!best || r.score > best.score + 1e-9) { if (best) second = best; best = r; } else if (!second || r.score > second.score) second = r;
   }
   if (!best) return null;
+  // «امسحها», «شيله», «اللي بعده» after a step are said to a pupil at the board just the same: a slide is never deleted on
+  // «ها» alone, and without his name nothing is closed, put away or wiped on it
+  if (byIt && best.steps.some((x) => (x.op === 'office' && /^delete/.test(x.do)) || (o.exact && ((x.op === 'window' && /^(?:close|minimize)$/.test(x.do) && !/صغر/.test(said)) || x.op === 'close' || (x.op === 'key' && /^(?:close_tab|backspace)$/.test(x.key)))))) return null;
   if (second && Math.abs(second.score - best.score) < 0.01 && JSON.stringify(second.steps) !== JSON.stringify(best.steps)) return null; // two meanings fit: not guessed
   return best;
 }

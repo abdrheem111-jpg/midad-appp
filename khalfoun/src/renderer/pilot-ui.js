@@ -252,6 +252,7 @@ export function createPilotUi(d) {
   /** @returns {boolean} true: the quick plan has it */
   function quick(t, opts = {}, o = {}) {
     if (!d.plan || !d.mindOn() || !toHim(opts) || !worthAPlan(t) || checkRequest(t).verdict !== 'ok') return false;
+    if (opts.session && !opts.typed && /(?:^|\s)يا\s+(?!خلف)\S/.test(t)) return false; // «امسحها يا أحمد»: a pupil is called, the full mind judges
     d.think?.(true);
     note(`heard «${t}» → quick plan`);
     const g = guess && now() - guess.at < 9000 && guess.text === normalize(t) ? guess : null; dropGuess();

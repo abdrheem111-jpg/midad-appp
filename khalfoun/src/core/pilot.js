@@ -293,7 +293,8 @@ function parseClause(w, raw, env) {
     if (prev?.op === 'type' && !prev.field) { const f = looksOf([v, 'الكلام', ...r]); return f ? f.map((x) => ({ ...x, on: 'typed' })) : null; }
     if (prev?.op === 'key' && prev.key === 'select_all') return looksOf([v, 'الكلام', ...r]);
     if (prev?.op === 'format') return looksOf([v, 'الخط', ...r]);
-    if (CLOSE.has(v) && !r.length) return [{ op: 'window', do: 'close' }];
+    // (without his name «سكره», «طفيها» are a book, a door or a light, unless a window was just opened)
+    if (CLOSE.has(v) && !r.length) return prev || ctx.named || (isWindowStep({ op: ctx.lastOp }) && v !== 'طفي') ? [{ op: 'window', do: 'close' }] : null;
     if (['slide', 'scroll', 'find', 'back', 'key'].includes(prev?.op) && (GROW.has(v) || SHRINK.has(v)) && /^(?:شوي|كمان|بعد)?$/.test(rest)) return [{ op: 'key', key: GROW.has(v) ? 'zoom_in' : 'zoom_out' }];
     if (prev?.op !== 'shot' && !isWindowStep(prev)) return null;
     // «خذ صورة للشاشة وحطها في الوورد»
@@ -931,8 +932,8 @@ export function pressByName(text) {
   const w = all.map((x) => x.n);
   if (w.length < 2 || w.length > 7 || SECRET.test(w.join(' ')) || /[؟?]\s*$/.test(String(text)) || !startsOrder(`و${w[0]}`)) return null;
   const name = w.slice(1).filter((x, i, l) => !(/^(?:لي|لنا|لهم|علي|في|ع|الحين|تو|هني|هنا|بس|لو|سمحت|بسرعه|هذا|هذي)$/.test(x) && (i === 0 || i === l.length - 1))).join(' ');
-  // «الملف اللي سويته أمس», «شي ثاني»: told about, not the name on a button
-  if (/(?:^| )(?:اللي|الي|امس|اليوم|بكره|قبل|بعد|شي|واحد|كل|غير|مثل|عشان|حق|نفس|اخر|خلنا|خلينا|نشوف)(?: |$)/.test(name)) return null;
+  // «الملف اللي سويته أمس», «شي ثاني», «امسحها يا أحمد», «خله مفتوح»: told about, or somebody called, not the name on a button
+  if (/(?:^| )(?:اللي|الي|امس|اليوم|بكره|قبل|بعد|شي|واحد|كل|غير|مثل|عشان|حق|نفس|اخر|خلنا|خلينا|نشوف|يا|لا|مفتوح|مفتوحه)(?: |$)/.test(name)) return null;
   return name.length >= 3 && name.split(' ').length <= 4 && !w.slice(1).some((x) => startsOrder(x) || THEN.has(x)) ? { steps: [{ op: 'press', target: { roles: null, roleWord: '', name, ordinal: null }, soft: true }], rest: '' } : null;
 }
 

@@ -32,3 +32,26 @@ test('«لا» before an order is still a correction', async () => {
   assert.equal(await done('لا نزل الصفحة'), 'PC key(key=page_down)');
   assert.equal(await done('لا قصدي افتح البوربوينت'), 'PC open(app=powerpoint)');
 });
+
+// ---------------------------------------------------------------- ORDERS-2 and N1
+
+test('a bare «امسحها», «شيله», «سكره», «اللي بعده» to a pupil deletes, closes and hides nothing', async () => {
+  const it = ['امسحها', 'امسحه', 'شيلها', 'شيله', 'احذفها', 'طيره', 'خلاص امسحها', 'نزلها', 'خوزه', 'الغها', 'خلصها', 'امسحها وعيدها', 'اللي بعده', 'اللي بعدها', 'بعدها', 'امسحها يا أحمد', 'طفيها'];
+  for (const first of ['روح لشريحة ٧', 'افتح ملف الدرس', 'افتح الكتاب صفحة ٢٠', 'خل الخط ٢٤']) assert.deepEqual(await wrong(it, { opts: SESSION, first }), [], first);
+  const close = ['سكره', 'سكرها', 'اقفلها', 'قفله', 'صكه', 'بندها', 'طفيها'];
+  assert.deepEqual(await wrong(close, { opts: SESSION }), []);
+  for (const first of ['روح لشريحة ٧', 'افتح الكتاب صفحة ٢٠', 'خل الخط ٢٤']) assert.deepEqual(await wrong(close, { opts: SESSION, first }), [], first);
+});
+
+test('a slide is never deleted on «ها» alone, with his name neither', async () => {
+  for (const t of ['امسحها', 'شيله', 'نزلها']) assert.equal(await done(t, { first: 'روح لشريحة ٧' }), '', t);
+  assert.deepEqual(parseOrder('خوز الشريحة', { named: true, recent: true })?.steps, [{ op: 'office', do: 'delete_slide' }]);
+});
+
+test('«سكره» just after a window was opened, «كبرها» after a page, and by name, are his', async () => {
+  assert.equal(await done('سكره', RECENT), 'PC window(do=close)');
+  assert.equal(await done('صغرها', RECENT), 'PC window(do=minimize)');
+  assert.equal(await done('كبرها', { opts: SESSION, first: 'افتح الكتاب صفحة ٢٠' }), 'PC key(key=zoom_in)');
+  assert.equal(await done('سكره'), 'PC window(do=close)');
+  assert.equal(await done('افتح المفكرة وسكرها', { opts: SESSION }), 'PC open(app=notepad) > PC window(do=close)');
+});
