@@ -443,13 +443,13 @@ export function beatOfId(scene, id) {
  * Reads complete beats out of JSON that is still being written (Claude's tool input streams in
  * pieces: '{"title":"دورة الماء","beats":[{"say":"…","add":[…]},{"say":"…'). Each beat is given
  * once, as soon as its closing brace arrives; a broken beat is skipped.
- * push(chunk) → {title?: string, subject?: string, beats: object[]}
+ * push(chunk) → {title?: string, subject?: string, op?: string, beats: object[]}
  */
 export function createScriptStream() {
   let buf = '';
   let i = 0; // scan position
   let inBeats = false; let started = -1; let depth = 0; let str = false; let esc = false;
-  let title = null; let subject = null;
+  let title = null; let subject = null; let op = null;
   let gave = 0; let finished = false;
   const topString = (key) => {
     const m = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(buf.slice(0, buf.includes('"beats"') ? buf.indexOf('"beats"') : buf.length));
@@ -466,6 +466,7 @@ export function createScriptStream() {
       }
       if (title === null) { const t = topString('title'); if (t !== null) { title = t; out.title = t; } }
       if (subject === null) { const s = topString('subject'); if (s !== null) { subject = s; out.subject = s; } }
+      if (op === null) { const s = topString('op'); if (s !== null) { op = s; out.op = s; } }
       if (!inBeats) return out;
       for (; i < buf.length; i += 1) {
         const ch = buf[i];

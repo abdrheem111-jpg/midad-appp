@@ -694,7 +694,7 @@ function takeUpCard() {
   held = null; const p = liveExplain.phase;
   if (p === 'play' || p === 'hold') return liveExplain.replay();
   if (p === 'ask' && !heldAway) return liveExplain.next(); // (stopped while the class was thinking: the answer; stopped in the question: the question again)
-  return p === 'wait' && liveExplain.i < liveExplain.last ? liveExplain.next() : liveExplain.resume();
+  return p === 'wait' ? liveExplain.next() : liveExplain.resume();
 }
 /** His cards that are open now, and when the newest of them came up («سكرها» is about what came up last). */
 const hisCards = () => [liveExplain, bodyMath, solidView, planeView, bookPlane, graphPanel, docView, questionBoard, quizBoard, gameShow].filter((c) => c.open);
@@ -919,15 +919,19 @@ async function smartUndo(his = true) {
   if (r?.error === 'idle' && his && pilotUi && pilotOn() && pilotUi.take('تراجع', { typed: true })) return;
   showBubble(r?.data?.from === 'file_do' ? 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' : 'ما فيه شي أتراجع عنه الحين.', 'calm');
 }
+let liveAsk = 0; // the explanations that had to wait for the maths engine: only the newest one is shown
 /** A live explanation asked by voice: the balance takes its steps from the maths engine (or the same solving offline). */
 async function startLiveExplain(lr, said) {
   bridge.note?.(`heard «${said}» → live explain ${lr.kind}`);
   let p = { kind: lr.kind, data: lr.data };
   if (lr.kind === 'balance' || lr.kind === 'equation') {
     if (/\^|²|³/.test(lr.equation)) { showBubble('الميزان للمعادلات من الدرجة الأولى. قول «حل …» وأحلها لك خطوة خطوة.', 'calm', true); return; }
+    const mine = ++liveAsk; const was = liveExplain.showN; const ep = gate.epoch;
     setStatus('thinking');
     const r = await bridge.math?.solve?.('solve', lr.equation).catch(() => null);
     setStatus('idle');
+    // the engine can take a minute after the start: meanwhile he asked for something else, or said «وقف»
+    if (mine !== liveAsk || was !== liveExplain.showN || ep !== gate.epoch) { bridge.note?.(`live explain ${lr.equation}: not wanted any more`); return; }
     p = { kind: lr.kind, equation: lr.equation, steps: r?.ok ? r.steps : undefined };
   }
   let out;

@@ -5,8 +5,12 @@ import assert from 'node:assert/strict';
 import { openPage, run } from './fixtures/ears-page.mjs';
 import { TEXTBOOK_OCR, TEXTBOOK_FIGURE } from './fixtures/screen-pages.js';
 import { buildScreenState } from '../src/core/screen-state.js';
+import { khalfounTools } from '../src/main/brain/tools.js';
+import { PICTURE_MAX, screenMap } from '../src/main/brain/eyes.js';
+import { splitSay } from '../src/core/clear-explain.js';
 
-const p = await openPage({ claude: true, voice: true, mind: () => [{ text: '[quiet]' }] });
+let script = () => [{ text: '[quiet]' }]; // what Claude does with the next sentence
+const p = await openPage({ claude: true, voice: true, mind: (t) => script(t) });
 const { k, b } = p; const L = k.liveExplain;
 setInterval(() => { if (L.raf) L.frame(); }, 40); // the card's drawings (the fixture leaves the page's own frames out)
 const talks = () => Boolean(k.voiceOut.speaking || k.voiceOut.farBusy);
@@ -166,6 +170,154 @@ test('EXPLAIN-10: when it is over, «كمل» is Claude\'s again, and marks alon
   const state = buildScreenState({ ocr: TEXTBOOK_OCR, figures: [TEXTBOOK_FIGURE] }); state.items.forEach((i) => { i.ob = { ...i.box }; });
   k.screenUi.command({ steps: [{ op: 'circle', target: 'q3' }], state }); p.take();
   k.hear('التالي', { typed: true }); await run(500); assert.deepEqual(p.asked(), ['التالي']); LAYER.clear();
+});
+
+// ---------------------------------------------------------------- Claude's own explanation, written while it plays
+// The stage tool is the app's own (main/brain/tools.js); its input reaches the page in pieces, as Claude writes it.
+let sent = null; const tools = [];
+khalfounTools({ run: async () => ({ ok: true }), look: async () => ({ ok: false }), find: async () => ({ ok: false }), screen: screenMap({ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0 }, scaleFactor: 1 }, PICTURE_MAX, Infinity), ui: async (kind, payload) => { sent = { ui: kind, payload }; return { ok: true, beats: 1, added: 1 }; }, sleep: async () => {}, askFirst: () => true }, {}).forEach?.((t) => tools.push(t));
+const stageTool = tools.find((t) => t.name === 'stage'); let calls = 0;
+/** One call of the stage tool: {pieces: its input as it is written, ui: what the tool then sends to the page}. */
+const call = async (input) => { sent = null; await stageTool.handler(input); calls += 1; return { id: `tu${calls}`, pieces: JSON.stringify(input).match(/[\s\S]{1,40}/g), ui: sent }; };
+function* write(c, { part = 1, end = true, ms = 60 } = {}) {
+  for (const chunk of c.pieces.slice(0, Math.floor(c.pieces.length * part))) { b._emit({ type: 'mind', data: { type: 'tool_stream', name: 'stage', id: c.id, chunk } }); yield { wait: ms }; }
+  if (end) b._emit({ type: 'mind', data: { type: 'tool_stream', name: 'stage', id: c.id, end: true } });
+}
+const step = (n) => ({ say: `الخطوة رقم ${n} من الدرس.`, add: [{ id: `c${n}`, type: 'card', text: `بطاقة ${n}` }] });
+const steps = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => step(from + i));
+const lesson = (n) => ({ title: 'دورة الماء', subject: 'science', beats: steps(1, n) });
+const says = (from, to) => steps(from, to).map((x) => x.say);
+const steps_ = () => p.said.filter((t) => /^الخطوة رقم/.test(t));
+/** He asks Claude for an explanation; Claude does what `run` yields. */
+const asks = async (run_, words = 'اشرح لهم كيف يطلع المطر من البحر') => { script = () => run_; k.hear(words, { typed: true }); await run(100); };
+const fresh = async () => { L.close(); L.i = -1; LAYER.clear(); await p.reset(); };
+
+test('EXPLAIN-2: Claude adds steps («add») to the explanation that plays: nothing is wiped, every sentence is said once', async () => {
+  await fresh(); const a = await call(lesson(3)); const more = await call({ op: 'add', beats: steps(4, 6) });
+  await asks((function* turn() { yield* write(a); yield a.ui; yield { wait: 5000 }; yield* write(more); yield more.ui; })());
+  await until(() => L.i === 5 && L.phase === 'wait', 60000);
+  assert.equal(L.scene.title, 'دورة الماء'); assert.equal(L.scene.beats.length, 6);
+  assert.deepEqual(L.scene.beats.at(-1).state.order.filter((id) => /^c/.test(id)), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+  assert.deepEqual(steps_(), says(1, 6));
+});
+
+test('EXPLAIN-2: «زيد مثال» after the explanation is over', async () => {
+  await fresh(); const a = await call(lesson(2)); const more = await call({ op: 'add', beats: steps(3, 3) });
+  await asks((function* turn() { yield* write(a); yield a.ui; })()); await until(() => L.i === 1 && L.phase === 'wait', 60000);
+  await asks((function* turn() { yield* write(more); yield more.ui; })(), 'زيد مثال ثاني'); await until(() => L.i === 2 && L.phase === 'wait', 60000);
+  assert.deepEqual(steps_(), says(1, 3)); assert.equal(L.scene.beats.length, 3);
+});
+
+test('EXPLAIN-2: Claude writes «op: add» after the beats: they are still not said twice', async () => {
+  await fresh(); const more = await call({ beats: steps(1, 3), op: 'add' });
+  await asks((function* turn() { yield* write(more); yield more.ui; })()); await until(() => L.i === 2 && L.phase === 'wait', 60000); await p.room(9000);
+  assert.deepEqual(steps_(), says(1, 3)); assert.equal(L.scene.beats.length, 3);
+});
+
+test('EXPLAIN-11: his living body has circled an answer: the steps Claude adds after it are still played', async () => {
+  await fresh(); const enter = L.enterTeacher; // (no 3D in the fixture: a body that only answers)
+  L.enterTeacher = function stand() { this.teacher = new Proxy({ settled: true, on: true, field: { x: 0, w: 800, h: 400 }, floor: 10 }, { get: (t, x) => (x in t ? t[x] : () => {}), set: (t, x, v) => { t[x] = v; return true; } }); };
+  try {
+    L.explain({ kind: 'stage', script: { title: 'الجمع', subject: 'math', beats: [{ say: 'عندنا ثلاثة وخمسة.', add: [{ id: 'a', type: 'math', text: '3 + 5' }] }, { say: 'المجموع ثمانية.', ask: 'كم المجموع؟', add: [{ id: 'b', type: 'math', text: '3 + 5 = 8' }] }] } });
+    assert.ok(L.scene.beats[1].marked.some((m) => m.own), 'the answer is circled');
+    assert.equal(L.command({ op: 'stage_add', beats: steps(1, 1) }).ok, true);
+    await until(() => L.i === 2 && L.phase === 'wait', 60000); assert.deepEqual(steps_(), says(1, 1));
+  } finally { L.close(); L.enterTeacher = enter; }
+});
+
+test('EXPLAIN-4: a long sentence is made two steps while it streams too, and nothing is said twice at the end', async () => {
+  await fresh(); const input = lesson(4);
+  input.beats[1].say = 'الشمس تسخّن ماء البحر كل يوم من الصبح لين المغرب، فالماء اللي فوق يدفى شوي شوي ويصير بخار خفيف ما نشوفه، ويطلع هالبخار لفوق مع الهوا لين يوصل مكان بارد.';
+  const a = await call(input); assert.equal(a.ui.payload.script.beats.length, 5);
+  await asks((function* turn() { yield* write(a); yield a.ui; })());
+  await until(() => L.i === 4 && L.phase === 'wait', 90000);
+  assert.deepEqual(p.said, [says(1, 1)[0], ...splitSay(input.beats[1].say), ...says(3, 4)]);
+});
+
+test('EXPLAIN-4: a piece the stream missed is still added, once', async () => {
+  await fresh(); const input = lesson(4); input.beats[0].say = `${'الشمس تسخّن الماء، '.repeat(9)}فيطلع بخار.`;
+  const a = await call(input);
+  await asks((function* turn() { yield* write(a, { part: 0.7 }); yield a.ui; })());
+  await until(() => L.scene?.beats.length === 5 && L.i === 4 && L.phase === 'wait', 90000);
+  assert.deepEqual(steps_(), says(2, 4));
+});
+
+for (const how of ['the answer fails', 'nobody says a word']) {
+  test(`EXPLAIN-3: Claude's explanation is cut in the middle (${how}): the card does not wait for ever, and «كمل» does not say it is finished`, async () => {
+    await fresh(); const a = await call(lesson(8));
+    await asks((function* turn() { yield* write(a, { part: 0.5, end: false }); yield { wait: how === 'the answer fails' ? 3000 : 400000 }; yield { error: 'network' }; })());
+    await until(() => L.i === L.last && L.phase === 'wait', 60000);
+    if (how !== 'the answer fails') { p.take(); k.hear('كمل', { typed: true }); await run(300); assert.deepEqual(p.said, [], 'the next step is still being written: nothing is over'); }
+    await p.room(45000);
+    assert.equal(L.running, false); assert.equal(L.streamOpen, false); assert.ok(L.scene.beats.length < 8);
+    let frames = 0; const draw = L.draw; L.draw = (u) => { frames += 1; draw.call(L, u); }; await p.room(20000); delete L.draw; assert.ok(frames < 5, `${frames} drawings in 20 s of nothing`);
+    p.take(); k.hear('كمل', { typed: true }); await run(300);
+    assert.match(p.said.join(' '), /كمل الشرح من هنا/); assert.doesNotMatch(p.said.join(' '), /خلصنا/);
+    k.mind.cancel(); p.take(); script = () => [{ text: '[quiet]' }];
+    k.hear('كمل الشرح من هنا', { typed: true }); await run(500); assert.deepEqual(p.asked(), ['كمل الشرح من هنا']); // Claude goes on with it
+  });
+}
+
+test('EXPLAIN-3: «وقف» while Claude is still writing, then «كمل»: what had come is said, and then that the rest did not come', async () => {
+  await fresh(); k.startSession(); const a = await call(lesson(8));
+  await asks((function* turn() { yield* write(a, { part: 0.5, end: false }); yield { wait: 60000 }; })());
+  await until(() => L.i === 0 && L.phase === 'hold'); const n = L.scene.beats.length; assert.ok(n >= 3 && n < 8);
+  p.echo = 0.02; await p.says('خلاص وقف', { level: 0.3 }); await p.room(5000); assert.equal(L.paused, true); assert.equal(L.i, 0); p.take();
+  k.startSession(); await p.says('كمل'); await until(() => L.i === n - 1 && L.phase === 'wait', 60000); await p.room(1000);
+  assert.deepEqual(steps_(), says(1, n)); assert.match(p.said.at(-1), /كمل الشرح من هنا/);
+});
+
+test('EXPLAIN-3: an explanation that came whole still ends with «خلصنا»', async () => {
+  await fresh(); const a = await call(lesson(2));
+  await asks((function* turn() { yield* write(a); yield a.ui; })()); await until(() => L.i === 1 && L.phase === 'wait', 60000); await p.room(3000);
+  assert.deepEqual(p.said, says(1, 2)); k.hear('كمل', { typed: true }); await run(300); assert.match(p.said.at(-1), /خلصنا/);
+});
+
+// ---------------------------------------------------------------- EXPLAIN-6: what he asked for last stays
+test('EXPLAIN-6: a ready lesson started while Claude writes is not thrown out when Claude has finished', async () => {
+  await fresh(); const a = await call(lesson(6));
+  await asks((function* turn() { yield* write(a); yield { wait: 2000 }; yield a.ui; })()); await until(() => L.open);
+  k.hear('وريهم خريطة عمان', { typed: true }); await run(200); const title = L.scene.title; assert.notEqual(title, 'دورة الماء');
+  await p.room(9000); assert.equal(L.scene.title, title); assert.ok(p.said.filter((t) => /رقم [2-9]/.test(t)).length === 0);
+});
+
+test('EXPLAIN-6: Claude writes something else after the script for a quarter of a minute: the explanation does not begin again', async () => {
+  await fresh(); const a = await call(lesson(3));
+  await asks((function* turn() { yield* write(a); yield { wait: 15000 }; yield a.ui; })());
+  await p.room(40000); assert.deepEqual(steps_(), says(1, 3));
+});
+
+const engine = []; b.math = { ...b.math, solve: () => new Promise((r) => { engine.push(r); }) };
+const balance = async (eq) => { k.hear(`اشرح حل ${eq} بالميزان`, { typed: true }); await run(100); };
+test('EXPLAIN-6: the balance that had to wait for the maths engine does not come over what he started, nor after «وقف»', async () => {
+  await fresh(); await balance('٢س + ٣ = ١١'); k.hear('اشرح دورة الماء', { typed: true }); await run(3000);
+  engine.shift()({ ok: false }); await run(500); assert.equal(L.scene.title, 'دورة الماء في الطبيعة');
+  await fresh(); await balance('٢س + ٣ = ١١'); k.hear('وقف', { typed: true }); await run(500);
+  engine.shift()({ ok: false }); await run(1500); assert.equal(L.open, false);
+  await fresh(); await balance('٢س + ٣ = ١١'); await balance('٣س = ٦');
+  engine.shift()({ ok: false }); await run(300); assert.equal(L.open, false); engine.shift()({ ok: false }); await run(300); assert.match(L.scene.title, /٣س = ٦/);
+});
+
+// ---------------------------------------------------------------- EXPLAIN-5: no solution, on the page
+test('EXPLAIN-5: «اشرح حل ٢س + ٣ = ٢س + ٥ بالميزان»: the card opens and says there is no solution; what he cannot show is said', async () => {
+  await fresh(); await balance('٢س + ٣ = ٢س + ٥'); const [q, w] = ['2x + 3 = 2x + 5', 'غير صحيحة'];
+  engine.shift()({ ok: true, steps: [{ expr: q, why: 'المسألة' }, { expr: w, why: 'ما فيها مجهول' }] }); await run(300);
+  assert.equal(L.open, true); await until(() => !L.running, 90000);
+  assert.match(p.said.at(-1), /ما لها حل/); assert.ok(p.said.every((t) => !/✔️/.test(t)));
+  await fresh(); await balance('٢س + ٣ = ١١'); const show = L.explain; L.explain = () => { throw new Error('a bad step'); };
+  try { engine.shift()({ ok: false }); await run(300); } finally { L.explain = show; }
+  assert.match(p.shown.at(-1) || '', /ما قدرت/);
+});
+
+// ---------------------------------------------------------------- EXPLAIN-8: where Claude puts it
+test('EXPLAIN-8: «حط الشرح على اليمين»: the place, the speed and «one step at a time» reach the card through the lesson board', async () => {
+  // (the fixture's elements all stand in one place: the card stands where its style says)
+  const E = Object.getPrototypeOf(document.createElement('div')); const box = E.getBoundingClientRect;
+  E.getBoundingClientRect = function rect() { if (!this.classList.contains('live-card')) return box.call(this); const [x, y, w, h] = ['left', 'top', 'width', 'height'].map((q) => parseFloat(this.style[q]) || 0); return { left: x, top: y, x, y, width: w, height: h, right: x + w, bottom: y + h }; };
+  const at_ = async (place) => { await fresh(); script = () => [{ ui: 'live', payload: { op: 'show', kind: 'balance', equation: '2x+3=11', place } }]; k.hear('اشرح لهم', { typed: true }); await run(500); const r = L.root.getBoundingClientRect(); return Math.round(r.right); };
+  const edge = Math.round(innerWidth * 0.97); assert.ok((await at_(undefined)) < edge - 100); assert.equal(await at_('right'), edge);
+  L.explain({ kind: 'balance', equation: '2x+3=11', speed: 1.5, autoplay: false }); assert.equal(L.speed, 1.5); assert.equal(L.autoplay, false); L.close();
+  E.getBoundingClientRect = box;
 });
 
 test('no error was thrown on the page', () => { assert.deepEqual(p.errors || [], []); assert.ok(b); });

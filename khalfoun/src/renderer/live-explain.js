@@ -13,6 +13,7 @@ import { mathBox, drawCanvas, mathPrefs } from './math-render.js';
 // 3.17: the explanation stage for any lesson plays on this same card (kind 'stage')
 import { buildStageScene, createStageBuilder, createScriptStream, sceneOf, beatOfId, withTitle, SUBJECT_NAMES } from '../core/stage-script.js';
 import { lessonScript } from '../core/stage-lessons.js';
+import { splitBeat } from '../core/clear-explain.js';
 import { StagePainter } from './stage.js';
 // 5.13 «خلفون حي»: his living body acts the explanation out inside the card
 import { Teacher } from './alive/teacher.js';
@@ -34,6 +35,8 @@ const FRAME_MS = 33;
 const ASK_MS = 7000;
 /** A beat's motion waits this long at most for his voice to start (a slow network never freezes the scene). */
 export const VOICE_WAIT_MS = 1200;
+/** Claude's script has been silent this long in the middle of being written: the rest is not coming. */
+export const STREAM_QUIET_MS = 30000;
 const FONT = "Tajawal, 'Segoe UI', Tahoma, sans-serif";
 const TAU = Math.PI * 2;
 const AR = '٠١٢٣٤٥٦٧٨٩';
@@ -153,6 +156,7 @@ export class LiveExplain {
     this.boxes = new Map();
     this.layouts = new WeakMap();
     this.scene = null;
+    this.showN = 0; // goes up when a card opens or the teacher closes one (what had to wait checks it)
   }
 
   get open() { return Boolean(this.root); }
@@ -198,7 +202,7 @@ export class LiveExplain {
   /** Plays a built scene. */
   show(scene, o = {}) {
     if (!scene?.ok || !scene.beats?.length) return { ok: false, error: 'no_scene' };
-    this.close(true);
+    this.close(true); this.showN += 1; this.streamOpen = false; this.streamCut = false;
     this.scene = scene; this.spec = { kind: scene.kind, place: o.place };
     this.speed = Math.max(0.4, Math.min(2.5, Number(o.speed) || 1));
     this.paused = false; this.cut = false; this.autoplay = o.autoplay !== false;
@@ -233,7 +237,7 @@ export class LiveExplain {
     window.addEventListener('resize', this.onResize);
     this.d.opened?.();
     this.enterTeacher();
-    if (this.teacher) { this.scene = crownAnswers(this.scene); this.about = aboutOf(this.scene); } // 5.13: he marks the answer himself
+    if (this.teacher) { const own = crownAnswers(scene); if (own !== scene) scene.beats.splice(0, scene.beats.length, ...own.beats); this.about = aboutOf(scene); } // 5.13: he marks the answer himself (in the same list: more steps can still join it)
     this.resize();
     this.teacher?.start({ seed: scene.beats.length + String(scene.title || '').length });
     this.go(0);
@@ -308,6 +312,7 @@ export class LiveExplain {
     this.root = null; this.canvas = null; this.ctx = null;
     this.onDone = null; this.voiceGate = 0; this.capSpans = null; this.capWindows = [];
     if (!quiet) {
+      if (was) this.showN += 1;
       if (this.streamBuilder && this.scene?.builder === this.streamBuilder) this.streamClosedBy = this.streamBuilder; // the teacher closed it: the rest of the stream stays closed
       this.scene = null; this.spec = null; this.streamOpen = false;
     }
@@ -344,20 +349,36 @@ export class LiveExplain {
     if (!ev.id) return false;
     if (ev.id !== this.streamId) {
       if (ev.end) return false;
-      this.streamId = ev.id; this.streamer = createScriptStream(); this.streamBuilder = createStageBuilder({ calm: this.calm() });
-      this.streamMeta = { title: '', subject: 'other' }; this.streamShown = false; this.streamOpen = true;
+      this.streamId = ev.id; this.streamer = createScriptStream(); this.streamNew = true; this.streamSkip = false;
+      this.streamMeta = { title: '', subject: 'other' };
     }
     this.streamAt = this.now();
     if (ev.chunk) {
       const got = this.streamer.push(ev.chunk);
       if (got.title) this.streamMeta.title = got.title;
       if (got.subject) this.streamMeta.subject = got.subject;
-      for (const raw of got.beats) this.streamBuilder.add(withTitle(raw, this.streamMeta.title, this.streamBuilder));
-      this.streamCatchUp();
+      if (got.op && got.op !== 'show') this.streamSkip = true; // «add»: its beats join the open explanation when the call is whole (stageAdd)
+      if (this.streamSkip) return true;
+      if (this.streamNew && got.beats.length) { this.streamNew = false; this.streamBuilder = createStageBuilder({ calm: this.calm() }); this.streamBuilder.call = { streamer: this.streamer, meta: this.streamMeta }; this.streamShown = false; }
+      if (!this.streamNew) {
+        for (const raw of got.beats) for (const beat of splitBeat(raw)) this.streamBuilder.add(withTitle(beat, this.streamMeta.title, this.streamBuilder));
+        if (this.scene?.builder === this.streamBuilder) { this.streamOpen = true; this.streamCut = false; }
+        this.streamCatchUp();
+      }
     }
     if (ev.end) { this.streamOpen = false; this.kick(true); }
     return true;
   }
+
+  /** Claude's answer is over, or silent for long, and the rest of the script did not come: the card waits for nothing more. */
+  streamDied() {
+    if (!this.streamOpen) return false;
+    this.streamOpen = false; this.streamCut = true;
+    this.d.note?.(`live: the explanation was cut after ${this.scene?.beats.length} beats`);
+    this.kick(true); return true;
+  }
+  /** The line at the end: the explanation is over, or its rest never came. */
+  sayEnd() { this.d.say?.(this.streamCut ? 'انقطع الشرح هنا. قول «كمل الشرح من هنا» وأكمله لك.' : 'خلصنا الشرح 👏 قول «عيد من البداية» لو تبغاه مرة ثانية.', this.streamCut ? 'calm' : 'happy'); }
 
   /** Shows the streamed scene once it has a beat, and lets a card waiting at its end go on. */
   streamCatchUp() {
@@ -382,13 +403,15 @@ export class LiveExplain {
    */
   stageFinal(script, o = {}) {
     // the stream that just came is this same call (the tool runs the moment its input is complete)
-    const b = this.streamBuilder && this.now() - (this.streamAt || 0) < 10000 ? this.streamBuilder : null;
+    // (it can also run later: Claude was still writing something else in the same message)
+    const ago = this.now() - (this.streamAt || 0); const title = this.streamBuilder?.call?.meta.title;
+    const b = this.streamBuilder && (ago < 10000 || (ago < 120000 && title && title === script?.title)) ? this.streamBuilder : null;
     this.streamBuilder = null;
     if (b && this.streamClosedBy === b) { this.streamId = null; this.streamOpen = false; return { ok: false, error: 'closed' }; }
     if (this.open && b && this.scene?.builder === b) {
-      const all = Array.isArray(script?.beats) ? script.beats : [];
-      for (const raw of all.slice(this.streamer?.given || 0)) b.add(raw);
-      this.streamOpen = false; this.streamId = null;
+      const all = Array.isArray(script?.beats) ? script.beats : []; const given = b.call?.streamer.given || 0;
+      all.forEach((raw, k) => { if ((o.from?.[k] ?? k) >= given) b.add(raw); }); // (a long sentence is two beats here: they are counted as Claude wrote them)
+      this.streamOpen = false; this.streamCut = false; this.streamId = null;
       if (script?.title) this.scene.title = String(script.title).slice(0, 60);
       if (script?.subject && SUBJECT_NAMES[script.subject] && this.scene.subject !== script.subject) {
         this.root.classList.remove(`subject-${this.scene.subject}`); this.scene.subject = script.subject;
@@ -399,6 +422,7 @@ export class LiveExplain {
       this.kick(true);
       return { ok: true, beats: b.beats.length, title: this.scene.title, streamed: true, dropped: b.dropped.slice(0, 10) };
     }
+    if (b && this.streamShown) return { ok: false, error: 'closed' }; // the teacher started something else meanwhile: that stays
     return this.stage(script, o);
   }
 
@@ -406,8 +430,11 @@ export class LiveExplain {
   stageAdd(beats = []) {
     if (!this.open || this.scene?.kind !== 'stage') return { ok: false, error: 'no_stage' };
     const b = this.scene.builder;
-    const before = b.beats.length;
-    for (const raw of beats) b.add(raw);
+    this.streamOpen = false; this.streamCut = false;
+    // Claude wrote «op» after the beats: they were taken for a new explanation and are on the card already
+    const shown = b === this.streamBuilder && !this.streamSkip && b.call?.streamer === this.streamer && this.now() - (this.streamAt || 0) < 10000;
+    const before = shown ? 0 : b.beats.length;
+    for (const raw of shown ? beats.slice(this.streamer.given) : beats) b.add(raw);
     this.updateUi();
     if (this.phase === 'wait' && this.i < this.last && !this.paused) this.go(this.i + 1);
     return { ok: b.beats.length > before, beats: b.beats.length, added: b.beats.length - before };
@@ -481,7 +508,8 @@ export class LiveExplain {
     if (this.phase === 'ask') this.startPlay();
     else if (this.phase === 'play' && (this.clock < this.beat.ms || this.teacher?.settled === false)) { this.voiceGate = 0; this.clock = this.beat.ms; this.teacher?.finish(); this.kick(true); }
     else if (this.i < this.last) this.go(this.i + 1);
-    else { this.d.say?.('خلصنا الشرح 👏 قول «عيد من البداية» لو تبغاه مرة ثانية.', 'happy'); return false; }
+    else if (this.streamOpen) this.kick(true); // the next step is still being written: it comes by itself
+    else { this.sayEnd(); return false; }
     this.updateUi();
     return true;
   }
@@ -647,6 +675,7 @@ export class LiveExplain {
     const dt = Math.min(100, now - (this.lastTick || now)); this.lastTick = now; this.lastDraw = now;
     this.t = now / 1000;
     const b = this.beat;
+    if (this.streamOpen && now - this.streamAt > STREAM_QUIET_MS) this.streamDied();
     if (!this.paused) {
       if (this.phase === 'ask') { this.askClock += dt; if (this.askClock >= this.askMs) this.startPlay(); } else if (this.phase === 'play') {
         if (this.voiceGate && now >= this.voiceGate) this.voiceGate = 0;
@@ -658,7 +687,7 @@ export class LiveExplain {
         if (now - this.phaseAt >= this.readMs(b.say) + (b.ms + (b.holdMs || 0)) / this.speed && !this.d.talking?.() && (!this.teacher || this.teacher.settled)) {
           if ((this.autoplay || this.autoplayAfterClick) && this.i < this.last) { this.autoplayAfterClick = false; this.go(this.i + 1); return; }
           this.phase = 'wait';
-          if (this.i >= this.last && !this.streamOpen) this.finished();
+          if (this.i >= this.last && !this.streamOpen) { this.finished(); if (this.streamCut) this.sayEnd(); }
         }
       }
     }

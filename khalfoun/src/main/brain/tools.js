@@ -1112,8 +1112,8 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
           return r?.ok ? text(op === 'close' ? 'سكرت المسرح.' : `سويتها (الخطوة ${(r.beat ?? 0) + 1} من ${r.beats ?? '?'}).`) : fail('ما فيه شرح مفتوح.');
         }
         let script = { title: p.title, subject: p.subject, beats: p.beats || [] };
-        let tidy = '';
-        if (!p.template) { const c = clarify(script); script = c.script; tidy = clarifyNote(c.changes); } // 4.9 one idea per beat, always moving
+        let tidy = ''; let from;
+        if (!p.template) { const c = clarify(script); script = c.script; from = c.from; tidy = clarifyNote(c.changes); } // 4.9 one idea per beat, always moving
         if (p.template) {
           const ready = catalogScript(p.template, p.params || {});
           if (!ready) return fail(`ما فيه قالب اسمه ${p.template}. جرّب op: search.`);
@@ -1123,7 +1123,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         const check = buildStageScene(script);
         if (!check.ok) return fail(`${check.error} ${check.dropped?.slice(0, 5).join('، ') || ''}`.trim());
         const acts = check.beats.map((b, i) => (b.act ? [i + 1, actProblem(b.act)] : null)).filter((q) => q?.[1]).map(([i, q]) => `${i}) ${q}`).slice(0, 3);
-        const r = await ctx.ui('live', { op: 'stage', script });
+        const r = await ctx.ui('live', { op: 'stage', script, from }); // (from: the card that streamed them knows which ones it has)
         if (!r?.ok) return fail(r?.error === 'closed' ? 'المعلم سكّر المسرح.' : `ما قدرت أعرض المسرح${r?.error ? `: ${r.error}` : ''}.`);
         const dropped = check.dropped.length ? ` ما انعرض: ${check.dropped.slice(0, 6).join('، ')}.` : '';
         const quality = checkScene(check).problems.filter((x) => !x.startsWith('dropped')).slice(0, 3);
