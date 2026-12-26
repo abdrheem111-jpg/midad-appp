@@ -11,7 +11,8 @@ import json
 import re
 from sympy import (Symbol, Integer, Float, Rational, sqrt, sin, cos, tan, log, Abs, pi, E, Eq, S, expand, factor,
                    cancel, together, fraction, solve, Poly, gcd, lcm, simplify, nsimplify, diff, integrate,
-                   factor_terms, solveset, Interval, Union, oo, sstr, denom, numer, Mul, Add, Pow)
+                   factor_terms, solveset, Interval, Union, oo, sstr, denom, numer, Mul, Add, Pow, FiniteSet, CRootOf, real_roots, LambertW,
+                   preorder_traversal)
 from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor
 from sympy.solvers.inequalities import solve_univariate_inequality
 from sympy.core.parameters import distribute
@@ -24,17 +25,19 @@ MIXED = re.compile(r'(?<![\d.])(\d+) (\d+)/(\d+)(?![\d.])')  # «3 1/2» is 3 + 
 T = standard_transformations + (implicit_multiplication_application, convert_xor)
 
 
-def log10(v):
+def log10(v, evaluate=True):  # (parse_expr(…, evaluate=False) hands the word on to every function)
     return log(v, 10)
 
 
 GLOBALS = {'__builtins__': {}, 'Integer': Integer, 'Float': Float, 'Rational': Rational, 'Symbol': Symbol,
            'sqrt': sqrt, 'sin': sin, 'cos': cos, 'tan': tan, 'log': log10, 'ln': log, 'Abs': Abs, 'abs': Abs,
-           'pi': pi, 'e': E, 'E': E}
+           'pi': pi, 'e': E, 'E': E, 'Mul': Mul, 'Add': Add, 'Pow': Pow}  # (the last three for P(…, evaluate=False); SAFE lets no capital in)
 # School trigonometry is in degrees («جا ٣٠ = ½»); calculus (derivative, integral) stays in radians.
-GLOBALS_DEG = {**GLOBALS, 'sin': lambda v: sin(v * pi / 180), 'cos': lambda v: cos(v * pi / 180), 'tan': lambda v: tan(v * pi / 180)}
+GLOBALS_DEG = {**GLOBALS, 'sin': lambda v, evaluate=True: sin(v * pi / 180), 'cos': lambda v, evaluate=True: cos(v * pi / 180),
+               'tan': lambda v, evaluate=True: tan(v * pi / 180)}
 MODE = {'deg': True}
 TRIG = re.compile(r'\b(?:sin|cos|tan)\b')
+LETTER = re.compile(r'(?<![a-z])[xyzabckmn](?![a-z])')
 LOCALS = {'x': x, 'y': y, 'z': z, **PARAMS}
 
 
@@ -104,11 +107,19 @@ def num_answer(v):
     """An exact value, and its decimal when it is not a whole number."""
     if v in (S.ComplexInfinity, S.NaN) or getattr(v, 'has', lambda *_: False)(S.ComplexInfinity, S.NaN):
         return 'غير معرّفة'  # «ظا ٩٠»: no value
-    v = nsimplify(v) if v.is_number else v
+    v = nsimplify(v, rational=True) if v.has(Float) else v
     s = F(v)
+    if v.is_number and (v.has(CRootOf, LambertW) or len(s) > 60):
+        return f'≈ {round(float(v), 3)}'  # a root with no form worth writing: its value only
     if v.is_number and not v.is_integer and v.is_real:
         s += f' ≈ {round(float(v), 3)}'
     return s
+
+
+def equals(var, v):
+    """«x = 1/2 ≈ 0.5», or «x ≈ 1.532» when only its value is worth writing."""
+    s = num_answer(v)
+    return f'{F(var)} {s}' if s.startswith('≈') else f'{F(var)} = {s}'
 
 
 # ------------------------------------------------------------------ equations
@@ -150,21 +161,81 @@ def clear_denominators(lhs, rhs, var):
     return expand(lhs * L), expand(rhs * L), L
 
 
+def forbidden(text, var):
+    """The real values that make a denominator of the problem, as it was written, zero (x²/x: 0), even when it cancels."""
+    out = []
+    for q in preorder_traversal(P(text, evaluate=False)):
+        if isinstance(q, Pow) and q.exp.is_number and q.exp.doit().is_negative and q.base.has(var):
+            under = q.base.doit()
+            if under == 0:
+                raise ValueError('المقام صفر')
+            out += [r for r in solve(under, var) if r.is_real and r not in out]
+    return sorted(out, key=lambda r: float(r))
+
+
+def never_or_always(lhs, rhs, shown, steps, var, bad):
+    """The unknown goes away: «3 = 5», no number solves it; «2 = 2», every number does. None when it does not go away."""
+    if not (lhs.is_rational_function(var) and rhs.is_rational_function(var)):
+        if simplify(lhs - rhs) == 0:
+            raise ValueError('الطرفين متساويين دايماً، وهذي تبي شرح')
+        return None
+    d = cancel(together(lhs - rhs))
+    if d.has(var):
+        return None
+    if d.free_symbols:
+        raise ValueError('ما فهمت أي حرف هو المجهول')
+    if bad:
+        steps.append(step('، '.join(f'{F(var)} ≠ {num_answer(r)}' for r in bad), 'شرط: المقام ما يساوي صفر'))
+    el, er = expand(lhs), expand(rhs)
+    if not (el.is_polynomial(var) and er.is_polynomial(var)):
+        el, er = cancel(together(lhs)), cancel(together(rhs))
+    if f'{F(el)} = {F(er)}' != shown:
+        steps.append(step(f'{F(el)} = {F(er)}', 'نفك الأقواس ونرتّب' if '(' in shown else 'نرتّب'))
+    same = el - el.as_independent(var, as_Add=True)[0]
+    if same != 0 and not (er - same).has(var):
+        steps.append(step(f'{F(el - same)} = {F(er - same)}', f'نحذف {F(same)} من الطرفين لأنه نفسه فيهم'))
+    elif same != 0:
+        steps.append(step(f'{F(d)} = 0', 'ننقل كل شي لطرف واحد ونبسّط'))
+    ans = 'كل الأعداد حلول' if d == 0 else 'ما لها حل'
+    steps.append(step(ans, 'كلام صحيح دايماً، فأي عدد يحققها' if d == 0 else 'كلام غير صحيح، فما فيه عدد يحققها'))
+    if d == 0 and bad:
+        ans += ' ، ' + '، '.join(f'{F(var)} ≠ {num_answer(r)}' for r in bad)
+    return {'answer': ans, 'steps': steps, 'roots': []}
+
+
+def real_solutions(lhs, rhs, var):
+    """Every real solution, in order. SymPy writes the three real roots of a cubic with i in them: they are told by their value."""
+    sols = [s for s in solve(Eq(lhs, rhs), var) if abs(s.evalf(30).as_real_imag()[1]) < 1e-15]
+    expr = expand(lhs - rhs)
+    if expr.is_polynomial(var) and all(c.is_rational for c in Poly(expr, var).all_coeffs()):
+        out = []
+        for r in real_roots(Poly(expr, var)):
+            v = next((s for s in sols if s.is_real and abs(s.evalf(30) - r.evalf(30)) < 1e-15), r)
+            if v not in out:
+                out.append(v)
+        return out
+    return sorted(sols, key=lambda s: float(s.evalf(30).as_real_imag()[0]))
+
+
 def solve_eq(text, var=x):
     left, right = text.split('=', 1)
     lhs, rhs = P(left), P(right)
     shown = f'{D(left)} = {D(right)}'
     steps = [step(shown, 'المسألة')]
-    if not (lhs - rhs).free_symbols:
+    if not (lhs - rhs).free_symbols and LETTER.search(text):
+        var = LOCALS[LETTER.search(text).group()]
+    if not (lhs - rhs).free_symbols and not LETTER.search(text):
         ok = simplify(lhs - rhs) == 0
         return {'answer': 'صحيحة' if ok else 'غير صحيحة', 'steps': steps + [step('صحيحة' if ok else 'غير صحيحة', 'ما فيها مجهول')]}
-    if var not in (lhs - rhs).free_symbols:
+    if (lhs - rhs).free_symbols and var not in (lhs - rhs).free_symbols:
         var = sorted((lhs - rhs).free_symbols, key=lambda s: s.name)[0]
     # letters besides the unknown (k x + 3 = 7), or trigonometry: solved directly, no sign tests on letters
     others = (lhs - rhs).free_symbols - {var}
     if any(a.has(var) for a in (lhs - rhs).atoms(sin, cos, tan)):
         sols = solveset(Eq(lhs, rhs), var, Interval(0, 360, False, True)) if MODE['deg'] else solveset(Eq(lhs, rhs), var)
-        vals = sorted(sols, key=lambda v: float(v)) if sols.is_FiniteSet else []
+        if not (sols == S.EmptySet or isinstance(sols, FiniteSet)):
+            raise ValueError('ما قدرت أحصر الزوايا اللي تحققها')  # every angle, or not found: never «no solution»
+        vals = sorted(sols, key=lambda v: float(v))
         unit = '°' if MODE['deg'] else ''
         def angle(v):
             # 30°, 150° when exact; otherwise a rounded angle (no «asin(3/10)·180/π» on the board)
@@ -178,6 +249,10 @@ def solve_eq(text, var=x):
         ans = ' أو '.join(f'{F(var)} = {F(simplify(v))}' for v in vals) or 'ما لها حل'
         steps.append(step(ans, f'نعزل {F(var)} (الحروف الثانية نعاملها مثل الأعداد)'))
         return {'answer': ans, 'steps': steps, 'roots': [str(v) for v in vals]}
+    bad = forbidden(left, var) + [r for r in forbidden(right, var) if r not in forbidden(left, var)]
+    settled = never_or_always(lhs, rhs, shown, steps, var, bad)
+    if settled:
+        return settled
     # parentheses → expanded
     el, er = expand(lhs), expand(rhs)
     if f'{F(el)} = {F(er)}' != shown:
@@ -190,35 +265,46 @@ def solve_eq(text, var=x):
     den = denom(together(expr))
     if den.has(var):
         # a rational equation: the variable is in a denominator
-        sols = [s for s in solve(Eq(lhs, rhs), var) if s.is_real]
-        bad = [r for r in solve(den, var)]
+        sols = [s for s in real_solutions(lhs, rhs, var) if s not in bad]
         if bad:
             steps.append(step('، '.join(f'{F(var)} ≠ {num_answer(r)}' for r in bad), 'شرط: المقام ما يساوي صفر'))
-        steps.append(step(f'{F(numer(together(expr)))} = 0', 'نضرب في المقام المشترك'))
-        ans = ' أو '.join(f'{F(var)} = {num_answer(s)}' for s in sols) or 'ما لها حل'
+        common = lcm([denom(together(t)) for t in Add.make_args(lhs) + Add.make_args(rhs)])  # the least one: it brings in no roots of its own
+        steps.append(step(f'{F(expand(cancel(expr * common)))} = 0', 'نضرب في المقام المشترك'))
+        ans = ' أو '.join(equals(var, s) for s in sols) or 'ما لها حل'
         steps.append(step(ans, 'الحل (بعد ما نستبعد اللي يصفّر المقام)'))
         return {'answer': ans, 'steps': steps, 'roots': [str(s) for s in sols]}
     try:
         deg = Poly(expr, var).degree()
     except Exception:
         deg = None
+    if bad:
+        steps.append(step('، '.join(f'{F(var)} ≠ {num_answer(r)}' for r in bad), 'شرط: المقام ما يساوي صفر'))
     if deg == 1:
+        same = sum(c * var ** k for (k,), c in Poly(el, var).terms() if k > 1)
+        if same != 0:
+            el, er = expand(el - same), expand(er - same)
+            steps.append(step(f'{F(el)} = {F(er)}', f'نحذف {F(same)} من الطرفين لأنه نفسه فيهم'))
         more, ans, vals = linear_steps(el, er, var)
         steps += more
     elif deg == 2:
         more, ans, vals = quadratic_steps(expr, var)
         steps += [m for m in more if m['expr'] != steps[-1]['expr']]
     else:
-        vals = [s for s in solve(Eq(lhs, rhs), var) if s.is_real]
-        ans = ' أو '.join(f'{F(var)} = {num_answer(s)}' for s in vals) or 'ما لها حل حقيقي'
+        vals = real_solutions(lhs, rhs, var)
+        ans = ' أو '.join(equals(var, s) for s in vals) or 'ما لها حل حقيقي'
         steps.append(step(ans, 'الحل'))
+    if any(v in bad for v in vals):
+        vals = [v for v in vals if v not in bad]
+        ans = ' أو '.join(equals(var, s) for s in vals) or 'ما لها حل'
+        steps.append(step(ans, 'نستبعد اللي يصفّر المقام'))
     out = {'answer': ans, 'steps': steps, 'roots': [str(v) for v in vals]}
     if vals:
         checks = []
-        for v in vals[:3]:
+        for v in [v for v in vals if not num_answer(v).startswith('≈')][:3]:
             l, r = lhs.subs(var, v), rhs.subs(var, v)
             checks.append(f'{F(var)} = {num_answer(v)} ← الطرف الأول {num_answer(simplify(l))}، والثاني {num_answer(simplify(r))}')
-        out['check'] = 'نتحقق: نعوّض ' + ' ؛ '.join(checks)
+        if checks:
+            out['check'] = 'نتحقق: نعوّض ' + ' ؛ '.join(checks)
     return out
 
 

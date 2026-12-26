@@ -88,3 +88,41 @@ test('review MATHS-1: a function without brackets that can be read in two ways i
   assert.equal(mathCommand('حل جذر اثنين س يساوي اربعه').expr, '√ 2س = 4'); assert.equal(toEngine('√ 2س = 4').ok, false, '√(2x) or (√2)x: he is asked by Claude');
   for (const [t, e] of [['جا س', 'sin x'], ['جا(٣٠) × ٤', 'sin (30) * 4'], ['√(س + ٧) = س − ٥', 'sqrt ( x + 7) = x - 5']]) assert.equal(toEngine(t).expr, e);
 });
+
+// ------------------------------------------------------------------ MATHS-7 no solution, every number, x² on both sides
+
+const lines = (r) => r.steps.map((s) => s.expr);
+test('review MATHS-7: an equation whose unknown goes away has no solution or every number, and the board shows why', opts, async () => {
+  let r = await ask('حل ٢س + ٣ = ٢س + ٥');
+  assert.equal(r.answer, 'ما لها حل'); assert.deepEqual(lines(r), ['2x + 3 = 2x + 5', '3 = 5', 'ما لها حل']); assert.match(r.steps[1].why, /2x/);
+  r = await ask('حل ٢(س+١) = ٢س + ٢');
+  assert.equal(r.answer, 'كل الأعداد حلول'); assert.deepEqual(lines(r), ['2(x + 1) = 2x + 2', '2x + 2 = 2x + 2', '2 = 2', 'كل الأعداد حلول']);
+  for (const [said, answer] of [
+    ['(س+١)(س−١) = س² − ١', 'كل الأعداد حلول'], ['(س+١)² = س² + ٢س + ١', 'كل الأعداد حلول'], ['س² = س²', 'كل الأعداد حلول'], ['٠س = ٠', 'كل الأعداد حلول'], ['س = س + ١', 'ما لها حل'], ['س² + ١ = س² + ٢', 'ما لها حل'],
+    ['س/٢ + ١ = س/٢ + ٣', 'ما لها حل'], ['٣(س − ١) = ٣س', 'ما لها حل'], ['٢ص + ١ = ٢ص + ١', 'كل الأعداد حلول'],
+    // a letter under a fraction bar: never where it makes a zero there
+    ['(س² − ٤)/(س − ٢) = س + ٢', 'كل الأعداد حلول ، x ≠ 2'], ['س/(س − ١) = ١ + ١/(س − ١)', 'كل الأعداد حلول ، x ≠ 1'], ['س/س = ١', 'كل الأعداد حلول ، x ≠ 0'], ['س/(س − ١) = ٢ + ١/(س − ١)', 'ما لها حل'],
+    ['س²/س = ٠', 'ما لها حل'],
+  ]) { r = await ask(said, 'solve'); assert.equal(r.answer, answer, `${said}: ${r.error} ${r.detail}`); }
+  assert.equal((await ask('٣ + ٤ = ٧', 'solve')).answer, 'صحيحة'); assert.equal((await ask('٣ + ٤ = ٨', 'solve')).answer, 'غير صحيحة');
+  // an identity he can't write as a line of the book is Claude's: never «no solution»
+  for (const t of ['جا(س)^2 + جتا(س)^2 = ١', '٢^(س+١) = ٢ × ٢^س', '√س = √س', 'لو س = لو س', 'جا س = س']) assert.equal((await ask(t, 'solve')).ok, false, t);
+  assert.equal((await ask('جا س = ٢', 'solve')).answer, 'ما لها حل بين ٠° و ٣٦٠°');
+});
+
+test('review MATHS-7: x² on both sides is taken away first, then it is a line', opts, async () => {
+  const r = await ask('(س+١)² = س² + ٥', 'solve');
+  assert.equal(r.answer, 'x = 2'); assert.deepEqual(lines(r), ['(x + 1)^2 = x^2 + 5', 'x^2 + 2x + 1 = x^2 + 5', '2x + 1 = 5', '2x = 5 - 1', '2x = 4', 'x = 4 / 2', 'x = 2']);
+  assert.equal((await ask('س² + ٢س = س² + ٦', 'solve')).answer, 'x = 3');
+  assert.equal((await ask('(س + ٢)(س − ٣) = (س − ١)(س + ٤)', 'solve')).answer, 'x = -1/2 ≈ -0.5');
+});
+
+test('review MATHS-16 (new): the real roots of a cubic are all found («ما لها حل حقيقي» was said of x³ − 3x + 1 = 0)', opts, async () => {
+  assert.equal((await ask('س³ − ٣س + ١ = ٠', 'solve')).answer, 'x ≈ -1.879 أو x ≈ 0.347 أو x ≈ 1.532');
+  assert.equal((await ask('س³ − ٤س + ١ = ٠', 'solve')).answer, 'x ≈ -2.115 أو x ≈ 0.254 أو x ≈ 1.861');
+  assert.equal((await ask('س⁴ − ٤س + ١ = ٠', 'solve')).answer, 'x ≈ 0.251 أو x ≈ 1.493', 'no page of roots on the board');
+  assert.equal((await ask('س⁵ − س − ١ = ٠', 'solve')).answer, 'x ≈ 1.167');
+  assert.equal((await ask('س³ = ٢', 'solve')).answer, 'x = 2^(1/3) ≈ 1.26');
+  assert.equal((await ask('س³ − ٦س² + ١١س − ٦ = ٠', 'solve')).answer, 'x = 1 أو x = 2 أو x = 3');
+  assert.equal((await ask('س⁴ + ١ = ٠', 'solve')).answer, 'ما لها حل حقيقي');
+});
