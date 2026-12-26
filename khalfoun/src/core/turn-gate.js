@@ -81,6 +81,15 @@ export function commandKind(text) {
  */
 export const isStopSentence = (text) => commandKind(text) === 'stop';
 
+// what may stand before «لا تسكر…» and changes nothing of it: «ممكن لا تسكر…», «خلاص لا تسكر…», «خل الوورد لا تسكره»
+const BEFORE_NO = '(?:(?:لا|لاء|خلاص|وقف|ابدا|قصدي|اقصد|غلط|مو كذا|مب كذا|لو سمحت|لو سمحتي|سمحت|ممكن|بليز|رجاء|ارجوك|الله يخليك|طيب|زين|بس|الحين|اسمع|والله|انا|قلت|قلت لك|اقول|اقول لك|ابغاك|اباك|ابيك|اريدك|انتبه|خله|خلها|خليه|خليها|(?:خل|خلي|اترك) \\S+) )*';
+const FORBIDS = new RegExp(`^${BEFORE_NO}(?:(?:لا|لاء) (?:عاد )?|لا(?=ت\\S{3}))(?:ت(?!راجع|بويب|كبير|صغير|وسيط|حديد|حديث|اب(?: |$)|عال|مام)\\S{2,}|[ني](?:سكر|قفل|غلق|طفي|بند|حفظ|حذف|مسح|شيل|فتح|شغل|وقف|كتب|طبع|صغر|رسل)\\S*|(?:احد|حد|داعي|حاجه|ضروره|يحتاج|يلزم) |(?:ابغاك|اباك|ابيك|اريدك|ابغي|ابي|اريد) [تن]\\S{2,})`);
+/**
+ * «لا تسكر الوورد», «لا عاد تكتب», «لا أبغاك تحفظ»: he is told NOT to do it. («لا، تراجع», «لا، تبويب جديد» are orders.)
+ * Such a sentence is never done, nor cut: the mind gets it whole.
+ */
+export const forbids = (text) => FORBIDS.test(keyOf(text));
+
 export class TurnGate {
   /**
    * @param {{now?: () => number, setTimer?: Function, clearTimer?: Function,

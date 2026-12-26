@@ -18,13 +18,22 @@ const KINDS = {
 // «الصف العاشر» and «الصف 10» should find each other.
 const ORDINALS = [['الحادي عشر', '11'], ['الثاني عشر', '12'], ['الاول', '1'], ['الثاني', '2'], ['الثالث', '3'], ['الرابع', '4'], ['الخامس', '5'],
   ['السادس', '6'], ['السابع', '7'], ['الثامن', '8'], ['التاسع', '9'], ['العاشر', '10']].map(([w, n]) => [normalize(w), n]);
+// «سابع», «السابعة» and ٧ are the same class
+const BARE = new Map(ORDINALS.filter(([w]) => !w.includes(' ')).map(([w, n]) => [w.replace(/^ال/, ''), n]));
 const STOP = new Set(['ملف', 'الملف', 'حق', 'حقت', 'مال', 'مع', 'في', 'من', 'على', 'اللي', 'هذا', 'ذا', 'افتح', 'لي', 'pdf', 'بي', 'دي', 'اف', 'ال']);
 
 function words(text) {
   let t = ` ${normalize(String(text || '').replace(/[_\-.()[\]]+/g, ' '))} `;
   for (const [w, n] of ORDINALS) t = t.split(` ${w} `).join(` ${n} `);
-  return t.split(/\s+/).filter((w) => w && !STOP.has(w));
+  return t.split(/\s+/).filter((w) => w && !STOP.has(w)).map((w) => BARE.get(w) || BARE.get(w.replace(/^ال/, '').replace(/ه$/, '')) || w.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 }
+/** Every word he said is in the name: half of them are enough to show a file, never to move one alone («السابع» is not «الثامن»). */
+const allSaid = (query, name) => {
+  const q = words(query);
+  // («سابع أ» is «الصف السابع» too, «الدرس ٧» is not)
+  const bareClass = () => words(basename(name, extname(name))).every((x) => x.length <= 2 || x === 'صف' || q.includes(x) || q.includes(`ال${x}`));
+  return q.every((w) => matchScore(w, name) > 0 || (/^(?:ال)?صف$/.test(w) && bareClass()));
+};
 
 /** How well a file name matches what was said (0 = not at all). */
 export function matchScore(query, fileName) {
@@ -110,8 +119,9 @@ export async function fileDo(p, d) {
     if (list.length > 1) return { ok: false, error: 'many_picked' };
     [from] = list;
   } else {
-    const [a, b] = await findFiles(d.roots, p.query, { ...(p.kind ? { kind: p.kind } : {}) });
-    if (!a) return { ok: false, error: 'no_file' };
+    const all = await findFiles(d.roots, p.query, { ...(p.kind ? { kind: p.kind } : {}) }); if (!all.length) return { ok: false, error: 'no_file' };
+    const a = all.find((x) => allSaid(p.query, x.name)); if (!a) return { ok: false, error: 'many_files', data: { names: [all[0].name] } };
+    const b = all.find((x) => x !== a);
     if (b && !(a.score >= 0.99 && b.score < a.score) && a.name !== b.name) return { ok: false, error: 'many_files', data: { names: [a.name, b.name] } };
     from = a.path;
   }
@@ -133,8 +143,9 @@ export async function fileDo(p, d) {
     if (!all.length) return { ok: false, error: 'no_stick' };
     [dir] = all; stick = true;
   } else if (p.to?.name) {
-    const [a, b] = await findFiles(d.roots, p.to.name, { kind: 'folder' });
-    if (!a) return { ok: false, error: 'no_folder' };
+    const all = await findFiles(d.roots, p.to.name, { kind: 'folder' }); if (!all.length) return { ok: false, error: 'no_folder' };
+    const a = all.find((x) => allSaid(p.to.name, `${x.name}.`)); if (!a) return { ok: false, error: 'many_files', data: { names: [all[0].name] } };
+    const b = all.find((x) => x !== a && allSaid(p.to.name, `${x.name}.`));
     if (b && a.score === b.score && a.name !== b.name) return { ok: false, error: 'many_files', data: { names: [a.name, b.name] } };
     dir = a.path;
   }

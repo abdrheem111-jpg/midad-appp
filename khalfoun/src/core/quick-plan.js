@@ -9,9 +9,10 @@
 import { normalize } from './arabic.js';
 import { hexOf, findColour } from './colours.js';
 import { SHAPES } from './office-plan.js';
-import { cleanStep, flyStep, findPlace, soundsLikeControl, orderIn, SECRET } from './pilot.js';
+import { cleanStep, flyStep, findPlace, soundsLikeControl, orderIn, notAnOrderNow, SECRET } from './pilot.js';
 import { isFast } from './fast-layer.js';
 import { recognize } from './intents.js';
+import { numberIn } from './pilot-meaning.js';
 
 export const QUICK_PROMPT = `You turn one spoken order of an Omani teacher into steps that a Windows PC helper does for him at once.
 Answer with JSON objects ONLY, one per line, nothing before or after them. Each line is done the moment you write it, so begin with the first step immediately.
@@ -189,11 +190,19 @@ const FOR_THE_MIND = /(?:^|\s)(?:[تني]?شرح|اشرح|اعرف|[تني]?فه
  * A quick class command that is not what he asked: «اكتب فوق تاريخ اليوم» is not «وش تاريخ اليوم», and
  * «نط على شريحة ستة لا سبعة» is not six.
  * @param {{intent: string}|null} r the quick matcher's answer
+ * @param {boolean} [session] heard in class without his name: «افتح دفترك» is a pupil's notebook
  */
-export function notJustThat(text, r) {
+export function notJustThat(text, r, session = false) {
   const n = normalize(String(text || ''));
+  if (session && r?.intent === 'open_tool' && /(?:^| )(?:دفتر|دفاتر)(?:ك|كم)(?: |$)/.test(n)) return true;
   if (r?.intent === 'date' && /هجري/.test(n)) return true;
   if (['date', 'time'].includes(r?.intent)) return /(?:^|\s)(?:اكتب|اكتبي|سجل|دون|حط)(?:\s|$)/.test(n);
+  if (['volume', 'key', 'jump', 'open', 'close', 'office_format', 'search'].includes(r?.intent) && notAnOrderNow(n)) return true; // «احفظ الملف بعد شوي»
+  // «خل الصوت على خمسين», «ارفعه لين الآخر», «الصوت واطي ارفعه», «الصوت طفى»: how much, or what is wrong: the reader knows them
+  if (r?.intent === 'volume' && (/(?:^| )(?:واطي|ضعيف|نازل)(?: |$)/.test(n) || /(?:^| )(?:ال|لل)?(?:اخر|اقصي|نص|صفر)(?: |$)/.test(n) || /(?:^| )(?:علي|الي|لين|ل\S+) /.test(`${n} `) && n.split(' ').some((x, i, w) => numberIn(w.slice(i))) || /طفي$/.test(n))) return true;
+  if (r?.intent === 'key' && /كبر/.test(n) && /(?:^| )(?:ال|ه|هال)?نافذه(?: |$)/.test(n)) return true; // the window made big, not F11
+  // «افتح الدفتر واكتب التاريخ» is what the class hears every morning: his notebook does not come up over the lesson for it
+  if (['open_tool', 'close_tool'].includes(r?.intent) && /(?:^| )و(?:اكتب|انسخ|حل|جاوب|طالع|طلع|ارسم|سجل|شوف|اسمع|ركز)\S*(?: |$)/.test(n)) return true;
   const w = n.split(' ');
   // «تعال شغل لي مقطع عن…», «كنت شغال… رجع النافذة…»: a word for Khalfoun himself inside an order for the computer
   if (['come', 'away'].includes(r?.intent) && w.length >= 5 && worthAPlan(text)) return true;
@@ -206,6 +215,7 @@ export function notJustThat(text, r) {
 export function worthAPlan(text) {
   const n = normalize(String(text || ''));
   if (!n || n.split(' ').length > 45 || /[؟?]\s*$/.test(String(text).trim()) || SECRET.test(n)) return false;
+  if (notAnOrderNow(n)) return false; // «لا تسكر الوورد», «سكره لما أخلص»: the page of the quick plan says nothing about them
   // «احسب المجموع في العمود الأخير»: the sheet's own work, not a sum for him
   if (NOT_STEPS.test(n)) return /^(?:(?:يا )?خلف[وا]ن )?(?:احسب|راجع|صحح)(?: |$)/.test(n) && /(?:^| )(?:في |ب|بال|ال)?(?:عمود|خليه|خلايا|اكسل|اعمده)\S*(?: |$)/.test(n);
   // «حل هذي»، «افتح هذا»: only the eyes of the full mind know which

@@ -2,7 +2,7 @@
 // order (renderer/pilot-ui.js): nothing twice, nothing after «وقف», and the mind gets only what is left.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveOrder, STILL_MS, STILL_UNNAMED_MS } from '../src/core/pilot-live.js';
+import { LiveOrder, STILL_MS } from '../src/core/pilot-live.js';
 import { parseOrder } from '../src/core/pilot.js';
 import { createPilotUi } from '../src/renderer/pilot-ui.js';
 import { TurnGate } from '../src/core/turn-gate.js';
@@ -25,9 +25,10 @@ test('«افتح المفكرة واكتب مرحبا»: Notepad starts opening 
   assert.ok(got[0][2] <= 4, 'before the end of the sentence');
 });
 
-test('a pause after «افتح المفكرة» is enough, longer when his name was not said', () => {
+test('a pause after «افتح المفكرة» is enough, but only when he said the name', () => {
   assert.equal(say(reader(), 'افتح المفكرة')[0][3], 300 + STILL_MS);
-  assert.equal(say(reader(), 'افتح المفكرة', { named: false })[0][3], 300 + STILL_UNNAMED_MS);
+  assert.deepEqual(say(reader(), 'افتح المفكرة', { named: false }), []); // (it may be for the class: the whole sentence decides)
+  assert.equal(say(reader(), 'افتح المفكرة واكتب مرحبا يا صف', { named: false }).length, 1);
 });
 
 // (5.18: scrolling, zoom and the size of a window begin on a pause too: tests/pilot-meaning-518)

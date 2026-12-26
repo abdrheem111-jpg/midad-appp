@@ -30,7 +30,7 @@ import { TurnTaking } from './turn-ui.js';
 import { SILERO_URL, SileroVad, pressVad } from './silero-vad.js';
 import { isStopWords, turnHoldMs } from '../core/turn-taking.js';
 import { LiveEar } from './live-ear.js'; // 5.16
-import { TurnGate, commandKind } from '../core/turn-gate.js';
+import { TurnGate, commandKind, forbids } from '../core/turn-gate.js';
 import { failLine } from '../core/mind-rules.js';
 import { ScreenFx } from './screen-fx.js';
 import { CameraPick } from './camera-pick.js';
@@ -86,6 +86,7 @@ import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
 import { notJustThat } from '../core/quick-plan.js';
+import { notAnOrderNow, saidToPupils } from '../core/pilot.js';
 import { FirstAudio, speechEndedAt, SentenceTimes } from '../core/latency.js';
 import { seriousReason, seriousCommand } from '../core/serious-guard.js';
 import { colorsCommand } from '../core/safe-colors.js';
@@ -630,7 +631,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   away: () => holdCard(),
   local: (t) => handle(brain.hear(t)),
   toMind: (t, opts) => hear(t, { ...opts, noPress: true }),
-  mindOn: () => Boolean(mind?.on),
+  mindOn: () => Boolean(mind?.on), asking: () => Boolean(mind?.question), value: (t) => brain.typedValue(t, Date.now()),
   askFirst: () => brain?.memory?.data?.askFirst === true,
   // his program gets the mouse and the keyboard back before anything is done in it
   ready: () => { if (!els.command.hidden) closeCommand({ forceGiveBack: true }); if (!ink.pen && !panelsOpen()) setInteractive(false); },
@@ -684,7 +685,8 @@ function toCard(lc) {
 /** @param {boolean} many only an order of two parts or more (said before the class features look at the words) */
 function flyOrder(t, opts, g, many) {
   if (!pilotUi || !pilotOn() || opts.local || opts.noPress || opts.routineStep || haltedUi) return false;
-  const fast = many ? null : recognize(t); if (isFast(fast) && !notJustThat(t, fast)) { pilotUi.letGo(); return false; }
+  const fast = many ? null : recognize(t); if (isFast(fast) && !notJustThat(t, fast, opts.session && !opts.typed)) { pilotUi.letGo(); return false; }
+  if (forbids(t)) { if (!many) pilotUi.letGo(); return false; } // «لا تسكر الوورد»: never read without its «لا»
   const said = g.kind === 'correction' ? t.replace(/^\s*(?:يا خلفون\s+)?(?:(?:لا|لاء|قصدي|أقصد|اقصد)[\s،,]+)+/, '') : t; // «لا، افتح الإكسل»
   if (!pilotUi.take(said, opts, { many, key: g.key, supersede: g.kind === 'correction' || Boolean(mind?.question) })) return false;
   followUntil = Date.now() + 9000;
@@ -868,8 +870,11 @@ function setFx(on) {
   showBubble(on ? 'رجعت المؤثرات ✨' : 'وقّفت المؤثرات لين تقول لي «رجّع المؤثرات».', 'calm');
   pushPhoneState();
 }
-/** «تراجع»: Khalfoun's last action (typing, closing a window, tidying files), else the last drawing. */
-async function smartUndo() {
+/**
+ * «تراجع»: Khalfoun's last action (typing, a window made small, tidying files), else the last drawing, else Ctrl+Z in his program.
+ * @param {boolean} [his] surely said to Khalfoun (his name, a button, typed): in class without it nothing is pressed
+ */
+async function smartUndo(his = true) {
   const r = await bridge.safety?.undo?.();
   if (r?.ok) { showBubble('رجّعتها مثل ما كانت ↶', 'calm'); return; }
   if (graphPanel.open) { graphPanel.close(); return; }
@@ -880,7 +885,8 @@ async function smartUndo() {
   if (solidView.open) { solidView.close(); return; }
   if (planeView.open) { planeView.close(); return; }
   if (ink.hasInk) { ink.undo(); return; }
-  showBubble('ما فيه شي أتراجع عنه الحين.', 'calm');
+  if (r?.error === 'idle' && his && pilotUi && pilotOn() && pilotUi.take('تراجع', { typed: true })) return;
+  showBubble(r?.data?.from === 'file_do' ? 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' : 'ما فيه شي أتراجع عنه الحين.', 'calm');
 }
 /** A live explanation asked by voice: the balance takes its steps from the maths engine (or the same solving offline). */
 async function startLiveExplain(lr, said) {
@@ -1880,14 +1886,14 @@ function hearNow(text, opts = {}) {
   const press = !opts.noPress && bridge.hands?.pressNamed ? parsePressCommand(t) : null;
   if (press && !((recognize(t)?.confidence || 0) >= 0.9)) { localPress(press, t, opts); return; }
   // «تراجع»: the last thing Khalfoun did is taken back (else the drawing, else Ctrl+Z as before)
-  if (/^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/.test(nt)) { smartUndo(); return; }
+  if (/^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/.test(nt)) { smartUndo(Boolean(opts.typed || !opts.session)); return; }
   // «كمل» / «ارجع» while the steps of a solution are showing: at once, no thinking needed.
   const sw = stepsDeck.active ? stepWord(normalize(t)) : null;
   if (sw) { bridge.note?.(`heard «${t}» → step ${sw}`); if (sw === 'next') stepsDeck.next(); else stepsDeck.back(); return; }
   if (mind?.on && !opts.local) {
-    const quick = recognize(t); const known = isFast(quick) && !notJustThat(t, quick);
+    const quick = recognize(t); const known = isFast(quick) && !notJustThat(t, quick, opts.session && !opts.typed);
     // «شغل مؤقت ٥ دقايق واختار طالب»: every part known → done here, one after the other
-    const plan = !mind.question && !known ? fastPlan(t, recognize) : null;
+    const plan = !mind.question && !known && !notAnOrderNow(t) ? fastPlan(t, recognize) : null;
     if (plan) {
       bridge.note?.(`heard «${t}» → local plan: ${plan.join(' | ')}`);
       plan.forEach((part, i) => setTimeout(gate.guard(() => { const r = brain.hear(part); handle(r); }), i * 500)); // 5.3: «وقف» drops the parts not done yet
@@ -1915,7 +1921,7 @@ function hearNow(text, opts = {}) {
       const key = g.key;
       // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
       screenUi.withDeixis(t, gate.guard((deixis) => {
-        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true }); }), { key, supersede });
+        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true }); }), { key, supersede });
         if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
       }), { endedAt: opts.t0 });
       return;
@@ -1926,6 +1932,13 @@ function hearNow(text, opts = {}) {
 
 /** The local brain's turn (core/brain.js): his own rules (the Claude mind takes the rest before this). */
 function localHear(t, opts = {}) {
+  // Claude off or out of reach: «لا تسكر الوورد», «سكره لما أخلص» are not done by the older list either; nor, in class without his
+  // name, what is said to the pupils («افتح الكتاب صفحة عشرين», «سكر النافذة البرد دخل»)
+  if (/^(?:volume|key|jump|open|open_unknown|open_tool|close|search|type_text|office_format|screenshot)$/.test(recognize(t)?.intent || '') && !brain.dictation && (notAnOrderNow(t) || (opts.session && !opts.typed && (/^(?:افتح|سكر|اقفل) (?:ال)?نافذ/.test(normalize(t)) || (saidToPupils(t) && !/^\S+ (?:ال)?(?:دفتر|سبوره)$/.test(normalize(t))))))) {
+    bridge.note?.(`heard «${t}» → not an order for now, nothing done`);
+    if (!opts.quietIfUnknown) showBubble('تمام، ما سويت شي 👍 إذا تبيها الحين قولها لي مباشرة.', 'calm');
+    return;
+  }
   let reply = brain.hear(t);
   // 5.3: said while a job works: his words wait for the job's words (never over them)
   if (gate.busy && reply?.say && !opts.local) reply = politely(reply);

@@ -7,6 +7,7 @@
 import { normalize } from './arabic.js';
 import { hexOf, readColour } from './colours.js';
 import { findPlace, cleanStep } from './pilot.js';
+import { numberIn } from './pilot-meaning.js';
 
 export const MAX_LEARNED = 200;
 /** The words that must be the same: at least this many, so a pattern never fits half the language. */
@@ -57,12 +58,17 @@ function colourOf(w, i) { const ws = w.slice(i, i + 5).map((x) => x.n); return r
  * @param {{all: () => object[], keep: (l: object[]) => void}} store
  * @returns {string|null} its key, or null when there is nothing to keep
  */
-/** Steps that hang on what the document held at that moment (the first empty row, that paragraph): never replayed on another day. */
-const OF_THE_DAY = (s) => s.op === 'cell' || (s.op === 'office' && (s.col || s.range || s.text || s.to || ['hide_slide', 'show_slide'].includes(s.do)));
+/**
+ * Steps that hang on what was in front at that moment (the first empty row, slide 9, the video a letter pauses): never replayed on
+ * another day, in another file. A number he said himself stays; what deletes is looked at each time.
+ */
+const OF_THE_DAY = (s, w) => s.op === 'cell' || (['slide', 'page'].includes(s.op) && !saidNumber(w, s.n)) || (s.op === 'combo' && /^(?:shift\+)?(?:[a-z0-9]|left|right|up|down|space|enter|tab|delete|backspace)$/.test(s.keys))
+  || (s.op === 'office' && Boolean(s.col || s.range || s.text || s.to || /^delete_/.test(s.do) || ['hide_slide', 'show_slide'].includes(s.do) || (s.by && !findIn(w, 'text', s.by)) || (s.n !== undefined && s.do !== 'spacing' && !(s.do === 'print' && s.n === 1) && !saidNumber(w, s.n))));
+const saidNumber = (w, n) => w.some((x, i) => numberIn(w.slice(i).map((y) => y.n))?.v === n);
 export function learnFrom(text, steps, store) {
   const w = wordsOf(text);
   if (!steps.length || steps.length > 8 || w.length < 2 || w.length > 30) return null;
-  if (steps.some((s) => s.op === 'wait' || OF_THE_DAY(s) || !cleanSame(s))) return null;
+  if (steps.some((s) => s.op === 'wait' || OF_THE_DAY(s, w) || !cleanSame(s))) return null;
   const spots = [];
   for (const s of steps) for (const [kind, v] of values(s)) {
     const at = findIn(w, kind, v);
@@ -88,7 +94,7 @@ export function learnFrom(text, steps, store) {
  * @returns {string|null} its key
  */
 export function learnMeant(text, steps, store) {
-  const w = wordsOf(text); if (w.length < 2 || w.length > 30 || !steps.length || steps.length > 8 || steps.some((s) => s.op === 'wait' || !cleanSame(s))) return null;
+  const w = wordsOf(text); if (w.length < 2 || w.length > 30 || !steps.length || steps.length > 8 || steps.some((s) => s.op === 'wait' || OF_THE_DAY(s, w) || !cleanSame(s))) return null;
   const key = w.map((x) => x.n).join(' ');
   store.keep([...store.all().filter((x) => x.key !== key), { key, parts: w.map((x) => x.n), steps, n: 1, meant: true }].slice(-MAX_LEARNED));
   return key;

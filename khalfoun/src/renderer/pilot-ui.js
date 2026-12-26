@@ -3,7 +3,7 @@
 // and gives the mind only what is left. The first steps may have started from the live words
 // (core/pilot-live.js). Kept out of overlay.js so it can be tested in Node with stand-ins.
 
-import { parseOrder, pressByName, stepText, ownedElsewhere } from '../core/pilot.js';
+import { parseOrder, pressByName, stepText, ownedElsewhere, saidToPupils } from '../core/pilot.js';
 import { worthAPlan } from '../core/quick-plan.js';
 import { learnFrom, matchLearned, learnMeant, meantBefore, whatHeMeant, isNo } from '../core/learned-orders.js';
 import { LiveOrder, isEasy } from '../core/pilot-live.js';
@@ -60,9 +60,9 @@ const MAX_LOOKS = 4; const LEAVES_OPEN = (s) => ['press', 'pick'].includes(s?.op
  *   plan?: (o: {text: string, pen: string, done: string[], note?: string}, onStep: (s: object) => void) => Promise<{ok: boolean, end: string, steps: number}>,
  *   learned?: {all: () => object[], keep: (list: object[]) => void}, penNow?: () => string,
  *   think?: (on: boolean) => void, ink?: (step: object) => Promise<object>, inkState?: () => {there: boolean, at: number},
- *   ready?: () => void, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
+ *   ready?: () => void, asking?: () => boolean, value?: (text: string) => string|null, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
  *   onDone?: (kind: 'first'|'all', opts: object) => void, now?: () => number, setTimer?: Function, clearTimer?: Function}} d
- *   ready: the page lets the mouse and the keyboard go to his program; away: the order takes him to another
+ *   value: today's date, the time, his name for «اكتب التاريخ»; ready: the page lets the mouse and the keyboard go to his program; away: the order takes him to another
  *   program, or writes in one; early: live words may start steps; plan: 5.18 the quick plan, for an order not
  *   understood here; learned: the orders it understood before, done here the next time
  */
@@ -76,7 +76,7 @@ export function createPilotUi(d) {
   const ctx = (named) => {
     const recent = now() - last.at < RECENT_MS; const pen = d.inkState?.() || { there: false, at: -1e9 };
     const wasPen = pen.there && now() - pen.at < INK_MS && pen.at >= last.at - 1500; // (the mind's writing counts too)
-    return { named, recent: recent || wasPen, perched: Boolean(d.perched?.()), lastOp: wasPen ? 'ink' : recent ? last.op : null, ink: pen.there };
+    return { named, recent: recent || wasPen, perched: Boolean(d.perched?.()), lastOp: wasPen ? 'ink' : recent ? last.op : null, ink: pen.there, value: d.value };
   };
   // half a sentence is read by its meaning only for things that hurt nothing («كبر الصفحة»)
   const live = new LiveOrder({ read: (t, named) => {
@@ -165,20 +165,25 @@ export function createPilotUi(d) {
       }
     }
     // «لا، قصدي صغّرها»: done that way now, and his first words mean it from now on
-    const meant = !o.many && before && now() - before.at < 30000 ? whatHeMeant(t) : null;
+    // (a question of Claude's is waiting: «لا» answers it. And in class «لا», «غلط», «مو كذا» are said to every wrong answer: only
+    //  with what he meant is it a correction there, else Claude hears it whole)
+    let meant = !o.many && before && now() - before.at < 30000 && !d.asking?.() ? whatHeMeant(t) : null;
+    if (meant === '' && opts.session && !opts.typed) meant = null;
     if (meant !== null && ok) { const first = before; const did = mend(t, meant, first, opts, o); if (did) return true; }
     const was = ok && !o.many && d.learned ? meantBefore(t, d.learned.all()) : null;
     let order = was && toHim(opts) ? { steps: was.steps, rest: '' } : ok ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
     if (was && order) { taught = { at: now(), key: was.key }; note(`he taught it: «${was.key}»`); }
     if (order && order.steps.length === 1 && !order.rest && order.steps[0].op !== 'ink' && ownedElsewhere(t)) order = null;
+    // «سكر النافذة» to the class is the window of the room: with no name and nothing just done here, Claude judges
+    if (order && !toHim(opts) && order.steps.every((s) => s.op === 'window' && s.do === 'close' && !s.app && !s.name) && !/هالنافذ|النافذ[ةه] هذ/.test(t)) order = null;
     if (order && d.askFirst?.() && order.steps.some(asks)) order = null;
     // «لا، مو كذا» right after an order done the way he taught it: that way is forgotten
-    if (!o.many && taught?.key && now() - taught.at < 30000 && isNo(t)) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
+    if (!o.many && taught?.key && now() - taught.at < 30000 && isNo(t) && (opts.typed || !opts.session || /(?:^|\s)(?:مو|مب)\s/.test(t))) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
     // 5.18: said before in these words (or with another program, colour or text in the same place)
     const knew = (!order || order.rest) && d.learned && !o.many ? matchLearned(t, d.learned.all(), !toHim(opts)) : null;
     if (knew && !(d.askFirst?.() && knew.steps.some(asks))) { order = { steps: knew.steps, rest: '' }; taught = { at: now(), key: knew.key }; note(`learned before: «${knew.key}»`); }
     // a button, a tab or a menu of whatever program is in front, by its own name
-    if (!order && ok && !o.many && toHim(opts) && d.plan && d.mindOn() && !(d.askFirst?.())) { order = pressByName(t); if (order && ownedElsewhere(t)) order = null; }
+    if (!order && ok && !o.many && toHim(opts) && d.plan && d.mindOn() && !(d.askFirst?.()) && !(opts.session && !opts.typed && saidToPupils(t))) { order = pressByName(t); if (order && ownedElsewhere(t)) order = null; }
     if (!order) { if (!o.many) letGo(); return false; }
     if (o.many && order.steps.length < 2 && !order.rest) return false;
     if (order.rest && !d.mindOn()) { letGo(); return false; }
@@ -209,6 +214,7 @@ export function createPilotUi(d) {
   /** A step that did not work, and nobody else takes it: why, in words. */
   function tell(r) {
     const names = (r?.choices || []).map((c) => `«${c}»`).join(' و');
+    if (r?.why === 'many_files' && r.choices?.length === 1) { d.show(`ما لقيت هالاسم بالضبط. أقرب شي ${names}، فما حركت شي. قول اسمه كامل.`, 'thinking', true); return; }
     if (r?.why === 'many_files') { d.show(`${WHY.many_files}${names ? `: ${names}` : ''}. قول اسمه كامل.`, 'thinking', true); return; }
     d.show(r?.why === 'ambiguous' ? `فيه أكثر من واحد${names ? `: ${names}` : ''}. قول اسمه كامل.` : WHY[r?.why] || 'ما قدرت أسويها الحين.', r?.why === 'ambiguous' ? 'thinking' : 'sorry', true);
   }
@@ -232,7 +238,7 @@ export function createPilotUi(d) {
       if (!d.plan || !d.mindOn() || !toHim(opts)) return false;
       if (taught?.key) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
       note(`heard «${t}» → «${first.said}» was not that`);
-      d.gate.begin(`plan «${first.said.slice(0, 40)}»`, (id) => flyPlan(id, first.said, opts, { said: first.said, mark: `Just done for these words: ${first.steps.map(stepText).join('، ').slice(0, 200)}. He says that is NOT what he meant. If one step takes it back (its opposite, or ctrl+z for words and looks), begin with it; then do the other thing he may mean. If you are not sure, only ask.` }), { key: o.key ?? null, supersede: true });
+      d.gate.begin(`plan «${first.said.slice(0, 40)}»`, (id) => flyPlan(id, first.said, opts, { said: first.said, hint: 'قال هالكلام قبل شوي وسويته، وبعدها قال إنه مو هذا اللي يبيه. لا تعيد نفس الشي، رجّعه إذا ينرجع، وإذا ما عرفت وش يقصد اسأله.', mark: `Just done for these words: ${first.steps.map(stepText).join('، ').slice(0, 200)}. He says that is NOT what he meant. If one step takes it back (its opposite, or ctrl+z for words and looks), begin with it; then do the other thing he may mean. If you are not sure, only ask.` }), { key: o.key ?? null, supersede: true });
       return true;
     }
     const order = parseOrder(meant, ctx(true));
@@ -252,6 +258,7 @@ export function createPilotUi(d) {
   /** @returns {boolean} true: the quick plan has it */
   function quick(t, opts = {}, o = {}) {
     if (!d.plan || !d.mindOn() || !toHim(opts) || !worthAPlan(t) || checkRequest(t).verdict !== 'ok') return false;
+    if (opts.session && !opts.typed && saidToPupils(t)) return false;
     d.think?.(true);
     note(`heard «${t}» → quick plan`);
     const g = guess && now() - guess.at < 9000 && guess.text === normalize(t) ? guess : null; dropGuess();
@@ -272,7 +279,7 @@ export function createPilotUi(d) {
     /** Goes on from here with what the window shows now. */
     const lookAgain = (o) => later(() => { d.gate.begin(`plan «${t.slice(0, 40)}»`, (n) => flyPlan(n, t, opts, { ...p, guess: null, did, done: [...before_, ...done], look: true, looks: looks + 1, ...o })); });
     const t0 = opts.t0 || now(); let firstAt = 0;
-    const toMind = () => { d.think?.(false); d.steps(null); d.pilot.done(did); later(() => d.toMind(p.said, opts)); };
+    const toMind = () => { d.think?.(false); d.steps(null); d.pilot.done(did); later(() => d.toMind(p.said, p.hint ? { ...opts, hint: p.hint } : opts)); };
     if (!did.length) { d.ready?.(); d.pilot.begin(); }
     const asks_ = p.guess ? (o, on) => { for (const s of p.guess.buf) on(s); p.guess.on = on; return p.guess.end; } : d.plan;
     Promise.resolve(asks_({ text: t, pen: d.penNow?.() || '', done: [...did], note: p.mark || '', ...(p.look ? { look: true } : {}) }, (s) => { queue.push(s); wake(); })).catch(() => null).then((r) => { ended = r || { ok: false, end: 'slow' }; wake(); });

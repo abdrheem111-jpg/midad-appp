@@ -181,9 +181,12 @@ function forms(x) {
 const numOf = (n) => { const v = parseNumberToken(n); return Number.isInteger(v) ? v : null; };
 /** «خمسة وعشرين», «مية وخمسة وأربعين» are one number. */
 function numberAt(w, i) {
+  if (!w[i]) return null;
   const one = (x) => { const v = numOf(x); if (v !== null) return v; const b = x.replace(/^(?:وال|ال|لل|ل|بال|ب|و)(?=..)/, ''); return b !== x ? numOf(b) : null; };
-  let v = one(w[i]); if (v === null) return null;
-  let n = 1; let step = v >= 100 ? 100 : v >= 20 ? 10 : v < 10 ? 1 : 0;
+  const ten = /^عشره?$/.test(w[i + 1] || ''); // «خمسة عشر», «اثنا عشر» are one number too
+  let v = ten && /^و?(?:ال|لل|ل|ب)?اثن(?:ا|ي|ين|تا)$/.test(w[i]) ? 2 : ten && /^و?(?:ال|لل|ل|ب)?احد[ي]?$/.test(w[i]) ? 1 : one(w[i]); if (v === null) return null;
+  let n = 1; if (ten && v < 10) { v += 10; n = 2; }
+  let step = v >= 100 ? 100 : v >= 20 ? 10 : v < 10 ? 1 : 0;
   while (i + n < w.length && /^و./.test(w[i + n])) {
     const more = numOf(w[i + n].slice(1)); if (more === null) break;
     if (step === 100 && more < 100) { v += more; step = more < 10 ? 1 : more >= 20 && more % 10 === 0 ? 10 : 0; } else if (step === 1 && more >= 20 && more < 100 && more % 10 === 0) { v += more; step = 0; } else break;
@@ -443,12 +446,12 @@ const FRAMES = [
   ['word', ['MAKE|OPEN', 'NUMBERS'], 'TEXT SELECTED THIS MARKS', (m) => (m.has('MARKS') || /ترقيم|مرقم/.test(m.word('NUMBERS')) ? fmt('numbers') : null)],
   ['word', ['MAKE', 'TABLE', 'NUM'], 'COLUMN ROW NEW CELL THIS TEXT DOWNQ UPQ', (m) => { const c = m.near('COLUMN'); const r = m.near('ROW'); return c && r && c <= 20 && r <= 60 ? office('table', { cols: c, rows: r }) : null; }],
   // ---- Excel
-  ['excel', ['SUM', 'COLUMN|SELECTED|THIS|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED SUM', (m) => office('sum', m.letter ? { col: m.letter } : {})],
+  ['excel', ['SUM', 'COLUMN|SELECTED|THIS|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED SUM', (m) => (/(?:^| )و?(?:ضيف|اضف|زيد|ادرج|دخل)\S*(?: لي)? (?:ال)?عمود/.test(m.said) ? null : office('sum', m.letter ? { col: m.letter } : {}))], // («ضيف عمود المجموع» wants a new column)
   ['excel', ['AVERAGE', 'COLUMN|SELECTED|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED TAKE SHOW', (m) => office('average', m.letter ? { col: m.letter } : {})],
   ['excel', ['SORT', 'COLUMN|TABLE|SELECTED|THIS|UPWARD|DOWNWARD'], 'LETTER THIS UPWARD DOWNWARD COLUMN TABLE BIGGER SMALLER HIGHQ BIGQ SMALLQ LOWQ', (m) => { const up = m.at('UPWARD|SMALLQ|LOWQ'); const down = m.at('DOWNWARD|BIGQ|HIGHQ'); return office('sort', { ...(m.letter ? { col: m.letter } : {}), ...(down >= 0 && (up < 0 || down < up) ? { desc: true } : {}) }); }],
   ['excel', ['MAKE', 'ROW'], 'NEW THIS UPQ DOWNQ PREV NEXT', (m) => (m.has('NEW') || /^و?(?:ضيف|اضف|زيد|ادرج|دخل)/.test(m.word('MAKE')) ? office('insert_row') : null)],
-  ['excel', ['MAKE', 'COLUMN'], 'NEW THIS RIGHT LEFT PREV NEXT LETTER', (m) => (m.has('NEW') || /^و?(?:ضيف|اضف|زيد|ادرج|دخل)/.test(m.word('MAKE')) ? office('insert_col', m.letter ? { col: m.letter } : {}) : null)],
-  ['excel', ['DELETE', 'ROW'], 'THIS NUM', (m) => office('delete_row', m.num ? { n: m.num } : {})],
+  ['excel', ['MAKE', 'COLUMN'], 'NEW THIS RIGHT LEFT PREV NEXT LETTER', (m) => (/عمود (?:ال|لل)?(?:مجموع|متوسط|معدل)/.test(m.said) ? null : m.has('NEW') || /^و?(?:ضيف|اضف|زيد|ادرج|دخل)/.test(m.word('MAKE')) ? office('insert_col', m.letter ? { col: m.letter } : {}) : null)],
+  ['excel', ['DELETE', 'ROW'], 'THIS NUM', (m) => (/(?:^| )(?:ال)?صف علي(?: |$)/.test(m.said) ? null : office('delete_row', m.num ? { n: m.num } : {}))], // («صف علي» is Ali's)
   ['excel', ['DELETE', 'COLUMN'], 'THIS LETTER', (m) => office('delete_col', m.letter ? { col: m.letter } : {})],
   ['excel', ['MAKE', 'BORDER'], 'TABLE CELL SELECTED THIS ALL', () => office('borders')],
   ['excel', ['MERGE', 'CELL|SELECTED|THIS'], 'CELL SELECTED THIS', () => office('merge')],
@@ -506,6 +509,8 @@ export function plainWords(w, prev) {
 }
 
 const NTH = [/^ثاني(?:ه)?$/, /^ثالث(?:ه)?$/, /^رابع(?:ه)?$/, /^خامس(?:ه)?$/, /^سادس(?:ه)?$/, /^سابع(?:ه)?$/, /^ثامن(?:ه)?$/];
+/** «هالملف», «هذا الملف», «الملف المحدد»: the one he picked, not a file of that name. */
+const PICKED = /^(?:(?:هذا|هذي) (?:ال)?|ال|ه|هال)(?:ملف|فايل|مجلد|فولدر|صوره)(?: (?:هذا|هذي|(?:ال)?محدد|(?:ال)?محدده|اللي (?:محدده|محدد|حددته|حددتها)))?$/;
 /** @returns {{steps: object[], kind: string}|null|undefined} undefined: not one of these */
 function byName(w, raw, o) {
   const said = w.join(' '); let m;
@@ -545,8 +550,8 @@ function byName(w, raw, o) {
   if (new RegExp(`^${FNOUN}(?: |$)`).test(said)) { const k = w.findIndex((x, i) => i > 0 && /^(?:انقله|انقلها|حركه|حركها|وده|ودها|انسخه|انسخها)$/.test(x)); if (k > 0) { const v = w[k].replace(/(?:ها|ه)$/, ''); return byName([v, ...w.slice(0, k), ...w.slice(k + 1)], [v, ...raw.slice(0, k), ...raw.slice(k + 1)], o) ?? null; } }
   const mv = new RegExp(`^(${MOVE}|${COPY_})(?: لي)? (.{2,60}?)(?: من (?:ال)?(?:تنزيلات|سطح المكتب|ديسكتوب|مستندات|صور))? ((?:الي|علي|في|ل|لل|داخل|لمجلد|للفلاش|بالفلاش|لفولدر)(?: ?.{2,50}))$`).exec(said);
   if (mv && (new RegExp(`^${FNOUN}`).test(mv[2]) || whereTo(mv[3].replace(/^لل/, 'ال').replace(/^لمجلد/, 'مجلد')))) {
-    const to = whereTo(mv[3].replace(/^بال/, 'ال').replace(/^لل/, 'ال').replace(/^ل(?=مجلد|فولدر)/, '')); const from = mv[2]; const q = fileName(from);
-    if (to && (q || /^(?:ال|ه|هال)(?:ملف|صوره)(?: هذا| هذي)?$/.test(from))) return { steps: [{ op: 'filedo', do: new RegExp(`^${COPY_}$`).test(mv[1]) ? 'copy' : 'move', ...(q ? { query: q, ...(kindIn(from) ? { kind: kindIn(from) } : {}) } : { this: true }), to }], kind: 'files' };
+    const to = whereTo(mv[3].replace(/^بال/, 'ال').replace(/^لل/, 'ال').replace(/^ل(?=مجلد|فولدر)/, '')); const from = mv[2]; const q = PICKED.test(from) ? null : fileName(from);
+    if (to && (q || PICKED.test(from))) return { steps: [{ op: 'filedo', do: new RegExp(`^${COPY_}$`).test(mv[1]) ? 'copy' : 'move', ...(q ? { query: q, ...(kindIn(from) ? { kind: kindIn(from) } : {}) } : { this: true }), to }], kind: 'files' };
   }
   // «كتاب الطالب افتحه على صفحة ٦٣»: the file, then its page
   m = new RegExp(`^(?:(?:افتح|هات|طلع|بطل|فج|شغل)(?: لي)? )?(${FNOUN} .{2,50}?) (?:افتحه |افتحها |وروح |وافتحه )?(?:علي|في|ل|عند|من) ?(?:ال)?صفحه (?:رقم )?(.+)$`).exec(said);
@@ -607,10 +612,11 @@ export function meaningOf(words, o) {
     if (rest.some((x) => x.c.some((c) => c in THINGS && c !== 'WINDOW') || x.num !== undefined)) { where = t[li].place; t = rest; }
   }
   // «كبرها»: what was just worked on
-  if (its && o.prev && !t.some((x) => x.place || x.c.some((c) => c in THINGS && c !== 'SCREEN' && c !== 'TEXT'))) { const c = itsThing(o.prev); if (c) t = [...t, { w: '(ها)', at: 99, c: [c], strong: false }]; }
+  let byIt = false; // only «ها» says what
+  if (its && o.prev && !t.some((x) => x.place || x.c.some((c) => c in THINGS && c !== 'SCREEN' && c !== 'TEXT'))) { const c = itsThing(o.prev); if (c) byIt = true; if (c) t = [...t, { w: '(ها)', at: 99, c: [c], strong: false }]; }
   let best = null; let second = null;
   for (const [kind, all, may, f] of FRAMES) {
-    const got = fit(t, all, may, o.exact); if (!got) continue;
+    const got = fit(t, all, may, o.exact, kind); if (!got) continue;
     if (t.some((x, i) => x.aside && x.c.some((c) => ITS_OWN.has(c) && !all.some((a) => a.split('|').includes(c)) && !may.split(' ').includes(c)) && !x.place)) continue; // «السماعة ما تتشبك أظن البلوتوث مبند شغله»
     const m = view(t, said, got.used); m.prev = o.prev || null; m.it = its; m.perched = Boolean(o.perched);
     let steps = null; try { steps = f(m); } catch { steps = null; }
@@ -620,6 +626,9 @@ export function meaningOf(words, o) {
     if (!best || r.score > best.score + 1e-9) { if (best) second = best; best = r; } else if (!second || r.score > second.score) second = r;
   }
   if (!best) return null;
+  // «امسحها», «شيله», «اللي بعده» after a step are said to a pupil at the board just the same: a slide is never deleted on
+  // «ها» alone, and without his name nothing is closed, put away or wiped on it
+  if (byIt && best.steps.some((x) => (x.op === 'office' && /^delete/.test(x.do)) || (o.exact && ((x.op === 'window' && /^(?:close|minimize)$/.test(x.do) && !/صغر/.test(said)) || x.op === 'close' || (x.op === 'key' && /^(?:close_tab|backspace)$/.test(x.key)))))) return null;
   if (second && Math.abs(second.score - best.score) < 0.01 && JSON.stringify(second.steps) !== JSON.stringify(best.steps)) return null; // two meanings fit: not guessed
   return best;
 }
@@ -653,7 +662,10 @@ function away(a, b) {
 /** The number these words begin with: {v, n: how many words}, or null. */
 export const numberIn = (w) => numberAt(w, 0);
 export const _debug = { read, putAside, settled };
-function fit(t, all, may, exact) {
+/** What may stand beside an order that saves, closes, deletes, counts or sorts and changes nothing of it. */
+const BESIDE = /^(?:زر|زرار|لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع|كم|حسب|(?:ال|لل)(?:اعلي|اقل|اكبر|اصغر)|تصاعدي|تنازلي)$/;
+function fit(t, all, may, exact, kind) {
+  const minds = kind === 'excel' || /^(?:CLOSE|DELETE|SAVE|SUM|AVERAGE|SORT|PRINT|MERGE|LOCK)/.test(all[0]);
   const used = new Map(); // requirement → the word that filled it
   const taken = new Set();
   for (const need of all) {
@@ -687,6 +699,8 @@ function fit(t, all, may, exact) {
     // a word that says nothing here: before or after the order it may be anything he says beside it
     odd += 1;
     if (exact || (/^و/.test(x.w) && !WAW.test(x.w))) return null;
+    // «خوز عمود الدرجة», «احفظ في الفلاش»: which one, or where to: not dropped, the quick plan sees the sheet
+    if (minds && (!BESIDE.test(x.w) || (/درجات|مجموع/.test(x.w) && t[i - 1]?.c.some((c) => c === 'COLUMN' || c === 'ROW')))) return null;
     if (i > lo && i < hi) { inside += 1; if (inside > 1 || harsh) return null; }
   }
   if (odd > 5) return null;

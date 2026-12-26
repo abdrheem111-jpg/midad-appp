@@ -2,16 +2,16 @@
 // already on his way to it. The live words (Azure streaming) are read again each time they grow; a step
 // may start before the sentence ends only when
 //   • it opens something or goes to it (EARLY_OPS): nothing written, pressed, closed or sent;
-//   • he has gone on to the next part, or his words have not changed for a moment;
+//   • he has gone on to the next part, or (only when he said Khalfoun's name) his words have not changed for a moment;
+//   • it is nothing of his own that the class should not see (his WhatsApp, his mail, his pictures);
 //   • every step before it has started too, and the words before it have not changed.
 // When the sentence is final its steps are compared with what was started, so nothing is done twice.
 // Pure: words, a clock and the reader come from outside.
 
 import { EARLY_OPS, sameStep } from './pilot.js';
 
-/** Words that stay the same this long are taken as said (longer when he did not say Khalfoun's name). */
+/** Words that stay the same this long are taken as said. Without his name never: «افتح الحاسبة … حقتك وحل» is for the class. */
 export const STILL_MS = 260;
-export const STILL_UNNAMED_MS = 420;
 
 /** 5.18: things that hurt nothing and are undone in a word may begin on this pause, when they are all he asked for. */
 export const STILL_EASY_MS = 400;
@@ -21,6 +21,8 @@ export const isEasy = (s) => s?.op === 'scroll' || (s?.op === 'key' && ['zoom_in
 const ON_A_PAUSE = new Set(['open', 'settings', 'folder', 'url']);
 /** The mind's Office tools open these themselves, and a search opens its own site: only once the next part is known. */
 const LATER = (s) => (s.op === 'open' && ['word', 'excel', 'powerpoint', 'browser'].includes(s.app)) || (s.op === 'url' && ['youtube', 'google'].includes(s.app));
+/** Never before the sentence ends: «افتح الواتساب … في البيت وشوفوا الواجب» would show his chats on the projector. */
+const PRIVATE = (s) => /^(?:whatsapp|gmail|outlook|mail|teams|telegram|messenger|instagram|photos|pictures)$/i.test(s.app || s.folder || s.name || '');
 
 export class LiveOrder {
   /** @param {{read: (text: string, named: boolean) => ({steps: object[], rest: string}|null)}} o read: core/pilot.js parseOrder */
@@ -54,14 +56,14 @@ export class LiveOrder {
     if (this.off || !this.order) return out;
     const { steps, rest } = this.order;
     if (this.started.some((s, i) => !steps[i] || !sameStep(s, steps[i]))) { this.off = true; return out; }
-    const still = now - this.since >= (this.named ? STILL_MS : STILL_UNNAMED_MS);
+    const still = this.named && now - this.since >= STILL_MS;
     for (let i = this.started.length; i < steps.length; i += 1) {
       const s = steps[i];
       if (this.easy() && now - this.since >= STILL_EASY_MS) { this.started.push(s); out.push(s); break; }
-      if (!EARLY_OPS.has(s.op)) break;
+      if (!EARLY_OPS.has(s.op) || PRIVATE(s)) break;
       const next = steps[i + 1];
       // «افتح يوتيوب وابحث…»: the search opens the site; «افتح الوورد وسوي ورقة»: the mind does both
-      if (LATER(s) ? !next || next.op === 'search' : !(next || rest || (still && ON_A_PAUSE.has(s.op)))) break;
+      if (LATER(s) ? !next || next.op === 'search' : !(next || (rest && this.named) || (still && ON_A_PAUSE.has(s.op)))) break;
       this.started.push(s);
       out.push(s);
     }
@@ -76,8 +78,8 @@ export class LiveOrder {
     if (this.off || !this.order) return null;
     if (this.easy()) return Math.max(0, STILL_EASY_MS - (now - this.since));
     const s = this.order.steps[this.started.length];
-    if (!s || !EARLY_OPS.has(s.op) || !ON_A_PAUSE.has(s.op) || LATER(s)) return null;
-    return Math.max(0, (this.named ? STILL_MS : STILL_UNNAMED_MS) - (now - this.since));
+    if (!s || !this.named || !EARLY_OPS.has(s.op) || !ON_A_PAUSE.has(s.op) || LATER(s) || PRIVATE(s)) return null;
+    return Math.max(0, STILL_MS - (now - this.since));
   }
 
   /**

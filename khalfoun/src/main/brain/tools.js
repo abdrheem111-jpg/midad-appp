@@ -443,8 +443,8 @@ export function khalfounTools(ctx) {
       handler: async ({ keys, times }) => {
         const k = keys.toLowerCase().replace(/\s+/g, '').replace(/control/g, 'ctrl').replace(/escape/g, 'esc');
         // Khalfoun 3.1: done at once (the teacher asked for no confirmations); only in «اسأل قبل» mode it asks
-        if (ctx.askFirst?.() && keysNeedConsent(k) && !(await ask(`أضغط ${keys}؟ ممكن يسكّر أو يحذف شي.`))) return text('المعلم ما وافق، ما ضغطت.');
-        return act({ type: 'key_combo', params: { keys: k, ...(times ? { times } : {}) } }, `ضغطت ${keys}.`);
+        const yes = Boolean(ctx.askFirst?.() && keysNeedConsent(k)); if (yes && !(await ask(`أضغط ${keys}؟ ممكن يسكّر أو يحذف شي.`))) return text('المعلم ما وافق، ما ضغطت.');
+        return act({ type: 'key_combo', params: { keys: k, ...(times ? { times } : {}) }, ...(yes ? { confirmed: true } : {}) }, `ضغطت ${keys}.`);
       },
     },
     {

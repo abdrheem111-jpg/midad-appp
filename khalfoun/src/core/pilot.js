@@ -24,6 +24,7 @@ import { isFast } from './fast-layer.js';
 import { BLOCKED_PROGRAM, blockedKeys } from './shell-guard.js';
 import { numberIn, meaningOf, writeInside, plainWords, startsOrder } from './pilot-meaning.js';
 import { cores, heardRight, HIMSELF } from './pilot-core.js';
+import { forbids, keyOf } from './turn-gate.js';
 
 /** The most steps one order may have. */
 export const MAX_STEPS = 10;
@@ -292,7 +293,8 @@ function parseClause(w, raw, env) {
     if (prev?.op === 'type' && !prev.field) { const f = looksOf([v, 'الكلام', ...r]); return f ? f.map((x) => ({ ...x, on: 'typed' })) : null; }
     if (prev?.op === 'key' && prev.key === 'select_all') return looksOf([v, 'الكلام', ...r]);
     if (prev?.op === 'format') return looksOf([v, 'الخط', ...r]);
-    if (CLOSE.has(v) && !r.length) return [{ op: 'window', do: 'close' }];
+    // (without his name «سكره», «طفيها» are a book, a door or a light, unless a window was just opened)
+    if (CLOSE.has(v) && !r.length) return prev || ctx.named || (isWindowStep({ op: ctx.lastOp }) && v !== 'طفي') ? [{ op: 'window', do: 'close' }] : null;
     if (['slide', 'scroll', 'find', 'back', 'key'].includes(prev?.op) && (GROW.has(v) || SHRINK.has(v)) && /^(?:شوي|كمان|بعد)?$/.test(rest)) return [{ op: 'key', key: GROW.has(v) ? 'zoom_in' : 'zoom_out' }];
     if (prev?.op !== 'shot' && !isWindowStep(prev)) return null;
     // «خذ صورة للشاشة وحطها في الوورد»
@@ -307,6 +309,7 @@ function parseClause(w, raw, env) {
   if (prev?.op === 'cell' && PUT.has(v) && /^في(?:ها|ه)$/.test(r[0] || '') && r.length > 1) { const parts = r.slice(1).map((x) => parseNumberToken(x.replace(/^و(?=..)/, ''))); const n = parts.every(Number.isInteger) && parts.length <= 3 ? parts.reduce((a, b) => a + b, 0) : null; return [{ op: 'type', text: n !== null ? String(n) : written(sayRest.slice(1)) }]; }
 
   // ---- a key or a shortcut he calls by name («احفظ», «انسخ», «الشريحة الجاية»)
+  if ((GROW.has(v) || v === 'صغر') && /^(?:ال)?زو+م$/.test(rest)) return [{ op: 'key', key: GROW.has(v) ? 'zoom_in' : 'zoom_out' }]; // the page's, not the window of a Zoom meeting
   if (GROW.has(v) && THIS_WINDOW.test(rest)) return [{ op: 'window', do: 'maximize' }];
   const key = keyFor(said) || keyFor(said.replace(/ (?:هذا|هذي|هال\S+|الملف|المستند|الكلام|النص|المحدد|الكلام المحدد)$/, '')) || KEY_SAID.find(([re]) => re.test(said))?.[1];
   if (key) return [{ op: 'key', key }];
@@ -728,12 +731,23 @@ function trimPolite(all) {
 /**
  * The order in a sentence.
  * @param {string} text
- * @param {{named?: boolean, recent?: boolean, perched?: boolean, lastOp?: string|null}} [ctx] named: he said
+ * @param {{named?: boolean, recent?: boolean, perched?: boolean, lastOp?: string|null, value?: (text: string) => string|null}} [ctx] named: he said
  *   Khalfoun's name or typed it; recent: Khalfoun worked on the screen a moment ago; perched: he
  *   stands on a window («انزل» is his); lastOp: the last step done
  * @returns {null | {steps: object[], rest: string}} rest: what is left for the mind
  */
-export function parseOrder(text, ctx = {}) { return titled(text, orderOf(text, ctx)); }
+export function parseOrder(text, ctx = {}) { return forReal(titled(text, orderOf(text, ctx)), ctx); }
+
+/** «التاريخ», «الوقت», «اسمي»: the page knows them (ctx.value). */
+const HIS_OWN = /^(?:ال)?تاريخ(?: اليوم)?(?: الحين)?$|^اليوم (?:و |مع |و)?(?:ال)?تاريخ$|^(?:الوقت|الساعه)(?: الحين)?$|^اسمي(?: الكامل)?$/;
+/** The name of something, not the words themselves: the mind finds it. («عنوان الدرس الكسور» is the words) */
+const TO_BE_FOUND = /^(?:(?:ال)?تاريخ (?:ال)?(?:هجري|ميلادي|فوق|تحت|و\S+|علي \S+)|اسم (?:ال)?(?:مدرسه|مدير|طالب|طالبه|ماده|صف|درس)|اسماء \S+|البسمله|الناتج|المجموع|مجموعهم|القانون|قانون \S.*|نفس \S.*|رقم الصفحه|عنوان (?:ال)?درس(?: اليوم)?)$/;
+/** «اكتب تاريخ اليوم» writes today's date, never those two words; what the page does not know goes to the mind. */
+function forReal(o, ctx) {
+  if (!o?.steps.some((s) => (s?.op === 'type' || (s?.op === 'ink' && s.do === 'write')) && (HIS_OWN.test(normalize(s.text || '')) || TO_BE_FOUND.test(normalize(s.text || ''))))) return o;
+  const steps = o.steps.map((s) => { const n = normalize(s.text || ''); if (!HIS_OWN.test(n)) return TO_BE_FOUND.test(n) && ['type', 'ink'].includes(s.op) ? null : s; const v = ctx.value?.(s.text); return v ? { ...s, text: v } : null; });
+  return steps.every(Boolean) ? { ...o, steps } : null;
+}
 
 /** «خل العنوان أكبر»: the title of the document is picked first, wherever he stands (with no Office in front that step is passed over). */
 function titled(text, o) {
@@ -743,7 +757,65 @@ function titled(text, o) {
   return { ...o, steps: [{ op: 'office', do: 'select', text: 'title' }, ...o.steps] };
 }
 
+// «بعد خمس دقايق سكر الوورد», «سكره لما أخلص», «ما قلت لك سكر الوورد», «المدير قال سكر الوورد»: an order word is in it, and
+// it is for later, or no order at all. Such a sentence is never done here in part: it goes to Claude whole.
+const SPAN = '(?:دقيقه|دقيقتين|ثانيتين|ساعه|ساعتين|(?:نص|ربع|ثلث)(?: ساعه)?|\\S+ (?:دقايق|دقيقه|ثواني|ثانيه|ساعات|ساعه))';
+const LESSON = '(?:ال)?(?:حصه|درس|شرح|فسحه|صلاه|دوام|اختبار|فيديو|طابور)';
+const LATER = new RegExp(`^(?:(?:و?بعد|و?عقب) (?:شوي|ما \\S+|بكره|${SPAN}|${LESSON})(?: |$)|(?:لما|لمن|حين|حينما|وقت ما|متي ما|اول ما) \\S|كل ما (?:اقول|قلت|نقول) |(?:بكره|باكر) (?:ال)?(?:صبح|ظهر|عصر)|(?:اليوم |في |وقت )(?:العصر|الظهر|المغرب|المسا|الليل|الفسحه)(?: |$)|(?:في |ب)?(?:ال)?(?:اخر|نهايه) (?:ال)?(?:حصه|دوام|يوم)(?: |$)|(?:عندك|باقي|خلال) ${SPAN}(?: |$))`);
+/** Only at the beginning, or straight after the order word or a program: «افتح درس بكرة» is tomorrow's lesson, and is opened now. */
+const SOME_DAY = /^(?:بكره|باكر|العصر|الظهر|المغرب|المسا|الليل|الفسحه|(?:في |ب)?(?:ال)?(?:اخر|نهايه) (?:ال)?(?:درس|شرح))(?: |$)/;
+const BEFORE_IT = /^(?:(?:انا|يعني|خلاص|طيب|زين|لا|لاء|بس|كيف|اصلا|اسمع|شوف|اوكي|ممكن|تقدر|ابغاك|اباك|ابيك|اريدك|بليز|رجاء|الحين|لو سمحت|اذا سمحت|خليك جاهز|والله) )+/;
+const PERSON = /^(?:ال)?(?:ولد|طالب|طالبه|بنت|استاذ|مدير|مديره|مشرف|مشرفه|موجه|موجهه|معلم|معلمه|واحد|احد|حد)$/;
+const SAYS = /^(?:قال|قالت|قالوا|قالي|قالتلي|قالولي|قايل|يقول|تقول|يقولون|يقولوا)$/;
+/** Orders of more or less: «كبر الخط بعد شوي» is «a little more». */
+const MORE_OR_LESS = /^و?(?:كبر|صغر|قرب|بعد|وسع|ارفع|نزل|انزل|اطلع|اصعد|علي|وطي|قصر|زيد|قلل|نقص|خفف|قوي)(?:ها|ه)?$/;
+function notForNow(text) {
+  const n = keyOf(text).replace(BEFORE_IT, ''); const w = n.split(' ');
+  const plain = (x) => { const h = headOf(x); return Boolean(h && !h.it); };
+  /** «تسكر», «نسكر», «أسكر», «سكروا»: an order word in another form, or the order itself. */
+  const doing = (x = '') => Boolean(headOf(x) || youForm(x) || (/^[نيا]\S{3,}/.test(x) && headOf(x.slice(1))) || (/وا$/.test(x) && headOf(x.slice(0, -2))));
+  /** «إذا دق الجرس», «لو خلصنا»; not «إذا سمحت», «لو تقدر», «لو تخلي الوورد…», «لو العناوين تصير حمرا يكون أحسن». */
+  const whenIf = (i) => (w[i] === 'اذا' || w[i] === 'لو') && Boolean(w[i + 1]) && !/^(?:سمحت|سمحتي|ممكن|تكرمت|تكرمتي|تقدر|قدرت|امكن|فاضي|تبي|تبغي|تسمح)$/.test(w[i + 1]) && !(w[i + 1] === 'ما' && /^(?:عليك|عندك)$/.test(w[i + 2] || '')) && !(w[i] === 'لو' && (/^ت/.test(w[i + 1]) || /(?:^| )[تي](?:صير|كون)\S*(?: |$)|(?:احسن|افضل|حلو|زين)$/.test(n)));
+  const later = (i) => whenIf(i) || LATER.test(w.slice(i).join(' ')) || (SOME_DAY.test(w.slice(i).join(' ')) && (i === 0 || headOf(w[i - 1])?.it || Boolean(findPlace(w[i - 1])))) || (/^(?:ع|عال|ال)ساعه$/.test(w[i]) && Boolean(numberIn(w.slice(i + 1))));
+  // where words to write or look for begin, or what he will do himself («…برجع له بعد شوي»): nothing after it counts
+  let end = w.findIndex((x) => { const h = headOf(x); return HIMSELF.test(x) || Boolean(h && (TYPE.has(h.v) || SEARCH.has(h.v))) || /^و?(?:سجل|سم|سمه|سميه|بدل|استبدل)$/.test(x); }); if (end < 0) end = w.length;
+  // ---- told: nobody asks him for it now
+  if (/^(?:ذكرني|نبهني|فكرني|ممنوع|حذاري|اياك|اياكم|مستحيل|بلاش|انسي?|ما (?:له|فيه?) داعي|ما يحتاج ت\S+) \S/.test(n) || /^(?:لازم|حاول|بدون|من غير) ما \S/.test(n) || (w[0] === 'انتبه' && youForm(w[1] || ''))) return true;
+  if (/^(?:ما|مو|مب|مش|مهب)$/.test(w[0]) && w.length > 1) {
+    if (/^(?:قلت|قلنا|طلبت|طلبنا|لازم|مطلوب|ضروري|معناته|معناها|وقته|وقتها|الحين)$/.test(w[1])) return true;
+    const k = /^(?:قصدي|قصدت|ابغي|ابغا|ابغاك|ابي|ابيك|ابا|اباك|اريد|اريدك|نبغي|نبا|نبي|نريد|ودي|احب)$/.test(w[1]) ? (/^(?:ان|انك|اني|منك|لك)$/.test(w[2] || '') ? 3 : 2) : 1;
+    // (but «ما تفتح الصفحة، حدثها» tells what is wrong, then orders)
+    if (doing(w[k]) && !plain(w[k]) && !w.slice(k + 1).some((x) => headOf(x) && !headOf(x).and)) return true;
+    if (k > 1 && plain(w[k])) return true;
+  }
+  if (/^ب\S{3,}/.test(w[0]) && !headOf(w[0]) && headOf(w[0].slice(1)) && !w.slice(1).some((x) => headOf(x))) return true; // «بسكر الوورد»: he will do it himself
+  if (/^الصوت (?:طفي|انطفي|اختفي|راح)(?: \S+)?$/.test(n)) return true; // what happened to it, not «mute it»
+  if (/^كنت (?:ب\S{3,}|ابغي|ابغا|ابي|ابا|اريد|اقول|ناوي|ودي) /.test(n) || /^(?:امس|البارحه) /.test(n)) return true;
+  { const i = /^(?:مين|منو|من)$/.test(w[0]) || PERSON.test(w[0]) ? (w[1] === 'اللي' ? 2 : 1) : 0; if (i && w[i + 1] && (SAYS.test(w[i]) || w[i] === 'طلب' || plain(w[i]) || (/^(?:ال)/.test(w[0]) === false && doing(w[i])))) return true; }
+  const say = w.findIndex((x, i) => i < 4 && i <= end && SAYS.test(x));
+  if (say >= 0) { let k = say + 1; while (/^(?:لي|لنا|لك|لكم|لهم|له|لها|ان|انه|انك)$/.test(w[k] || '')) k += 1; if (doing(w[k]) || (w[k + 1] && plain(w[k + 1]) && !thingWord(w[k]))) return true; }
+  // ---- later, or only if
+  /** «لين أخلص», not «لين الآخر», «لين أربعين». */
+  const until = (i) => /^(?:لين|حتي)$/.test(w[i]) && /^[اينت]\S{2,}/.test(w[i + 1] || '') && !/^(?:ال)?(?:اخر|اول|تحت|فوق|نهايه|بدايه)/.test(w[i + 1]) && !numberIn(w.slice(i + 1));
+  if (later(0) || until(0)) return true;
+  // …said after the order
+  const first = w.findIndex((x, i) => i < end && doing(x)); if (first < 0) return false;
+  for (let i = first + 1; i < end; i += 1) {
+    if (w[i] === 'بعدين' && i === w.length - 1) return true;
+    if (/^(?:مو|مب|مش|مهب)$/.test(w[i]) && w[i + 1] === 'الحين' && i + 2 >= end) return true;
+    if (until(i) && w.slice(i + 2, end).some((x) => headOf(x)?.and)) return true; // «خل الوورد لين أخلص وسكره»
+    if (!later(i)) continue;
+    if (/^(?:بعد|عقب)$/.test(w[i]) && w[i + 1] === 'شوي' && i + 2 >= end && MORE_OR_LESS.test(w[first]) && w.slice(first + 1, i).every((x) => /^(?:ال|هال)?(?:صوت|خط|كلام|صفحه|سطوع|نص|كتابه|اضاءه|زوم|عنوان|تحت|فوق|لي)$/.test(x))) continue;
+    return true;
+  }
+  return false;
+}
+const thingWord = (x) => /^(?:ما|مو|مب|انا|احنا)$/.test(x) || /^(?:ال|هال)?(?:صفحه|خط|كلام|كتابه|جدول|صوت|شاشه|نص|عنوان|صوره|فيديو|شريحه)$/.test(x);
+/** An order that is not for now («بعد شوي…», «لما أخلص…», «إذا…») or none («ما قلت لك…», «لا تسكر…»): only Claude judges it. */
+export const notAnOrderNow = (text) => forbids(text) || notForNow(text);
+
 function orderOf(text, ctx = {}) {
+  if (!ctx.core && notAnOrderNow(text)) return null;
   // a site opens in a tab of its own anyway: «افتح موقع جيوجبرا في تاب ثاني»
   if (ctx.named && /(?:افتح|فج|بطل).{3,40}\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/.test(String(text))) { const t = String(text).replace(/\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/, ''); const o = orderOf(t, ctx); if (o?.steps.some((s) => s.op === 'url')) return o; }
   if (ctx.named && ctx.meaning !== false && !ctx.core && !ctx.heard) {
@@ -753,11 +825,13 @@ function orderOf(text, ctx = {}) {
   // «اضغط موافق وخلصنا»: the last word asks for nothing; «صور الشاشة واحفظها»: a picture of the screen is kept already
   if (ctx.named && /(?:^|\s)(?:و?خلصنا|و?بس|و?خلاص)\s*$/.test(String(text)) && String(text).trim().split(/\s+/).length > 2) { const o = orderOf(String(text).replace(/\s+(?:و?خلصنا|و?بس|و?خلاص)\s*$/, ''), ctx); if (o && !o.rest) return o; }
   const first = readSaid(text, ctx);
+  if (!ctx.named && !ctx.recent && !ctx.core && first && toThePupils(text, first.steps)) return null;
   // 5.18: words nobody wrote down here: by what they mean (only what is surely said to Khalfoun)
-  if ((first && !first.rest && !(ctx.named && doubt(text, first))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
+  const unsure = Boolean(first && !first.rest && doubt(text, first));
+  if ((first && !first.rest && !unsure) || ctx.meaning === false || !(ctx.named || ctx.recent)) return unsure ? null : first;
   const more = readSaid(text, { ...ctx, meaning: true });
   const got = more && (!more.rest || !first) ? { ...more, meant: true } : first;
-  const odd = Boolean(ctx.named && got && (got.rest ? begunWrong(normalize(String(text)), got) : doubt(text, got)));
+  const odd = Boolean(got && (got.rest ? ctx.named && begunWrong(normalize(String(text)), got) : doubt(text, got)));
   if (!ctx.named || ctx.core) return odd ? null : got;
   if (got && !got.rest && !odd) return got;
   // a story around one short order: the order said again without it (pilot-core.js)
@@ -773,6 +847,20 @@ function orderOf(text, ctx = {}) {
   }
   return odd ? null : got;
 }
+/**
+ * «افتح الدفتر واكتب التاريخ», «انزل سطر واكتب الناتج», «سكر النافذة وافتح الباب»: with no name and nothing just done this is said to
+ * the class. Words are written only in a program he opened in the same breath, and a book, a door, a light are not the computer's.
+ */
+function toThePupils(text, steps) {
+  const opens = ['open', 'program', 'focus', 'url', 'file', 'newest', 'folder']; const n = normalize(String(text));
+  if (steps.some((s, i) => s.op === 'type' && ![...opens, 'search', 'press', 'cell'].includes(steps[i - 1]?.op)) || (steps.some((s) => s.key === 'enter') && /(?:^| )و?اكتب/.test(n))) return true;
+  if (steps.some((s) => opens.includes(s.op)) || /(?:^| )(?:في |من |ب)?(?:ال)?(?:يوتيوب|قوقل|جوجل|غوغل|نت)(?: |$)/.test(n)) return false;
+  if (steps.some((s) => s.op === 'search' && /^(?:ال)?(?:مجهول|جواب|اجابه|حل|ناتج|خطا|غلط|قيمه)(?: |$)/.test(normalize(s.query || '')))) return true;
+  return CLASS_THINGS.test(n);
+}
+const CLASS_THINGS = /(?:^| )و?(?:ال|هال|لل)?(?:(?:دفتر|دفاتر|كتاب|كتب|سبوره|مكيف|باب|ليت|ليتات|شنطه|طاوله|كرسي|مسطره)(?:ك|كم)?|قلمك|ورقتك|لمكانك)(?: |$)/;
+/** «سكر الباب وراك», «امسحها يا أحمد», «افتحوا الكتاب»: in class, without his name, this is for the pupils: only the full mind judges it. */
+export const saidToPupils = (text) => { const n = normalize(String(text || '')); return /(?:^| )يا (?!خلف)\S/.test(n) || TO_SOMEONE.test(n) || CLASS_THINGS.test(n) || /^(?!قالوا|كانوا|خلصوا|راحوا|طلعوا|جابوا|سووا|نسوا)\S{2,}وا(?: |$)/.test(n); };
 const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) };
 /** The language it goes to is the other one. */
 const ctxFlip = (o, n) => { const now = /(?:يكتب|تكتب|يطلع|تطلع|صار|صارت|طالع|طالعه|قالب|قلب)(?: لي)? (?:ب|بال)?(\S+)/.exec(n); return o.steps.some((s) => s.what === 'language' && s.value === (/عربي/.test(now?.[1] || '') ? 'en' : 'ar')); };
@@ -783,7 +871,7 @@ function unusedPlace(n, steps) {
   if (steps.every((s) => s.op === 'press' && s.target?.name)) return false; // (a name that is not there is not pressed)
   const w = n.split(' '); const used = normalize(JSON.stringify(steps));
   for (let i = 1; i < w.length; i += 1) {
-    if (!/^و?(?:افتح|فج|بطل|شغل|روح|ادخل|موقع|برنامج|في|ف)$/.test(w[i - 1]) || /^(?:ال)?(?:نت|انترنت|ورد|صور|متصفح|ملاحظات)$/.test(w[i])) continue;
+    if (!/^و?(?:افتح|فج|بطل|شغل|روح|ادخل|موقع|برنامج|في|ف)$/.test(w[i - 1]) || /^(?:ال)?(?:نت|انترنت|ورد|صور|متصفح|ملاحظات)$/.test(w[i]) || w[i + 1] === 'كروم') continue;
     const p = findPlace(w[i]) || (/^لل/.test(w[i]) ? findPlace(w[i].replace(/^لل/, 'ال')) : null); if (!p || !['open', 'url', 'program'].includes(p.op) || p.app === 'settings') continue;
     if (used.includes(String(p.app || p.name).toLowerCase()) || used.includes(w[i].replace(/^ال/, ''))) continue;
     if (w.slice(i + 1, i + 6).some((x) => /^(?:لا|قصدي|اقصد|مب|مو|بل)$/.test(x)) && steps.some((s) => s.app || s.name)) continue; // taken back
@@ -925,12 +1013,13 @@ const MEANT_ALREADY = (s, rest) => (s?.op === 'office' && ['sum', 'average'].inc
  * quick plan reads the sentence. @returns {{steps: object[], rest: string}|null}
  */
 export function pressByName(text) {
+  if (notAnOrderNow(text)) return null;
   const all = complaintOff(trimPolite(wordsOf(text)));
   const w = all.map((x) => x.n);
   if (w.length < 2 || w.length > 7 || SECRET.test(w.join(' ')) || /[؟?]\s*$/.test(String(text)) || !startsOrder(`و${w[0]}`)) return null;
   const name = w.slice(1).filter((x, i, l) => !(/^(?:لي|لنا|لهم|علي|في|ع|الحين|تو|هني|هنا|بس|لو|سمحت|بسرعه|هذا|هذي)$/.test(x) && (i === 0 || i === l.length - 1))).join(' ');
-  // «الملف اللي سويته أمس», «شي ثاني»: told about, not the name on a button
-  if (/(?:^| )(?:اللي|الي|امس|اليوم|بكره|قبل|بعد|شي|واحد|كل|غير|مثل|عشان|حق|نفس|اخر|خلنا|خلينا|نشوف)(?: |$)/.test(name)) return null;
+  // «الملف اللي سويته أمس», «شي ثاني», «امسحها يا أحمد», «خله مفتوح»: told about, or somebody called, not the name on a button
+  if (/(?:^| )(?:اللي|الي|امس|اليوم|بكره|قبل|بعد|شي|واحد|كل|غير|مثل|عشان|حق|نفس|اخر|خلنا|خلينا|نشوف|يا|لا|مفتوح|مفتوحه)(?: |$)/.test(name)) return null;
   return name.length >= 3 && name.split(' ').length <= 4 && !w.slice(1).some((x) => startsOrder(x) || THEN.has(x)) ? { steps: [{ op: 'press', target: { roles: null, roleWord: '', name, ordinal: null }, soft: true }], rest: '' } : null;
 }
 
@@ -1292,7 +1381,7 @@ export function flyStep(a) {
     case 'move_file': case 'copy_file': { const f = findPlace(normalize(words)); return cleanStep({ op: 'filedo', do: a.do === 'copy_file' ? 'copy' : 'move', ...(what ? { query: what } : { this: true }), to: /^(?:usb|فلاش|الفلاش)$/i.test(words.trim()) ? { usb: true } : f?.op === 'folder' ? { folder: f.folder } : { name: words } }); }
     case 'rename_file': return cleanStep({ op: 'filedo', do: 'rename', ...(what ? { query: what } : { this: true }), name: words });
     case 'lock': return { op: 'pc', what: 'lock', value: 'now' };
-    case 'wait': return cleanStep({ op: 'wait', ms: (Number(what) || 1) * 1000 });
+    case 'wait': return Number(what) > 60 ? null : cleanStep({ op: 'wait', ms: (Number(what) || 1) * 1000 }); // (five minutes are not cut to one: the full mind has reminders)
     default: return null;
   }
 }

@@ -2,7 +2,7 @@
 // action must be well formed, its values must come from the allowed lists,
 // and the permission level stored in the main process must allow it.
 
-import { decide, colorOf, undoFor } from '../../core/permissions.js';
+import { ACTION_RISK, decide, colorOf, undoFor } from '../../core/permissions.js';
 import { APPS } from '../../core/intents.js';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { OFFICE_APPS, KINDS, SHAPES, cleanPlan } from '../../core/office-plan.js';
@@ -154,6 +154,9 @@ export function createExecutor(deps) {
   const hands = (op, args) => (deps.hands ? deps.hands.call(op, args) : Promise.resolve({ ok: false, error: 'unsupported' }));
 
   let lastUndo = null; // { action, at } — what «تراجع» takes back
+  let touchedAt = 0; // when he last closed, moved or pressed something that Ctrl+Z does not take back
+  const beyondCtrlZ = ({ type, params: p = {} }) => (type === 'press_key' ? p.key === 'close_tab' : type === 'key_combo' ? /^(?:alt\+f4|ctrl\+(?:shift\+)?w|ctrl\+f4)$/.test(p.keys) : type === 'window_op' ? p.op !== 'focus'
+    : ['modify', 'destructive'].includes(ACTION_RISK[type]) && !/^(?:type_text|office_)/.test(type));
 
   async function run(action) {
     const invalid = validateAction(action);
@@ -172,6 +175,15 @@ export function createExecutor(deps) {
       if (target?.risk?.kind === 'secure') return { ok: false, error: 'secure' };
       if (target?.risk && action.confirmed !== true && deps.getSettings().safeClass !== false) {
         return { ok: false, error: 'needs_yes', data: { label: target.risk.label, say: target.risk.say, question: targetQuestion(target.risk) } };
+      }
+    }
+    // the same two things by a shortcut: ctrl+enter and alt+s send in a mail or a chat (in Word ctrl+enter is only a new page),
+    // delete and ctrl+d throw away files in a folder and on the desktop itself
+    if (action.type === 'key_combo' && action.confirmed !== true && deps.activeWindow && deps.getSettings().safeClass !== false && /^(?:ctrl\+enter|alt\+s|(?:ctrl\+|shift\+)?del(?:ete)?|ctrl\+d)$/.test(action.params.keys)) {
+      const w = await deps.activeWindow().catch(() => null); const front = String(w?.data?.process || '').replace(/\.exe$/i, '');
+      const sends = /^(?:ctrl\+enter|alt\+s)$/.test(action.params.keys);
+      if (w?.ok && (sends ? /^(?:outlook|olk|hxoutlook|thunderbird|(?:ms-?)?teams|whatsapp(?:\.root)?|telegram|slack|discord|messenger|msedge|chrome|firefox|brave|opera)$/i : /^explorer$/i).test(front)) {
+        return { ok: false, error: 'needs_yes', data: { label: sends ? 'إرسال' : 'حذف', question: sends ? 'أرسلها؟ هالاختصار يرسل، وما ينرد.' : 'أحذف الملف المحدد؟' } };
       }
     }
     // keys and typing never go into a command line, the Run box or the Start search
@@ -197,7 +209,13 @@ export function createExecutor(deps) {
     // …and looked at after the answer, in the background: the reply is never held up by it
     if (watch && res?.ok) deps.verifier.after(action, res, was).catch(() => {});
     if (res?.ok) deps.handsGuard?.done(action, res);
-    if (res?.ok) { const u = undoFor(action); if (u) lastUndo = { action: u, from: action.type, at: Date.now() }; }
+    if (res?.ok) {
+      const u = undoFor(action); const files = ['organize_downloads', 'file_do'].includes(action.type);
+      // a copy (to the stick too), or a tidying that moved nothing: «تراجع» must not bring back an older move from its journal
+      if (files && !(res.data?.moves?.length || res.data?.moved > 0)) lastUndo = { action: null, from: action.type, at: Date.now() };
+      else if (u) lastUndo = { action: u, from: action.type, at: Date.now() };
+      if (beyondCtrlZ(action)) touchedAt = Date.now();
+    }
     try { deps.onDone?.(action, res); } catch { /* the log never gets in the way */ }
     return res;
   }
@@ -218,8 +236,10 @@ export function createExecutor(deps) {
 
   /** «تراجع»: takes back the last action that can be (within five minutes). */
   async function undo() {
-    if (!lastUndo || Date.now() - lastUndo.at > 5 * 60 * 1000) return { ok: false, error: 'nothing' };
+    // ('idle': Khalfoun himself did nothing here lately, so «تراجع» can only mean the program in front)
+    if (!lastUndo || Date.now() - lastUndo.at > 5 * 60 * 1000) return { ok: false, error: Date.now() - touchedAt > 5 * 60 * 1000 ? 'idle' : 'nothing' };
     const u = lastUndo; lastUndo = null;
+    if (!u.action) return { ok: false, error: 'nothing', data: { from: u.from } };
     if (u.action.type === 'key_combo') {
       if (!deps.hands) return { ok: false, error: 'unsupported' };
       const r = await deps.hands.call('keys', { keys: 'ctrl+z' });
