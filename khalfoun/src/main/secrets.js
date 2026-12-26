@@ -70,7 +70,7 @@ export class CloudSecrets {
 
   /** The person's Claude key as a brain, or none. The Gemini key is for the voice only (since 4.1). */
   get brain() {
-    return this.data.claude ? 'claude' : null;
+    return this.claudeKey ? 'claude' : null;
   }
 
   /** His ElevenLabs key and voice id, or null. */
@@ -90,20 +90,20 @@ export class CloudSecrets {
     return key && this.data.azureRegion ? { key, region: this.data.azureRegion } : null;
   }
 
-  /** What the page may know. */
+  /** What the page may know. (A key this Windows user cannot open, from another PC or profile, is not «set».) */
   status() {
     return {
-      claude: Boolean(this.data.claude),
-      gemini: Boolean(this.data.gemini),
+      claude: Boolean(this.claudeKey),
+      gemini: Boolean(this.geminiKey),
       brain: this.brain,
-      azure: Boolean(this.data.azureKey && this.data.azureRegion),
+      azure: Boolean(this.azure),
       azureRegion: this.data.azureRegion,
-      eleven: Boolean(this.data.elevenKey && this.data.elevenVoice),
-      groq: Boolean(this.data.groq),
-      deepseek: Boolean(this.data.deepseek),
-      kimi: Boolean(this.data.kimi),
-      hf: Boolean(this.data.hfToken),
-      audar: Boolean(this.data.audar),
+      eleven: Boolean(this.eleven),
+      groq: Boolean(this.mindKey('groq')),
+      deepseek: Boolean(this.mindKey('deepseek')),
+      kimi: Boolean(this.mindKey('kimi')),
+      hf: Boolean(this.hfToken),
+      audar: Boolean(this.audarKey),
       use: { ...this.data.use },
       encryption: this.safe.isEncryptionAvailable(),
     };
@@ -170,6 +170,7 @@ export class CloudSecrets {
       for (const k of ['hear', 'brain', 'voice']) if (k in p.use) this.data.use[k] = Boolean(p.use[k]);
     }
     await this.save();
+    if (Object.values(p).includes('')) await this.store.dropBackups?.(); // a key he removed is not kept in the older copies either
     return null;
   }
 

@@ -201,6 +201,7 @@ export async function openMemoryDb(o) {
       store.meta.encrypt = Boolean(on);
       save(0);
       await flush();
+      if (on) await file.dropBackups(); // the older copies beside it were readable
       return true;
     },
     list() {

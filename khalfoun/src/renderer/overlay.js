@@ -3521,7 +3521,7 @@ $('cl-test').addEventListener('click', async () => {
   const say = (x, name) => (!x ? '' : x.ok ? `${name}: يشتغل ✓${x.ms ? ` (${(x.ms / 1000).toFixed(1)} ث)` : ''}` : `${name}: ${{ bad_key: 'المفتاح غلط', no_credit: 'ما فيه رصيد', offline: 'ما فيه نت', timeout: 'تأخر', quota: 'خلص الحد المجاني لليوم', key_type: 'جوجل رفضت نوع المفتاح (مشكلة من جوجل)', api_disabled: 'خدمة Gemini مب مفعّلة في المشروع', region_blocked: 'جوجل ما تسمح بالخدمة من منطقتك' }[x.error] || x.error}`);
   $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure'), say(r?.groq, 'Groq'), say(r?.deepseek, 'DeepSeek'), say(r?.kimi, 'Kimi')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
 });
-$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '' }));
+$('cl-forget').addEventListener('click', async () => { await saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '', hfToken: '', audarKey: '' }); renderAudarCloud(); });
 // 4.8 «جيب المفتاح»: one button beside each key opens its page; Khalfoun catches the key when he copies it
 const KEY_BOXES = { groq: 'cl-groq', gemini: 'cl-gemini', azure: 'cl-azure', eleven: 'cl-eleven', deepseek: 'cl-deepseek', kimi: 'cl-kimi', claude: 'cl-claude' };
 for (const [id, box] of Object.entries(KEY_BOXES)) {

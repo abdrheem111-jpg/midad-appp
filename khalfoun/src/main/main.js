@@ -1023,6 +1023,7 @@ function setupIpc(stores, executor) {
     geminiEars = null;
     for (const id of Object.keys(KEY_MINDS)) if (patch && patch[`${id}Key`] !== undefined) mind?.brains?.clear(id); // 4.4 a new key: try it at once
     if (patch && patch.geminiKey !== undefined) mind?.brains?.clear('gemini'); // 5.6 the Gemini mind too
+    if (patch && patch.audarKey !== undefined) useAudarKey();
     diag.write('cloud settings', { ...secrets.status(), error: err || undefined });
     send('hear', hearInfo());
     edgeFollows(); // 5.17: the cloud switch, or his Audar key

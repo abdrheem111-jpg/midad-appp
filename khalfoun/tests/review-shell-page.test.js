@@ -1,6 +1,7 @@
 // The review of 5.12, part «shell», in the whole real page (fixtures/ears-page.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { CloudSecrets, DEFAULT_CLOUD } from '../src/main/secrets.js';
 import { openPage, run } from './fixtures/ears-page.mjs';
 
 const habit = { key: 'open_app:word', hour: 8, action: { type: 'open_app', params: { app: 'word' } }, summary: 'الوورد', lastRun: '' };
@@ -52,4 +53,12 @@ test('SHELL-13: when he is being closed the page saves at once', async () => {
   assert.deepEqual(saved, ['جديد']);
   await run(1500); assert.equal(saved.length, 1, 'once');
   b.saveMemory = save;
+});
+
+test('SHELL-6: «امسح المفاتيح» removes every key there is, Audar’s and Hugging Face’s too', async () => {
+  const s = new CloudSecrets({ read: async () => ({}), write: async () => {} }, { isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from(t), decryptString: (x) => String(x) });
+  for (const [n, v] of Object.entries(DEFAULT_CLOUD)) if (v === '') s.data[n] = Buffer.from('x').toString('base64');
+  const set = b.cloud.set; b.cloud.set = async (patch) => { assert.equal(await s.update(patch), null); return { ok: true, status: s.status() }; };
+  $('cl-forget').click(); await run(300); b.cloud.set = set;
+  assert.deepEqual(Object.entries(s.data).filter(([n, v]) => DEFAULT_CLOUD[n] === '' && v).map(([n]) => n), []);
 });

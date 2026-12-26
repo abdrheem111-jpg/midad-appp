@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rmdir, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonStore } from '../src/main/storage.js';
+import { CloudSecrets } from '../src/main/secrets.js';
 import { openMemoryDb } from '../src/main/memory-db.js';
 import { TeacherNotes } from '../src/main/brain/teacher-notes.js';
 import { mainApp, NO_WINDOWS, SETTINGS } from './fixtures/whole-main/index.mjs';
@@ -120,4 +121,28 @@ test('SHELL-13: closing him right after «تذكر إن …» keeps it, and what
   // a page that does not answer does not keep him open
   const ms = await mainApp({ run: async (a) => { await a.sleep(300); const t = Date.now(); return new Promise((r) => { globalThis.__onQuit = () => r(Date.now() - t); a.app.quit(); }); } });
   assert.ok(ms < 1700, `${ms} ms`);
+});
+
+const safe = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from(`enc:${s}`), decryptString: (b) => { const t = b.toString(); if (!t.startsWith('enc:')) throw new Error('another profile'); return t.slice(4); } };
+
+test('SHELL-6: a key this Windows user cannot open is not «set», and a key he removed leaves the older copies too', async () => {
+  const dir = await folder();
+  await writeFile(join(dir, 'cloud.json'), JSON.stringify({ gemini: Buffer.from('other').toString('base64'), audar: safe.encryptString('ak').toString('base64') }));
+  await writeFile(join(dir, 'cloud.json.bak'), JSON.stringify({ audar: safe.encryptString('ak').toString('base64') }));
+  const s = await new CloudSecrets(new JsonStore(dir, 'cloud.json', {}, { log: () => {} }), safe).load();
+  assert.equal(s.status().gemini, false); assert.equal(s.status().audar, true);
+  assert.equal(await s.update({ audarKey: '' }), null);
+  assert.equal(s.status().audar, false);
+  assert.ok(!(await readdir(dir)).some((f) => f.includes('.bak')), 'no older copy holds it');
+});
+
+test('SHELL-14: «اقفل الذاكرة بتشفير ويندوز» leaves no readable copy beside it', async () => {
+  const dir = await folder();
+  for (const n of ['khalfoun-memory.json', 'khalfoun-memory.json.bak', 'khalfoun-memory.json.bak-2026-12-20']) await writeFile(join(dir, n), JSON.stringify({ meta: { migrated: { at: 1 } }, facts: [{ id: 'f1', text: 'مريم عندها صعوبات قراءة' }] }));
+  const db = await openMemoryDb({ dir, safeStorage: safe });
+  assert.equal(await db.setEncrypt(true), true);
+  db.remember({ text: 'الصف العاشر عنده اختبار' }); await db.flush(); // the next backup is made from the locked file
+  for (const f of await readdir(dir)) assert.doesNotMatch(await readFile(join(dir, f), 'utf8'), /مريم/, f);
+  assert.ok((await readdir(dir)).includes('khalfoun-memory.json.bak'));
+  assert.equal((await openMemoryDb({ dir, safeStorage: safe })).list().facts.length, 2);
 });
