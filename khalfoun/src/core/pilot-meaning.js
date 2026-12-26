@@ -443,12 +443,12 @@ const FRAMES = [
   ['word', ['MAKE|OPEN', 'NUMBERS'], 'TEXT SELECTED THIS MARKS', (m) => (m.has('MARKS') || /ترقيم|مرقم/.test(m.word('NUMBERS')) ? fmt('numbers') : null)],
   ['word', ['MAKE', 'TABLE', 'NUM'], 'COLUMN ROW NEW CELL THIS TEXT DOWNQ UPQ', (m) => { const c = m.near('COLUMN'); const r = m.near('ROW'); return c && r && c <= 20 && r <= 60 ? office('table', { cols: c, rows: r }) : null; }],
   // ---- Excel
-  ['excel', ['SUM', 'COLUMN|SELECTED|THIS|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED SUM', (m) => office('sum', m.letter ? { col: m.letter } : {})],
+  ['excel', ['SUM', 'COLUMN|SELECTED|THIS|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED SUM', (m) => (/(?:^| )و?(?:ضيف|اضف|زيد|ادرج|دخل)\S*(?: لي)? (?:ال)?عمود/.test(m.said) ? null : office('sum', m.letter ? { col: m.letter } : {}))], // («ضيف عمود المجموع» wants a new column)
   ['excel', ['AVERAGE', 'COLUMN|SELECTED|CELL'], 'LETTER DOWNQ THIS ALL MAKE SELECTED TAKE SHOW', (m) => office('average', m.letter ? { col: m.letter } : {})],
   ['excel', ['SORT', 'COLUMN|TABLE|SELECTED|THIS|UPWARD|DOWNWARD'], 'LETTER THIS UPWARD DOWNWARD COLUMN TABLE BIGGER SMALLER HIGHQ BIGQ SMALLQ LOWQ', (m) => { const up = m.at('UPWARD|SMALLQ|LOWQ'); const down = m.at('DOWNWARD|BIGQ|HIGHQ'); return office('sort', { ...(m.letter ? { col: m.letter } : {}), ...(down >= 0 && (up < 0 || down < up) ? { desc: true } : {}) }); }],
   ['excel', ['MAKE', 'ROW'], 'NEW THIS UPQ DOWNQ PREV NEXT', (m) => (m.has('NEW') || /^و?(?:ضيف|اضف|زيد|ادرج|دخل)/.test(m.word('MAKE')) ? office('insert_row') : null)],
-  ['excel', ['MAKE', 'COLUMN'], 'NEW THIS RIGHT LEFT PREV NEXT LETTER', (m) => (m.has('NEW') || /^و?(?:ضيف|اضف|زيد|ادرج|دخل)/.test(m.word('MAKE')) ? office('insert_col', m.letter ? { col: m.letter } : {}) : null)],
-  ['excel', ['DELETE', 'ROW'], 'THIS NUM', (m) => office('delete_row', m.num ? { n: m.num } : {})],
+  ['excel', ['MAKE', 'COLUMN'], 'NEW THIS RIGHT LEFT PREV NEXT LETTER', (m) => (/عمود (?:ال|لل)?(?:مجموع|متوسط|معدل)/.test(m.said) ? null : m.has('NEW') || /^و?(?:ضيف|اضف|زيد|ادرج|دخل)/.test(m.word('MAKE')) ? office('insert_col', m.letter ? { col: m.letter } : {}) : null)],
+  ['excel', ['DELETE', 'ROW'], 'THIS NUM', (m) => (/(?:^| )(?:ال)?صف علي(?: |$)/.test(m.said) ? null : office('delete_row', m.num ? { n: m.num } : {}))], // («صف علي» is Ali's)
   ['excel', ['DELETE', 'COLUMN'], 'THIS LETTER', (m) => office('delete_col', m.letter ? { col: m.letter } : {})],
   ['excel', ['MAKE', 'BORDER'], 'TABLE CELL SELECTED THIS ALL', () => office('borders')],
   ['excel', ['MERGE', 'CELL|SELECTED|THIS'], 'CELL SELECTED THIS', () => office('merge')],
@@ -611,7 +611,7 @@ export function meaningOf(words, o) {
   if (its && o.prev && !t.some((x) => x.place || x.c.some((c) => c in THINGS && c !== 'SCREEN' && c !== 'TEXT'))) { const c = itsThing(o.prev); if (c) byIt = true; if (c) t = [...t, { w: '(ها)', at: 99, c: [c], strong: false }]; }
   let best = null; let second = null;
   for (const [kind, all, may, f] of FRAMES) {
-    const got = fit(t, all, may, o.exact); if (!got) continue;
+    const got = fit(t, all, may, o.exact, kind); if (!got) continue;
     if (t.some((x, i) => x.aside && x.c.some((c) => ITS_OWN.has(c) && !all.some((a) => a.split('|').includes(c)) && !may.split(' ').includes(c)) && !x.place)) continue; // «السماعة ما تتشبك أظن البلوتوث مبند شغله»
     const m = view(t, said, got.used); m.prev = o.prev || null; m.it = its; m.perched = Boolean(o.perched);
     let steps = null; try { steps = f(m); } catch { steps = null; }
@@ -657,7 +657,10 @@ function away(a, b) {
 /** The number these words begin with: {v, n: how many words}, or null. */
 export const numberIn = (w) => numberAt(w, 0);
 export const _debug = { read, putAside, settled };
-function fit(t, all, may, exact) {
+/** What may stand beside an order that saves, closes, deletes, counts or sorts and changes nothing of it. */
+const BESIDE = /^(?:لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع)$/;
+function fit(t, all, may, exact, kind) {
+  const minds = kind === 'excel' || /^(?:CLOSE|DELETE|SAVE|SUM|AVERAGE|SORT|PRINT|MERGE|LOCK)/.test(all[0]);
   const used = new Map(); // requirement → the word that filled it
   const taken = new Set();
   for (const need of all) {
@@ -691,6 +694,8 @@ function fit(t, all, may, exact) {
     // a word that says nothing here: before or after the order it may be anything he says beside it
     odd += 1;
     if (exact || (/^و/.test(x.w) && !WAW.test(x.w))) return null;
+    // «خوز عمود الدرجة», «احفظ في الفلاش»: which one, or where to: not dropped, the quick plan sees the sheet
+    if (minds && (!BESIDE.test(x.w) || (/درجات|مجموع/.test(x.w) && t[i - 1]?.c.some((c) => c === 'COLUMN' || c === 'ROW')))) return null;
     if (i > lo && i < hi) { inside += 1; if (inside > 1 || harsh) return null; }
   }
   if (odd > 5) return null;

@@ -129,3 +129,23 @@ test('«احذف شريحة الواجب» another day, another file: the quick 
   await w.say('احذف شريحة الواجب'); w.wait(20 * 60000); await w.say('احذف شريحة الواجب');
   assert.equal(plans, 2);
 });
+
+// ---------------------------------------------------------------- HANDS-1 and N7
+
+test('the column or the row he names is never dropped: not the one under the cursor', async () => {
+  const which = ['خوز عمود الدرجة', 'طير عمود المشاركة', 'خوز صف احمد', 'طير صف علي', 'اجمع عمود الدرجات', 'اجمع عمود المشاركة', 'مجموع عمود الدرجة', 'كم مجموع عمود الدرجة', 'متوسط عمود الدرجة', 'رتب عمود الدرجة', 'رتب عمود الدرجة من الكبير للصغير', 'ضيف عمود المجموع', 'ضيف صف لناصر'];
+  const bad = async (o) => (await wrong(which, o)).filter((x) => /office\(/.test(x));
+  assert.deepEqual(await bad({ first: 'افتح الإكسل' }), []);
+  assert.deepEqual(await bad({ first: 'افتح الإكسل', opts: SESSION }), []);
+  assert.match(await done('احذف عمود الدرجة واحفظ'), /^PC office\(do=delete_col, by=درجه\)/); // by its name, or not at all
+});
+
+test('a column by its letter, by a number, or the one he stands in, is done at once', async () => {
+  const same = { 'خوز العمود سي': 'PC office(do=delete_col, col=C)', 'خوز هالعمود': 'PC office(do=delete_col)', 'خوز صف خمسة': 'PC office(do=delete_row, n=5)', 'اجمع العمود دي': 'PC office(do=sum, col=D)', 'اجمع العمود يعطيك العافية': 'PC office(do=sum)', 'متوسط العمود دي': 'PC office(do=average, col=D)', 'رتب العمود بي من الكبير للصغير': 'PC office(do=sort, col=B, desc=true)', 'رتب حسب الدرجة': 'PC office(do=sort, by=درجه)', 'ضيف صف جديد': 'PC office(do=insert_row)' };
+  for (const [t, want] of Object.entries(same)) assert.equal(await done(t), want, t);
+});
+
+test('«احفظ باسم» and «احفظ في الفلاش» never save over the open file', async () => {
+  assert.deepEqual((await wrong(['احفظ باسم', 'احفظه باسم', 'احفظ الملف باسم', 'احفظ الملف باسم ثاني', 'احفظ الملف باسم اختبار نهائي', 'احفظ نسخة باسم ثاني', 'احفظ في الفلاش', 'احفظ الملف في الفلاش', 'احفظ الملف على سطح المكتب'])).filter((x) => /save/.test(x)), []); // (a button of that name is looked for, then the quick plan)
+  for (const t of ['احفظ الشغل', 'احفظ كل شي', 'احفظ اللي كتبته', 'احفظ التعديلات']) assert.equal(await done(t), 'PC key(key=save)', t);
+});
