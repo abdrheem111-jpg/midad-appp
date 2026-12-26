@@ -3,9 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createEdgeVoice } from '../src/main/voice/edge-voice.js';
 import { createVoiceRouter } from '../src/main/voice/providers.js';
+import { VoiceCache } from '../src/main/voice/cache.js';
 import { EdgeSynth } from '../src/renderer/edge-synth.js';
 import { VoiceOut, speakableText } from '../src/renderer/voice-out.js';
 import { omaniVoice } from '../src/core/style-guard.js';
@@ -336,4 +339,36 @@ test('review VOICE-8: started() waits for his first word, and says no when it ne
   const z = far(); let gone = null; z.vo.speak('نجمع.'); z.vo.started().then((v) => { gone = v; }); z.ev('error', { why: 'late' }); await wait(5);
   assert.equal(gone, false, 'no voice at all: nobody waits for ever');
   assert.equal(await far().vo.started(), false);
+});
+
+// ------------------------------------------------------------------ the sound files he keeps
+
+test('review VOICE-9: a sound file cut while it was written is made again, never kept mute for ever', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kh-cache-')); const key = 'a'.repeat(32); const half = 'b'.repeat(32);
+  const wav = Buffer.alloc(244); wav.write('RIFF', 0); wav.writeUInt32LE(236, 4); wav.write('WAVE', 8);
+  try {
+    const c = new VoiceCache(dir);
+    writeFileSync(join(dir, `${key}.wav`), ''); writeFileSync(join(dir, `${half}.wav`), wav.subarray(0, 120)); // the PC went off, the disk was full
+    assert.equal(await c.has(key), false);
+    assert.equal(await c.get(key), null); assert.equal(await c.get(half), null);
+    let made = 0;
+    const r = createVoiceRouter({ secrets: { data: { use: { voice: true } } }, settings: () => ({ voiceProvider: 'offline' }), cache: c, log: () => {}, local: { ready: true, speak: async () => { made += 1; return { ok: true, audio: new Uint8Array(wav) }; } } });
+    assert.equal((await r.speak('أحسنت!')).ok, true); assert.equal((await r.speak('أحسنت!')).cached, true); assert.equal(made, 1);
+    assert.equal(await c.put(key, new Uint8Array(wav)), true); assert.equal((await c.get(key)).length, 244);
+    assert.deepEqual(readdirSync(dir).filter((n) => !n.endsWith('.wav')), [], 'nothing half written stays beside them');
+    // the disk is full: what was there stays whole, and no empty file takes the sentence's place
+    const full = new VoiceCache(join(dir, 'gone')); await full.ready; rmSync(join(dir, 'gone'), { recursive: true });
+    assert.equal(await full.put(key, new Uint8Array(wav)), false); assert.equal(await full.get(key), null);
+    assert.equal(await c.put(half, new Uint8Array([1, 2, 3])), true); assert.equal((await c.get(half)).length, 3, 'another kind of sound is not judged');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test('review VOICE-9: a file is written aside and put in its place whole', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kh-cache-')); const key = 'c'.repeat(32);
+  try {
+    const c = new VoiceCache(dir); await c.ready;
+    const big = new Uint8Array(8 * 1024 * 1024).fill(7); const seen = new Set();
+    let done = false; const w = c.put(key, big).then(() => { done = true; });
+    while (!done) { try { seen.add(statSync(join(dir, `${key}.wav`)).size); } catch { /* not there yet */ } await new Promise((r) => setImmediate(r)); }
+    await w; assert.deepEqual([...seen].filter((n) => n !== big.length), [], 'never seen half written');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
