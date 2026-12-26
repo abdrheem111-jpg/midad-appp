@@ -6,7 +6,8 @@ import { EventEmitter } from 'node:events';
 import { createEdgeVoice } from '../src/main/voice/edge-voice.js';
 import { createVoiceRouter } from '../src/main/voice/providers.js';
 import { EdgeSynth } from '../src/renderer/edge-synth.js';
-import { VoiceOut } from '../src/renderer/voice-out.js';
+import { VoiceOut, speakableText } from '../src/renderer/voice-out.js';
+import { omaniVoice } from '../src/core/style-guard.js';
 import { MindClient } from '../src/renderer/mind-ui.js';
 import { createBodyLanguage } from '../src/renderer/body-language.js';
 import { createClaudeMind } from '../src/main/brain/index.js';
@@ -241,4 +242,20 @@ test('review VOICE-11: names hidden from Claude: the answer that calls a student
     assert.equal(p.heard.join(' ').match(/إجابتك/g).length, 1, p.heard.join(' | '));
     assert.doesNotMatch(p.shown.join(' '), /طالب 1/);
   } finally { p.close(); }
+});
+
+// ------------------------------------------------------------------ «اقسم» is an order in a maths class
+
+test('review VOICE-7: «اقسم على ٢» is said whole; only the oath is dropped', () => {
+  const said = (t) => speakableText(t, {}).replace(/[\u064B-\u0652]/g, '');
+  assert.equal(said('اطرح ٥ من الطرفين، وبعدين اقسم على ٢'), 'اطرح خمسة من الطرفين، وبعدين اقسم على اثنين');
+  assert.equal(said('اقسم الطرفين على ٣'), 'اقسم الطرفين على ثلاثة');
+  assert.equal(said('اقسم ١٢ على ٤.'), 'اقسم اثنا عشر على أربعة.');
+  assert.equal(omaniVoice('أقسم الطرفين على ٣'), 'أقسم الطرفين على ٣');
+  assert.equal(omaniVoice('اقسم انت العدد'), 'اقسم انت العدد');
+  assert.equal(omaniVoice('اقسم لكم الكعكة'), 'اقسم لكم الكعكة');
+  assert.equal(omaniVoice('أقسم بالله الجواب صح'), 'الجواب صح');
+  assert.equal(omaniVoice('أقسم لك إنه صح'), 'إنه صح');
+  assert.equal(omaniVoice('طيب، اقسم بالله العظيم إنه سهل'), 'طيب، إنه سهل');
+  assert.equal(omaniVoice('أحلف إنه صح، وحياتك'), 'إنه صح،');
 });

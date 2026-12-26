@@ -39,8 +39,8 @@ const SWAPS = [['مو', 'مب'], ['وش', 'شو'], ['وايد', 'واجد'], ['�
 export function omaniVoice(text) {
   let t = String(text ?? '');
   if (!t) return '';
-  // oaths by anything but God, and the swearing verbs, go (with the comma after them)
-  t = t.replace(new RegExp(`(^|[^${AR_LETTER}])(?:والنبي|وربي|وحياتك|وحياة [${AR_LETTER}]+|أقسم(?: بالله)?|اقسم(?: بالله)?|أحلف(?: بالله)?|احلف(?: بالله)?)(?=$|[^${AR_LETTER}])[\\s،,]*`, 'gu'), '$1');
+  // oaths by anything but God, and the swearing verbs, go (with the comma after them); «اقسم على ٢» is «divide», an order of every maths lesson
+  t = t.replace(new RegExp(`(^|[^${AR_LETTER}])(?:والنبي|وربي|وحياتك|وحياة [${AR_LETTER}]+|[أا]قسم(?: لكم?)? بالله(?: العظيم)?|[أا]قسم(?: لكم?)?(?= (?:والله|[إا]ن(?:ه|ها|هم|ي|نا)?)(?: |$))|أحلف(?: بالله)?|احلف(?: بالله)?)(?=$|[^${AR_LETTER}])[\\s،,]*`, 'gu'), '$1');
   // «والله» that isn't «هلا والله» or «لا والله» backs a fact: «صدق» says it without an oath
   t = t.replace(new RegExp(`(^|[^${AR_LETTER}])(هلا |لا )?والله(?=$|[^${AR_LETTER}])`, 'gu'), (all, pre, kept) => (kept ? all : `${pre}صدق`));
   // «هلا والله» more than once in a line: the later ones are a plain «هلا»
