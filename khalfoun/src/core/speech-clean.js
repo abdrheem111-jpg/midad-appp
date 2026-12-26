@@ -101,7 +101,7 @@ export function cleanForSpeech(text) {
   t = t.replace(/\s&\s|&/g, ' و ').replace(/(^|\s)[@#](?=[\p{L}\d])/gu, '$1');
   t = t.replace(/(^|[\s(=])~\s?(?=[\d٠-٩])/g, '$1تقريباً ');
   // answer choices «أ) ١٢» / «(ب)» said by the letter's name (never «(س + ج)»: an operation has no bracket of its own)
-  t = t.replace(/\(([أبجده]|هـ)\)/gu, (m, l) => OPTION_NAMES[l]);
+  t = t.replace(/\(([أبجده]|هـ)\)/gu, (m, l) => ` ${OPTION_NAMES[l]} `);
   t = t.replace(/(^|\n|[،:]\s*|(?<![+\-−×÷=*/^(]\s*)\s)([أبجده]|هـ)\)(?=\s)/gu, (m, pre, l) => `${pre}${OPTION_NAMES[l]}`);
   // degrees: small counts agree («خمس درجات»); «°م» / «°س» is Celsius (spoken-extras.js), but
   // «٣٠° س²» / «٤٥° + س» is an angle next to an unknown
