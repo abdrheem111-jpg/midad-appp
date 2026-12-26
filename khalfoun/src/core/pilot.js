@@ -24,6 +24,7 @@ import { isFast } from './fast-layer.js';
 import { BLOCKED_PROGRAM, blockedKeys } from './shell-guard.js';
 import { numberIn, meaningOf, writeInside, plainWords, startsOrder } from './pilot-meaning.js';
 import { cores, heardRight, HIMSELF } from './pilot-core.js';
+import { forbids } from './turn-gate.js';
 
 /** The most steps one order may have. */
 export const MAX_STEPS = 10;
@@ -744,6 +745,7 @@ function titled(text, o) {
 }
 
 function orderOf(text, ctx = {}) {
+  if (!ctx.core && forbids(text)) return null;
   // a site opens in a tab of its own anyway: «افتح موقع جيوجبرا في تاب ثاني»
   if (ctx.named && /(?:افتح|فج|بطل).{3,40}\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/.test(String(text))) { const t = String(text).replace(/\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/, ''); const o = orderOf(t, ctx); if (o?.steps.some((s) => s.op === 'url')) return o; }
   if (ctx.named && ctx.meaning !== false && !ctx.core && !ctx.heard) {

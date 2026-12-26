@@ -12,6 +12,7 @@ import { SHAPES } from './office-plan.js';
 import { cleanStep, flyStep, findPlace, soundsLikeControl, orderIn, SECRET } from './pilot.js';
 import { isFast } from './fast-layer.js';
 import { recognize } from './intents.js';
+import { forbids } from './turn-gate.js';
 
 export const QUICK_PROMPT = `You turn one spoken order of an Omani teacher into steps that a Windows PC helper does for him at once.
 Answer with JSON objects ONLY, one per line, nothing before or after them. Each line is done the moment you write it, so begin with the first step immediately.
@@ -206,6 +207,7 @@ export function notJustThat(text, r) {
 export function worthAPlan(text) {
   const n = normalize(String(text || ''));
   if (!n || n.split(' ').length > 45 || /[؟?]\s*$/.test(String(text).trim()) || SECRET.test(n)) return false;
+  if (forbids(n)) return false; // «لا تسكر الوورد»: the page of the quick plan says nothing about «لا»
   // «احسب المجموع في العمود الأخير»: the sheet's own work, not a sum for him
   if (NOT_STEPS.test(n)) return /^(?:(?:يا )?خلف[وا]ن )?(?:احسب|راجع|صحح)(?: |$)/.test(n) && /(?:^| )(?:في |ب|بال|ال)?(?:عمود|خليه|خلايا|اكسل|اعمده)\S*(?: |$)/.test(n);
   // «حل هذي»، «افتح هذا»: only the eyes of the full mind know which

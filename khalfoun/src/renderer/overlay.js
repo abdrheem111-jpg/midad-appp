@@ -30,7 +30,7 @@ import { TurnTaking } from './turn-ui.js';
 import { SILERO_URL, SileroVad, pressVad } from './silero-vad.js';
 import { isStopWords, turnHoldMs } from '../core/turn-taking.js';
 import { LiveEar } from './live-ear.js'; // 5.16
-import { TurnGate, commandKind } from '../core/turn-gate.js';
+import { TurnGate, commandKind, forbids } from '../core/turn-gate.js';
 import { failLine } from '../core/mind-rules.js';
 import { ScreenFx } from './screen-fx.js';
 import { CameraPick } from './camera-pick.js';
@@ -685,6 +685,7 @@ function toCard(lc) {
 function flyOrder(t, opts, g, many) {
   if (!pilotUi || !pilotOn() || opts.local || opts.noPress || opts.routineStep || haltedUi) return false;
   const fast = many ? null : recognize(t); if (isFast(fast) && !notJustThat(t, fast)) { pilotUi.letGo(); return false; }
+  if (forbids(t)) { if (!many) pilotUi.letGo(); return false; } // «لا تسكر الوورد»: never read without its «لا»
   const said = g.kind === 'correction' ? t.replace(/^\s*(?:يا خلفون\s+)?(?:(?:لا|لاء|قصدي|أقصد|اقصد)[\s،,]+)+/, '') : t; // «لا، افتح الإكسل»
   if (!pilotUi.take(said, opts, { many, key: g.key, supersede: g.kind === 'correction' || Boolean(mind?.question) })) return false;
   followUntil = Date.now() + 9000;
