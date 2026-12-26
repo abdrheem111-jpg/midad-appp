@@ -290,7 +290,7 @@ export class VoiceOut {
     }
     if (!item.audio) {
       // 3.23: a piece fetched ahead keeps the same time limit (a stuck fetch is asked for again)
-      const asked = early || Promise.resolve().then(() => this.ask(item.text, turn, { feeling }));
+      const asked = early || Promise.resolve().then(() => (item.noFar ? this.remote(item.text, turn, { feeling }) : this.ask(item.text, turn, { feeling })));
       // 3.22: a piece that never comes must not keep him silent for the rest of the reply
       let timer = null;
       const limit = new Promise((resolve) => {
@@ -314,7 +314,7 @@ export class VoiceOut {
         const res = await item.audio;
         if (token !== this.seq) return;
         // 5.17: the cloud voice cannot (no credit, no answer): the online voice carries on from this very piece
-        if (res?.far && this.farReady && !item.skip) { this.toFar(res.error); return; }
+        if (res?.far && this.farReady && !item.skip && !item.noFar) { this.toFar(res.error); return; }
         // 3.22: a passing failure (the network hiccuped) is asked for once more before giving up
         if ((!res?.ok || !res.audio) && !item.filler && !item.retried && !item.skip && !FINAL_ERRORS.has(res?.error)) {
           item.retried = true;
@@ -587,7 +587,7 @@ export class VoiceOut {
     this.reply.mode = this.cloudReady ? 'cloud' : (this.localAvailable ? 'local' : 'none');
     if (this.reply.mode === 'local') { this.addLocal(rest.join('\n')); return; }
     if (this.reply.mode === 'none') { this.maybeFinish(); return; }
-    for (const t of rest) for (const c of voiceChunks(t, { max: Math.max(200, Number(this.maxChunk) || 1500), firstAlone: true, ...this.firstCut() })) this.lines.push({ text: c, audio: null });
+    for (const t of rest) for (const c of voiceChunks(t, { max: Math.max(200, Number(this.maxChunk) || 1500), firstAlone: true, ...this.firstCut() })) this.lines.push({ text: c, audio: null, noFar: true }); // (never back to the voice that has just failed)
     if (!this.pumping) this.pump(this.seq);
   }
 

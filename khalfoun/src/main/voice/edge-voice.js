@@ -180,8 +180,8 @@ export function createEdgeVoice(o) {
     look, start,
     /** The PC has internet (as Edge sees it). */
     get online() { return net; },
-    /** It can speak right now. */
-    get ready() { return ok && Boolean(line); },
+    /** It can take a new piece right now (a piece being said when the internet went may still end well). */
+    get ready() { return ok && net && Boolean(line); },
     /** The hidden Edge's own process («سكر المتصفح» leaves it). */
     get pid() { return child?.pid || 0; },
     /**
@@ -190,7 +190,7 @@ export function createEdgeVoice(o) {
      */
     say(id, text, s = {}) {
       const words = String(text || '').trim().slice(0, 3000);
-      if (!ok || !line || !words || !net) { tell({ t: 'error', id, why: words ? 'not_ready' : 'empty' }); return false; }
+      if (!ok || !line || !words || !net) { if (!net) setReady(false); tell({ t: 'error', id, why: words ? 'not_ready' : 'empty' }); return false; }
       if (current) { clearTimeout(current.timer); current = null; }
       probing?.end(false);
       const v = edgeVoice(s.voice);
@@ -201,7 +201,7 @@ export function createEdgeVoice(o) {
       return send({ t: 'say', id, text: words, voice: { lang: v.lang, names: v.names }, rate: Math.min(1.6, Math.max(0.6, (Number(s.rate) || 1) * v.rate)), volume: Math.min(1, Math.max(0, Number(s.volume ?? 1))) });
     },
     /** Silence now. */
-    hush() { if (current) { clearTimeout(current.timer); current = null; } send({ t: 'stop' }); },
+    hush() { if (current) { clearTimeout(current.timer); current = null; } send({ t: 'stop' }); if (!net) setReady(false); }, // (its answer would have said so: nobody waits for it now)
     /** Another voice was chosen: Edge is closed until start(). */
     sleep() { if (asleep) return; asleep = true; clearTimeout(again); restUntil = 0; bad = 0; probing?.end(false); if (current) { clearTimeout(current.timer); current = null; } setReady(false); shut(); },
     stop() { stopped = true; clearTimeout(again); ok = false; shut(); },

@@ -1,0 +1,135 @@
+// The review of 5.12, the voice: عبدالله when the internet goes, an interruption while Claude still
+// writes, one word taken for an oath, a phrase said twice… Each test is one thing the class would hear.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createEdgeVoice } from '../src/main/voice/edge-voice.js';
+import { createVoiceRouter } from '../src/main/voice/providers.js';
+import { EdgeSynth } from '../src/renderer/edge-synth.js';
+import { VoiceOut } from '../src/renderer/voice-out.js';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(f, ms = 4000) { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error(`waited too long: ${f}`); await wait(5); } }
+
+/** A stand-in for the Edge page: a start, an event for each word, an end after a silent tail. */
+function fakeEdge({ wordMs = 25, tailMs = 200, stall = () => false } = {}) {
+  const edge = { heard: [], tell: null, close: null, cur: null };
+  edge.spawn = (exe, args) => {
+    const child = new EventEmitter(); child.kill = () => edge.close?.();
+    const url = args.at(-1); const base = url.slice(0, url.lastIndexOf('/') + 1);
+    let order = Promise.resolve();
+    edge.tell = (m) => { order = order.then(() => fetch(`${base}said`, { method: 'POST', body: JSON.stringify(m) })).catch(() => {}); return order; };
+    const speak = async (m) => {
+      const mine = {}; edge.cur = mine; const on = () => edge.cur === mine;
+      edge.tell({ t: 'start', id: m.id });
+      for (const w of m.text.matchAll(/\S+/g)) {
+        if (!on()) return;
+        edge.tell({ t: 'word', id: m.id, i: w.index, n: w[0].length }); if (m.id !== -1) edge.heard.push(w[0]);
+        if (stall(m, w)) return;
+        await wait(wordMs);
+      }
+      await wait(tailMs); if (on()) { edge.cur = null; edge.tell({ t: 'end', id: m.id }); }
+    };
+    (async () => {
+      const stop = new AbortController(); edge.close = () => stop.abort();
+      const res = await fetch(`${base}line`, { signal: stop.signal }); await edge.tell({ t: 'ready', ok: true, voices: 2, net: true });
+      let buf = '';
+      for await (const part of res.body) {
+        buf += Buffer.from(part).toString('utf8');
+        for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (!line.startsWith('data: ')) continue;
+          const m = JSON.parse(line.slice(6));
+          if (m.t === 'say') speak(m); else if (m.t === 'stop') edge.cur = null; else if (m.t === 'bye') { stop.abort(); return; }
+        }
+      }
+    })().catch(() => {});
+    return child;
+  };
+  return edge;
+}
+
+/** A small AudioContext on the real clock; what sounds is told by its own bytes. */
+function audioOf(log, durOf = () => 0.05) {
+  const t0 = performance.now();
+  return class { constructor() { this.destination = {}; this.state = 'running'; }
+
+    get currentTime() { return (performance.now() - t0) / 1000; }
+
+    async decodeAudioData(b) { const n = new Uint8Array(b); return { duration: durOf(n), tag: new TextDecoder().decode(n) }; }
+
+    createBufferSource() {
+      const c = this;
+      const s = { connect() {}, onended: null, start(at) { s.a = setTimeout(() => log(s.buffer.tag), Math.max(0, (at - c.currentTime) * 1000)); s.b = setTimeout(() => s.onended?.(), Math.max(0, (at - c.currentTime + s.buffer.duration) * 1000)); }, stop() { clearTimeout(s.a); clearTimeout(s.b); } };
+      return s;
+    }
+  };
+}
+
+/** The app's own road with عبدالله online: page → main → Edge, and the voice on the PC behind it. */
+async function road(o = {}) {
+  const edge = fakeEdge(o); const pc = []; const count = { main: 0, edge: 0 }; const log = [];
+  let vo;
+  const ev = createEdgeVoice({ dir: 'x', exe: 'msedge.exe', spawn: edge.spawn, voice: () => 'ar-OM-AbdullahNeural', onEvent: (e) => setTimeout(() => vo.far.event(e), 1) });
+  const router = createVoiceRouter({
+    secrets: { data: { use: { voice: true } } }, settings: () => ({ voiceProvider: 'edge' }), edge: ev, log: () => {},
+    local: { ready: true, speak: async (t) => { await wait(20); return { ok: true, audio: new TextEncoder().encode(t) }; } },
+  });
+  vo = new VoiceOut({ synth: null, Audio: null, AudioContext: audioOf((t) => pc.push(t)) });
+  vo.far = new EdgeSynth({ say: (id, text) => { count.edge += 1; ev.say(id, text, {}); }, hush: () => ev.hush() });
+  vo.remote = async (text, turn, opts) => { // main.js «voice:speak»
+    count.main += 1; await wait(1);
+    if (router.provider() === 'edge' && opts?.far === true) return { ok: false, error: 'use_far', far: true };
+    return router.speakTurn(text, turn, {});
+  };
+  vo.onCloudFail = (e) => log.push(e);
+  vo.maxChunk = 240; vo.setEnabled(true);
+  await ev.start(); await until(() => vo.farReady);
+  return { vo, ev, edge, pc, count, log, close: () => { vo.stop(); ev.stop(); } };
+}
+const LONG = 'هذا شرح طويل عن الكسور والأعداد العشرية وكيف نجمعها مع بعض بسهولة';
+
+// ------------------------------------------------------------------ the internet goes while he talks
+
+test('review VOICE-1: the internet goes in the middle of a sentence and the teacher interrupts: the next answer is said, by his voice on the PC', async () => {
+  const r = await road();
+  try {
+    r.vo.speak(LONG); await until(() => r.edge.heard.length >= 2);
+    await r.edge.tell({ t: 'net', on: false }); await until(() => !r.ev.online);
+    r.vo.stop(); await wait(30);
+    r.count.main = 0; r.count.edge = 0;
+    r.vo.speak('الجواب خمسة وعشرين.');
+    await until(() => r.pc.length > 0, 1500);
+    assert.match(r.pc.join(' '), /الجواب خمسة وعشرين/);
+    assert.ok(r.count.main <= 2 && r.count.edge <= 1, `no going round between the two: main ${r.count.main}, Edge ${r.count.edge}`);
+    assert.equal(r.ev.ready, false, 'nothing new is given to it without internet');
+    await r.edge.tell({ t: 'net', on: true }); await until(() => r.ev.ready && r.vo.farReady); // and عبدالله comes back by himself
+  } finally { r.close(); }
+});
+
+test('review VOICE-1: the internet goes, he ends his sentence, and the next line comes at once (a living explanation)', async () => {
+  const r = await road({ tailMs: 900 });
+  try {
+    r.vo.speak('نجمع البسط مع البسط'); await until(() => r.edge.heard.length >= 2);
+    await r.edge.tell({ t: 'net', on: false });
+    await until(() => !r.vo.speaking, 6000); // his last word is out; Edge's own «end» is still to come
+    assert.equal(r.edge.heard.join(' '), 'نجمع البسط مع البسط', 'the sentence itself ends well');
+    r.vo.speak('والمقام يبقى مثل ما هو.');
+    await until(() => r.pc.length > 0, 1500);
+    assert.ok(r.count.main <= 2, `asked main ${r.count.main} times`);
+  } finally { r.close(); }
+});
+
+test('review VOICE-1: a piece Edge has just refused is asked for as sound, never sent back to Edge', async () => {
+  const asks = []; const said = [];
+  const vo = new VoiceOut({ synth: null, Audio: null, AudioContext: audioOf((t) => said.push(t)) });
+  vo.far = new EdgeSynth({ say: (id) => setTimeout(() => vo.far.event({ t: 'error', id, why: 'not_ready' }), 1), hush() {} });
+  vo.far.event({ t: 'ready', ok: true });
+  vo.remote = async (text, turn, opts) => { asks.push(Boolean(opts?.far)); return opts?.far ? { ok: false, error: 'use_far', far: true } : { ok: true, audio: new TextEncoder().encode(text) }; };
+  vo.setEnabled(true);
+  vo.speak('الجواب تسعة.');
+  await until(() => said.length > 0, 1000).catch(() => {});
+  vo.stop();
+  assert.deepEqual(asks, [false]);
+  assert.match(said.join(' '), /الجواب تسعة/);
+});
