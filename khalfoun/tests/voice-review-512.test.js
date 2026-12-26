@@ -67,10 +67,10 @@ function audioOf(log, durOf = () => 0.05) {
 }
 
 /** The app's own road with عبدالله online: page → main → Edge, and the voice on the PC behind it. */
-async function road(o = {}) {
+async function road(o = {}, more = {}) {
   const edge = fakeEdge(o); const pc = []; const count = { main: 0, edge: 0 }; const log = [];
   let vo;
-  const ev = createEdgeVoice({ dir: 'x', exe: 'msedge.exe', spawn: edge.spawn, voice: () => 'ar-OM-AbdullahNeural', onEvent: (e) => setTimeout(() => vo.far.event(e), 1) });
+  const ev = createEdgeVoice({ dir: 'x', exe: 'msedge.exe', spawn: edge.spawn, voice: () => 'ar-OM-AbdullahNeural', onEvent: (e) => setTimeout(() => vo.far.event(e), 1), ...more });
   const router = createVoiceRouter({
     secrets: { data: { use: { voice: true } } }, settings: () => ({ voiceProvider: 'edge' }), edge: ev, log: () => {},
     local: { ready: true, speak: async (t) => { await wait(20); return { ok: true, audio: new TextEncoder().encode(t) }; } },
@@ -132,4 +132,41 @@ test('review VOICE-1: a piece Edge has just refused is asked for as sound, never
   vo.stop();
   assert.deepEqual(asks, [false]);
   assert.match(said.join(' '), /الجواب تسعة/);
+});
+
+// ------------------------------------------------------------------ Edge goes quiet in the middle
+
+const STEPS = 'عشان نحل المعادلة نطرح خمسة من الطرفين. بعدين نقسم الطرفين على اثنين.';
+/** Quiet after the 4th word of the first piece, with no event at all. */
+const quietAfter4 = () => { let n = 0; return (m) => m.id === 1 && (n += 1) === 4; };
+
+test('review VOICE-5: the internet goes and Edge falls silent in mid-sentence: his voice on the PC says the rest within seconds', async () => {
+  const r = await road({ stall: quietAfter4() });
+  try {
+    r.vo.speak(STEPS); await until(() => r.edge.heard.length === 4);
+    await r.edge.tell({ t: 'net', on: false }); const t0 = Date.now();
+    await until(() => r.pc.length > 0, 5000);
+    assert.ok(Date.now() - t0 > 1200, 'a pause between two sentences is not a silence');
+    assert.match(r.pc.join(' '), /^نطرح خمسة من الطرفين/, 'from the word he had got to');
+    await until(() => /اثنين/.test(r.pc.join(' ')) && !r.vo.speaking, 5000);
+  } finally { r.close(); }
+});
+
+test('review VOICE-5: Edge hangs with the internet there: the same, and the next reply does not wait for it', async () => {
+  const r = await road({ stall: quietAfter4() }, { quietMs: 300 });
+  try {
+    r.vo.speak(STEPS); await until(() => r.edge.heard.length === 4);
+    await until(() => r.pc.length > 0, 1500);
+    assert.match(r.pc.join(' '), /^نطرح خمسة من الطرفين/);
+    assert.equal(r.edge.cur, null, 'Edge was told to stop first: never two voices');
+    assert.equal(r.ev.ready, false);
+  } finally { r.close(); }
+});
+
+test('review VOICE-5: a slow sentence with pauses is not taken for a silence', async () => {
+  const r = await road({ wordMs: 220, tailMs: 20 }, { quietMs: 300 });
+  try {
+    r.vo.speak('نطرح خمسة من الطرفين.'); await until(() => r.edge.heard.length === 4); await until(() => !r.vo.speaking);
+    assert.deepEqual([r.pc.length, r.log.length, r.ev.ready], [0, 0, true]);
+  } finally { r.close(); }
 });

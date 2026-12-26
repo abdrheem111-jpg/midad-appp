@@ -24,6 +24,8 @@ const PAGE_DIR = fileURLToPath(new URL('../../edge/', import.meta.url));
 const FILES = { 'voice.html': 'text/html; charset=utf-8', 'voice.js': 'text/javascript; charset=utf-8' };
 const READY_MS = 15000; // a cold Edge on a slow laptop
 const START_MS = 3000; // a piece that has not started by then is given to another voice (usual: 0.3 to 0.5 s; Edge's own «no internet» can take 9 s)
+const QUIET_MS = 4000; // no word for this long after a word: it hangs, and the rest of the sentence goes to the voice on this PC
+const CUT_QUIET_MS = 2000; // the same once the internet is known to be gone
 const PROBE_MS = 8000; // the silent word, when nobody is waiting
 const PROBE = 'أهلا'; // the silent word
 const REST_MS = [8000, 30000, 120000, 600000]; // after a failure, longer each time
@@ -46,7 +48,7 @@ export function edgeArgs({ url, dir }) {
 /**
  * @param {{dir: string, exe?: string|null, find?: () => Promise<string|null>, spawn?: typeof realSpawn,
  *   onEvent?: (e: object) => void, voice?: () => string, log?: Function, now?: () => number, readyMs?: number, startMs?: number,
- *   probeMs?: number, extraArgs?: string[]}} o   voice: the voice he uses now (core/edge-voices.js), for the silent word
+ *   probeMs?: number, quietMs?: number, extraArgs?: string[]}} o   voice: the voice he uses now (core/edge-voices.js), for the silent word
  *   onEvent: {t: 'ready', ok} | {t: 'start'|'end', id} | {t: 'word', id, i, n} | {t: 'error', id, why}
  */
 export function createEdgeVoice(o) {
@@ -96,7 +98,14 @@ export function createEdgeVoice(o) {
     if (on) { restUntil = 0; bad = 0; if (!asleep) start(); return; }
     probing?.end(false);
     if (!current) setReady(false); // (a piece being said may still end well: its own answer decides)
-    else current.cut = true;
+    else { current.cut = true; if (current.started) listen(current); }
+  }
+
+  /** A piece that has begun must go on: silence in the middle of it is answered like a failure (Edge may never say so). */
+  function listen(c) {
+    clearTimeout(c.timer);
+    c.timer = setTimeout(() => { if (current !== c) return; send({ t: 'stop' }); settle({ t: 'error', id: c.id, why: 'stalled' }); if (net) rest('it fell silent in the middle of a piece'); }, net ? o.quietMs ?? QUIET_MS : CUT_QUIET_MS);
+    c.timer.unref?.();
   }
 
   function shut() {
@@ -118,7 +127,7 @@ export function createEdgeVoice(o) {
     if (m.t === 'net') { onNet(Boolean(m.on)); return; }
     if (m.id === -1) { if (m.t === 'start' || m.t === 'word') probing?.end(true); else if (m.t === 'error') probing?.end(false); return; }
     if (!current || m.id !== current.id) return;
-    if (m.t === 'start') { clearTimeout(current.timer); current.started = true; bad = 0; tell({ t: 'start', id: m.id }); } else if (m.t === 'word') tell({ t: 'word', id: m.id, i: Number(m.i) || 0, n: Number(m.n) || 0 });
+    if (m.t === 'start') { clearTimeout(current.timer); current.started = true; bad = 0; tell({ t: 'start', id: m.id }); } else if (m.t === 'word') { listen(current); tell({ t: 'word', id: m.id, i: Number(m.i) || 0, n: Number(m.n) || 0 }); }
     else if (m.t === 'end') settle({ t: 'end', id: m.id });
     else if (m.t === 'error') { const why = String(m.why || 'failed').slice(0, 60); settle({ t: 'error', id: m.id, why }); rest(why); }
   }
