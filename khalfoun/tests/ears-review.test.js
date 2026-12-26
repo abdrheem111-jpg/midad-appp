@@ -151,6 +151,25 @@ test('CLASS-1: with the settings open he still takes nothing for an order', asyn
   await p.says('اختار طالب'); assert.deepEqual(p.take(), { shown: [], said: [], asked: [] }); p.$('st-close').click(); await run(300);
 });
 
+// ---------------------------------------------------------------- a slow line (EARS-8)
+test('EARS-8: an order cut short by a slow line is read again whole before it is done; cut again, it is not done', async () => {
+  await inSession(); p.cut = 3; p.transcribed.length = 0;
+  await p.says('امسح السؤال الأول بس وخل الباقي', { after: 2000 }); assert.deepEqual(p.take().asked, ['امسح السؤال الأول بس وخل الباقي']);
+  assert.equal(p.transcribed.length, 1);
+  p.cutAgain = 3; await p.says('يا خلفون اكتب السؤال الثاني بس وخل الباقي', { after: 2000 });
+  const got = p.take(); assert.deepEqual(got.asked, []); assert.ok(got.shown.some((t) => t.includes('عيدها')), 'he says that it did not come whole');
+  await p.says('اكتب السؤال الثالث بس وخل الباقي', { after: 2000 }); assert.deepEqual(p.take(), { shown: [], said: [], asked: [] }, 'without his name it may be for the class: nothing');
+  await p.reset(); p.cut = 5; await p.says('يا خلفون امسح السؤال الأول بس وخل الباقي', { after: 2000 }); assert.deepEqual(p.take().asked, ['امسح السؤال الأول بس وخل الباقي'], 'and outside a session');
+  await p.reset(); k.startSession(); p.cut = 1; p.cutAgain = 1; slow = 8000; await p.says('يا خلفون', { after: 900 }); p.cut = 0; await p.says('اشرح لهم الكسور', { after: 1000 }); assert.equal(k.mind.busy, true);
+  p.cut = 1; await p.says('وقف', { after: 900 }); assert.equal(k.mind.busy, false, 'a stop never waits'); slow = 0; p.cut = 0; p.cutAgain = 0;
+});
+test('EARS-8: when his name cannot be heard he says so, once; a check skipped because another was running does not count', async () => {
+  const live = p.b.stt.streamStart; p.b.stt.streamStart = async () => ({ ok: false });
+  const says = async (error) => { p.earAnswers = { ok: false, error }; for (let i = 0; i < 4; i += 1) await p.says('يا خلفون'); return p.take().shown.filter((t) => t.includes('ما أقدر أسمع ندائي')).length; };
+  await p.reset(); assert.equal(await says('busy'), 0); assert.equal(await says('late'), 1); assert.equal(await says('late'), 0);
+  p.b.stt.streamStart = live;
+});
+
 // ---------------------------------------------------------------- a session is for him, not for the class (EARS-7, ORDERS-10, CHECK-EV-1)
 test('EARS-7: one «يا خلفون», then only talk to the pupils: the session closes by itself', async () => {
   await p.reset(); await p.says('يا خلفون اشرح لهم الكسور', { after: 5000 });

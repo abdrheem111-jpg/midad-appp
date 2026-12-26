@@ -2043,6 +2043,7 @@ async function buttonVad() {
   try { return pressVad(await SileroVad.create(vadParts.ort, vadParts.bytes)); } catch { return null; }
 }
 
+const CUT_SHORT = 'النت بطيء وما وصلتني الجملة كاملة. عيدها لو سمحت.';
 /**
  * A spoken command (from the button, the remote or the phone) → words → Khalfoun.
  * @param {Uint8Array} wav
@@ -2055,7 +2056,8 @@ async function useCommandWav(wav, words = null) {
   const t0 = performance.now();
   noteVoice(wav); // whose voice gave this command (3.39), while it is being read
   const live = await words;
-  const res = live?.ok && live.text ? live : await bridge.transcribe(wav, 'command');
+  const res = live?.ok && live.text && !live.late ? live : await bridge.transcribe(wav, 'command');
+  if (res?.late) { bridge.note?.(`mic: only «${res.text}» came, cut short`); showBubble(CUT_SHORT, 'sorry'); return; }
   if (res?.ok && res.text) showHeard(res.text, (performance.now() - t0) / 1000);
   if (!res?.ok) { handle(brain.event(res?.error === 'stt_unavailable' ? 'stt_unavailable' : /^stt_failed/.test(res?.error || '') ? 'stt_failed' : 'stt_empty')); return; }
   if (!res.text) { bridge.note?.('mic: speech recorded but whisper heard no words'); handle(brain.event('stt_empty')); return; }
@@ -2873,7 +2875,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   }
   if (brain.dictation) {
     // Dictation: every sentence counts, read with the accurate model.
-    const got = live?.ok ? live : await bridge.transcribe(wav, 'command'); const res = got?.ok ? { ...got, text: others(got.text) } : got;
+    let got = live?.ok && !live.late ? live : await bridge.transcribe(wav, 'command'); if (!got?.ok && live?.ok) got = live; const res = got?.ok ? { ...got, text: others(got.text) } : got;
     if (res?.ok && res.text) {
       const hit = findWakeWord(res.text);
       const said = turn.merge(hit.found ? hit.rest : res.text);
@@ -2915,7 +2917,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   // The call is the first way; when hearing keeps failing (no internet, the service slow), he
   // is reminded of the fallback: the remote's button (or the keyboard shortcut), once an hour.
   if (!res?.ok) {
-    wakeCloudFails += 1;
+    if (res?.error !== 'busy') wakeCloudFails += 1; // (busy: another sentence was being read)
     if (wakeCloudFails >= 3 && Date.now() - fallbackToldAt > 3600000) {
       fallbackToldAt = Date.now();
       showBubble(`ما أقدر أسمع ندائي زين الحين (يمكن الإنترنت). ${fallbackHint()}.`, 'sorry', true);
@@ -2946,6 +2948,14 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     if (mind?.on) bridge.mind?.prefetch?.(screenUi.intent.own());
     const full = await bridge.transcribe(wav, 'command');
     if (full?.ok && others(full.text)) { res = { ...full, text: others(full.text) }; const again = findWakeWord(full.text, wakeOpts); hit = again.found ? again : { found: true, rest: res.text }; }
+  }
+  // A slow line cut the words short: the whole sound is read once more before anything is done with them. A stop never waits.
+  if (res.late && (session || hit.found || Date.now() < followUntil) && commandKind(hit.found ? hit.rest : res.text) !== 'stop') {
+    const again = await bridge.transcribe(wav, 'command');
+    const text = again?.ok && !again.late ? others(again.text) : '';
+    bridge.note?.(`hearing: «${res.text}» came cut short, read again: ${text ? `«${text}»` : 'cut again'}`);
+    if (text) { res = { ...again, text }; const whole = findWakeWord(text, wakeOpts); hit = whole.found || !hit.found ? whole : { found: true, rest: text }; }
+    else if (!hit.found || hit.rest) { if (hit.found) showBubble(CUT_SHORT, 'sorry'); return; } // (his name alone is still a call)
   }
   if (session) {
     // 3.39 «قفل على صوت المنادي»: his name again locks to this voice; another voice is not a command

@@ -47,12 +47,13 @@ export async function openPage(o = {}) {
   b.stt = {
     streamStart: async () => { if (o.live === false || !p.earAnswers) return { ok: false }; line = { x: [], n: 0 }; return { ok: true }; },
     streamPush(f) { if (!line) return; line.x.push(...f); const w = read(line.x, p.each); if (w.length !== line.n) { line.n = w.length; const text = cleanHeard(w.join(' ')); const at = line; setTimeout(() => { if (line === at) b._emit({ type: 'stt-partial', text }); }, 250); } },
-    streamEnd: async () => { const l = line; line = null; return l ? { ok: true, text: cleanHeard(read(l.x, p.each).join(' ')) } : { ok: false, error: 'none' }; },
+    streamEnd: async () => { const l = line; line = null; const w = l ? read(l.x, p.each) : []; return l ? { ok: true, text: cleanHeard(w.slice(0, p.cut || w.length).join(' ')), ...(p.cut ? { late: true } : {}) } : { ok: false, error: 'none' }; }, // p.cut: a slow line gave only so many words
     streamCancel() { line = null; },
   };
   b.transcribe = async (wav, purpose) => {
     if (typeof p.earAnswers === 'object') return p.earAnswers;
     const text = p.earAnswers ? cleanHeard(read(wavSamples(wav), p.each).join(' ')) : ''; p.transcribed.push({ text, purpose });
+    if (p.earAnswers && p.cutAgain) return { ok: true, text: text.split(' ').slice(0, p.cutAgain).join(' '), late: true };
     return p.earAnswers ? { ok: true, text } : { ok: false, error: 'network' };
   };
   // Edge: every word is an event, as main hands them on; the sound of it comes back into the room when p.echo > 0
@@ -102,7 +103,7 @@ export async function openPage(o = {}) {
   /** What came since the last take(): words shown, words he spoke, what went to Claude. */
   p.take = () => ({ shown: p.shown.splice(0), said: p.said.splice(0), asked: b._mindAsks.splice(0).map((x) => x.text) });
   /** From the start again: silent, no session. */
-  p.reset = async () => { k.voiceOut.stop(); k.mind?.cancel?.(); k.endSession('test'); k.endFollow(); k.turn.bargedAt = 0; k.turn.clearHeld(); p.echo = 0; p.earAnswers = true; await p.room(600); k.endFollow(); p.take(); };
+  p.reset = async () => { k.voiceOut.stop(); k.mind?.cancel?.(); k.endSession('test'); k.endFollow(); k.turn.bargedAt = 0; k.turn.clearHeld(); p.echo = 0; p.earAnswers = true; p.cut = 0; p.cutAgain = 0; await p.room(600); k.endFollow(); p.take(); };
   await run(o.settle ?? 12000); // his greeting is over
   p.take();
   return p;
