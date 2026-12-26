@@ -360,7 +360,9 @@ test('the right file and the right folder, however the class is written', async 
   }
 });
 
-test('«تراجع» after a copy to the stick, or a tidying that moved nothing, leaves an older move alone', async () => {
+// (on Windows a stick is a drive letter: these two need one that a test can't make)
+const NO_STICK = process.platform === 'win32';
+test('«تراجع» after a copy to the stick, or a tidying that moved nothing, leaves an older move alone', { skip: NO_STICK }, async () => {
   const w = await files(['Downloads/عقد.pdf', 'Desktop/كشف الدرجات.xlsx']);
   assert.equal((await w.ex.run({ type: 'organize_downloads', params: {} })).data.moved, 1); const tidy = await w.all();
   assert.equal((await w.ask('انقل ملف كشف الدرجات للفلاش')).data.copied, true);
@@ -389,7 +391,7 @@ test('«تراجع» when Khalfoun did nothing himself: Ctrl+Z in his program, o
   assert.deepEqual((await takeBack(null, true)).keys, ['PC key(key=undo)']);
   assert.deepEqual(await takeBack(null, false), { keys: [], said: 'ما فيه شي أتراجع عنه الحين.' }); // in class, without his name
   // after something of his own that Ctrl+Z does not take back: nothing of the teacher's is undone in its place
-  assert.deepEqual(await takeBack((w) => w.ask('انقل ملف كشف الدرجات للفلاش'), true), { keys: [], said: 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' });
+  if (!NO_STICK) assert.deepEqual(await takeBack((w) => w.ask('انقل ملف كشف الدرجات للفلاش'), true), { keys: [], said: 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' });
   assert.deepEqual((await takeBack((w) => w.ex.run({ type: 'window_op', params: { hwnd: '12', op: 'close' } }), true)).keys, []);
 });
 
