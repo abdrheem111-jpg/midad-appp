@@ -684,7 +684,7 @@ function toCard(lc) {
 /** @param {boolean} many only an order of two parts or more (said before the class features look at the words) */
 function flyOrder(t, opts, g, many) {
   if (!pilotUi || !pilotOn() || opts.local || opts.noPress || opts.routineStep || haltedUi) return false;
-  const fast = many ? null : recognize(t); if (isFast(fast) && !notJustThat(t, fast)) { pilotUi.letGo(); return false; }
+  const fast = many ? null : recognize(t); if (isFast(fast) && !notJustThat(t, fast, opts.session && !opts.typed)) { pilotUi.letGo(); return false; }
   if (forbids(t)) { if (!many) pilotUi.letGo(); return false; } // «لا تسكر الوورد»: never read without its «لا»
   const said = g.kind === 'correction' ? t.replace(/^\s*(?:يا خلفون\s+)?(?:(?:لا|لاء|قصدي|أقصد|اقصد)[\s،,]+)+/, '') : t; // «لا، افتح الإكسل»
   if (!pilotUi.take(said, opts, { many, key: g.key, supersede: g.kind === 'correction' || Boolean(mind?.question) })) return false;
@@ -1890,7 +1890,7 @@ function hearNow(text, opts = {}) {
   const sw = stepsDeck.active ? stepWord(normalize(t)) : null;
   if (sw) { bridge.note?.(`heard «${t}» → step ${sw}`); if (sw === 'next') stepsDeck.next(); else stepsDeck.back(); return; }
   if (mind?.on && !opts.local) {
-    const quick = recognize(t); const known = isFast(quick) && !notJustThat(t, quick);
+    const quick = recognize(t); const known = isFast(quick) && !notJustThat(t, quick, opts.session && !opts.typed);
     // «شغل مؤقت ٥ دقايق واختار طالب»: every part known → done here, one after the other
     const plan = !mind.question && !known ? fastPlan(t, recognize) : null;
     if (plan) {

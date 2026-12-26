@@ -3,7 +3,7 @@
 // and gives the mind only what is left. The first steps may have started from the live words
 // (core/pilot-live.js). Kept out of overlay.js so it can be tested in Node with stand-ins.
 
-import { parseOrder, pressByName, stepText, ownedElsewhere } from '../core/pilot.js';
+import { parseOrder, pressByName, stepText, ownedElsewhere, saidToPupils } from '../core/pilot.js';
 import { worthAPlan } from '../core/quick-plan.js';
 import { learnFrom, matchLearned, learnMeant, meantBefore, whatHeMeant, isNo } from '../core/learned-orders.js';
 import { LiveOrder, isEasy } from '../core/pilot-live.js';
@@ -183,7 +183,7 @@ export function createPilotUi(d) {
     const knew = (!order || order.rest) && d.learned && !o.many ? matchLearned(t, d.learned.all(), !toHim(opts)) : null;
     if (knew && !(d.askFirst?.() && knew.steps.some(asks))) { order = { steps: knew.steps, rest: '' }; taught = { at: now(), key: knew.key }; note(`learned before: «${knew.key}»`); }
     // a button, a tab or a menu of whatever program is in front, by its own name
-    if (!order && ok && !o.many && toHim(opts) && d.plan && d.mindOn() && !(d.askFirst?.())) { order = pressByName(t); if (order && ownedElsewhere(t)) order = null; }
+    if (!order && ok && !o.many && toHim(opts) && d.plan && d.mindOn() && !(d.askFirst?.()) && !(opts.session && !opts.typed && saidToPupils(t))) { order = pressByName(t); if (order && ownedElsewhere(t)) order = null; }
     if (!order) { if (!o.many) letGo(); return false; }
     if (o.many && order.steps.length < 2 && !order.rest) return false;
     if (order.rest && !d.mindOn()) { letGo(); return false; }
@@ -258,7 +258,7 @@ export function createPilotUi(d) {
   /** @returns {boolean} true: the quick plan has it */
   function quick(t, opts = {}, o = {}) {
     if (!d.plan || !d.mindOn() || !toHim(opts) || !worthAPlan(t) || checkRequest(t).verdict !== 'ok') return false;
-    if (opts.session && !opts.typed && /(?:^|\s)يا\s+(?!خلف)\S/.test(t)) return false; // «امسحها يا أحمد»: a pupil is called, the full mind judges
+    if (opts.session && !opts.typed && saidToPupils(t)) return false;
     d.think?.(true);
     note(`heard «${t}» → quick plan`);
     const g = guess && now() - guess.at < 9000 && guess.text === normalize(t) ? guess : null; dropGuess();

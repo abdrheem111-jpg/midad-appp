@@ -190,9 +190,11 @@ const FOR_THE_MIND = /(?:^|\s)(?:[تني]?شرح|اشرح|اعرف|[تني]?فه
  * A quick class command that is not what he asked: «اكتب فوق تاريخ اليوم» is not «وش تاريخ اليوم», and
  * «نط على شريحة ستة لا سبعة» is not six.
  * @param {{intent: string}|null} r the quick matcher's answer
+ * @param {boolean} [session] heard in class without his name: «افتح دفترك» is a pupil's notebook
  */
-export function notJustThat(text, r) {
+export function notJustThat(text, r, session = false) {
   const n = normalize(String(text || ''));
+  if (session && r?.intent === 'open_tool' && /(?:^| )(?:دفتر|دفاتر)(?:ك|كم)(?: |$)/.test(n)) return true;
   if (r?.intent === 'date' && /هجري/.test(n)) return true;
   if (['date', 'time'].includes(r?.intent)) return /(?:^|\s)(?:اكتب|اكتبي|سجل|دون|حط)(?:\s|$)/.test(n);
   if (['volume', 'key', 'jump', 'open', 'close', 'office_format', 'search'].includes(r?.intent) && notAnOrderNow(n)) return true; // «احفظ الملف بعد شوي»

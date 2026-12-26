@@ -778,7 +778,7 @@ function notForNow(text) {
   // ---- told: nobody asks him for it now
   if (/^(?:ذكرني|نبهني|فكرني|ممنوع|حذاري|اياك|اياكم|مستحيل) \S/.test(n) || /^(?:لازم|حاول|بدون|من غير) ما \S/.test(n) || (w[0] === 'انتبه' && youForm(w[1] || ''))) return true;
   if (/^(?:ما|مو|مب|مش|مهب)$/.test(w[0]) && w.length > 1) {
-    if (/^(?:قلت|قلنا|طلبت|طلبنا|لازم|معناته|معناها|الحين)$/.test(w[1])) return true;
+    if (/^(?:قلت|قلنا|طلبت|طلبنا|لازم|مطلوب|ضروري|معناته|معناها|وقته|وقتها|الحين)$/.test(w[1])) return true;
     const k = /^(?:قصدي|قصدت|ابغي|ابغا|ابغاك|ابي|ابيك|ابا|اباك|اريد|اريدك|نبغي|نبا|نبي|نريد|ودي|احب)$/.test(w[1]) ? (/^(?:ان|انك|اني|منك|لك)$/.test(w[2] || '') ? 3 : 2) : 1;
     // (but «ما تفتح الصفحة، حدثها» tells what is wrong, then orders)
     if (doing(w[k]) && !plain(w[k]) && !w.slice(k + 1).some((x) => headOf(x) && !headOf(x).and)) return true;
@@ -852,8 +852,11 @@ function toThePupils(text, steps) {
   if (steps.some((s, i) => s.op === 'type' && ![...opens, 'search', 'press', 'cell'].includes(steps[i - 1]?.op)) || (steps.some((s) => s.key === 'enter') && /(?:^| )و?اكتب/.test(n))) return true;
   if (steps.some((s) => opens.includes(s.op)) || /(?:^| )(?:في |من |ب)?(?:ال)?(?:يوتيوب|قوقل|جوجل|غوغل|نت)(?: |$)/.test(n)) return false;
   if (steps.some((s) => s.op === 'search' && /^(?:ال)?(?:مجهول|جواب|اجابه|حل|ناتج|خطا|غلط|قيمه)(?: |$)/.test(normalize(s.query || '')))) return true;
-  return /(?:^| )و?(?:ال|هال)?(?:(?:دفتر|دفاتر|كتاب|سبوره|مكيف|باب|ليت|ليتات|شنطه|طاوله|كرسي|مسطره)(?:ك|كم)?|قلمك|ورقتك)(?: |$)/.test(n);
+  return CLASS_THINGS.test(n);
 }
+const CLASS_THINGS = /(?:^| )و?(?:ال|هال|لل)?(?:(?:دفتر|دفاتر|كتاب|كتب|سبوره|مكيف|باب|ليت|ليتات|شنطه|طاوله|كرسي|مسطره)(?:ك|كم)?|قلمك|ورقتك|لمكانك)(?: |$)/;
+/** «سكر الباب وراك», «امسحها يا أحمد», «افتحوا الكتاب»: in class, without his name, this is for the pupils: only the full mind judges it. */
+export const saidToPupils = (text) => { const n = normalize(String(text || '')); return /(?:^| )يا (?!خلف)\S/.test(n) || TO_SOMEONE.test(n) || CLASS_THINGS.test(n) || /^\S{2,}وا(?: |$)/.test(n); };
 const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) };
 /** The language it goes to is the other one. */
 const ctxFlip = (o, n) => { const now = /(?:يكتب|تكتب|يطلع|تطلع|صار|صارت|طالع|طالعه|قالب|قلب)(?: لي)? (?:ب|بال)?(\S+)/.exec(n); return o.steps.some((s) => s.what === 'language' && s.value === (/عربي/.test(now?.[1] || '') ? 'en' : 'ar')); };

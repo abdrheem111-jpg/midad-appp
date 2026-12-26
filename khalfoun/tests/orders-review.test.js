@@ -17,6 +17,122 @@ import { createPlatform } from '../src/main/actions/platform.js';
 async function wrong(list, o) { const out = []; for (const t of list) { const d = await done(t, o); if (d) out.push(`${t} → ${d}`); } return out; }
 const RECENT = { opts: SESSION, first: 'افتح الوورد' };
 
+// ---------------------------------------------------------------- the two lists
+// (a) real orders and the step each must still give; (b) sentences that hold an order word and must give no step at
+// all. When a change makes one of these fail, the change is wrong, not the list.
+
+const ORDERS = [
+  ['افتح الوورد', 'PC open(app=word)'],
+  ['افتح لي الإكسل لو سمحت', 'PC open(app=excel)'],
+  ['شغل اليوتيوب', 'PC url(app=youtube, url=https://www.youtube.com)'],
+  ['افتح ملف الدرس', 'PC file(query=الدرس)'],
+  ['افتح مجلد الصور', 'PC folder(folder=pictures)'],
+  ['افتح الإعدادات', 'PC open(app=settings)'],
+  ['افتح التيمز', 'PC program(name=teams)'],
+  ['افتح المفكرة واكتب مرحبا يا صف', 'PC open(app=notepad) > PC type(text=مرحبا يا صف)'],
+  ['افتح الوورد واكتب عنوان الدرس الكسور', 'PC open(app=word) > PC type(text=عنوان الدرس الكسور)'],
+  ['سكر الوورد', 'PC close(app=word)'],
+  ['سكر الصفحة', 'PC key(key=close_tab)'],
+  ['سكر التبويب', 'BRAIN key_ok action press_key(close_tab)'],
+  ['سكر اليوتيوب', 'PC window(do=close, name=youtube)'],
+  ['سكر هالنافذة', 'PC window(do=close)'],
+  ['صغر النافذة', 'PC window(do=minimize)'],
+  ['كبر النافذة', 'PC window(do=maximize)'],
+  ['صغر كل شي', 'PC key(key=show_desktop)'],
+  ['حط الوورد يمين والمتصفح يسار', 'PC window(do=right, app=word) > PC window(do=left, app=browser)'],
+  ['بدل بين النوافذ', 'PC key(key=switch_window)'],
+  ['احفظ', 'BRAIN key_ok action press_key(save)'],
+  ['احفظ الملف', 'BRAIN key_ok action press_key(save)'],
+  ['احفظ الشغل', 'PC key(key=save)'],
+  ['احفظ الملف وسكر الوورد', 'PC key(key=save) > PC close(app=word)'],
+  ['اطبع الملف', 'BRAIN key_ok action press_key(print)'],
+  ['اطبع ٢٥ نسخة', 'PC office(do=print, n=25)'],
+  ['انسخ الكلام', 'PC key(key=copy)'],
+  ['الصق', 'BRAIN key_ok action press_key(paste)'],
+  ['حدد الكل', 'BRAIN key_ok action press_key(select_all)'],
+  ['تراجع عن آخر شي', 'TAKES BACK'],
+  ['رجع اللي حذفته', 'PC key(key=undo)'],
+  ['الشريحة الجاية', 'BRAIN key_ok action press_key(next_slide)'],
+  ['الشريحة اللي قبل', 'BRAIN key_ok action press_key(prev_slide)'],
+  ['روح لشريحة سبعة', 'PC slide(n=7)'],
+  ['ودني على شريحة خمسة عشر', 'PC slide(n=15)'],
+  ['ابدأ العرض', 'BRAIN key_ok action press_key(slideshow)'],
+  ['وقف العرض', 'BRAIN key_ok action press_key(end_show)'],
+  ['انزل تحت شوي', 'PC scroll(dir=down, amount=3)'],
+  ['انزل لآخر الصفحة', 'PC key(key=bottom)'],
+  ['اطلع لأول الصفحة', 'PC key(key=top)'],
+  ['ارجع ورا', 'PC back()'],
+  ['قرب الصفحة', 'PC key(key=zoom_in)'],
+  ['ابحث عن نظرية فيثاغورس', 'PC search(engine=google, query=نظرية فيثاغورس)'],
+  ['ابحث في يوتيوب عن جدول الضرب', 'PC search(engine=youtube, query=جدول الضرب)'],
+  ['افتح أول نتيجة', 'PC first()'],
+  ['اضغط على موافق', 'PC press(target={"roles":null,"roleWord":"","name":"موافق","ordinal":null})'],
+  ['اضغط انتر', 'BRAIN key_ok action press_key(enter)'],
+  ['كنترول اس', 'PC combo(keys=ctrl+s, times=1)'],
+  ['خل الخط أحمر', 'PC format(fmt=color, value=red)'],
+  ['خل الخط ثمانية وعشرين', 'PC format(fmt=size, value=28)'],
+  ['كبر الخط بعد شوي', 'PC format(fmt=grow)'],
+  ['خل العنوان عريض', 'PC office(do=select, text=title) > PC format(fmt=bold)'],
+  ['وسط الكلام', 'PC format(fmt=center)'],
+  ['ارفع الصوت', 'BRAIN volume_up action volume(up)'],
+  ['خل الصوت خمسين', 'PC pc(what=volume, value=50)'],
+  ['خل السطوع سبعين', 'PC pc(what=brightness, value=70)'],
+  ['اكتم الصوت', 'BRAIN volume_mute action volume(mute)'],
+  ['كمل الفيديو', 'PC combo(keys=mediaplay, times=1)'],
+  ['قدم الفيديو عشر ثواني', 'PC combo(keys=right, times=2)'],
+  ['خوز العمود سي', 'PC office(do=delete_col, col=C)'],
+  ['اجمع العمود دي', 'PC office(do=sum, col=D)'],
+  ['رتب العمود بي من الكبير للصغير', 'PC office(do=sort, col=B, desc=true)'],
+  ['روح للخلية بي خمسة', 'PC cell(ref=B5)'],
+  ['انسخ عرض الكسور على الفلاش', 'PC filedo(do=copy, query=الكسور, kind=powerpoint, to={"usb":true})'],
+  ['سم هالملف خطة الأسبوع', 'PC filedo(do=rename, this=true, name=خطة الأسبوع)'],
+  ['حول الكيبورد عربي', 'PC pc(what=language, value=ar)'],
+  ['اقفل الجهاز', 'PC pc(what=lock, value=now)'],
+  ['خلصنا الدرس سكر البوربوينت', 'PC close(app=powerpoint)'],
+  ['الخط مو واضح كبره', 'PC format(fmt=grow)'],
+  ['ممكن تفتح الإكسل', 'PC open(app=excel)'],
+  ['لا، افتح الإكسل', 'PC open(app=excel)'],
+  ['لا تراجع', 'PC key(key=undo)'],
+  ['سكر البوربوينت مو الوورد', 'PC close(app=powerpoint)'],
+  ['قبل ما أشرح افتح ملف الدرس', 'PC file(query=الدرس)'],
+  ['افتح جوجل كروم', 'PC open(app=browser)'],
+];
+/** Told not to, for later, only if, told of somebody else, asked about: by name and in class. */
+const NOT_ORDERS = [
+  'لا تصكر البرنامج', 'لا تسوي شي في الوورد', 'لا تروح لشريحة خمسة', 'لا تلمس الملف', 'لا تخلي الصوت عالي',
+  'لا تنقل الملف للفلاش', 'لا تطلع من العرض للحين', 'يا خلفون لا تفتح شي', 'لا والله لا تسكر العرض', 'الله يخليك لا تحذف شي',
+  'خله مثل ما هو لا تغيره', 'لا تكتب التاريخ', 'لا تقرب الصفحة', 'لا تخلي الخط أحمر', 'لا تفتح الواتساب قدام الطلاب',
+  'سكر البوربوينت بعد ما يطلعون الطلاب', 'احفظ الملف إذا خلصت كتابة', 'لما يرن الجرس اطلع من العرض', 'اطبع الورقة لما أقول لك', 'بعد ما نحل السؤال روح لشريحة ثمانية',
+  'بعد عشر دقايق شغل الفيديو', 'إذا خلصوا سكر النافذة', 'لو حد دخل سكر الصفحة', 'ارفع الصوت لما يبدأ الفيديو', 'آخر الدرس احفظ الملف وسكره',
+  'باكر افتح لي ملف الاختبار', 'بكرة ذكرني أطبع الاختبار', 'وقت الفسحة شغل فيديو', 'أول ما أخلص سكر كل شي', 'الساعة ١١ افتح التيمز',
+  'ما قلت لك افتح الإكسل', 'أنا ما طلبت تحفظ الملف', 'مو مطلوب تسكر الملف', 'مب وقته تفتح اليوتيوب', 'ما أبغاك تحذف الشريحة',
+  'مو تحذف الشريحة', 'ممنوع تفتح الواتساب', 'إياكم تسكرون الوورد', 'مين قال لك تفتح الإكسل', 'منو سكر العرض',
+  'سالم قال لي سكر الشاشة', 'المشرف يقول افتحوا الملف', 'قالوا لي احذف الشريحة', 'كنت بحفظ الملف بس نسيت', 'كنت أبغى أفتح الإكسل',
+  'أمس سكر الوورد لحاله', 'كيف أسكر الوورد', 'ليش سكرت الوورد', 'وش يصير لو حذفت الشريحة', 'هل حفظت الملف',
+  'متى أحفظ الملف', 'من اللي سكر الصفحة',
+];
+/** To the pupils, in class without his name, right after an order of his. */
+const TO_PUPILS = [
+  'افتح دفترك على صفحة عشرين', 'افتحوا الكتاب صفحة أربعين', 'اكتب الحل على السبورة', 'اكتب اسمك فوق', 'امسح السبورة يا أحمد',
+  'امسحها وارجع مكانك', 'شيلها من هني', 'سكر الباب وراك', 'سكر الكتاب وركز', 'طفي الليت',
+  'طفيها', 'اللي بعده يجي', 'غلط يا سالم', 'لا مو كذا', 'كبر خطك',
+  'احذف العامل المشترك', 'اختصر الكسر', 'انقل العدد للطرف الثاني', 'حول الكسر إلى عشري', 'لا تكتب في الكتاب',
+  'قلم أحمر لو سمحت', 'وقف عند السؤال الثالث', 'كمل القراءة يا محمد', 'ارجع لمكانك',
+  'سكروا الدفاتر وطالعوا السبورة',
+];
+
+test('(a) his orders still give their steps, through the whole road', async () => {
+  assert.ok(ORDERS.length >= 60);
+  const bad = []; for (const [t, want] of ORDERS) { const d = await done(t); if (d !== want) bad.push(`${t}: ${d || 'nothing'} (should be ${want})`); }
+  assert.deepEqual(bad, []);
+});
+
+test('(b) a sentence that is not an order for now does nothing, by name, in class, and right after an order', async () => {
+  assert.ok(NOT_ORDERS.length + TO_PUPILS.length >= 60);
+  for (const o of [{}, { opts: SESSION }, RECENT]) assert.deepEqual(await wrong(NOT_ORDERS, o), []);
+  for (const o of [{ opts: SESSION }, { opts: SESSION, first: 'افتح ملف الدرس' }, { opts: SESSION, first: 'روح لشريحة ٧' }]) assert.deepEqual(await wrong(TO_PUPILS, o), []);
+});
+
 // ---------------------------------------------------------------- ORDERS-1
 
 test('«لا تسكر الوورد» is never done, by name or within 25 s of an order', async () => {
