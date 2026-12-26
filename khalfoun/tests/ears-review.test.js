@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openPage, run } from './fixtures/ears-page.mjs';
 import { withoutOwnWords } from '../src/core/own-echo.js';
-import { isStopWords, quietsHim } from '../src/core/turn-taking.js';
+import { isStopWords, quietsHim, turnHoldMs } from '../src/core/turn-taking.js';
 import { isOrderBefore, orderToHim, toSomeoneElse } from '../src/core/for-him.js';
 import { findWakeWord } from '../src/core/wake.js';
 import { cleanHeard } from '../src/core/heard-fix.js';
@@ -150,6 +150,16 @@ test('CLASS-1: the yellow countdown is cancelled with «لا», the quiz board a
 test('CLASS-1: with the settings open he still takes nothing for an order', async () => {
   await inSession(); k.hear('افتح اعداداتك', { typed: true }); await run(300); assert.equal(p.$('settings').hidden, false); p.take();
   await p.says('اختار طالب'); assert.deepEqual(p.take(), { shown: [], said: [], asked: [] }); p.$('st-close').click(); await run(300);
+});
+
+// ---------------------------------------------------------------- words that end an order (EARS-11)
+test('EARS-11: «عطني مثال بعد», «كمان», «مثلا» are whole orders: done at once, not glued to what he tells a pupil', async () => {
+  for (const t of ['عطني مثال بعد', 'عطه نجمة كمان', 'سؤال ثاني مثلا']) assert.equal(turnHoldMs(t), 0, t);
+  for (const t of ['افتح الحاسبة و', 'اكتب الجواب على', 'ابغاك تحل السؤال بس']) assert.ok(turnHoldMs(t) > 0, t);
+  await inSession(); await p.says('عطني مثال بعد', { after: 1000 }); assert.deepEqual(p.take().asked, ['عطني مثال بعد']); await p.room(4000); // (he answers)
+  await p.says('امسح السؤال الأول بس', { after: 1000 }); assert.deepEqual(p.take().asked, [], '«بس»: the rest may be coming');
+  await p.room(2500); assert.deepEqual(p.take().asked, ['امسح السؤال الأول بس'], '…but it is an order as it stands: one wait, not two'); await p.room(4000);
+  await p.says('افتح', { after: 4000 }); assert.deepEqual(p.take().asked, [], 'half an order still waits twice'); await p.says('الوورد', { after: 1000 }); assert.deepEqual(p.take().asked, ['افتح الوورد']);
 });
 
 // ---------------------------------------------------------------- a slow line (EARS-8)

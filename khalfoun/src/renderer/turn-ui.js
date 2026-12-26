@@ -119,13 +119,13 @@ export class TurnTaking {
    * sentence is complete (run it now).
    * @param {string} text
    * @param {(text: string) => void} run what to do with it if nothing follows
-   * @param {{dictation?: boolean, cut?: boolean, ms?: number}} [opts]
+   * @param {{dictation?: boolean, cut?: boolean, ms?: number, once?: boolean}} [opts] once: it is an order as it stands («امسح الأول بس»): one wait is enough
    */
   hold(text, run, opts = {}) {
     const ms = opts.ms ?? turnHoldMs(text, opts);
     if (!ms) return false;
     this.clearHeld();
-    const h = { text: String(text).trim(), run, timer: null, more: Boolean(opts.cut) || turnHoldMs(text, opts) > 0 };
+    const h = { text: String(text).trim(), run, timer: null, more: Boolean(opts.cut) || (!opts.once && turnHoldMs(text, opts) > 0) };
     h.timer = setTimeout(() => this.flush(h), ms);
     this.held = h;
     this.note(`turn: «${h.text.slice(-40)}» sounds unfinished, waiting ${ms} ms for the rest`);

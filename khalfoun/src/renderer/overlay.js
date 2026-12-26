@@ -2982,7 +2982,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     // Called by name he always answers («يا خلفون …»; the bare name may be only about him).
     const opts = { quietIfUnknown: !(hit.found && calledByName(res.text)), session: !hit.found, t0: meta.t0 };
     // «افتح الوورد و…», «اكتب»: the rest is probably coming — held a moment and joined to it
-    if (!turn.hold(said, (t) => hear(t, opts), { cut: meta.cut })) hear(said, opts);
+    if (!turn.hold(said, (t) => hear(t, opts), { cut: meta.cut, once: / بس$/.test(normalize(said)) && isOrderBefore(said.replace(/\s+\S+$/u, '')) })) hear(said, opts);
     return;
   }
   // outside a session: «خلاص / اسكت / بس» after interrupting him only means «be quiet»

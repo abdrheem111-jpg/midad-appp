@@ -28,6 +28,6 @@ const ONE_WORD = new Set(['كمل', 'كملها', 'التالي', 'السابق'
 export function isOrderBefore(words, goesOn = false) {
   const t = normalize(String(words || ''));
   if (!t || toSomeoneElse(t)) return false;
-  if (soundsLikeControl(t) || /^(?:ارسم|احسب|حل|اشرح)(?= )/.test(t)) return true;
+  if (soundsLikeControl(t) || /^(?:ارسم|احسب|حل|اشرح|امسح|سو|سوي|لخص|ترجم)(?= )/.test(t)) return true;
   return !goesOn && (isStopSentence(t) || ONE_WORD.has(t) || (recognize(t).intent !== 'unknown' && orderToHim(t)));
 }
