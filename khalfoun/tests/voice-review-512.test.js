@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createEdgeVoice } from '../src/main/voice/edge-voice.js';
 import { createVoiceRouter } from '../src/main/voice/providers.js';
 import { EdgeSynth } from '../src/renderer/edge-synth.js';
@@ -258,4 +259,44 @@ test('review VOICE-7: «اقسم على ٢» is said whole; only the oath is dro
   assert.equal(omaniVoice('أقسم لك إنه صح'), 'إنه صح');
   assert.equal(omaniVoice('طيب، اقسم بالله العظيم إنه سهل'), 'طيب، إنه سهل');
   assert.equal(omaniVoice('أحلف إنه صح، وحياتك'), 'إنه صح،');
+});
+
+// ------------------------------------------------------------------ the teacher interrupts
+
+const ANSWER = ['طيب يا شباب، نبدأ بالكسر الأول.', 'نوحد المقامات أول شي.', 'بعدين نجمع البسط مع البسط.', 'والمقام يبقى مثل ما هو.'];
+/** Claude writes the answer word by word; `after(p, i)` runs when sentence i is written. */
+async function interrupted(cut, more = {}) {
+  let p;
+  p = page(async (_, o) => {
+    for (const [i, s] of ANSWER.entries()) { for (const text of s.match(/\S+\s*/g)) { p.m.onEvent({ type: 'delta', text: `${text.trim()} `, turn: o.turn }); await wait(2); } await cut(p, i); }
+    p.m.onEvent({ type: 'text', text: ANSWER.join(' '), turn: o.turn });
+    return { ok: true, say: ANSWER.join(' '), ms: 1 };
+  }, more);
+  try { await p.m.ask('اشرح جمع الكسور', { via: 'typed' }); await wait(500); return { ...p, bubble: p.shown.at(-1) }; } finally { p.close(); }
+}
+
+test('review VOICE-2: the teacher talks over him while Claude still writes: nothing more of that answer is said, the bubble has it all', async () => {
+  let at = null;
+  const r = await interrupted(async (p, i) => { if (i === 1) { await until(() => p.heard.length > 0); p.vo.stop(); p.m.hush('barge-in: voice'); at = p.heard.length; } });
+  assert.deepEqual(r.heard.slice(at), []);
+  assert.match(r.bubble, /والمقام يبقى مثل ما هو/, 'what he was going to say is still on the screen');
+});
+
+test('review VOICE-2: his next question is answered aloud; and so is «وقفت» after an interruption', async () => {
+  const r = await interrupted(async (p, i) => {
+    if (i === 0) { p.vo.stop(); p.m.hush('mic button'); }
+  });
+  const p = page(async () => ({ ok: true, say: 'الجواب تسعة.', ms: 1 }));
+  p.m.turnSeq = r.m.turnSeq; p.m.hushed = r.m.hushed;
+  try { await p.m.ask('كم ثلاثة في ثلاثة', { via: 'typed' }); await until(() => p.heard.length > 0); assert.match(p.heard[0], /الجواب تسعة/); } finally { p.close(); }
+  let finish; const q = page(() => new Promise((res) => { finish = res; }));
+  try { q.m.ask('افتح الوورد', { via: 'typed' }); await wait(5); q.m.hush('barge-in: voice'); q.m.ask('وقف'); await until(() => q.heard.length > 0); assert.match(q.heard[0], /وقفت/); } finally { finish?.({ ok: false, error: 'stopped' }); q.close(); }
+});
+
+test('review VOICE-2: the mic button and the phone\'s button interrupt the same way', () => {
+  const page5 = readFileSync(new URL('../src/renderer/overlay.js', import.meta.url), 'utf8');
+  for (const f of ['async function listen() {', 'function onPhoneSay(wav) {']) {
+    const at = page5.indexOf(f); assert.ok(at > 0, f);
+    assert.match(page5.slice(at, at + 260), /voiceOut\.stop\(\);[^\n]*\n\s*mind\?\.hush\?\.\(/, f);
+  }
 });

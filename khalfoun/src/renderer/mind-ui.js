@@ -84,23 +84,25 @@ export class MindClient {
 
   // ---------------------------------------------------------------- speaking
 
-  say(text, { long = false } = {}) {
+  say(text, { long = false, mute = false } = {}) {
     const t = String(text || '').trim();
     if (!t) return;
     // The bubble without tashkeel; the voice with it (Claude writes it for a correct reading).
     const shown = stripTashkeel(t);
     this.d.showBubble(shown, this.mood, long || shown.length > 140);
-    if (this.d.voiceOut.enabled && !this.silent) { this.speech.push(t); this.lastSayAt = Date.now(); }
+    if (this.d.voiceOut.enabled && !this.silent && !mute) { this.speech.push(t); this.lastSayAt = Date.now(); }
   }
 
   /**
    * 5.5: the teacher talked over him or said «خلاص»: the rest of what he was going to say is
-   * dropped (it used to come back 200 ms later, over the teacher). The work itself goes on.
+   * dropped (it used to come back 200 ms later, over the teacher), and what Claude still writes of
+   * this answer is only shown. The work itself goes on.
    * @returns {number} how many waiting pieces were dropped
    */
   hush(why = 'stop') {
     const n = this.speech.length;
     this.speech = [];
+    this.hushed = this.busy ? this.turnId : 0;
     if (n) this.d.note?.(`voice: ${n} waiting piece(s) dropped (${why})`);
     return n;
   }
@@ -142,7 +144,7 @@ export class MindClient {
     const keep = this.blockShown ? this.blockShown.length + 1 : 0;
     this.blockShown = keep ? `${this.blockShown} ${shown}` : shown;
     this.d.showBubble(this.blockShown, this.mood, this.blockShown.length > 140, keep);
-    if (!this.d.voiceOut.enabled || this.silent) return;
+    if (!this.d.voiceOut.enabled || this.silent || this.hushed === this.turnId) return;
     this.speech.push(t);
     this.lastSayAt = Date.now();
     if (!this.d.voiceOut.speaking) this.speakNext(true);
@@ -243,7 +245,7 @@ export class MindClient {
     // (in his own voice when the library has it; never twice the same in a row)
     const thinking = setTimeout(() => {
       const v = this.d.voiceOut;
-      if (turn !== this.turnId || !this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
+      if (turn !== this.turnId || this.hushed === turn || !this.busy || this.spoken || opts.silent || opts.via === 'typed' || !v?.enabled || v.speaking) return;
       // 4.6: the spoken reaction fits what he asked («خلنا نحسبها سوا»), a general one otherwise
       const p = spokenReaction(react.kind, this.lastWait);
       if (!p) return;
@@ -278,7 +280,7 @@ export class MindClient {
     if (res?.ok) {
       const finalText = extractActs(this.local(String(res.say || ''))).text.trim(); // read as the streamed words were (tags out, the real names in), so the two match
       // The last piece is usually what was already spoken while Claude worked.
-      if (finalText && !bare(this.spoken).includes(bare(finalText).slice(0, 40))) this.say(finalText);
+      if (finalText && !bare(this.spoken).includes(bare(finalText).slice(0, 40))) this.say(finalText, { mute: this.hushed === turn });
       if (!finalText && !this.spoken) this.d.character.setEmotion({ emotion: 'calm', intensity: 1 });
       // 3.33: what he named («السؤال ٣») is remembered for «اللي قلته قبل شوي»
       try { this.d.heard?.(`${this.spoken}\n${finalText}`); } catch { /* only a hint */ }
@@ -370,6 +372,7 @@ export class MindClient {
     const was = this.busy;
     this.cancelGen += 1;
     this.dead = true;
+    this.hushed = 0;
     if (this.question) this.answer(null);
     if (was) { try { this.d.bridge.mind?.stop?.(); } catch { /* main is gone */ } }
     this.busy = false;
@@ -387,7 +390,7 @@ export class MindClient {
   /** 4.6: a few spoken words for what he is doing, when he has been quiet a moment. */
   narrate(toolName) {
     const v = this.d.voiceOut;
-    if (!this.busy || this.silent || !this.streaming || !v?.enabled || !v.filler) return false;
+    if (!this.busy || this.silent || this.hushed === this.turnId || !this.streaming || !v?.enabled || !v.filler) return false;
     const now = Date.now();
     if (!shouldNarrate({ now, speaking: Boolean(v.speaking), lastTalkAt: Math.max(this.lastTalkAt || 0, this.lastSayAt || 0), lastNarrateAt: this.lastNarrateAt })) return false;
     const line = narrationFor(toolName, this.lastNarrate);

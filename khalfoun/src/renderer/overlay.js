@@ -1982,6 +1982,7 @@ els.input.addEventListener('input', armCommandTimeout);
 async function listen() {
   if (recorder.active) { recorder.stop(); return; }
   voiceOut.stop(); // he stops talking when you start
+  mind?.hush?.('mic button'); // and what Claude still writes of that answer is only shown
   if (!voiceAvailable) {
     handle(brain.event('stt_unavailable'));
     openCommand();
@@ -2077,6 +2078,7 @@ function onPhoneAudio(pcm) {
 function onPhoneSay(wav) {
   if (panelsOpen()) return;
   voiceOut.stop();
+  mind?.hush?.('phone button');
   const b = wav instanceof Uint8Array ? wav : new Uint8Array(wav || []);
   useCommandWav(b);
 }
