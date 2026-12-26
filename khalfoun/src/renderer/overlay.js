@@ -29,6 +29,7 @@ import { EarStream, EarTrigger } from './ear-model.js';
 import { TurnTaking } from './turn-ui.js';
 import { SILERO_URL, SileroVad, pressVad } from './silero-vad.js';
 import { isStopWords, quietsHim, turnHoldMs } from '../core/turn-taking.js';
+import { orderToHim, toSomeoneElse } from '../core/for-him.js';
 import { LiveEar } from './live-ear.js'; // 5.16
 import { TurnGate, commandKind } from '../core/turn-gate.js';
 import { failLine } from '../core/mind-rules.js';
@@ -637,7 +638,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   perched: () => Boolean(motion.support),
   // (his voice is not known until the sentence ends: with the voice lock on, nothing starts early)
   early: () => pilotOn() && brain.memory.data.pilotEarly !== false && !gate.busy && !mind?.busy && !mind?.question && !brain.dictation && !haltedUi && !recording && !turn?.held && !voicePrintState.lockOn && !voicePrintState.ownerOn,
-  onDone: (kind, opts) => { if (kind === 'first') { animator.play('point'); noteLatency(opts.road === 'plan' ? 'plan' : 'pilot', opts); } else if (!opts.road) noteLatency('pilot_all', opts); },
+  onDone: (kind, opts) => { if (opts.quietIfUnknown) keepListening(); if (kind === 'first') { animator.play('point'); noteLatency(opts.road === 'plan' ? 'plan' : 'pilot', opts); } else if (!opts.road) noteLatency('pilot_all', opts); },
 }) : null;
 // 5.18 «اختبر سرعتك»: a minute, on his own computer (speed-test.js)
 let mindActs = null; let measuring = false;
@@ -1604,15 +1605,28 @@ async function runCompose(req) {
 const GENERIC_INTENTS = new Set(['open_app', 'open_installed', 'close_app', 'open_url', 'open_folder', 'search', 'key', 'type_text', 'open_download', 'office_write', 'office_format', 'office_draw', 'office_equation', 'office_pdf', 'screen_write', 'screen_draw']);
 const GENERIC_ACTIONS = new Set(['open_app', 'open_installed', 'close_app', 'open_url', 'open_folder', 'search', 'press_key', 'type_text', 'open_download', 'office_put', 'office_format', 'office_draw', 'office_equation', 'office_pdf', 'open_web', 'key_combo']);
 
+// What came of the sentence being handled: 'done' until a road says that it does nothing with it ('nothing'), or that Claude has it.
+let cameOfIt = 'done';
+let withMind = ''; // the sentence without his name that Claude has now ('' when it had his name)
 function hear(text, opts = {}) {
-  const prev = hearingKey;
-  try { return hearNow(text, opts); } finally { hearingKey = prev; }
+  const prev = hearingKey; cameOfIt = 'done';
+  try { return hearNow(text, opts); } finally { hearingKey = prev; if (opts.quietIfUnknown && cameOfIt === 'done') keepListening(text); }
+}
+const mindAnswered = () => { if (withMind || inSession()) keepListening(withMind); };
+/**
+ * A sentence without his name was for him after all: he goes on listening without it. Talk to the pupils does not
+ * keep him awake, else one «يا خلفون» lasts the whole lesson.
+ */
+function keepListening(said = '') {
+  if (toSomeoneElse(said)) return;
+  if (inSession()) sessionUntil = Date.now() + SESSION_MS();
+  followUntil = Math.max(followUntil, Date.now() + 9000);
 }
 
 function hearNow(text, opts = {}) {
   const t = String(text || '').trim();
   if (!t) return;
-  if (haltedUi && !opts.typed) return; // the emergency stop: he hears nothing until it is let go
+  if (haltedUi && !opts.typed) { cameOfIt = 'nothing'; return; } // the emergency stop: he hears nothing until it is let go
   if (opts.t0 && !opts.local) firstAudio.heard(opts.t0);
   if (opts.t0) times?.mark('text');
   const cc = colorsCommand(t);
@@ -1632,7 +1646,7 @@ function hearNow(text, opts = {}) {
   if (brain.dictation && !opts.routineStep) { localHear(t, opts); return; }
   // 5.3 the turn gate: «وقف / خلاص / بس» stop every job at once; the same words twice are done once
   const g = gate.heard(t, { internal: Boolean(opts.local || opts.dictDone || opts.routineStep || opts.noPress), repeat: Boolean(opts.typed) || Boolean(pilotUi?.again(t)) });
-  if (g.act === 'drop') { bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
+  if (g.act === 'drop') { cameOfIt = 'nothing'; bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
   if (g.act === 'stop') { pilotUi?.stop(); mind?.hush?.('stop words'); } // 5.5: nothing he was about to say comes after «خلاص»
   if (g.act === 'stop' && g.cancelled.length) {
     bridge.note?.(`heard «${t}» → stop (jobs ${g.cancelled.join(', ')})`);
@@ -1896,7 +1910,8 @@ function hearNow(text, opts = {}) {
     }
     if (known && !mind.question) noteLatency('local', opts);
     if (!known || mind.question) {
-      followUntil = Date.now() + 9000;
+      withMind = opts.quietIfUnknown ? t : '';
+      if (!withMind) followUntil = Date.now() + 9000; else if (!(mind.question && yesNo(t))) cameOfIt = 'mind'; // (known to be for him when he answers it)
       // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
       if (!mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
       bridge.note?.(`heard «${t}» → claude`);
@@ -1930,7 +1945,7 @@ function localHear(t, opts = {}) {
   // 5.3: said while a job works: his words wait for the job's words (never over them)
   if (gate.busy && reply?.say && !opts.local) reply = politely(reply);
   bridge.note?.(`heard «${t}» → ${reply?.situation || 'nothing'}${reply?.action ? ` (action ${reply.action.type})` : ''}${reply?.awaitingConfirm ? ' (asks to confirm)' : ''}`);
-  followUntil = Date.now() + 9000;
+  if (opts.quietIfUnknown && !reply?.action && (reply?.situation === 'not_understood' || !orderToHim(t))) cameOfIt = 'nothing'; else followUntil = Date.now() + 9000;
   if (opts.quietIfUnknown && reply?.situation === 'not_understood') return;
   handle(reply);
 }
@@ -2767,7 +2782,7 @@ function endSession(why) {
   els.ear.classList.remove('session');
   $('session-chip').hidden = true;
   bridge.note?.(`voice session ended (${why})`);
-  if (why === 'timeout') handle(brain.event('session_timeout'));
+  if (why === 'timeout') { const r = brain.event('session_timeout'); if (r?.say) showBubble(r.say, 'calm'); } // (shown only: the teacher may be explaining)
   else if (why === 'words') handle(brain.event('session_end'));
 }
 
@@ -2946,7 +2961,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     // only when he has nothing going do they end the session
     if ((gate.busy || mind?.busy) && commandKind(said) === 'stop') { hear(said, { session: true }); return; }
     if (SESSION_END.has(normalize(said))) { endSession('words'); return; }
-    sessionUntil = Date.now() + SESSION_MS(); // each command keeps the session open
+    if (hit.found) sessionUntil = Date.now() + SESSION_MS(); // (without his name: only when something comes of it, keepListening)
     // He may be talking to the class, not to Khalfoun: Claude is told so, and stays quiet then.
     const opts = { quietIfUnknown: true, session: !hit.found, t0: meta.t0 };
     // «افتح الوورد و…», «اكتب»: the rest is probably coming — held a moment and joined to it
@@ -2958,7 +2973,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   if (!hit.found) {
     // A follow-up right after he answered needs no name; Claude (or the rules) decide
     // whether it was meant for him, and he stays quiet if not.
-    if (Date.now() < followUntil) { noteVoice(wav); hear(res.text, { quietIfUnknown: true }); }
+    if (Date.now() < followUntil) { noteVoice(wav); hear(res.text, { quietIfUnknown: true, session: true }); }
     return;
   }
   els.ear.classList.add('heard');
@@ -3882,7 +3897,7 @@ async function start() {
   applyMathPrefs();
   lessonBoard?.loadMemory();
   mind = new MindClient({
-    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, handsSteps: (p) => safety.steps(p), screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, livingBody, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => screenUi.heard?.(t), body: bodyLanguage, lessons: mathsLessons,
+    bridge, brain, ink, character, animator, sounds, voiceOut, showBubble, handsSteps: (p) => safety.steps(p), screenFx, effects, pickWithCamera, stepsDeck, docView, graphPanel, setStatus: (st) => setStatus(st), metric: (k, ms) => noteMetric(k, ms), toInbox: (it) => toInbox(it), exportWeeklyReport: () => exportWeeklyReport(), quizResults: () => gameShow.open ? gameShow.partial?.() || lastQuizResults : lastQuizResults, questionBoard, signs, playMove: (n) => animator.play(n), board: lessonBoard, solidView, planeView, bookPlane, liveExplain, bodyMath, livingBody, onScreen: (p) => screenUi.command(p), screenClear: () => screenUi.clear(), heard: (t) => { if (t.trim()) mindAnswered(); screenUi.heard?.(t); }, body: bodyLanguage, lessons: mathsLessons,
     recorderActive: () => recorder.active,
     localHear: (cmd, o = {}) => {
       // Claude's «classroom» tool is for the games and class tools only: opening a program or a
@@ -3918,7 +3933,7 @@ async function start() {
     humorCap: () => roomHumorCap,
     lessonText: () => [lessonMem().forClaude(periodNow()), lessonBoard?.results.forClaude()].filter(Boolean).join(' | '),
     onTool: (name, input) => {
-      mind.lastAct = Date.now();
+      mind.lastAct = Date.now(); mindAnswered();
       // what Claude did in the lesson is remembered too
       if (name === 'math' && input?.expr) remember('topic', `${{ solve: 'حل', factor: 'تحليل', simplify: 'تبسيط', inequality: 'متباينة', system: 'نظام', derivative: 'اشتقاق', integral: 'تكامل', check: 'تحقق', evaluate: 'حساب' }[input.task] || 'حل'} ${input.expr}`);
       else if (name === 'graph' && input?.functions?.length) remember('topic', `رسم ${input.functions.map((f) => f.expr).join(' و ')}`);

@@ -4,8 +4,12 @@ import assert from 'node:assert/strict';
 import { openPage, run } from './fixtures/ears-page.mjs';
 import { withoutOwnWords } from '../src/core/own-echo.js';
 import { quietsHim } from '../src/core/turn-taking.js';
+import { orderToHim, toSomeoneElse } from '../src/core/for-him.js';
 
-const p = await openPage({ claude: true, voice: true });
+// Claude: he answers what is for him, and says nothing to what is for the pupils
+const CLASS = ['شباب افتحوا الكتاب صفحة ثلاثة وأربعين', 'من يعرف كيف نحل هالمسألة', 'أحمد قوم اكتب الحل على السبورة', 'لا هذا غلط شوف الإشارة', 'أحسنت يا سالم', 'اللي ورا اسكتوا شوي', 'نطرح ثلاثة من الطرفين', 'كم الناتج يا محمد', 'انقلوا السؤال في الدفتر', 'صح', 'كم الساعة الحين', 'خلونا نراجع درس أمس', 'ليش ضربنا في سالب واحد', 'حلوا التمرين الثاني لحالكم', 'تعال هنا يا أحمد', 'الواجب صفحة عشرين'];
+let slow = 0; // how long Claude thinks
+const p = await openPage({ claude: true, voice: true, mind: (t) => [{ wait: slow }, { text: CLASS.includes(t) ? '[quiet]' : 'أبشر، هذا هو.' }] });
 const { k } = p;
 const later = (ms, f) => setTimeout(f, ms);
 /** In an open session, nothing said, nothing waiting. */
@@ -88,6 +92,57 @@ test('EARS-6: a pupil’s «بس», and his own words with خلاص and his name
   const own = 'إذا خلصتوا قولوا خلاص يا خلفون وقف المؤقت. وأنا خلفون أسمعكم يا شباب.';
   k.voiceOut.speak(own);
   for (let i = 0; i < 14; i += 1) { await p.room(300); assert.equal(k.voiceOut.speaking, true, `he stopped himself after ${i * 300} ms`); }
+});
+
+// ---------------------------------------------------------------- a session is for him, not for the class (EARS-7, ORDERS-10, CHECK-EV-1)
+test('EARS-7: one «يا خلفون», then only talk to the pupils: the session closes by itself', async () => {
+  await p.reset(); await p.says('يا خلفون اشرح لهم الكسور', { after: 5000 });
+  assert.equal(k.inSession, true);
+  let i = 0;
+  for (let min = 0; min < 6; min += 0.5) { await p.says(CLASS[i % CLASS.length], { after: 3000 }); i += 1; await run(30000 - 3000 - 2400); }
+  assert.equal(k.inSession, false, 'after six minutes without one word to him');
+  p.take(); await p.says(CLASS[0], { after: 3000 }); assert.deepEqual(p.take(), { shown: [], said: [], asked: [] }, 'and the class is not sent to Claude any more');
+});
+
+test('EARS-7: a teacher who goes on working with him keeps the session, without his name', async () => {
+  await p.reset(); await p.says('يا خلفون اشرح لهم الكسور', { after: 5000 });
+  for (const order of ['وريني مثال ثاني', 'مؤقت دقيقة', 'اختار طالب', 'ارسم مكعب طوله ٤', 'سو لي ورقة عمل']) {
+    await run(3.5 * 60000); await p.says(CLASS[1], { after: 3000 });
+    assert.equal(k.inSession, true, `before «${order}»`);
+    await p.says(order, { after: 6000 });
+  }
+  await run(3.5 * 60000); assert.equal(k.inSession, true);
+  k.solidView.close(); await run(20000);
+});
+
+test('EARS-7: outside a session, talk to the class right after an answer does not keep his ear open sentence after sentence', async () => {
+  await p.reset(); k.hear('اشرح لهم الكسور', { typed: true }); await p.room(3000); p.take();
+  for (const t of CLASS.slice(0, 8)) await p.says(t, { after: 3000 });
+  assert.ok(p.take().asked.length <= 2, 'only what came in the nine seconds after his answer');
+});
+
+test('CHECK-EV-1: after a sentence to the pupils he says nothing, not even «لحظة…»; an order by name still gets it', async () => {
+  await inSession(); slow = 1500; p.take();
+  for (const t of CLASS.slice(0, 8)) await p.says(t, { after: 4000 });
+  const got = p.take();
+  assert.deepEqual([got.said, got.shown], [[], []]);
+  await p.says('يا خلفون اشرح لهم الكسور', { after: 4000 });
+  assert.ok(p.take().said.length >= 1, 'he says something while he thinks, then the answer');
+  k.endSession('test'); k.hear('اشرح لهم الجذور', { typed: true }); await p.room(4000); p.take(); // a follow-up without a session is the same
+  await p.says(CLASS[1], { after: 4000 }); const after = p.take(); slow = 0;
+  assert.deepEqual([after.said, after.shown], [[], []]);
+});
+
+test('EARS-7: the end of a session by itself is shown, never said over the lesson', async () => {
+  await inSession(); const rng = k.brain.rng; k.brain.rng = () => 0; await run(5.1 * 60000); k.brain.rng = rng;
+  const got = p.take();
+  assert.equal(k.inSession, false); assert.ok(got.shown.some((t) => t.includes('نادني')), got.shown.join('|')); assert.deepEqual(got.said, []);
+});
+
+test('EARS-7: what his local rules know and still is not for him', () => {
+  for (const t of ['أحسنت يا سالم', 'صح', 'لا', 'طيب', 'كم الساعة', 'اكتب الجواب يا فهد', 'امسح السبورة يا علي', 'تعال هنا يا أحمد', 'انقلوا السؤال', 'يا شباب افتحوا الكتاب', 'هدوء']) assert.equal(orderToHim(t), false, t);
+  for (const t of ['مؤقت خمس دقايق', 'اختار طالب', 'افتح الحاسبة يا خلفون', 'نجمة لأحمد', 'وقف المؤقت', 'امسح الشاشة']) assert.equal(orderToHim(t), true, t);
+  for (const t of ['اشرح لهم الكسور', 'وريني مثال ثاني', 'كمل', 'كبرها', 'اكتب نظرية فيثاغورس في وسط الصفحة']) assert.equal(toSomeoneElse(t), false, t);
 });
 
 test('CHECK-EV-2: a «خلاص» at the end of his echo is the teacher’s; a broken last word of his is still his', () => {

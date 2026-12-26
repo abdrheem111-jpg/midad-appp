@@ -30,7 +30,7 @@ export async function openPage(o = {}) {
   const { defaultMemory } = await import('../../src/core/memory.js');
   const { cleanHeard } = await import('../../src/core/heard-fix.js');
   const on = Boolean(o.claude);
-  const memory = o.fresh ? null : { ...defaultMemory(clock.now), onboarded: true, level: 3, name: 'شاهر', speak: Boolean(o.voice), alwaysListen: true, listenAutoDone: true, idleChatter: false, mind: on ? 'claude' : 'classic', classroom: { students: ['سالم', 'محمد', 'أحمد', 'خالد', 'علي', 'سعيد', 'حمد'], points: {}, picked: [] }, ...(o.memory || {}) };
+  const memory = o.fresh ? null : { ...defaultMemory(clock.now), onboarded: true, level: 3, name: 'شاهر', speak: Boolean(o.voice), alwaysListen: true, listenAutoDone: true, mind: on ? 'claude' : 'classic', classroom: { students: ['سالم', 'محمد', 'أحمد', 'خالد', 'علي', 'سعيد', 'حمد'], points: {}, picked: [] }, ...(o.memory || {}) };
   const settings = o.fresh ? null : { onboarded: true, level: 3, kidsMode: false, mind: on ? 'claude' : 'classic', ...(o.settings || {}) };
   const { store, Ev } = install({ memory, settings });
   const { getBridge } = await import('../../src/renderer/bridge.js');
@@ -38,6 +38,10 @@ export async function openPage(o = {}) {
   const p = { b, store, Ev, notes: [], shown: [], said: [], echo: 0, each: 400, edgeSaying: null, transcribed: [], earAnswers: true, clock };
   b.note = (t) => { p.notes.push(String(t)); };
   window.__mindLoggedIn = on; window.__fakeMind = o.mind || (() => [{ text: '[quiet]' }]);
+  { // main hands the answer on without its tags (main/brain/index.js): «[quiet]» comes to the page as nothing
+    const { speakable } = await import('../../src/core/claude-persona.js'); const { spokenGuard } = await import('../../src/core/mind-rules.js');
+    const ask = b.mind.ask.bind(b.mind); b.mind.ask = async (...a) => { const r = await ask(...a); return r.ok ? { ...r, say: spokenGuard(speakable(r.say)) } : r; };
+  }
   // the ear: the words are read out of the sound itself
   let line = null;
   b.stt = {
@@ -75,6 +79,7 @@ export async function openPage(o = {}) {
   k.wake.useExternal(true);
   k.wake.setVoiceModel({ prob: async (f) => (wordOf(f[1]) ? 0.95 : 0.02), reset() {} });
   k.turn.ready = true;
+  k.brain.tick = () => null; // (his own idle talk is not what these tests are about)
   if (o.chrome !== false) b._emit({ type: 'hear', on: true, now: 'chrome', free: true, list: [{ name: 'chrome', usable: true, ready: true }] });
   const bub = document.getElementById('bubble'); const set = bub.setAttribute.bind(bub);
   bub.setAttribute = (a, v) => { if (a === 'aria-label') p.shown.push(v); set(a, v); };

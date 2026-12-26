@@ -938,7 +938,7 @@ export const TEMPLATES = [
   { id: 'ssn2', s: 'session_start', t: 'هلا! أنا معك، كمل.', a: 'wave' },
   { id: 'sse1', s: 'session_end', t: 'تمام، إذا تبغاني نادني.', a: 'wave' },
   { id: 'sse2', s: 'session_end', t: 'خلاص، أنا هني إذا احتجتني.', a: 'nod' },
-  { id: 'sst1', s: 'session_timeout', t: 'سكت شوي، فوقفت السماع. نادني «يا خلفون» وقت ما تبغى.', a: 'yawn' },
+  { id: 'sst1', s: 'session_timeout', t: 'ما جاني أمر من شوي، فوقفت السماع. نادني «يا خلفون» وقت ما تبغى.', a: 'yawn' },
 ];
 
 /** Arabic display names for app/site ids. */
