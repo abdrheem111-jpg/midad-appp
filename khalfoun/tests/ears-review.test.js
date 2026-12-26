@@ -230,7 +230,7 @@ test('CLASS-13: called by name in a session, he always answers, also when Claude
   const ASK = 'يا خلفون اشرح لهم الفرق بين المحيط والمساحة';
   for (const why of ['limit', 'offline', 'failed']) {
     await inSession(); fails = why; k.mind.limitSaidAt = 0; k.mind.slowSaidAt = 0;
-    for (let i = 0; i < 2; i += 1) { p.take(); await p.says(ASK, { after: 9000 }); const { shown } = p.take(); assert.ok(shown.some((t) => /Claude/.test(t)), `${why}, time ${i + 1}: ${JSON.stringify(shown)}`); }
+    for (let i = 0; i < 2; i += 1) { p.take(); await p.says(ASK, { after: 9000 }); const { shown } = p.take(); assert.ok(shown.some((t) => /Claude|كلود|العقل/.test(t)), `${why}, time ${i + 1}: ${JSON.stringify(shown)}`); }
     p.take(); await p.says('اشرح لهم الفرق بين المحيط والمساحة', { after: 9000 }); assert.deepEqual(p.take().shown, [], 'without his name it may be for the class: nothing');
   }
   fails = ''; await inSession(); window.__mindLoggedIn = false; await k.mind.refresh(); assert.equal(Boolean(k.mind.on), false); p.take();

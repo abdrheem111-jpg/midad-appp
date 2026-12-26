@@ -60,7 +60,7 @@ export const BRAIN_NAMES = Object.freeze({
  * (no answer started). A turn that stopped halfway (timeout after tools ran, «وقف») is not retried,
  * so a click or a typed line never happens twice.
  */
-export const MOVE_ON = Object.freeze(new Set(['auth', 'limit', 'offline', 'no_program', 'busy', 'no_answer', 'not_ready', 'failed_start']));
+export const MOVE_ON = Object.freeze(new Set(['auth', 'limit', 'plan', 'offline', 'no_program', 'busy', 'no_answer', 'not_ready', 'failed_start']));
 
 /** 5.3: tools that only look or show a feeling: a turn that used only these has done nothing to redo. */
 export const LOOK_ONLY = Object.freeze(new Set(['feel', 'body_motion', 'look_screen', 'find_text', 'read_screen', 'windows', 'ui_elements', 'screen_state', 'what_i_did', 'list_results', 'quiz_results', 'recall', 'book_lookup']));
@@ -78,6 +78,7 @@ export const actedBy = (steps) => (steps || []).some((s) => s && s.ran !== false
 /** How long a brain is skipped after each kind of failure (ms). */
 export const COOL_MS = Object.freeze({
   limit: 20 * 60000, // the period's allowance: try again later, not on every sentence
+  plan: 20 * 60000, // his subscription does not open it (ended, a payment)
   auth: 10 * 60000, // signed out: until he signs in again (signIn clears it)
   no_program: 10 * 60000,
   offline: 45000, // the internet: every cloud brain, briefly
@@ -179,6 +180,8 @@ export class BrainRouter {
       h.why = res.error;
       // the same failure again and again: skip it a little longer each time (at most 4×)
       h.until = this.now() + (COOL_MS[res.error] || 30000) * Math.min(4, h.fails);
+      // a limit that says when it is over: until then (at most 6 hours at a time)
+      if (res.back > this.now()) h.until = Math.min(res.back, this.now() + 6 * 3600000);
       if (res.error === 'offline') this.health.set('_net', { until: this.now() + COOL_MS.offline });
     }
     this.health.set(id, h);
@@ -204,7 +207,7 @@ export class BrainRouter {
       const t0 = this.now();
       let res = await askWithin(b, turn, opts, this.turnMs);
       res = res && typeof res === 'object' ? res : { ok: false, error: 'failed' };
-      this.note(id, res, this.now() - t0);
+      if (!res.rested) this.note(id, res, this.now() - t0); // (rested: not asked again, so nothing new is known)
       if (res.ok) {
         if (this.last && this.last !== id) this.log('brain switch', this.last, '→', id);
         this.last = id;

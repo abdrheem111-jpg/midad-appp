@@ -109,6 +109,7 @@ import { createLiveEye } from './live-eye.js';
 import { registerPilotIpc } from './pilot-ipc.js';
 import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
+import { mindContext } from '../core/mind-context.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
 import { createStudy } from './study/study.js';
 import { parseStudyCommand } from '../core/study-pack.js';
@@ -940,7 +941,7 @@ async function takeFocus() {
 
 /** 3.24: the settings that are part of the persona (a change starts a fresh Claude session). */
 function personaChanged(a, b) {
-  return ['teacherTitle', 'classGender', 'stage', 'kidsMode'].some((k) => (a?.[k] ?? '') !== (b?.[k] ?? ''));
+  return ['teacherTitle', 'classGender', 'stage', 'kidsMode', 'digits'].some((k) => (a?.[k] ?? '') !== (b?.[k] ?? ''));
 }
 
 function sanitizeSettingsPatch(patch) {
@@ -1435,6 +1436,7 @@ function setupIpc(stores, executor) {
     // Permission settings live in the main process only.
     delete clean.level; delete clean.kidsMode; delete clean.onboarded;
     await stores.memory.write(clean);
+    mind?.setNames?.(clean.classroom?.students, clean.hideNames === true);
     if (typeof clean.speak === 'boolean') edgeFollows(clean.speak); // 5.17
     return true;
   });
@@ -1879,17 +1881,7 @@ function setupIpc(stores, executor) {
     handsGuard.reset(); // a new request: his hands are free again
     watchEsc?.(true);
     mindSince = Number(c.t0) > Date.now() - 60000 ? Number(c.t0) : Date.now(); // 5.18: until its first action
-    return mind.ask(text, {
-      name: String(c.name || '').slice(0, 60), via: c.via === 'typed' ? 'typed' : 'voice', session: c.session === true, voice: c.voice === true,
-      students: Array.isArray(c.students) ? c.students.map((x) => String(x).slice(0, 40)).slice(0, 40) : [],
-      notes: Array.isArray(c.notes) ? c.notes.map((x) => String(x).slice(0, 200)).slice(-12) : [],
-      lesson: String(c.lesson || '').slice(0, 600),
-      period: String(c.period || '').slice(0, 80),
-      deixis: String(c.deixis || '').replace(/[<>]/g, ' ').slice(0, 400), // 3.20 what «هذا» was resolved to on the PC
-      humor: [0, 1, 2].includes(c.humor) ? c.humor : 1, // 3.24 the teacher's humour setting (the joke budget)
-      window: fg?.ok ? fg.data.title : '', app: fg?.ok ? fg.data.process : '',
-      ...(Number.isInteger(c.turn) && c.turn > 0 ? { turn: c.turn } : {}), // 5.3: the page's turn id (its events carry it back)
-    }, image).finally(() => watchEsc?.(false));
+    return mind.ask(text, mindContext(c, fg), image).finally(() => watchEsc?.(false));
   });
   ipcMain.on('mind:stop', (event) => { if (fromApp(event)) mind?.stop(); });
   // 4.1 «العقول»: which minds are linked, which answers first, and the teacher's choice
@@ -2908,6 +2900,8 @@ async function start() {
   createWindow();
   // The Claude mind starts in the background (its program, the screen reader) so the first
   // sentence does not wait for it.
+  // the class list and «إخفاء أسماء الطلاب», before the first sentence (a period's summary, a prepared lesson, the standing instructions)
+  await stores.memory.read().then((m) => mind.setNames(m?.classroom?.students, m?.hideNames === true)).catch(() => {});
   if (settings.mind === 'claude' && !SMOKE) setTimeout(() => mind.warm().catch(() => {}), 4000);
   setTimeout(handsReady, 6000); // 5.13
   if (!SMOKE) setTimeout(() => mathEngine.warm(), 9000);

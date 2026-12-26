@@ -111,6 +111,8 @@ export const parseUiElements = parseUiLines;
 
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
 const fail = (t) => ({ content: [{ type: 'text', text: String(t) }], isError: true });
+/** «Done» only when the page says it did it (the serious guard, a drawing that failed, no answer): else he would tell the class he did. */
+const shown = (r, okText) => (r?.ok ? text(okText) : fail(/[\u0600-\u06FF]/.test(r?.error || '') ? r.error : 'ما انعرض على الشاشة.'));
 const SHAPE_IDS = Object.keys(SHAPES);
 const COLOR_IDS = Object.keys(COLORS);
 /** 5.18: any colour he names: an id, his own words («فستقي», «أزرق غامق»), an English name or #RRGGBB. */
@@ -371,11 +373,13 @@ export function khalfounTools(ctx) {
         const where = `${hit.ids?.length ? hit.ids.join('-') : ''} «${String(hit.text || '').split('\n')[0].slice(0, 60)}»`;
         if (['highlight', 'underline', 'circle'].includes(style)) {
           const box = ctx.screen.boxToOverlay(r);
-          await ctx.ui('ink', { op: 'mark', boxes: [box], mark: style, color: inkColour(color, style === 'highlight' ? 'yellow' : 'red') });
+          const res = await ctx.ui('ink', { op: 'mark', boxes: [box], mark: style, color: inkColour(color, style === 'highlight' ? 'yellow' : 'red') });
+          if (!res?.ok) return shown(res);
         } else if (style === 'zoom') {
           const shot = await ctx.snap?.(r);
           if (!shot?.ok) return fail('ما قدرت آخذ صورة لهالجزء من الشاشة.');
-          await ctx.ui('fx', { op: 'region', effect: 'zoom', rect: shot.rect, image: shot.image, text: '', hold: seconds || 7, keep: false });
+          const res = await ctx.ui('fx', { op: 'region', effect: 'zoom', rect: shot.rect, image: shot.image, text: '', hold: seconds || 7, keep: false });
+          if (!res?.ok) return shown(res);
         } else {
           const a = ctx.screen.toOverlay(r.x, r.y); const b = ctx.screen.toOverlay(r.x + r.w, r.y + r.h);
           const res = await ctx.ui('mark', { kind: style, rect: { x: a.x, y: a.y, w: Math.max(4, b.x - a.x), h: Math.max(4, b.y - a.y) }, seconds: seconds || (style === 'spotlight' ? 8 : 4) });
@@ -782,9 +786,9 @@ export function khalfounTools(ctx) {
         const color = inkColour(a.color, 'blue');
         const write = (line, at, size) => ctx.ui('ink', { op: 'write', text: mathText(line, { digits: digitsNow() }), raw: line, at, anchor: 'center', size: size ? Math.round(size * scale) : null, color });
         if (a.x !== undefined && a.y !== undefined) {
-          await write(a.text, ctx.screen.toOverlay(a.x, a.y), a.size);
+          const w = await write(a.text, ctx.screen.toOverlay(a.x, a.y), a.size);
           lastWrite = null;
-          return text('كتبت على الشاشة.');
+          return shown(w, 'كتبت على الشاشة.');
         }
         // 4.5: no place given: read the screen and find the empty space beside what it answers
         const view = ctx.screen.size?.();
@@ -795,8 +799,7 @@ export function khalfounTools(ctx) {
         const r = page ? { ok: true, state: { rtl: true, items: [{ id: 'board', kind: 'exercise', n: '', text: '', box: toPic(page) }] } }
           : ctx.screenState && view ? await ctx.screenState({ maxAge: 2500 }).catch(() => null) : null;
         if (!r?.ok || !r.state) {
-          await write(a.text, null, a.size);
-          return text('كتبت على الشاشة (فوق في النص، ما قدرت أقرأ الشاشة عشان أختار مكان فاضي).');
+          return shown(await write(a.text, null, a.size), 'كتبت على الشاشة (فوق في النص، ما قدرت أقرأ الشاشة عشان أختار مكان فاضي).');
         }
         const size = a.size || 40;
         const lines = splitAnswer(a.text);
@@ -807,7 +810,8 @@ export function khalfounTools(ctx) {
         const lh = (p.box.h - 8 * p.scale) / Math.max(1, lines.length);
         for (let i = 0; i < lines.length; i += 1) {
           const cy = p.box.y + 4 * p.scale + lh * (i + 0.5);
-          await write(lines[i], ctx.screen.toOverlay(p.box.x + p.box.w / 2, cy), size * p.scale);
+          const w = await write(lines[i], ctx.screen.toOverlay(p.box.x + p.box.w / 2, cy), size * p.scale);
+          if (!w?.ok) return shown(w);
         }
         lastWrite = { box: p.box, scale: p.scale, target: p.target?.id || '', at: Date.now() };
         written.push(p.box); if (written.length > 12) written.shift();
@@ -848,7 +852,8 @@ PLACE (5.9): draw it where it makes sense in your coordinates; if that would cov
         }
         const shapes = cleanSketch(items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() });
         if (!shapes.length) return fail('ما فهمت الرسم: تأكد من الأنواع والإحداثيات.');
-        await ctx.ui('ink', { op: 'sketch', shapes, color: inkColour(color, 'blue') });
+        const res = await ctx.ui('ink', { op: 'sketch', shapes, color: inkColour(color, 'blue') });
+        if (!res?.ok) return shown(res);
         const where = place?.moved ? ` (حركته لمكان فاضي${place.side !== 'free' ? ` ${placeWords({ ...place, scale: 1, target: null })}` : ''} عشان ما يغطي الصفحة)` : '';
         return text(`رسمت ${shapes.length} ${shapes.length === 1 ? 'شي' : 'أشياء'} على الشاشة${where}${shapes.length < items.length ? ` (تركت ${items.length - shapes.length} ناقصة)` : ''}.`);
       },
@@ -859,8 +864,7 @@ PLACE (5.9): draw it where it makes sense in your coordinates; if that would cov
       schema: { x: z.number(), y: z.number(), w: z.number().min(1), h: z.number().min(1), kind: z.enum(['circle', 'underline', 'highlight']), color: COLOUR.optional() },
       handler: async (a) => {
         const box = ctx.screen.boxToOverlay(a);
-        await ctx.ui('ink', { op: 'mark', boxes: [box], mark: a.kind, color: inkColour(a.color, a.kind === 'highlight' ? 'yellow' : 'red') });
-        return text('علّمت عليه.');
+        return shown(await ctx.ui('ink', { op: 'mark', boxes: [box], mark: a.kind, color: inkColour(a.color, a.kind === 'highlight' ? 'yellow' : 'red') }), 'علّمت عليه.');
       },
     },
     {
@@ -877,14 +881,13 @@ Over the whole screen (no x,y,w,h): confetti, fireworks, balloons, stars, hearts
       },
       handler: async ({ effect, x, y, w, h, text: label, hold, keep, color }) => {
         if (!['crumple', 'shatter', 'burn', 'plane', 'flip', 'zoom', 'spotlight', 'shake', 'pop', 'melt'].includes(effect)) {
-          await ctx.ui('fx', { op: 'celebrate', name: effect });
-          return text('احتفلنا!');
+          return shown(await ctx.ui('fx', { op: 'celebrate', name: effect }), 'احتفلنا!');
         }
         if (![x, y, w, h].every(Number.isFinite) || w < 8 || h < 8) return fail('حدد مكان الشي في الشاشة (x,y,w,h) من صورة الشاشة.');
         const shot = await ctx.snap?.({ x, y, w, h });
         if (!shot?.ok) return fail('ما قدرت آخذ صورة لهالجزء من الشاشة.');
-        await ctx.ui('fx', { op: 'region', effect, rect: shot.rect, image: shot.image, text: label || '', hold, keep: Boolean(keep), color: color ? hexOf(color) || undefined : undefined });
-        return text(keep ? 'سويتها، وبيبقى مخفي لين تمسح الشاشة.' : 'سويتها!');
+        const res = await ctx.ui('fx', { op: 'region', effect, rect: shot.rect, image: shot.image, text: label || '', hold, keep: Boolean(keep), color: color ? hexOf(color) || undefined : undefined });
+        return shown(res, keep ? 'سويتها، وبيبقى مخفي لين تمسح الشاشة.' : 'سويتها!');
       },
     },
     {
@@ -1503,7 +1506,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         const shapes = cleanSketch(f.items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() });
         const r = await ctx.ui('ink', { op: 'sketch', shapes, color: 'blue' });
         const m = Object.entries(f.measures).filter(([k]) => k !== 'ok').map(([k, v]) => `${k}=${v}`).join('، ');
-        return r?.ok === false ? fail('حسبت القياسات بس ما قدرت أرسم.') : text(`رسمت الشكل بالقياس. القياسات (محسوبة بدقة): ${m}`);
+        return !r?.ok ? fail(`حسبت القياسات بس ما قدرت أرسم: ${m}`) : text(`رسمت الشكل بالقياس. القياسات (محسوبة بدقة): ${m}`);
       },
     },
     {
@@ -1646,13 +1649,13 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
       name: 'camera_pick',
       description: 'Choose a student at random with the camera («اختار طالب بالكاميرا»): Khalfoun takes a photo of the class with the computer\'s camera, finds every face on this computer (the photo is never sent anywhere), and a light jumps between the faces and lands on one, fairly (no one twice while others are left). With the teacher\'s phone page, he can also take the photo with the 🎯 button.',
       schema: {},
-      handler: async () => { await ctx.ui('pick', {}); return text('بدأت الاختيار بالكاميرا.'); },
+      handler: async () => shown(await ctx.ui('pick', {}), 'بدأت الاختيار بالكاميرا.'),
     },
     {
       name: 'screen_clear',
       description: 'Erase everything Khalfoun wrote or drew on the screen.',
       schema: {},
-      handler: async () => { await ctx.ui('ink', { op: 'clear' }); written.length = 0; lastWrite = null; return text('مسحت.'); },
+      handler: async () => { const r = await ctx.ui('ink', { op: 'clear' }); written.length = 0; lastWrite = null; return r?.ok ? text('مسحت.') : fail('ما انمسحت الشاشة.'); },
     },
     {
       name: 'office_write',
@@ -1722,9 +1725,10 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
       description: 'Remember something lasting the teacher said about himself, his school, classes or students (kept in his long memory on his computer; a short profile of it comes with every request). key: the «slot» this fact fills, e.g. «عدد طلاب عاشر ٢» or «موعد اختبار سابع ١»: a new value with the same key replaces the old one and the old one is kept as history. Not passwords or private numbers.',
       schema: { fact: z.string().min(2).max(200), key: z.string().min(2).max(60).optional() },
       handler: async ({ fact, key }) => {
-        await ctx.ui('remember', { fact });
-        if (!ctx.memory) { await ctx.learn?.('fact', fact); return text('حفظتها.'); }
+        const page = await ctx.ui('remember', { fact });
+        if (!ctx.memory) { const kept = await ctx.learn?.('fact', fact); return page?.ok || kept ? text('حفظتها.') : fail('ما انحفظت.'); }
         const r = await ctx.memory.remember({ text: fact, key, source: 'claude' });
+        if (!r?.op || r.op === 'ignore') return fail('ما حفظتها.');
         return text(r?.op === 'update' ? `حدّثتها (القديم: «${r.closed?.text || ''}» صار تاريخ).` : r?.op === 'noop' ? 'كنت حافظها من قبل.' : 'حفظتها.');
       },
     },

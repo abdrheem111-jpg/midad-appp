@@ -45,10 +45,10 @@ test('EARS-8: what is cut short says so, and so does a service that says nothing
 function fakeChrome(on) {
   const spawned = []; const sent = [];
   class Line extends EventEmitter { send(x) { const m = typeof x === 'string' ? JSON.parse(x) : x; sent.push(m); on(this, m); } say(o) { setImmediate(() => this.emit('message', JSON.stringify(o), false)); } close() { setImmediate(() => this.emit('close')); } }
-  class Server { handleUpgrade(_q, _s, _h, done) { const l = new Line(); done(l); l.say({ t: 'ready', ok: true }); } }
+  class Server { handleUpgrade(_q, s, _h, done) { s.unref(); const l = new Line(); done(l); l.say({ t: 'ready', ok: true }); } }
   return { Server, spawned, sent, spawn: (_exe, args) => {
     const p = new EventEmitter(); p.kill = () => {}; spawned.push(p); const u = new URL(args.at(-1));
-    const r = request({ host: u.hostname, port: u.port, path: u.pathname.replace('ear.html', 'line'), headers: { connection: 'Upgrade', upgrade: 'websocket', origin: u.origin } }); r.on('error', () => {}); r.end();
+    const r = request({ host: u.hostname, port: u.port, path: u.pathname.replace('ear.html', 'line'), headers: { connection: 'Upgrade', upgrade: 'websocket', origin: u.origin } }); r.on('error', () => {}); r.on('socket', (s) => s.unref()); r.end();
     return p;
   } };
 }

@@ -1939,7 +1939,7 @@ function hearNow(text, opts = {}) {
       const key = g.key;
       // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
       screenUi.withDeixis(t, gate.guard((deixis) => {
-        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true }); }), { key, supersede });
+        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true, ...(mind.explained ? { quietIfUnknown: true } : {}) }); }), { key, supersede });
         if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
       }), { endedAt: opts.t0 });
       return;
@@ -2556,7 +2556,7 @@ $('lm-remove')?.addEventListener('click', async () => {
   renderMind();
 });
 // 4.1 «العقول»: which mind answers first, and how each one is doing
-const BRAIN_WHY = { limit: 'خلص رصيده للحين', auth: 'مو مربوط', offline: 'ما فيه نت', no_program: 'مو منزّل', busy: 'مشغول', no_answer: 'ما رد', not_ready: 'مو جاهز', failed_start: 'ما اشتغل' };
+const BRAIN_WHY = { limit: 'خلص رصيده للحين', plan: 'الاشتراك ما يفتحه', auth: 'مو مربوط', offline: 'ما فيه نت', no_program: 'مو منزّل', busy: 'مشغول', no_answer: 'ما رد', not_ready: 'مو جاهز', failed_start: 'ما اشتغل' };
 async function renderBrains() {
   const box = $('md-brains');
   if (!box || !bridge.mind?.brains) return;
@@ -4010,6 +4010,8 @@ async function start() {
   });
   screenUi.start(); // 3.20: the screen state, «هذا» and the proactive gate
   if (bridge.mind) mind.refresh().then(() => renderMind());
+  // he chose Claude and it is not ready (the login could not be checked at the start, it was fixed elsewhere): looked at again in a while
+  if (bridge.mind) setInterval(() => { if (mind.info.on && !mind.on) mind.refresh(); }, 5 * 60000);
   bridge.onEvent((ev) => {
     switch (ev?.type) {
       case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;

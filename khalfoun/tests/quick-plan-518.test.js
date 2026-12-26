@@ -228,3 +228,15 @@ test('an order known here whose step fails: the quick plan goes on from there wi
   const q = page({ plan: null, step: async (s) => (s.op === 'office' ? { ok: false, handOff: true, why: 'no_office' } : { ok: true }) });
   q.ui.take('خل العنوان أكبر', { typed: true }); await q.settle(); assert.deepEqual(q.seen.did.map((s) => s.op), ['office', 'format']); assert.deepEqual(q.seen.mind, []); assert.ok(q.seen.shown.includes('تم 👍'));
 });
+
+test('the review: the quick plan is really reached through the app\'s own mind (a name it used was never imported, so every plan failed without a word)', async () => {
+  const { createClaudeMind } = await import('../src/main/brain/index.js');
+  const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const asked = [];
+  const quick = { plan: async (o, onStep) => { asked.push(o); onStep({ op: 'open', app: 'word' }); return { ok: true, end: 'done', steps: 1 }; }, warm() {}, stop() {}, shut() {}, awake() {} };
+  const mind = createClaudeMind({ userData: mkdtempSync(join(tmpdir(), 'kh-plan-')), exePath: '/tmp/claude.exe', platform: 'linux', sdk: {}, quick, eyes: { look: async () => ({ ok: false }), changed() {}, screen: null },
+    officeGlance: async () => ({ app: 'word', count: 2, paras: [{ text: 'الدرس الأول', here: true }] }), run: async () => ({ ok: true }), hideWhile: (fn) => fn(), send() {}, log() {}, getSettings: () => ({ mind: 'claude' }) });
+  const got = []; const r = await mind.plan({ text: 'خلنا نشتغل في الوورد' }, (s) => got.push(s.op));
+  assert.equal(r.ok, true); assert.deepEqual(got, ['open']); assert.match(asked[0].doc, /الدرس الأول/);
+  mind.close();
+});

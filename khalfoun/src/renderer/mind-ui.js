@@ -34,11 +34,20 @@ export const FEELING_LOOK = {
 const YES = new Set(['نعم', 'ايه', 'اي', 'ايوه', 'اكيد', 'تمام', 'اوكي', 'موافق', 'سوها', 'سويها', 'يلا', 'طيب', 'ok', 'yes', 'نعم سوها', 'ايه سوها', 'اوكي سوها', 'ايوا']);
 const NO = new Set(['لا', 'لاء', 'لا لا', 'خلاص لا', 'لا تسوي', 'لا تسويها', 'وقف', 'الغي', 'لا شكرا', 'no', 'بلاش', 'لا خلها']);
 
+// the review: a yes, perhaps said twice, then at most the step itself («ارسلها»، «اضغط الزر»)
+const HEAD = '(?:نعم|ايه|اي|ايوه|ايوا|اكيد|تمام|اوكي|موافق|طيب|يلا|ok|yes)';
+const ONLY_YES = new RegExp(`^${HEAD}(?: ${HEAD}){0,2}(?: (?:سوها|سويها|سوه|توكل|(?:اضغط|ارسل|احذف|اعتمد|نفذ)(?:ه|ها| عليه| عليها| الزر| الايميل| الرساله| الملف)?))?(?: الحين| عادي| لو سمحت)?$`);
+
+/**
+ * His answer to a yes/no question. A yes is a short sentence that is nothing but a yes («نعم»,
+ * «اي ارسلها»): «أي واحد يعرف الجواب؟» and «تمام يا شباب…» are for the class, and a risky press
+ * must never take them for one. Any «لا…» is a no (a no is safe).
+ */
 export function yesNo(text) {
-  const t = normalize(String(text || '')).replace(/[^\p{L}\p{N} ]/gu, '').trim();
-  if (YES.has(t) || /^(?:نعم|ايه|اي|ايوه|اكيد|تمام|اوكي|موافق)(?: |$)/.test(t)) return 'yes';
+  const t = normalize(String(text || '')).replace(/[^\p{L}\p{N} ]/gu, '').replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/ +/g, ' ').trim();
   if (NO.has(t) || /^(?:لا|لاء|بلاش)(?: |$)/.test(t)) return 'no';
-  return null;
+  if (/[؟?]/.test(String(text))) return null;
+  return YES.has(t) || ONLY_YES.test(t) ? 'yes' : null;
 }
 
 /** Sentences that stop Claude at once, without asking it (5.3: one list, in core/mind-route.js). */
@@ -53,6 +62,9 @@ export class MindClient {
     this.d = d;
     this.info = { installed: false, loggedIn: false, on: false };
     this.busy = false;
+    this.explained = false; // the last failure was told to him in words (the classic engine then keeps «ما فهمت» to itself)
+    this.toldAt = {};
+    this.saidOpen = [];
     this.question = null; // { id, ask } while a yes/no question waits
     this.speech = [];
     this.spoken = '';
@@ -135,6 +147,8 @@ export class MindClient {
     if (feeling) this.feel(feeling);
     const t = this.bodyCue(words);
     if (!t) return;
+    if (this.saidBefore?.length) { if (bare(t) === this.saidBefore[0]) { this.saidBefore.shift(); return; } this.saidBefore = null; }
+    this.saidOpen.push(bare(t));
     // 3.38 وقت الانتظار: a question to the class gets a quiet thinking wait after it is said
     if (isClassQuestion(t)) this.d.onClassQuestion?.(t);
     this.spoken += `${t}\n`;
@@ -217,6 +231,17 @@ export class MindClient {
     }
   }
 
+  /**
+   * Why the mind did not answer: one short Arabic line, said once in a while. In between it is only
+   * shown, and not at all for words that may have been for the class.
+   */
+  tellWhy(kind, line, opts, { everyMs = 10 * 60000, aloud = true, always = false } = {}) {
+    this.explained = true;
+    const due = always || !this.toldAt[kind] || Date.now() - this.toldAt[kind] > everyMs;
+    if (due) { this.toldAt[kind] = Date.now(); if (aloud) { this.say(line); return; } }
+    if (due || !opts.session) this.d.showBubble(line, 'calm', true);
+  }
+
   /** Resolves (as a stopped answer) the moment this turn is cancelled. */
   cancelled() {
     return new Promise((resolve) => this.cancelWaiters.add(resolve));
@@ -227,6 +252,8 @@ export class MindClient {
     this.turnId = turn;
     this.dead = false;
     this.busy = true;
+    this.explained = false;
+    this.saidBefore = null; this.saidOpen = []; // sentences of a broken try, of the block being streamed
     this.spoken = '';
     this.stream.reset();
     this.rawCut = false;
@@ -292,25 +319,24 @@ export class MindClient {
     if (res?.error === 'stopped') return true;
     // 5.3: a mind that already used the hands is never followed by the classic engine (nothing done twice)
     if (res?.acted) { this.feel('sorry'); this.say(res.say || 'سويت جزء من الشغل وما كملته. شوف وين وصلت، وقل لي أكمل.'); return true; }
-    if (res?.error === 'auth') { this.info.loggedIn = false; this.feel('sorry'); this.say(res.say || 'اشتراك Claude مو مربوط. افتح الإعدادات واضغط «اربط اشتراكي».'); return true; }
-    if (res?.error === 'limit') {
-      // said once, quietly; after that the local layer just carries on
-      if (this.limitSaidAt && Date.now() - this.limitSaidAt < 30 * 60 * 1000) return false;
-      this.limitSaidAt = Date.now();
-      this.feel('tired'); this.say(res.say || 'خلص رصيد Claude لهالفترة. الأدوات السريعة (المؤقت والطالب العشوائي والقلم) شغّالة عادي.'); return false;
-    }
-    if (res?.error === 'no_program') { this.feel('sorry'); this.say(res.say || 'برنامج Claude مو منزّل. من الإعدادات اضغط «نزّل مخ Claude».'); return true; }
-    if (res?.error === 'offline' || res?.error === 'timeout') {
-      // said once in a while, so the teacher knows why the answers got simpler; the classic engine answers
-      if (!this.slowSaidAt || Date.now() - this.slowSaidAt > 10 * 60 * 1000) {
-        this.slowSaidAt = Date.now();
-        this.d.note?.('claude unreachable: the classic engine answers');
-        // after the classic engine's own answer, so one does not hide the other
-        setTimeout(() => this.d.showBubble(res.say || 'Claude ما يرد الحين (يمكن النت ضعيف). أكمل معك بالأوامر السريعة.', 'sorry', true), 4000);
-      }
+    if (res?.error === 'auth') this.info.loggedIn = false;
+    // no mind linked, or its program is missing: said once in half an hour, and the classic engine goes on
+    if (['auth', 'no_brain', 'no_program'].includes(res?.error)) {
+      this.feel('sorry');
+      this.tellWhy('auth', res.say || 'كلود مب مربوط الحين. اربطه من الإعدادات، والأوامر السريعة شغّالة عادي.', opts, { everyMs: 30 * 60000 });
       return false;
     }
-    return false; // busy, failed: the classic engine answers
+    if (['off', 'empty', 'forbidden'].includes(res?.error)) return false;
+    // his limit or his subscription: said (or only shown: it is not the class's business) once in half an hour
+    if (res?.error === 'limit' || res?.error === 'plan') {
+      this.feel('tired');
+      this.tellWhy(res.error, res.say || 'خلص رصيد كلود لهالفترة. الأوامر السريعة شغّالة عادي.', opts, { everyMs: 30 * 60000, aloud: res.error === 'limit' });
+      return false;
+    }
+    // no answer, no internet, busy, failed: said once in a while, so he knows why the answers got simpler
+    this.d.note?.('claude unreachable: the classic engine answers');
+    this.tellWhy('slow', res?.say || 'ما وصلني رد من العقل. أكمل معك بالأوامر السريعة.', opts, { always: Boolean(this.spoken) });
+    return false; // the classic engine answers
   }
 
   // ---------------------------------------------------------------- what Claude sends
@@ -319,7 +345,7 @@ export class MindClient {
   onEvent(e) {
     if (!e) return;
     // 5.3: words and steps of another turn, or of a stopped one, are dropped
-    if (['delta', 'text', 'tool', 'tool_stream'].includes(e.type)) {
+    if (['delta', 'text', 'tool', 'tool_stream', 'compacting', 'restart'].includes(e.type)) {
       if (e.turn !== undefined && e.turn !== this.turnId) return;
       if (this.dead) return;
     }
@@ -329,7 +355,7 @@ export class MindClient {
       // the block is complete: only the part not said yet (all of it if it never streamed)
       const rest = this.stream.take(e.text);
       if (rest) this.sayStreamed(rest);
-      this.blockShown = '';
+      this.blockShown = ''; this.saidOpen = [];
     } else if (e.type === 'text') {
       // «[happy] هلا والله»: the feeling plays on his face, the words are said.
       const { feeling, text: words } = splitFeeling(this.local(e.text));
@@ -350,6 +376,13 @@ export class MindClient {
     } else if (e.type === 'tool_stream') {
       // 3.17: the stage tool's input as Claude writes it: each beat plays the moment it is complete
       if (e.name === 'stage') this.d.liveExplain?.stageStream(e);
+    } else if (e.type === 'restart') {
+      // the answer begins again after a cut line: what he already said of it is not said twice
+      this.stream.reset();
+      this.blockShown = '';
+      this.saidBefore = this.saidOpen.splice(0);
+    } else if (e.type === 'compacting') {
+      if (this.busy) this.d.showBubble('أرتب أفكاري لحظة…', 'focused');
     } else if (e.type === 'login' || e.type === 'install') {
       this.d.onSetup?.(e);
     }
