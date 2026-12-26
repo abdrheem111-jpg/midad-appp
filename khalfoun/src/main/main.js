@@ -634,6 +634,13 @@ function watchDownloads(dir) {
 
 let reminderScheduler = null;
 
+/** The page keeps a change for a moment before it saves: asked for now, waited for a moment. */
+let pageSaved = null;
+function lastPageSave() {
+  if (!win || win.isDestroyed()) return Promise.resolve();
+  return new Promise((r) => { pageSaved = r; setTimeout(r, 700); send('save-now'); });
+}
+
 function showReminder(r) {
   if (win) win.showInactive();
   send('reminder', { note: r.note });
@@ -1436,6 +1443,7 @@ function setupIpc(stores, executor) {
     // Permission settings live in the main process only.
     delete clean.level; delete clean.kidsMode; delete clean.onboarded;
     await stores.memory.write(clean);
+    pageSaved?.();
     mind?.setNames?.(clean.classroom?.students, clean.hideNames === true);
     if (typeof clean.speak === 'boolean') edgeFollows(clean.speak); // 5.17
     return true;
@@ -2941,6 +2949,15 @@ if (!app.requestSingleInstanceLock()) {
     diag.write('could not start:', String(err?.stack || err));
     app.exit(1);
   });
+  // What he told him in the last seconds is on the disk before Khalfoun goes: Electron waits for nothing after this.
+  let saved = false;
+  app.on('before-quit', (e) => {
+    if (saved) return;
+    e.preventDefault();
+    const go = () => { if (!saved) { saved = true; app.quit(); } };
+    setTimeout(go, 1500);
+    lastPageSave().then(() => Promise.all([memoryDb?.flush(), settingsStore?.queue])).then(go, go);
+  });
   app.on('will-quit', () => {
     mathEngine.close();
     globalShortcut.unregisterAll();
@@ -2950,7 +2967,6 @@ if (!app.requestSingleInstanceLock()) {
     keysHost?.close();
     phoneMic?.stop();
     mind?.close();
-    memoryDb?.flush().catch(() => {});
     myVoice?.stop();
     if (watcher) watcher.stop();
     if (reminderScheduler) reminderScheduler.stop();

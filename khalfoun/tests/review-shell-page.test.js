@@ -43,3 +43,13 @@ test('SHELL-3: «تذكر إن …» and «انسَ إن …» are not written d
   assert.match(p.shown.join(' '), /نسيت كل اللي تعلمته عنك.*باقية/);
   await run(1000); b.saveMemory = save; b.mind.forgetAll = all;
 });
+
+test('SHELL-13: when he is being closed the page saves at once', async () => {
+  await run(2000);
+  const saved = []; const save = b.saveMemory; b.saveMemory = async (d) => { saved.push(d.name); return true; };
+  k.brain.memory.set({ name: 'جديد' });
+  b._emit({ type: 'save-now' });
+  assert.deepEqual(saved, ['جديد']);
+  await run(1500); assert.equal(saved.length, 1, 'once');
+  b.saveMemory = save;
+});

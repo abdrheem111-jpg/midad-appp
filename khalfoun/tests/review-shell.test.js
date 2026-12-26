@@ -107,3 +107,17 @@ test('SHELL-5: a lesson he deleted in the memory panel stays deleted', async () 
   assert.equal(db.list().episodes.length, 0);
   assert.equal(asked, 1, 'and no new summary is asked for');
 });
+
+test('SHELL-13: closing him right after «تذكر إن …» keeps it, and what the page was about to save', { skip: NO_WINDOWS }, async () => {
+  const at = await mainApp({ run: async (a) => {
+    const page = a.world.windows[0].webContents; const send = page.send.bind(page);
+    page.send = (ch, d) => { send(ch, d); if (d?.type === 'save-now') a.invoke('memory:save', { version: 1, name: 'شاهر' }); };
+    await a.sleep(300);
+    await a.invoke('memory:remember', 'اسم المدير هو خالد');
+    return new Promise((r) => { globalThis.__onQuit = () => r({ fact: (a.read('khalfoun-memory.json') || '').includes('خالد'), page: (a.read('memory.json') || '').includes('شاهر') }); a.app.quit(); });
+  } });
+  assert.deepEqual(at, { fact: true, page: true });
+  // a page that does not answer does not keep him open
+  const ms = await mainApp({ run: async (a) => { await a.sleep(300); const t = Date.now(); return new Promise((r) => { globalThis.__onQuit = () => r(Date.now() - t); a.app.quit(); }); } });
+  assert.ok(ms < 1700, `${ms} ms`);
+});

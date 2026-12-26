@@ -4022,6 +4022,7 @@ async function start() {
       case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;
       // 5.9: the lesson he studied is ready (said politely: never over a reply or the teacher)
       case 'study': if (ev.text) { const t = String(ev.text).slice(0, 300); showBubble(t, 'calm', true); voiceOut.speak(t, { priority: 'polite' }); } break;
+      case 'save-now': clearTimeout(saveTimer); bridge.saveMemory(brain.memory.data); break; // he is being closed
       case 'reminder': sounds.effect('chime'); handle(politely(brain.event('reminder_fire', { note: ev.note }))); motion.come(); break;
       case 'open-command': openCommand(); break;
       case 'ptt': listen(); break;

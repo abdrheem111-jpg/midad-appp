@@ -170,7 +170,7 @@ export async function openMemoryDb(o) {
     setEmbedder(e) { embedder = e || null; soon(); },
     setSummarizer(fn) { summarize = fn || (async () => null); },
     /** A new fact; the decision (add/update/noop) is returned. */
-    remember(f) { const r = store.remember(f); if (r.op !== 'ignore') { save(); soon(); } return r; },
+    remember(f) { const r = store.remember(f); if (r.op !== 'ignore') { save(0); soon(); } return r; }, // (at once: he may close him, or the PC, right after)
     forget(query) { const gone = store.forget(query); if (gone.length) save(0); return gone; },
     /** «انسَ كل شي»: the file, and the copies beside it. */
     async clear() {
