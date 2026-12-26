@@ -1893,7 +1893,7 @@ function hearNow(text, opts = {}) {
   if (mind?.on && !opts.local) {
     const quick = recognize(t); const known = isFast(quick) && !notJustThat(t, quick, opts.session && !opts.typed);
     // «شغل مؤقت ٥ دقايق واختار طالب»: every part known → done here, one after the other
-    const plan = !mind.question && !known ? fastPlan(t, recognize) : null;
+    const plan = !mind.question && !known && !notAnOrderNow(t) ? fastPlan(t, recognize) : null;
     if (plan) {
       bridge.note?.(`heard «${t}» → local plan: ${plan.join(' | ')}`);
       plan.forEach((part, i) => setTimeout(gate.guard(() => { const r = brain.hear(part); handle(r); }), i * 500)); // 5.3: «وقف» drops the parts not done yet

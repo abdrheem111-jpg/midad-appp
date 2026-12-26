@@ -761,7 +761,9 @@ function titled(text, o) {
 // it is for later, or no order at all. Such a sentence is never done here in part: it goes to Claude whole.
 const SPAN = '(?:دقيقه|دقيقتين|ثانيتين|ساعه|ساعتين|(?:نص|ربع|ثلث)(?: ساعه)?|\\S+ (?:دقايق|دقيقه|ثواني|ثانيه|ساعات|ساعه))';
 const LESSON = '(?:ال)?(?:حصه|درس|شرح|فسحه|صلاه|دوام|اختبار|فيديو|طابور)';
-const LATER = new RegExp(`^(?:(?:و?بعد|و?عقب) (?:شوي|ما \\S+|بكره|${SPAN}|${LESSON})(?: |$)|(?:لما|لمن|حين|حينما|وقت ما|متي ما|اول ما) \\S|كل ما (?:اقول|قلت|نقول) |(?:بكره|باكر)(?: |$)|(?:اليوم |في |وقت )?(?:العصر|الظهر|المغرب|المسا|الليل|الفسحه)(?: |$)|(?:في |ب)?(?:ال)?(?:اخر|نهايه) (?:ال)?(?:حصه|درس|شرح|دوام|يوم)(?: |$)|(?:عندك|باقي|خلال) ${SPAN}(?: |$))`);
+const LATER = new RegExp(`^(?:(?:و?بعد|و?عقب) (?:شوي|ما \\S+|بكره|${SPAN}|${LESSON})(?: |$)|(?:لما|لمن|حين|حينما|وقت ما|متي ما|اول ما) \\S|كل ما (?:اقول|قلت|نقول) |(?:بكره|باكر) (?:ال)?(?:صبح|ظهر|عصر)|(?:اليوم |في |وقت )(?:العصر|الظهر|المغرب|المسا|الليل|الفسحه)(?: |$)|(?:في |ب)?(?:ال)?(?:اخر|نهايه) (?:ال)?(?:حصه|دوام|يوم)(?: |$)|(?:عندك|باقي|خلال) ${SPAN}(?: |$))`);
+/** Only at the beginning, or straight after the order word or a program: «افتح درس بكرة» is tomorrow's lesson, and is opened now. */
+const SOME_DAY = /^(?:بكره|باكر|العصر|الظهر|المغرب|المسا|الليل|الفسحه|(?:في |ب)?(?:ال)?(?:اخر|نهايه) (?:ال)?(?:درس|شرح))(?: |$)/;
 const BEFORE_IT = /^(?:(?:انا|يعني|خلاص|طيب|زين|لا|لاء|بس|كيف|اصلا|اسمع|شوف|اوكي|ممكن|تقدر|ابغاك|اباك|ابيك|اريدك|بليز|رجاء|الحين|لو سمحت|اذا سمحت|خليك جاهز|والله) )+/;
 const PERSON = /^(?:ال)?(?:ولد|طالب|طالبه|بنت|استاذ|مدير|مديره|مشرف|مشرفه|موجه|موجهه|معلم|معلمه|واحد|احد|حد)$/;
 const SAYS = /^(?:قال|قالت|قالوا|قالي|قالتلي|قالولي|قايل|يقول|تقول|يقولون|يقولوا)$/;
@@ -771,12 +773,14 @@ function notForNow(text) {
   const n = keyOf(text).replace(BEFORE_IT, ''); const w = n.split(' ');
   const plain = (x) => { const h = headOf(x); return Boolean(h && !h.it); };
   /** «تسكر», «نسكر», «أسكر», «سكروا»: an order word in another form, or the order itself. */
-  const doing = (x = '') => Boolean(headOf(x) || youForm(x) || (/^[نياا]\S{3,}/.test(x) && headOf(x.slice(1))) || (/وا$/.test(x) && headOf(x.slice(0, -2))));
+  const doing = (x = '') => Boolean(headOf(x) || youForm(x) || (/^[نيا]\S{3,}/.test(x) && headOf(x.slice(1))) || (/وا$/.test(x) && headOf(x.slice(0, -2))));
   /** «إذا دق الجرس», «لو خلصنا»; not «إذا سمحت», «لو تقدر», «لو تخلي الوورد…». */
   const whenIf = (i) => (w[i] === 'اذا' || w[i] === 'لو') && Boolean(w[i + 1]) && !/^(?:سمحت|سمحتي|ممكن|تكرمت|تكرمتي|تقدر|قدرت|امكن|فاضي|تبي|تبغي|تسمح)$/.test(w[i + 1]) && !(w[i + 1] === 'ما' && /^(?:عليك|عندك)$/.test(w[i + 2] || '')) && !(w[i] === 'لو' && /^ت/.test(w[i + 1]));
-  const later = (i) => whenIf(i) || LATER.test(w.slice(i).join(' ')) || (/^(?:ع|عال|ال)ساعه$/.test(w[i]) && Boolean(numberIn(w.slice(i + 1))));
+  const later = (i) => whenIf(i) || LATER.test(w.slice(i).join(' ')) || (SOME_DAY.test(w.slice(i).join(' ')) && (i === 0 || headOf(w[i - 1])?.it || Boolean(findPlace(w[i - 1])))) || (/^(?:ع|عال|ال)ساعه$/.test(w[i]) && Boolean(numberIn(w.slice(i + 1))));
+  // where words to write or look for begin, or what he will do himself («…برجع له بعد شوي»): nothing after it counts
+  let end = w.findIndex((x) => { const h = headOf(x); return HIMSELF.test(x) || Boolean(h && (TYPE.has(h.v) || SEARCH.has(h.v))) || /^و?(?:سجل|سم|سمه|سميه|بدل|استبدل)$/.test(x); }); if (end < 0) end = w.length;
   // ---- told: nobody asks him for it now
-  if (/^(?:ذكرني|نبهني|فكرني|ممنوع|حذاري|اياك|اياكم|مستحيل) \S/.test(n) || /^(?:لازم|حاول|بدون|من غير) ما \S/.test(n) || (w[0] === 'انتبه' && youForm(w[1] || ''))) return true;
+  if (/^(?:ذكرني|نبهني|فكرني|ممنوع|حذاري|اياك|اياكم|مستحيل|بلاش|انسي?|ما (?:له|فيه?) داعي|ما يحتاج ت\S+) \S/.test(n) || /^(?:لازم|حاول|بدون|من غير) ما \S/.test(n) || (w[0] === 'انتبه' && youForm(w[1] || ''))) return true;
   if (/^(?:ما|مو|مب|مش|مهب)$/.test(w[0]) && w.length > 1) {
     if (/^(?:قلت|قلنا|طلبت|طلبنا|لازم|مطلوب|ضروري|معناته|معناها|وقته|وقتها|الحين)$/.test(w[1])) return true;
     const k = /^(?:قصدي|قصدت|ابغي|ابغا|ابغاك|ابي|ابيك|ابا|اباك|اريد|اريدك|نبغي|نبا|نبي|نريد|ودي|احب)$/.test(w[1]) ? (/^(?:ان|انك|اني|منك|لك)$/.test(w[2] || '') ? 3 : 2) : 1;
@@ -784,17 +788,17 @@ function notForNow(text) {
     if (doing(w[k]) && !plain(w[k]) && !w.slice(k + 1).some((x) => headOf(x) && !headOf(x).and)) return true;
     if (k > 1 && plain(w[k])) return true;
   }
+  if (/^ب\S{3,}/.test(w[0]) && !headOf(w[0]) && headOf(w[0].slice(1)) && !w.slice(1).some((x) => headOf(x))) return true; // «بسكر الوورد»: he will do it himself
   if (/^الصوت (?:طفي|انطفي|اختفي|راح)(?: \S+)?$/.test(n)) return true; // what happened to it, not «mute it»
   if (/^كنت (?:ب\S{3,}|ابغي|ابغا|ابي|ابا|اريد|اقول|ناوي|ودي) /.test(n) || /^(?:امس|البارحه) /.test(n)) return true;
   { const i = /^(?:مين|منو|من)$/.test(w[0]) || PERSON.test(w[0]) ? (w[1] === 'اللي' ? 2 : 1) : 0; if (i && w[i + 1] && (SAYS.test(w[i]) || w[i] === 'طلب' || plain(w[i]) || (/^(?:ال)/.test(w[0]) === false && doing(w[i])))) return true; }
-  const say = w.findIndex((x, i) => i < 4 && SAYS.test(x));
+  const say = w.findIndex((x, i) => i < 4 && i <= end && SAYS.test(x));
   if (say >= 0) { let k = say + 1; while (/^(?:لي|لنا|لك|لكم|لهم|له|لها|ان|انه|انك)$/.test(w[k] || '')) k += 1; if (doing(w[k]) || (w[k + 1] && plain(w[k + 1]) && !thingWord(w[k]))) return true; }
   // ---- later, or only if
   /** «لين أخلص», not «لين الآخر», «لين أربعين». */
   const until = (i) => /^(?:لين|حتي)$/.test(w[i]) && /^[اينت]\S{2,}/.test(w[i + 1] || '') && !/^(?:ال)?(?:اخر|اول|تحت|فوق|نهايه|بدايه)/.test(w[i + 1]) && !numberIn(w.slice(i + 1));
   if (later(0) || until(0)) return true;
-  // …said after the order; not inside words to write or look for, nor in what he will do himself («…برجع له بعد شوي»)
-  let end = w.findIndex((x) => { const h = headOf(x); return HIMSELF.test(x) || Boolean(h && (TYPE.has(h.v) || SEARCH.has(h.v))) || /^و?(?:سجل|سم|سمه|سميه|بدل|استبدل)$/.test(x); }); if (end < 0) end = w.length;
+  // …said after the order
   const first = w.findIndex((x, i) => i < end && doing(x)); if (first < 0) return false;
   for (let i = first + 1; i < end; i += 1) {
     if (w[i] === 'بعدين' && i === w.length - 1) return true;
