@@ -1,0 +1,212 @@
+// The review of 5.12, «the mind»: what he hears and does when Claude's plan, login, line or program fails.
+// The messages are the ones Claude's own program really sends (recorded from it against a pretend API).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ClaudeBrain } from '../src/main/brain/claude-brain.js';
+import { createClaudeMind } from '../src/main/brain/index.js';
+import { MindClient } from '../src/renderer/mind-ui.js';
+import { failLine } from '../src/core/mind-rules.js';
+
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const LATIN = /[A-Za-z]/;
+
+/** A fake Claude Agent SDK: `script(text, n, tools, q)` is an async generator (or list) of the program's messages. */
+export function sdkOf(script) {
+  const sdk = {
+    asked: [], opened: [], tool: (name, description, schema, handler) => ({ name, description, schema, handler }),
+    createSdkMcpServer: (o) => ({ type: 'sdk', name: o.name, tools: o.tools }),
+    query({ prompt, options }) {
+      sdk.opened.push(options);
+      const it = prompt[Symbol.asyncIterator]();
+      const tools = new Map((options.mcpServers?.khalfoun?.tools || []).map((t) => [t.name, t]));
+      let q; let cut = () => {};
+      async function* run() {
+        yield { type: 'system', subtype: 'init', session_id: `s${sdk.opened.length}` };
+        for (;;) {
+          const { value, done } = await it.next();
+          if (done) return;
+          const c = value.message.content;
+          const text = typeof c === 'string' ? c : c.at(-1).text;
+          sdk.asked.push(text);
+          const stopped = new Promise((r) => { cut = () => r('cut'); });
+          const g = script(text, sdk.asked.length, tools, options);
+          const inner = g[Symbol.asyncIterator] ? g[Symbol.asyncIterator]() : (async function* () { yield* await g; }());
+          for (;;) {
+            const m = await Promise.race([inner.next(), stopped]);
+            if (m === 'cut') { yield { type: 'result', subtype: 'error_during_execution', is_error: true, result: '' }; break; }
+            if (m.done) break;
+            yield m.value;
+          }
+        }
+      }
+      q = run(); q.interrupt = async () => cut(); q.close = () => {}; return q;
+    },
+  };
+  return sdk;
+}
+const ok = (t) => [
+  { type: 'stream_event', event: { type: 'message_start' } },
+  { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } },
+  { type: 'assistant', message: { model: 'claude-sonnet-5', content: [{ type: 'text', text: t }] } },
+  { type: 'result', subtype: 'success', is_error: false, result: t },
+];
+/** Trouble, exactly as the program says it: its English sentence in an ordinary message, marked by `error`. */
+const trouble = (error, status, text) => [
+  { type: 'system', subtype: 'status', status: 'requesting' },
+  { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text }] }, error, is_api_error_message: true, api_error_status: status },
+  { type: 'result', subtype: 'success', is_error: true, result: text, api_error_status: status, terminal_reason: 'api_error' },
+];
+const at = (min) => Math.floor(Date.now() / 1000) + min * 60;
+const limitNow = (resetsAt) => [
+  { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour' } },
+  ...trouble('rate_limit', 429, "You've hit your 5-hour limit · resets 5:21pm (UTC)"),
+];
+
+const eyes = { look: async () => ({ ok: false }), find: async () => ({ ok: true, boxes: [] }), changed() {}, screen: null };
+/** Main's mind and the page's mind joined as in the app; `said` is what the class hears. */
+export function joined({ sdk, brains = [], settings = {}, more = {}, memory = {}, voice = true } = {}) {
+  const said = []; const shown = []; const events = []; const ran = [];
+  let client;
+  const mind = createClaudeMind({
+    userData: mkdtempSync(join(tmpdir(), 'kh-review-mind-')), exePath: '/tmp/claude.exe', platform: 'linux', sdk, eyes, brains,
+    run: async (a) => { ran.push(a); return { ok: true, data: {} }; }, hideWhile: (fn) => fn(), log() {},
+    getSettings: () => ({ mind: 'claude', level: 3, quickPlan: false, ...settings }),
+    send: (ch, p) => { events.push([ch, p]); if (ch === 'mind:event') client.onEvent(p); if (ch === 'mind:ui') client.onUi(p); },
+    ...more,
+  });
+  client = new MindClient({
+    bridge: { mind: { ask: (t, c, i) => mind.ask(t, c, i), reply: (id, r) => mind.uiReply(id, r), stop: () => mind.stop(), status: () => mind.status() } },
+    brain: { memory: { data: memory, set() {} } }, ink: { write() {}, clear() {} }, character: { setEmotion() {} }, animator: { play() {} },
+    voiceOut: { enabled: voice, speaking: false, stop() {}, queue: (t) => said.push(t), speak: (t) => said.push(t) },
+    showBubble: (t) => shown.push(t), showChoices() {}, hideChoices() {}, localHear: () => null, note() {},
+  });
+  const close = () => { clearInterval(client.timer); mind.close(); };
+  return { mind, client, said, shown, events, ran, close, heard: async (t, o = {}) => { const took = await client.ask(t, { via: 'voice', ...o }); await wait(260); return took; } };
+}
+
+// ---------------------------------------------------------------- MIND-1, MIND-12, MIND-6
+
+test('MIND-1: the plan\'s limit: one Arabic line with the time it comes back, no English, the second mind is asked', async () => {
+  const back = at(95);
+  const sdk = sdkOf(async () => limitNow(back));
+  const alone = joined({ sdk });
+  assert.equal(await alone.heard('اشرح لهم الفرق بين المعادلة والمتباينة'), false, 'the classic engine goes on');
+  assert.equal(alone.said.length, 1, JSON.stringify(alone.said));
+  assert.doesNotMatch(alone.said[0], LATIN);
+  assert.match(alone.said[0], /خلص رصيد كلود/);
+  const d = new Date(Math.ceil(back / 60) * 60000); const clock = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`.replace(/\d/g, (x) => '٠١٢٣٤٥٦٧٨٩'[x]);
+  assert.ok(alone.said[0].includes(clock), `${alone.said[0]} says ${clock}`);
+  assert.equal(alone.client.explained, true, '«ما فهمت» does not follow it');
+  await alone.heard('اشرح لهم مرة ثانية');
+  await alone.heard('طيب اشرح الدرس');
+  assert.equal(alone.said.length, 1, 'said once');
+  alone.close();
+
+  let gem = 0;
+  const two = joined({ sdk: sdkOf(async () => limitNow(back)), brains: [() => ({ id: 'gemini', kind: 'cloud', ask: async () => { gem += 1; return { ok: true, text: 'من جيميناي' }; } })] });
+  assert.equal(await two.heard('اشرح لهم الكسور'), true);
+  assert.equal(gem, 1);
+  assert.deepEqual(two.said, ['من جيميناي']);
+  const h = two.mind.brains.router.health.get('claude');
+  assert.ok(Math.abs(h.until - back * 1000) < 2000, 'Claude rests until his limit is back');
+  two.close();
+});
+
+test('MIND-1: at the limit Claude is not asked again at every sentence, and he is asked again when it is over', async () => {
+  let limited = true;
+  const sdk = sdkOf(async () => (limited ? limitNow(at(60)) : ok('رجعت')));
+  const k = joined({ sdk });
+  for (let i = 0; i < 6; i += 1) await k.mind.ask(`اشرح السؤال رقم ${i}`, {});
+  assert.equal(sdk.asked.length, 1, 'the others were answered at once');
+  k.close();
+  // the limit is over a moment later: the next sentence reaches him
+  limited = true;
+  const soon = joined({ sdk: sdkOf(async () => (limited ? [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Math.ceil(Date.now() / 1000) } }, ...limitNow(0).slice(1)] : ok('رجعت'))) });
+  assert.equal((await soon.mind.ask('سؤال', {})).error, 'limit');
+  limited = false; await wait(1100);
+  assert.equal((await soon.mind.ask('سؤال ثاني', {})).ok, true);
+  soon.close();
+});
+
+test('MIND-12: whatever the program says of its trouble, the class hears no English', async () => {
+  const cases = [
+    ['authentication_failed', 401, 'Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.', 'auth'],
+    ['authentication_failed', 403, 'Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token from `claude setup-token`, or unset it and run `claude auth login`.', 'auth'],
+    ['oauth_org_not_allowed', 403, "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)", 'plan'],
+    ['billing_error', 400, 'Credit balance is too low', 'limit'],
+    ['rate_limit', 429, "You've hit your weekly limit · resets 6:13am (UTC)", 'limit'],
+    ['overloaded', 529, 'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment.', 'busy'],
+    ['server_error', 500, 'API Error: 500 Internal server error.', 'busy'],
+    ['model_not_found', 404, "There's an issue with the selected model (claude-sonnet-5). It may not exist or you may not have access to it.", 'failed'],
+    ['invalid_request', 400, 'Prompt is too long · the request is ~1050000 tokens (limit 1000000)', 'failed'],
+    ['unknown', undefined, 'API Error: Connection error.', 'offline'],
+    // a school's wall between him and Claude is not his login
+    ['authentication_failed', 403, 'API Error: 403 Access Denied', 'offline'],
+    ['unknown', 407, 'API Error: 407 Access Denied', 'offline'],
+  ];
+  for (const [error, status, text, want] of cases) {
+    const sdk = sdkOf(async () => trouble(error, status, text));
+    const k = joined({ sdk });
+    const r = await k.mind.ask('اشرح لهم الدرس', {}); assert.equal(r.error, want, text);
+    assert.ok(!k.events.some(([ch, e]) => ch === 'mind:event' && ['text', 'delta'].includes(e.type)), `not given to the page: ${text}`);
+    k.close();
+    const p = joined({ sdk: sdkOf(async () => trouble(error, status, text)) });
+    await p.heard('اشرح لهم الدرس');
+    for (const line of [...p.said, ...p.shown]) assert.doesNotMatch(line, LATIN, line);
+    assert.ok(p.said.length + p.shown.length >= 1);
+    if (want === 'plan') { assert.deepEqual(p.said, [], 'his subscription is not the class\'s business'); assert.ok(p.shown.includes(failLine('plan', { brain: 'claude' }))); }
+    p.close();
+  }
+});
+
+test('MIND-12: a mind out of plan is passed over for the second one', async () => {
+  const two = joined({ sdk: sdkOf(async () => trouble('oauth_org_not_allowed', 403, "Claude Code can't use your Claude subscription, usually because your plan has ended")), brains: [() => ({ id: 'gemini', kind: 'cloud', ask: async () => ({ ok: true, text: 'من جيميناي' }) })] });
+  assert.equal((await two.mind.ask('اشرح لهم الكسور', {})).brain, 'gemini');
+  two.close();
+});
+
+test('MIND-12: his login expired: said once, and the classic engine still does what it knows', async () => {
+  const k = joined({ sdk: sdkOf(async () => trouble('authentication_failed', 401, 'Failed to authenticate. API Error: 401 OAuth token has expired.')) });
+  for (const t of ['اشرح لهم', 'سو كذا', 'وبعدين']) assert.equal(await k.heard(t), false);
+  assert.deepEqual(k.said, [failLine('auth', { brain: 'claude' })]);
+  k.close();
+});
+
+test('MIND-6: no answer, a busy service, a failure: one Arabic line, said once in a while, then the classic engine', async () => {
+  for (const error of ['no_answer', 'busy', 'offline', 'failed', 'not_ready']) {
+    const said = []; const shown = [];
+    const c = new MindClient({ bridge: { mind: { ask: async () => ({ ok: false, error, say: failLine(error) }) } }, brain: { memory: { data: {} } }, character: { setEmotion() {} }, animator: { play() {} }, voiceOut: { enabled: true, speaking: false, queue: (t) => said.push(t) }, showBubble: (t) => shown.push(t) });
+    assert.equal(await c.ask('سو لي شي ما تعرفه', { session: true }), false, error);
+    assert.equal(c.explained, true);
+    await wait(260);
+    assert.deepEqual(said, [failLine(error)], error);
+    const n = shown.length;
+    assert.equal(await c.ask('كلام ثاني للصف', { session: true }), false);
+    await wait(260);
+    assert.equal(said.length, 1, 'not at every sentence');
+    assert.ok(!shown.slice(n).includes(failLine(error)), 'words that may be for the class bring nothing up');
+    assert.equal(await c.ask('يا خلفون سو كذا'), false);
+    assert.ok(shown.slice(n).includes(failLine(error)), 'called by his name: shown, not said');
+    clearInterval(c.timer); await wait(1); assert.equal(said.length, 1);
+  }
+});
+
+test('MIND-6: with no line to Claude at all, the sentences after the second do not wait for him again', async () => {
+  const sdk = sdkOf(async function* () { await new Promise(() => {}); });
+  const k = joined({ sdk, more: { claudeWaits: { firstWordMs: 60 } } });
+  const took = [];
+  for (let i = 0; i < 5; i += 1) { const t0 = Date.now(); const r = await k.mind.ask(`سؤال ${i}`, {}); took.push([r.error, Date.now() - t0 < 50]); }
+  assert.deepEqual(took.slice(2), [['no_answer', true], ['no_answer', true], ['no_answer', true]]);
+  k.close();
+});
+
+test('MIND-6: a program that says it is trying again names the trouble: the service is busy, or there is no internet', async () => {
+  for (const [error, status, want] of [['overloaded', 529, 'busy'], ['server_error', 502, 'busy'], ['unknown', null, 'offline']]) {
+    const k = joined({ sdk: sdkOf(async function* () { yield { type: 'system', subtype: 'api_retry', attempt: 1, error_status: status, error }; await new Promise(() => {}); }), more: { claudeWaits: { firstWordMs: 60 } } });
+    assert.equal((await k.mind.ask('اشرح', {})).error, want);
+    k.close();
+  }
+});

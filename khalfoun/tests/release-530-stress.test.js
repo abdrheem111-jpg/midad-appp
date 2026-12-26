@@ -608,10 +608,13 @@ async function runLesson(t, { seed, events: nEvents, gapMax, step = 10, collect 
     const orig = client[m].bind(client);
     client[m] = (text, ...a) => {
       const ev = activeEv();
-      said.push({ seq: tick(), sig: ev?.sig || null, kind: client.asking ? 'question' : m, text: String(text) });
+      said.push({ seq: tick(), sig: ev?.sig || null, kind: client.asking ? 'question' : client.telling ? 'notice' : m, text: String(text) });
       return orig(text, ...a);
     };
   }
+  // the review: why the mind did not answer (any failure, not only the limit) is a notice beside the classic engine's answer
+  const origTell = client.tellWhy.bind(client);
+  client.tellWhy = (...a) => { client.telling = true; try { return origTell(...a); } finally { client.telling = false; } };
   const origAsk_ = client.ask_.bind(client);
   client.ask_ = (...a) => { client.asking = true; try { return origAsk_(...a); } finally { client.asking = false; } };
   // 5.5 (overlay.js onBarge): an interruption drops the rest of his words
@@ -782,7 +785,7 @@ function checkAll(r, { label }) {
   // ---- every command not stopped: exactly one answer (or a deliberate silent one)
   const answers = new Map();
   for (const s of r.said) {
-    if (!s.sig || s.kind === 'question' || NOTICE_LINES.has(s.text.trim())) continue;
+    if (!s.sig || s.kind === 'question' || s.kind === 'notice' || NOTICE_LINES.has(s.text.trim())) continue;
     const a = answers.get(s.sig) || { say: 0, stream: 0, classic: 0 };
     a[s.kind === 'sayStreamed' ? 'stream' : s.kind === 'say' ? 'say' : 'classic'] += 1;
     answers.set(s.sig, a);

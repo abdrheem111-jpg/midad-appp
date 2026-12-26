@@ -76,7 +76,8 @@ export const MIND_NAMES_AR = Object.freeze({
 
 const FAIL_LINES = Object.freeze({
   auth: (n) => `${n || 'العقل'} مب مربوط الحين. اربطه من الإعدادات، والأوامر السريعة شغّالة عادي.`,
-  limit: (n) => `خلص رصيد ${n || 'العقل'} لهالفترة. الأوامر السريعة شغّالة عادي.`,
+  limit: (n, when) => `خلص رصيد ${n || 'العقل'} لهالفترة${when ? `، ويرجع ${when}` : ''}. الأوامر السريعة شغّالة عادي.`,
+  plan: (n) => `${n || 'العقل'} ما يفتح على الاشتراك الحين. شوفه بعد الحصة، والأوامر السريعة شغّالة عادي.`,
   offline: () => 'النت ضعيف وما وصلني رد. أكمل معك بالأوامر السريعة.',
   no_answer: () => 'ما وصلني رد من العقل. أكمل معك بالأوامر السريعة.',
   timeout: () => 'تأخرت واجد وما كملت. قل لي أعيدها لو تبا.',
@@ -91,15 +92,26 @@ const FAIL_LINES = Object.freeze({
   failed: () => 'ما قدرت أسويها الحين. جرّبها بكلام ثاني.',
 });
 
+const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+/** When a limit is over, as he says it: «الساعة ٥:٢١», and the day's name when it is not within half a day. '' when not known. */
+export function backWhen(back, { now = Date.now(), digits = 'arabic' } = {}) {
+  if (!Number.isFinite(back) || back <= now || back - now > 9 * 86400000) return '';
+  const d = new Date(Math.ceil(back / 60000) * 60000);
+  const m = d.getMinutes();
+  const t = `${d.getHours() % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
+  const clock = latinDigits(digits) ? t : t.replace(/\d/g, (x) => '٠١٢٣٤٥٦٧٨٩'[x]);
+  return `${back - now > 12 * 3600000 ? `يوم ${DAYS[d.getDay()]} ` : ''}الساعة ${clock}`;
+}
+
 /**
  * The one short Omani line for a failed turn. Never English, never the raw error code.
  * @param {string} error the router's error word
- * @param {{brain?: string, acted?: boolean}} [o]
+ * @param {{brain?: string, acted?: boolean, back?: number, digits?: string}} [o] back: when a limit is over (ms)
  */
-export function failLine(error, { brain = null, acted = false } = {}) {
+export function failLine(error, { brain = null, acted = false, back = 0, digits = 'arabic' } = {}) {
   const name = MIND_NAMES_AR[brain] || null;
   if (acted && error !== 'stopped') return (error === 'timeout' ? FAIL_LINES.timeout_acted : FAIL_LINES.acted)();
-  return (FAIL_LINES[error] || FAIL_LINES.failed)(name);
+  return (FAIL_LINES[error] || FAIL_LINES.failed)(name, error === 'limit' ? backWhen(back, { digits }) : '');
 }
 
 // Raw program errors: an exception's name, a Node error code, an HTTP status, a stack line, a key.
@@ -108,7 +120,7 @@ const RAW_ERROR = [
   // 5.3: a stack line's place has a letter or a slash in it («at f (/a.js:1:2)»), a time («at 10:30:15») has not
   /\bHTTP\s*\d{3}\b/i, /\bstatus(?: code)?\s*:?\s*\d{3}\b/i, /\bat\s+\S+\s*\(?[^\s()]*[A-Za-z/\\][^\s()]*:\d+:\d+\)?/, /\[object \w+\]/,
   /\b(?:undefined|null) is not\b/i, /\bCannot (?:read|find|access)\b/, /\bfetch failed\b/i, /\bNot logged in\b/i,
-  /\b(?:rate|usage)[ _-]?limit\b/i, /\bInvalid (?:arguments|input|request)\b/i, /\btraceback\b/i,
+  /\b(?:rate|usage)[ _-]?limit\b/i, /\bhit your [\w -]*limit\b/i, /\bAPI Error\b/i, /\bClaude Code can't use\b/i, /\bInvalid (?:arguments|input|request)\b/i, /\btraceback\b/i,
   /\b(?:bad|no|not|failed)_[a-z_]+\b/, /\b(?:sk-(?:ant-)?|gsk_)[\w-]{8,}/,
   // 5.3: a stack line's place in the code, even when a sentence splitter put spaces in the line («at X. y (node:net:1555:16)»)
   /\((?:node:|file:|\/|[A-Za-z]:\\)\S*:\d+:\d+\)/,

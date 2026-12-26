@@ -31,13 +31,28 @@ export function isFirstWord(msg) {
 /** Errors as the person should hear about them. */
 export function brainError(text = '') {
   const t = String(text);
+  if (/can't use your Claude subscription|plan has ended/i.test(t)) return 'plan';
   if (/login|log in|authenticat|oauth|credential|api key|invalid.*key|401|not logged/i.test(t)) return 'auth';
-  if (/usage limit|rate.?limit|quota|limit reached|exceeded|429|credit/i.test(t)) return 'limit';
+  if (/usage limit|rate.?limit|quota|limit reached|hit your .*limit|exceeded|429|credit/i.test(t)) return 'limit';
   if (/overloaded|529|503|unavailable/i.test(t)) return 'busy';
   if (/ENOENT|spawn|executable|not found.*claude/i.test(t)) return 'no_program';
-  if (/network|ECONN|ETIMEDOUT|fetch failed|ENOTFOUND|getaddrinfo/i.test(t)) return 'offline';
+  if (/network|connection error|unable to connect|ECONN|ETIMEDOUT|fetch failed|ENOTFOUND|getaddrinfo|\b407\b|proxy or gateway/i.test(t)) return 'offline';
   if (/aborted|interrupt/i.test(t)) return 'stopped';
   return 'failed';
+}
+
+/** What Claude's own program calls its trouble (`error` on its message, or on a retry) → our word. */
+const TROUBLE = { authentication_failed: 'auth', oauth_org_not_allowed: 'plan', billing_error: 'limit', rate_limit: 'limit', overloaded: 'busy', server_error: 'busy' };
+
+/**
+ * The program tells its own trouble as an ordinary English message, marked only by `error` (and the
+ * model «<synthetic>»). Our word for it; the English is never shown or said.
+ * @param {{kind?: string, status?: number|null, text?: string}} o
+ */
+export function troubleWord({ kind = '', status = null, text = '' } = {}) {
+  // a wall between him and Claude (a school's filter) answers 403 or 407 too: his login is fine
+  if (status === 407 || (kind === 'authentication_failed' && status === 403 && !/token|oauth|log ?in|authenticate/i.test(text))) return 'offline';
+  return TROUBLE[kind] || brainError(text);
 }
 
 /** An async queue the SDK reads the teacher's sentences from. */
@@ -192,7 +207,13 @@ export class ClaudeBrain {
         // a long silent think are not an answer: before, they cleared the wait and the class sat
         // through 25 s of thinking with no fallback.
         if (isFirstWord(msg)) this.heard();
-        if (msg.type === 'system' && msg.subtype === 'init') {
+        if (msg.type === 'rate_limit_event') {
+          const info = msg.rate_limit_info || {};
+          if (this.current && info.status === 'rejected' && Number(info.resetsAt) > 0) this.current.back = Number(info.resetsAt) * 1000;
+        } else if (msg.type === 'system' && msg.subtype === 'api_retry') {
+          // it is trying again by itself: if no word ever comes, this says why
+          if (this.current) this.current.retry = msg.error_status ? TROUBLE[msg.error] || null : 'offline';
+        } else if (msg.type === 'system' && msg.subtype === 'init') {
           this.sessionId = msg.session_id || this.sessionId;
           this.status = 'ready';
           this.log('claude session', this.sessionId, msg.model || this.model, Array.isArray(msg.tools) ? `${msg.tools.length} tools${msg.tools.some((t) => /ToolSearch/i.test(String(t))) ? ' (tool search on)' : ''}` : '');
@@ -216,21 +237,26 @@ export class ClaudeBrain {
             blocks.delete(ev.index);
             this.emit({ type: 'tool_stream', name: b.name, id: b.id, end: true });
           }
+        } else if (msg.type === 'assistant' && (msg.error || msg.message?.model === '<synthetic>')) {
+          // the program's own words about its trouble (in English): kept as a word, never handed on as Claude's
+          const said = (msg.message?.content || []).map((b) => b.text || '').join(' ');
+          this.log('claude trouble', msg.error || '', msg.api_error_status || '', said.slice(0, 160));
+          if (this.current) this.current.trouble = { kind: msg.error || '', status: msg.api_error_status ?? null, text: said };
         } else if (msg.type === 'assistant') {
           for (const block of msg.message?.content || []) {
             if (block.type === 'tool_use') this.emit({ type: 'tool', name: String(block.name).replace(/^mcp__khalfoun__/, ''), input: block.input });
             else if (block.type === 'text' && block.text) this.emit({ type: 'text', text: block.text });
           }
-          if (msg.error) this.log('claude assistant error', msg.error);
         } else if (msg.type === 'result') {
           const ok = !msg.is_error && msg.subtype === 'success';
           // 5.5: why a turn was slow, in the log (cache hits, how long until the first word)
           const u = msg.usage || {};
           const first = this.current?.firstAt ? this.current.firstAt - this.current.sentAt : null;
           this.log('claude usage', `first word ${first ?? '-'} ms`, `in ${u.input_tokens ?? '-'}`, `cache read ${u.cache_read_input_tokens ?? '-'}`, `cache write ${u.cache_creation_input_tokens ?? '-'}`, `out ${u.output_tokens ?? '-'}`, `${msg.duration_ms ?? '-'} ms`);
-          const err = ok ? null : brainError(`${msg.subtype} ${msg.result || ''} ${(msg.errors || []).join(' ')}`);
+          const why = this.current?.trouble; const back = this.current?.back;
+          const err = ok ? null : why ? troubleWord(why) : brainError(`${msg.subtype} ${msg.result || ''} ${(msg.errors || []).join(' ')}`);
           this.finish(ok ? { ok: true, text: String(msg.result || text || '').trim(), cost: msg.total_cost_usd, ms: msg.duration_ms }
-            : { ok: false, error: err, text: String(msg.result || '') });
+            : { ok: false, error: err, text: String(msg.result || ''), ...(err === 'limit' && back ? { back } : {}) });
           text = '';
         }
       }
@@ -328,6 +354,7 @@ export class ClaudeBrain {
     if (!t) return;
     // 4.1: the router may give a sentence that never got a first word to another brain
     this.lastQuiet = reason === 'timeout' && Boolean(t.quiet);
+    this.lastRetry = t.retry || null; // what its program was trying again for
     if (s) { this.owed += 1; this.owedUntil = this.now() + (this.o.owedMs ?? 30000); this.startDrain(); }
     this.current = null;
     clearTimeout(t.timer); clearTimeout(t.quiet);

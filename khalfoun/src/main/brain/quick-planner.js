@@ -72,7 +72,7 @@ export function createQuickPlanner(d) {
       turn = t; arm(d.firstMs ?? FIRST_MS);
       const mine = brain;
       mine.ask(planTurn(o)).then((r) => {
-        if (!r.ok && ['limit', 'auth', 'no_program'].includes(r.error)) { rests = now() + 10 * 60000; log('quick plan: resting', r.error); }
+        if (!r.ok && ['limit', 'plan', 'auth', 'no_program'].includes(r.error)) { rests = r.back > now() ? Math.min(r.back, now() + 6 * 3600000) : now() + 10 * 60000; log('quick plan: resting', r.error); }
         if (turn === t && r.ok && !t.got && r.text) t.reader.push(`${r.text}\n`); // (a program that does not stream)
         if (turn === t) { if (!r.ok) close(r.error === 'stopped' ? 'stopped' : 'slow'); else close(); }
         used += 1;

@@ -52,6 +52,8 @@ export class MindClient {
     this.d = d;
     this.info = { installed: false, loggedIn: false, on: false };
     this.busy = false;
+    this.explained = false; // the last failure was told to him in words (the classic engine then keeps «ما فهمت» to itself)
+    this.toldAt = {};
     this.question = null; // { id, ask } while a yes/no question waits
     this.speech = [];
     this.spoken = '';
@@ -213,6 +215,17 @@ export class MindClient {
     }
   }
 
+  /**
+   * Why the mind did not answer: one short Arabic line, said once in a while. In between it is only
+   * shown, and not at all for words that may have been for the class.
+   */
+  tellWhy(kind, line, opts, { everyMs = 10 * 60000, aloud = true, always = false } = {}) {
+    this.explained = true;
+    const due = always || !this.toldAt[kind] || Date.now() - this.toldAt[kind] > everyMs;
+    if (due) { this.toldAt[kind] = Date.now(); if (aloud) { this.say(line); return; } }
+    if (due || !opts.session) this.d.showBubble(line, 'calm', true);
+  }
+
   /** Resolves (as a stopped answer) the moment this turn is cancelled. */
   cancelled() {
     return new Promise((resolve) => this.cancelWaiters.add(resolve));
@@ -223,6 +236,7 @@ export class MindClient {
     this.turnId = turn;
     this.dead = false;
     this.busy = true;
+    this.explained = false;
     this.spoken = '';
     this.stream.reset();
     this.rawCut = false;
@@ -288,25 +302,24 @@ export class MindClient {
     if (res?.error === 'stopped') return true;
     // 5.3: a mind that already used the hands is never followed by the classic engine (nothing done twice)
     if (res?.acted) { this.feel('sorry'); this.say(res.say || 'سويت جزء من الشغل وما كملته. شوف وين وصلت، وقل لي أكمل.'); return true; }
-    if (res?.error === 'auth') { this.info.loggedIn = false; this.feel('sorry'); this.say(res.say || 'اشتراك Claude مو مربوط. افتح الإعدادات واضغط «اربط اشتراكي».'); return true; }
-    if (res?.error === 'limit') {
-      // said once, quietly; after that the local layer just carries on
-      if (this.limitSaidAt && Date.now() - this.limitSaidAt < 30 * 60 * 1000) return false;
-      this.limitSaidAt = Date.now();
-      this.feel('tired'); this.say(res.say || 'خلص رصيد Claude لهالفترة. الأدوات السريعة (المؤقت والطالب العشوائي والقلم) شغّالة عادي.'); return false;
-    }
-    if (res?.error === 'no_program') { this.feel('sorry'); this.say(res.say || 'برنامج Claude مو منزّل. من الإعدادات اضغط «نزّل مخ Claude».'); return true; }
-    if (res?.error === 'offline' || res?.error === 'timeout') {
-      // said once in a while, so the teacher knows why the answers got simpler; the classic engine answers
-      if (!this.slowSaidAt || Date.now() - this.slowSaidAt > 10 * 60 * 1000) {
-        this.slowSaidAt = Date.now();
-        this.d.note?.('claude unreachable: the classic engine answers');
-        // after the classic engine's own answer, so one does not hide the other
-        setTimeout(() => this.d.showBubble(res.say || 'Claude ما يرد الحين (يمكن النت ضعيف). أكمل معك بالأوامر السريعة.', 'sorry', true), 4000);
-      }
+    if (res?.error === 'auth') this.info.loggedIn = false;
+    // no mind linked, or its program is missing: said once in half an hour, and the classic engine goes on
+    if (['auth', 'no_brain', 'no_program'].includes(res?.error)) {
+      this.feel('sorry');
+      this.tellWhy('auth', res.say || 'كلود مب مربوط الحين. اربطه من الإعدادات، والأوامر السريعة شغّالة عادي.', opts, { everyMs: 30 * 60000 });
       return false;
     }
-    return false; // busy, failed: the classic engine answers
+    if (['off', 'empty', 'forbidden'].includes(res?.error)) return false;
+    // his limit or his subscription: said (or only shown: it is not the class's business) once in half an hour
+    if (res?.error === 'limit' || res?.error === 'plan') {
+      this.feel('tired');
+      this.tellWhy(res.error, res.say || 'خلص رصيد كلود لهالفترة. الأوامر السريعة شغّالة عادي.', opts, { everyMs: 30 * 60000, aloud: res.error === 'limit' });
+      return false;
+    }
+    // no answer, no internet, busy, failed: said once in a while, so he knows why the answers got simpler
+    this.d.note?.('claude unreachable: the classic engine answers');
+    this.tellWhy('slow', res?.say || 'ما وصلني رد من العقل. أكمل معك بالأوامر السريعة.', opts, { always: Boolean(this.spoken) });
+    return false; // the classic engine answers
   }
 
   // ---------------------------------------------------------------- what Claude sends

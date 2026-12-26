@@ -254,13 +254,23 @@ export function createClaudeMind(deps) {
       cwd: join(deps.userData, 'claude-work'),
       env: childEnv(process.env, providerKind(s), { apiKey: deps.getApiKey?.() || null }),
       apiKeyChosen: providerKind(s) === 'apikey',
-      log,
+      log, ...(deps.claudeWaits || {}),
       onEvent: (e) => {
         if (e.type === 'tool') log('claude tool', e.name, JSON.stringify(e.input || {}).slice(0, 160));
         if (e.type === 'tool' && /(?:^|__)sign$/.test(String(e.name))) { const m = momentFromSign(e.input); if (m) vibe.noteMoment(m); }
         emit(e);
       },
     });
+  }
+
+  // Out for a while (its limit, no line to it twice in a row…): the next sentences are answered at once with the
+  // same reason, instead of asking again and waiting at every one. {error, back, until}
+  let resting = null; let noLine = 0;
+  function restAfter(res) {
+    noLine = ['no_answer', 'offline'].includes(res.error) ? noLine + 1 : 0;
+    const ms = res.ok || res.acted ? 0 : { limit: 120000, plan: 120000, busy: 20000 }[res.error] || (noLine >= 2 ? 30000 : 0);
+    resting = ms ? { error: res.error, back: res.back, until: Math.min(Date.now() + ms, res.back || Infinity) } : null;
+    return res;
   }
 
   // 4.1 «عقل مدموج»: Claude is one brain of several. The router sends each sentence to the first
@@ -279,12 +289,13 @@ export function createClaudeMind(deps) {
       }
       // 5.3: «وقف» while Claude was being got ready (the first sentence): never sent afterwards
       if (askStopped()) return { ok: false, error: 'stopped' };
+      if (resting && Date.now() < resting.until) return { ok: false, error: resting.error, back: resting.back, rested: true };
       const before = turnSteps?.length || 0;
       const res = await brain.ask(turn, opts);
       // no first word at all (no internet, Claude's program stuck): another brain may take it
-      if (!res.ok && res.error === 'timeout' && brain.lastQuiet) return { ...res, error: 'no_answer' };
+      if (!res.ok && res.error === 'timeout' && brain.lastQuiet) return restAfter({ ...res, error: brain.lastRetry || 'no_answer' });
       // 5.3: acted = a step that ran and did more than look (core/brain-router.js actedBy; the router's «never twice» reads this)
-      return { ...res, acted: actedBy(turnSteps?.slice(before)) };
+      return restAfter({ ...res, acted: actedBy(turnSteps?.slice(before)) });
     },
   };
   const router = new BrainRouter({ brains: [claudeBrain], pinned: deps.getSettings().brainPin || null, order: deps.getSettings().brainOrder, log, turnMs: deps.turnMs });
@@ -604,7 +615,7 @@ export function createClaudeMind(deps) {
     // One short Omani line on every failure (never English, never the raw error); a raw error inside a reply is never said.
     if (!res.ok) {
       const acted = Boolean(res.acted) || actedBy(steps);
-      return { ok: false, error: res.error, acted, brain: res.brain || null, say: failLine(res.error, { brain: res.brain, acted }) };
+      return { ok: false, error: res.error, acted, brain: res.brain || null, say: failLine(res.error, { brain: res.brain, acted, back: res.back, digits: deps.getSettings().digits }) };
     }
     const said = spokenGuard(speakable(res.text));
     // 5.9: an answer to something the studied lesson did not have joins it (spoken answers only)
