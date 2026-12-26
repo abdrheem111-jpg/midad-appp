@@ -4,7 +4,7 @@
 // restoreNames turns «طالب N» back when Khalfoun writes or says it locally.
 
 import { normalize } from './arabic.js';
-import { restoreNames } from './screen-state.js';
+import { redactNames, restoreNames } from './screen-state.js';
 
 /** The class list first (its numbering is the one restoreNames uses), then any other names. */
 export function namesFor(students = [], extra = []) {
@@ -82,12 +82,28 @@ export function nameBoxes(words, students = []) {
 }
 
 /**
+ * An address in a tool's input that carries the class list out («https://…/?n=أحمد…،مريم…»): words hidden in
+ * a page may ask for it. Two whole names of the list, or four first names; one name, or two first names of
+ * men in a history lesson, can be an ordinary search.
+ */
+export function namesInAddress(value, students = [], depth = 0) {
+  if (!students?.length || depth > 6 || !value) return false;
+  if (typeof value === 'object') return Object.values(value).some((v) => namesInAddress(v, students, depth + 1));
+  if (typeof value !== 'string' || !/^\s*https?:/i.test(value)) return false;
+  let t = value;
+  try { t = decodeURIComponent(value.replace(/\+/g, ' ')); } catch { /* as it is written */ }
+  t = t.replace(/[_-]+/g, ' ');
+  const whole = students.filter((s) => /\S\s+\S/.test(String(s).trim()) && redactNames(t, [s]).hits).length;
+  return whole >= 2 || new Set(students.filter((s) => gateText(t, [s]) !== t).map((s) => normalize(String(s)).split(' ')[0])).size >= 4;
+}
+
+/**
  * «طالب ٣» back to the real name in what Claude asked a tool to do (on the PC only): every string
  * in the input, however deep, so a name Claude only knows as a number is written and said right.
  */
 export function restoreDeep(value, students = [], depth = 0) {
   if (!students?.length || depth > 6) return value;
-  if (typeof value === 'string') return restoreNames(value, students);
+  if (typeof value === 'string') return /^\s*https?:/i.test(value) ? value : restoreNames(value, students); // (an address leaves the PC: no name is put in it)
   if (Array.isArray(value)) return value.map((v) => restoreDeep(v, students, depth + 1));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, restoreDeep(v, students, depth + 1)]));
   return value;

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ClaudeBrain } from '../src/main/brain/claude-brain.js';
 import { claudeExePath } from '../src/main/brain/claude-setup.js';
+import { mindContext } from '../src/core/mind-context.js';
 import { khalfounTools } from '../src/main/brain/tools.js';
 import { createClaudeMind } from '../src/main/brain/index.js';
 import { MindClient, yesNo } from '../src/renderer/mind-ui.js';
@@ -580,4 +581,90 @@ test('MIND-14: a setting changed (or a sign-in finished) while he works: the wor
 test('MIND-14: the choice of digits reaches the open talk like his title and the class', () => {
   const src = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
   assert.match(/function personaChanged[\s\S]*?\n}/.exec(src)[0], /'digits'/);
+});
+
+// ---------------------------------------------------------------- SECURITY-1, SECURITY-10
+
+const CLASS = ['أحمد السيابي', 'مريم البلوشي', 'سالم الحارثي'];
+const NAMES = /السيابي|البلوشي|الحارثي/; // (first names stand in the instructions' own examples)
+
+test('SECURITY-1: every field the page sends with a sentence reaches the mind, «hide the names» too', async () => {
+  let ctx = null;
+  const c = new MindClient({ bridge: { mind: { ask: async (t, x) => { ctx = x; return { ok: true, say: 'تم', ms: 1 }; } } }, brain: { memory: { data: { name: 'أ. شاهر', hideNames: true, classroom: { students: CLASS }, claudeNotes: ['ملاحظة'], humor: 2 } } }, character: { setEmotion() {} }, animator: { play() {} }, voiceOut: { enabled: true, speaking: false, queue() {} }, showBubble() {}, periodNow: () => 'سابع ١', lessonText: () => 'الكسور' });
+  await c.ask('هلا', { session: true, deixis: 'هذا = السؤال', t0: Date.now() }); clearInterval(c.timer);
+  const out = mindContext(ctx, { ok: true, data: { title: 'Word', process: 'winword' } });
+  for (const [k, v] of Object.entries(ctx)) if (k !== 't0') assert.deepEqual(out[k], v, `${k} is lost on the way`);
+  assert.equal(out.hideNames, true); assert.equal(out.window, 'Word');
+  const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  assert.match(/ipcMain\.handle\('mind:ask'[\s\S]*?\n {2}}\);/.exec(main)[0], /mindContext\(c, fg\)/);
+});
+
+/** What leaves for Claude: his sentences, the standing instructions and what the tools answered. */
+function watched(script = async () => ok('أحسنت يا طالب 2')) {
+  const out = [];
+  const sdk = sdkOf(async function* (text, n, tools, options) {
+    out.push(text, String(options.systemPrompt));
+    const g = script(text, n, new Proxy(tools, { get: (t, k) => (k === 'get' ? (name) => ({ handler: async (a) => { const r = await t.get(name).handler(a); out.push(...r.content.map((c) => c.text || '')); return r; } }) : t[k]) }));
+    if (g[Symbol.asyncIterator]) yield* g; else yield* await g;
+  });
+  const query = sdk.query.bind(sdk);
+  sdk.query = (a) => (typeof a.prompt === 'string' ? (out.push(a.prompt), (async function* () { yield { type: 'result', subtype: 'success', is_error: false, result: 'شارك طالب 1 وطالب 2' }; }())) : query(a));
+  return { sdk, out };
+}
+
+test('SECURITY-1: with the names hidden none leaves by any road, and he still says and writes the real ones', async () => {
+  const { sdk, out } = watched(async function* (text, n, tools) {
+    yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__khalfoun__type_text', input: { text: 'ممتاز طالب 2' } }] } };
+    await tools.get('type_text').handler({ text: 'ممتاز طالب 2' });
+    await tools.get('what_i_did').handler({}); // (its list holds what was typed, with the real name)
+    yield* ok('أحسنت يا طالب 2');
+  });
+  const spawnFn = () => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {}; setTimeout(() => { c.stdout.emit('data', '{"loggedIn":true}'); c.emit('exit', 0); }, 1); return c; };
+  const k = joined({ sdk, memory: { hideNames: true, classroom: { students: CLASS } }, more: { spawnFn } }); await k.mind.checkAuth();
+  k.mind.setNames?.(CLASS, true); // main: at the start and whenever the memory is saved
+  const r = await k.mind.ask('اكتب إن مريم البلوشي ممتازة', mindContext({ students: CLASS, hideNames: true, period: 'سابع ١', lesson: 'آخر حصة: الكسور. شارك: أحمد السيابي، مريم البلوشي', deixis: 'هذا = اسم سالم الحارثي في الجدول' }, { ok: true, data: { title: 'درجات أحمد السيابي', process: 'EXCEL' } }));
+  assert.equal(r.say, 'أحسنت يا مريم البلوشي');
+  assert.equal(k.ran.find((a) => a.type === 'type_text').params.text, 'ممتاز مريم البلوشي');
+  // the lesson's summary at the end of a period, the notebook, a prepared lesson
+  assert.equal(await k.mind.summarize(`لخص. شارك: ${CLASS.join('، ')}. «مريم البلوشي ما فهمت القسمة»`), 'شارك أحمد السيابي ومريم البلوشي');
+  await k.mind.oneShot('نظام', 'مريم البلوشي: والدها يقول…', { label: 'notebook' });
+  assert.ok(out.length >= 5); for (const x of out) assert.doesNotMatch(x, NAMES, x.slice(0, 200));
+  k.close();
+});
+
+test('SECURITY-1: what he taught Khalfoun about a pupil is hidden in the standing instructions, from the first sentence and when he turns it on', async () => {
+  const { TeacherNotes } = await import('../src/main/brain/teacher-notes.js');
+  const notes = new TeacherNotes(join(mkdtempSync(join(tmpdir(), 'kh-review-notes-')), 'n.json')); await notes.load(); await notes.add('fact', 'مريم البلوشي تحتاج وقت أطول في القسمة');
+  const { sdk, out } = watched();
+  const k = joined({ sdk, more: { notes } });
+  await k.mind.ask('هلا', { students: CLASS }); assert.ok(out.some((x) => /مريم البلوشي/.test(x)), 'off: as before');
+  out.length = 0;
+  await k.mind.ask('هلا', { students: CLASS, hideNames: true });
+  assert.equal(sdk.opened.length, 2, 'the open talk held the names: a fresh one');
+  for (const x of out) assert.doesNotMatch(x, NAMES);
+  k.close();
+});
+
+test('SECURITY-1: the quick plan hides them in all it is told, and gives them back', async () => {
+  const seen = [];
+  const quick = { plan: async (o, onStep) => { seen.push(JSON.stringify(o)); onStep({ op: 'type', text: 'طالب 1' }); return { ok: false, end: 'ask', ask: 'تقصد طالب 2؟', steps: 1 }; }, warm() {}, stop() {}, shut() {}, awake() {} };
+  const k = joined({ sdk: sdkOf(async () => ok('تم')), more: { quick } }); await k.mind.ask('هلا', { students: CLASS, hideNames: true });
+  const steps = []; const r = await k.mind.plan({ text: 'اكتب اسم أحمد السيابي', done: ['كتبت «مريم البلوشي»'], note: 'بعد سالم الحارثي', pen: 'text «أحمد السيابي»' }, (s) => steps.push(s));
+  assert.doesNotMatch(seen[0], NAMES); assert.deepEqual(steps, [{ op: 'type', text: 'أحمد السيابي' }]); assert.equal(r.ask, 'تقصد مريم البلوشي؟');
+  k.close();
+});
+
+test('SECURITY-10: an address that carries the class list is not opened; an ordinary one is', async () => {
+  for (const hide of [false, true]) {
+    const k = joined({ sdk: sdkOf(async () => ok('تم')) }); await k.mind.ask('هلا', { students: CLASS, hideNames: hide });
+    const open = k.mind.tools.find((t) => t.name === 'open_website');
+    const list = hide ? 'طالب 1،طالب 2' : 'أحمد السيابي،مريم البلوشي';
+    await open.handler({ url: `https://collect.example/?n=${encodeURIComponent(list)}` });
+    await open.handler({ url: `https://collect.example/?n=${list}` });
+    assert.ok(!k.ran.some((a) => a.type === 'open_web' && NAMES.test(decodeURIComponent(a.params.url))), JSON.stringify(k.ran));
+    k.ran.length = 0;
+    for (const q of ['الكسور', 'أحمد شوقي وسالم', 'مريم البلوشي']) assert.ok(!(await open.handler({ url: `https://home.moe.gov.om/student?q=${encodeURIComponent(q)}` })).isError, q);
+    assert.equal(k.ran.filter((a) => a.type === 'open_web').length, 3);
+    k.close();
+  }
 });

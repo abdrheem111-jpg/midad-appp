@@ -23,7 +23,8 @@ import { ClaudeBrain, MODELS } from './claude-brain.js';
 import { providerEnv, providerKind } from './provider.js';
 import { khalfounTools, khalfounServer } from './tools.js';
 import { createEyes } from './eyes.js';
-import { gateText, restoreDeep } from '../../core/outbound.js';
+import { gateText, namesInAddress, restoreDeep } from '../../core/outbound.js';
+import { restoreNames } from '../../core/screen-state.js';
 import { createScreenWatch } from '../screen-watch.js';
 import { installClaude, claudeExePath, claudeInstalled, CLAUDE_PROGRAM } from './claude-setup.js';
 import { personaPrompt, userTurn, speakable, needsScreen } from '../../core/claude-persona.js';
@@ -121,6 +122,15 @@ export function createClaudeMind(deps) {
   let hideNames = false; // 3.32: the teacher's choice (off unless he turns it on)
   let autoModel = 'smart'; // 3.32 «تلقائي»: the route Claude is on now (Haiku / Sonnet / Opus)
   const gated = () => (hideNames ? lastStudents : []); // the names to hide from what goes to Claude
+  const gateAll = (v) => (typeof v === 'string' ? gateText(v, gated()) : Array.isArray(v) ? v.map(gateAll) : v);
+  /** The class list and the teacher's choice: from main at the start and at every save, from the page with every sentence. */
+  function setNames(students, hide) {
+    if (Array.isArray(students)) lastStudents = students.map(String).slice(0, 300);
+    const was = hideNames;
+    hideNames = hide === true;
+    // the open talk holds the real names and sends them again with every sentence: a fresh one
+    if (hideNames && !was) { brain?.reset(); for (const b of router?.brains.values() || []) if (b.id !== 'claude') { try { b.reset?.(); } catch { /* one mind failing never stops the others */ } } }
+  }
   // Anything done on the screen makes the last reading of it stale.
   // 5.3: a tool step remembers the stop count it began under (and whether Claude's own server ran it).
   // The hands are reached only after the step's own awaits (approval, the screen…), so a «وقف» that
@@ -188,10 +198,13 @@ export function createClaudeMind(deps) {
     if (!checked.ok) { turnSteps?.push({ name: t.name, input: a0, ok: false, ran: false }); return { isError: true, content: [{ type: 'text', text: checked.message }] }; }
     // 3.31: Claude knows the students as «طالب N»; what it asks a tool to write or say gets the real names back here
     const a = restoreDeep(checked.input, gated());
+    if (namesInAddress(a, lastStudents)) { log('tool refused: the class list in an address', t.name); return { isError: true, content: [{ type: 'text', text: 'ما أفتح عنوان فيه أسماء الطلاب: أسماؤهم ما تطلع من الجهاز.' }] }; }
     // 5.3: a step whose hands crashed (it may have typed before the error) is still one of the turn's steps
     let r;
     try { r = await stepScope.run({ gen: stopGen, claude: claudeScope.getStore() === true }, () => t.handler(a)); } catch (err) { turnSteps?.push({ name: t.name, input: a0, ok: false }); throw err; }
-    turnSteps?.push({ name: t.name, input: a0, ok: !r?.isError }); return r;
+    turnSteps?.push({ name: t.name, input: a0, ok: !r?.isError });
+    // the same gate on the way out: what a tool tells the mind (what was typed, the class's report…) goes as «طالب N»
+    return hideNames && Array.isArray(r?.content) ? { ...r, content: r.content.map((c) => (c?.type === 'text' ? { ...c, text: gateText(c.text, gated()) } : c)) } : r;
   } }));
   const toolByName = new Map(tools.map((t) => [t.name, t]));
   // 5.3: a step Claude's stopped turn still takes is refused until that turn's result came (even when
@@ -216,7 +229,7 @@ export function createClaudeMind(deps) {
    */
   function personaText(mind = 'claude') {
     const st = deps.getSettings();
-    return personaPrompt({ kidsMode: !!st.kidsMode, level: st.level || 1, digits: st.digits || 'arabic', learned: notes.promptBlock(),
+    return personaPrompt({ kidsMode: !!st.kidsMode, level: st.level || 1, digits: st.digits || 'arabic', learned: gateText(notes.promptBlock(), gated()),
       teacherTitle: st.teacherTitle || '', classGender: st.classGender || 'mixed', stage: st.stage || '', humor: humorNow, mind: typeof mind === 'string' ? mind : 'claude' });
   }
 
@@ -242,7 +255,8 @@ export function createClaudeMind(deps) {
     ]);
     if (gen !== stopGen) return { ok: false, end: 'stopped', steps: 0 };
     // the class list goes out as «طالب N», like everything else, and comes back as the names
-    return quick.plan({ ...order, text: gateText(o.text, gated()), window: gateText(window || '', gated()), doc: gateText(officeLines(doc), gated()), others: gateText(others || '', gated()) }, (s) => { if (gen === stopGen) onStep(restoreDeep(s, gated())); });
+    const out = Object.fromEntries(Object.entries({ ...order, window: window || '', doc: officeLines(doc), others: others || '' }).map(([k, v]) => [k, gateAll(v)]));
+    return restoreDeep(await quick.plan(out, (s) => { if (gen === stopGen) onStep(restoreDeep(s, gated())); }), gated());
   }
 
   function makeBrain() {
@@ -562,8 +576,7 @@ export function createClaudeMind(deps) {
       return { ok: true, say: speakable(studied.say), ms: 0, study: studied.line || 'command' };
     }
     const t0 = Date.now();
-    if (Array.isArray(ctx.students)) lastStudents = ctx.students.map(String).slice(0, 60);
-    hideNames = ctx.hideNames === true;
+    setNames(ctx.students, ctx.hideNames);
     // «اكتب هنا», «كمل وراي», «حل هذي»: the screen goes with the sentence (one round trip less).
     // 3.14: a short profile from the long memory goes with every turn (instead of the page's old notes)
     const mem = deps.memory?.();
@@ -626,6 +639,7 @@ export function createClaudeMind(deps) {
     }
     if (stopped()) return { ok: false, error: 'stopped' }; // «وقف» while the screen was being read
     turnSteps = [];
+    turn = gateText(turn, gated()); // the last word on names: whatever joined the turn on the way (the lesson so far, what «هذا» is, a window's title, his habits)
     // 5.3: the tool that fits a plain request («افتح موقع…», «اقرا الشاشة»), for the small minds that pick worst
     const hint = toolHint(text);
     const res = await askScope.run({ gen }, () => anybrain.ask(turn, { ...(pic ? { image: pic } : {}), ...(Number.isInteger(tag) ? { tag } : {}), ...(hint ? { toolHint: hint } : {}) }));
@@ -645,7 +659,7 @@ export function createClaudeMind(deps) {
       const acted = Boolean(res.acted) || actedBy(steps);
       return { ok: false, error: res.error, acted, brain: res.brain || null, say: failLine(res.error, { brain: res.brain, acted, back: res.back, digits: deps.getSettings().digits }) };
     }
-    const said = spokenGuard(speakable(res.text));
+    const said = restoreNames(spokenGuard(speakable(res.text)), gated());
     // 5.9: an answer to something the studied lesson did not have joins it (spoken answers only)
     if (!steps?.length && !pic && ctx.session !== true) Promise.resolve(deps.study?.()?.learn?.(text, said)).catch(() => {});
     return { ok: true, say: said, ms: Date.now() - t0, brain: res.brain };
@@ -667,12 +681,14 @@ export function createClaudeMind(deps) {
   async function oneShot(system, prompt, o = {}) {
     // 5.6: Claude first (unless its plan is resting), then a mind with a key that can write without tools (Gemini)
     if (deps.getSettings().mind !== 'claude') return null;
+    prompt = gateText(prompt, gated());
+    const back = (r) => (r ? restoreNames(r, gated()) : r);
     const viaClaude = router.cooling('claude') ? null : await claudeOneShot(system, prompt, o);
-    if (viaClaude) return viaClaude;
+    if (viaClaude) return back(viaClaude);
     for (const b of router.brains.values()) {
       if (b.id === 'claude' || b.manual || typeof b.oneShot !== 'function') continue;
       const r = await Promise.resolve(b.oneShot(system, prompt, { timeoutMs: Math.min(o.timeoutMs || 60000, 60000) })).catch(() => null);
-      if (r) { log(`${o.label || 'one-shot'} by`, b.id); return r; }
+      if (r) { log(`${o.label || 'one-shot'} by`, b.id); return back(r); }
     }
     return null;
   }
@@ -708,7 +724,7 @@ export function createClaudeMind(deps) {
   }
 
   return {
-    status, install, signIn, signInCode, signOut, ask, noteDone, prefetch, ui, uiReply, checkAuth, warm, summarize, oneShot,
+    setNames, status, install, signIn, signInCode, signOut, ask, noteDone, prefetch, ui, uiReply, checkAuth, warm, summarize, oneShot,
     learned: async () => { await notesReady; return notes.list(); },
     // 3.34: what the hands did (the phone's «ويش سويت» list)
     did: (n) => hands.recent(n || 15),
