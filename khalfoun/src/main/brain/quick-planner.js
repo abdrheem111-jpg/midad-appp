@@ -24,7 +24,7 @@ export const FRESH_AFTER = 25;
 export function createQuickPlanner(d) {
   const log = d.log || (() => {}); const now = d.now || Date.now;
   let brain = null; let idle = null; let used = 0;
-  let turn = null; // {reader, first, resolve, timer, dead}
+  let turn = null; let seq = 0; // {reader, first, resolve, timer, dead, tag}: every word carries its order's tag
   let rests = 0; // until then it is not asked (out of credit, signed out)
 
   const make = () => (d.makeBrain || ((o) => new ClaudeBrain(o)))({
@@ -33,10 +33,11 @@ export function createQuickPlanner(d) {
   });
 
   function heard(e) {
-    if (!turn || turn.dead || e.type !== 'delta') return;
+    if (!turn || turn.dead || e.type !== 'delta' || (e.turn !== undefined && e.turn !== turn.tag)) return; // (a line still being written for an older order is never this one's step)
     turn.got = true; turn.reader.push(e.text); arm(d.nextMs ?? NEXT_MS);
     // «not mine»: the full mind gets it now, not when the rest of the answer has come
-    if (turn.reader.end && turn.reader.end !== 'look') close(); // («look»: its next words are asked for right after, so it finishes this first)
+    if (turn.reader.end === 'mind') { close(); brain?.stop?.('timeout'); } // (and the rest of that plan is not wanted: the next order does not wait for it)
+    else if (turn.reader.end && turn.reader.end !== 'look') close(); // («look»: its next words are asked for right after, so it finishes this first)
   }
   function arm(ms) { clearTimeout(turn.timer); const mine = turn; turn.timer = setTimeout(() => { if (turn === mine) { log('quick plan: too slow'); close('slow'); brain?.stop('timeout'); } }, ms); }
   function close(why = null) {
@@ -65,13 +66,13 @@ export function createQuickPlanner(d) {
      */
     async plan(o, onStep) {
       if (!warm()) return { ok: false, end: 'off', steps: 0 };
-      if (turn) { close('stopped'); await brain.stop?.('stopped'); }
-      const t = { text: o.text, at: now(), firstAt: 0, dead: false, timer: null, resolve: null, reader: null };
+      if (turn) { close('stopped'); Promise.resolve(brain.stop?.('stopped')).catch(() => {}); } // (never waited for: a program that hangs would hold this order too)
+      const t = { tag: ++seq, text: o.text, at: now(), firstAt: 0, dead: false, timer: null, resolve: null, reader: null };
       t.reader = planReader({ step: (s) => { t.firstAt ||= now(); if (!t.dead) onStep(s); }, bad: (l) => log('quick plan: not a step he may do', l) });
       const done = new Promise((r) => { t.resolve = r; });
       turn = t; arm(d.firstMs ?? FIRST_MS);
       const mine = brain;
-      mine.ask(planTurn(o)).then((r) => {
+      mine.ask(planTurn(o), { tag: t.tag }).then((r) => {
         if (!r.ok && ['limit', 'plan', 'auth', 'no_program'].includes(r.error)) { rests = r.back > now() ? Math.min(r.back, now() + 6 * 3600000) : now() + 10 * 60000; log('quick plan: resting', r.error); }
         if (turn === t && r.ok && !t.got && r.text) t.reader.push(`${r.text}\n`); // (a program that does not stream)
         if (turn === t) { if (!r.ok) close(r.error === 'stopped' ? 'stopped' : 'slow'); else close(); }

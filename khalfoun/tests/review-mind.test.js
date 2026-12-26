@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { ClaudeBrain } from '../src/main/brain/claude-brain.js';
 import { createClaudeMind } from '../src/main/brain/index.js';
 import { MindClient, yesNo } from '../src/renderer/mind-ui.js';
+import { createQuickPlanner } from '../src/main/brain/quick-planner.js';
 import { failLine } from '../src/core/mind-rules.js';
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -248,4 +249,48 @@ test('MIND-2: a risky press waits for his yes: what he says to the class meanwhi
   assert.deepEqual(await run(EL)('أي واحد يعرف الجواب؟'), []);
   assert.deepEqual(await run(EL)('تمام يا شباب افتحوا صفحة عشرين'), []);
   assert.deepEqual(await run(EL)('نعم اضغط'), ['ui_do']);
+});
+
+// ---------------------------------------------------------------- MIND-7
+
+/** The small talk of the quick plan: each order → its lines, each after some ms, stopped by an interrupt. */
+function planSdk(answers, { interrupt } = {}) {
+  return { query({ prompt }) {
+    const it = prompt[Symbol.asyncIterator](); let cut = false;
+    const q = (async function* () {
+      yield { type: 'system', subtype: 'init', session_id: 'p' };
+      for (;;) {
+        const { value, done } = await it.next(); if (done) return;
+        cut = false;
+        yield { type: 'stream_event', event: { type: 'message_start' } };
+        for (const [l, ms] of answers[/Order: (.*)$/m.exec(value.message.content)[1]] || []) { await (ms === Infinity ? new Promise(() => {}) : wait(ms)); if (cut) break; yield { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: `${l}\n` } } }; }
+        yield cut ? { type: 'result', subtype: 'error_during_execution', is_error: true } : { type: 'result', subtype: 'success', is_error: false, result: '' };
+      }
+    }());
+    q.interrupt = interrupt || (async () => { cut = true; }); q.close = () => {}; return q;
+  } };
+}
+const planOf = (sdk) => createQuickPlanner({ sdk, cwd: '/tmp', env: () => ({}), apiKeyChosen: () => false, ready: () => true });
+
+test('MIND-7: a new order never does the rest of an older order\'s steps', async () => {
+  const A = 'افتح موقع المنهج وبعدين سكر كل شي'; const B = 'حط لهم خمس دقايق';
+  // the program that does not hear the interrupt in time is the worst case: its old lines still come
+  for (const interrupt of [undefined, async () => {}]) {
+    const p = planOf(planSdk({
+      [A]: [['{"do":"open","what":"browser"}', 10], ['{"do":"site","text":"https://moe.gov.om"}', 10], ['{"do":"window","what":"close"}', 90], ['{"do":"keys","what":"ctrl+a"}', 20], ['{"do":"keys","what":"delete"}', 20], ['{"end":true}', 10]],
+      [B]: [['{"do":"class","text":"مؤقت ٥ دقايق"}', 10], ['{"end":true}', 10]],
+    }, { interrupt }));
+    const a = await p.plan({ text: A }, () => {});
+    assert.equal(a.end, 'mind', 'the full mind takes it');
+    const got = []; const r = await p.plan({ text: B }, (s) => got.push(s));
+    assert.equal(got.length, 1, JSON.stringify(got)); assert.equal(got[0].op, 'local'); assert.equal(r.ok, true);
+    p.shut();
+  }
+});
+
+test('MIND-7: a program that never takes the interrupt does not hold the next order', async () => {
+  const p = createQuickPlanner({ sdk: planSdk({ X: [['{"do":"open","what":"word"}', Infinity]] }, { interrupt: () => new Promise(() => {}) }), cwd: '/tmp', env: () => ({}), apiKeyChosen: () => false, ready: () => true, firstMs: 80 });
+  p.plan({ text: 'X' }, () => {}); await wait(20);
+  const r = await Promise.race([p.plan({ text: 'Y' }, () => {}), wait(1500).then(() => 'still waiting')]);
+  assert.equal(r.end, 'slow'); p.shut();
 });
