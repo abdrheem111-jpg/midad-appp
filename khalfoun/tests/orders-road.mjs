@@ -75,7 +75,7 @@ export function road(o = {}) {
     pilot: bridge.pilot, gate, steps: () => {}, note: bridge.note, show: (t) => bubbles.push(t), away() {},
     local: (t) => { const r = brain.hear(t); say(`CLASS «${t}»${r?.action ? ` action ${r.action.type}` : ''}`); },
     toMind: (t, opts) => W.hear(t, { ...opts, noPress: true }), mindOn: () => Boolean(mind.on), asking: () => Boolean(mind.question), askFirst: () => brain.memory.data.askFirst === true,
-    ready() {}, perched: () => false, early: () => !gate.busy, onDone() {}, today: core.todayWords ? () => core.todayWords(clock) : undefined,
+    ready() {}, perched: () => false, early: () => !gate.busy, onDone() {}, value: (t) => brain.typedValue(t, clock),
   });
   W.pilotUi = pilotUi;
   const scope = {

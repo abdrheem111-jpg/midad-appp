@@ -731,12 +731,23 @@ function trimPolite(all) {
 /**
  * The order in a sentence.
  * @param {string} text
- * @param {{named?: boolean, recent?: boolean, perched?: boolean, lastOp?: string|null}} [ctx] named: he said
+ * @param {{named?: boolean, recent?: boolean, perched?: boolean, lastOp?: string|null, value?: (text: string) => string|null}} [ctx] named: he said
  *   Khalfoun's name or typed it; recent: Khalfoun worked on the screen a moment ago; perched: he
  *   stands on a window («انزل» is his); lastOp: the last step done
  * @returns {null | {steps: object[], rest: string}} rest: what is left for the mind
  */
-export function parseOrder(text, ctx = {}) { return titled(text, orderOf(text, ctx)); }
+export function parseOrder(text, ctx = {}) { return forReal(titled(text, orderOf(text, ctx)), ctx); }
+
+/** «التاريخ», «الوقت», «اسمي»: the page knows them (ctx.value). */
+const HIS_OWN = /^(?:ال)?تاريخ(?: اليوم)?(?: الحين)?$|^اليوم (?:و |مع |و)?(?:ال)?تاريخ$|^(?:الوقت|الساعه)(?: الحين)?$|^اسمي(?: الكامل)?$/;
+/** The name of something, not the words themselves: the mind finds it. («عنوان الدرس الكسور» is the words) */
+const TO_BE_FOUND = /^(?:(?:ال)?تاريخ (?:ال)?(?:هجري|ميلادي|فوق|تحت|و\S+|علي \S+)|اسم (?:ال)?(?:مدرسه|مدير|طالب|طالبه|ماده|صف|درس)|اسماء \S+|البسمله|الناتج|المجموع|مجموعهم|القانون|قانون \S.*|نفس \S.*|رقم الصفحه|عنوان (?:ال)?درس(?: اليوم)?)$/;
+/** «اكتب تاريخ اليوم» writes today's date, never those two words; what the page does not know goes to the mind. */
+function forReal(o, ctx) {
+  if (!o?.steps.some((s) => (s?.op === 'type' || (s?.op === 'ink' && s.do === 'write')) && (HIS_OWN.test(normalize(s.text || '')) || TO_BE_FOUND.test(normalize(s.text || ''))))) return o;
+  const steps = o.steps.map((s) => { const n = normalize(s.text || ''); if (!HIS_OWN.test(n)) return TO_BE_FOUND.test(n) && ['type', 'ink'].includes(s.op) ? null : s; const v = ctx.value?.(s.text); return v ? { ...s, text: v } : null; });
+  return steps.every(Boolean) ? { ...o, steps } : null;
+}
 
 /** «خل العنوان أكبر»: the title of the document is picked first, wherever he stands (with no Office in front that step is passed over). */
 function titled(text, o) {

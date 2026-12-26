@@ -293,3 +293,20 @@ test('plain orders of the quick list stay as they were', async () => {
   const same = { 'ارفع الصوت': 'BRAIN volume_up action volume(up)', 'نزل الصوت': 'BRAIN volume_down action volume(down)', 'زيد الصوت شوي': 'BRAIN volume_up action volume(up)', 'علي الصوت': 'BRAIN volume_up action volume(up)', 'الصوت عالي': 'BRAIN volume_down action volume(down)', 'اكتم الصوت': 'BRAIN volume_mute action volume(mute)', 'كبر الشاشة': 'BRAIN key_ok action press_key(zoom_in)', 'احفظ الملف': 'BRAIN key_ok action press_key(save)' };
   for (const opts of [NAMED, SESSION]) for (const [t, want] of Object.entries(same)) assert.equal(await done(t, { opts }), want, t);
 });
+
+// ---------------------------------------------------------------- ORDERS-12
+
+test('«اكتب التاريخ» writes the date of the day, not the word', async () => {
+  const now = new Date(2026, 11, 27, 8, 5).getTime(); // the class's own clock
+  const text = async (t) => /text=([^,)]*)/.exec(await done(t, { now, memory: { name: 'شاهر' } }))?.[1];
+  for (const t of ['اكتب التاريخ', 'اكتب تاريخ اليوم', 'اكتب التاريخ في الوورد', 'افتح الوورد واكتب التاريخ', 'اكتب تاريخ اليوم بالأحمر', 'في المفكرة اكتب تاريخ اليوم']) assert.equal(await text(t), '٢٧ ديسمبر ٢٠٢٦', t);
+  assert.equal(await text('اكتب اليوم والتاريخ'), 'الأحد ٢٧ ديسمبر ٢٠٢٦');
+  assert.match(await text('اكتب الوقت'), /٨:٠٥/); assert.equal(await text('اكتب اسمي'), 'شاهر');
+});
+
+test('what the page does not know is found by the mind, and words are still written as he says them', async () => {
+  const w = await wrong(['اكتب اسم المدرسة', 'اكتب أسماء الطلاب', 'اكتب البسملة', 'اكتب المجموع', 'اكتب الناتج', 'اكتب قانون المساحة', 'اكتب نفس الكلام', 'اكتب رقم الصفحة', 'اكتب التاريخ الهجري', 'اكتب التاريخ والمادة', 'اكتب عنوان الدرس']);
+  assert.deepEqual(w.filter((x) => /type\(/.test(x)), []);
+  for (const t of ['عنوان الدرس الكسور', 'بسم الله الرحمن الرحيم', 'الناتج يساوي خمسة', 'الدرس الأول', 'مرحبا']) assert.equal(await done(`اكتب ${t}`), `PC type(text=${t})`);
+  assert.equal(parseOrder('اكتب التاريخ', { named: true }), null); // (nobody to tell the date: never the word)
+});

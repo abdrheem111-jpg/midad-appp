@@ -630,7 +630,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   away: () => holdCard(),
   local: (t) => handle(brain.hear(t)),
   toMind: (t, opts) => hear(t, { ...opts, noPress: true }),
-  mindOn: () => Boolean(mind?.on), asking: () => Boolean(mind?.question),
+  mindOn: () => Boolean(mind?.on), asking: () => Boolean(mind?.question), value: (t) => brain.typedValue(t, Date.now()),
   askFirst: () => brain?.memory?.data?.askFirst === true,
   // his program gets the mouse and the keyboard back before anything is done in it
   ready: () => { if (!els.command.hidden) closeCommand({ forceGiveBack: true }); if (!ink.pen && !panelsOpen()) setInteractive(false); },

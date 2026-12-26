@@ -60,9 +60,9 @@ const MAX_LOOKS = 4; const LEAVES_OPEN = (s) => ['press', 'pick'].includes(s?.op
  *   plan?: (o: {text: string, pen: string, done: string[], note?: string}, onStep: (s: object) => void) => Promise<{ok: boolean, end: string, steps: number}>,
  *   learned?: {all: () => object[], keep: (list: object[]) => void}, penNow?: () => string,
  *   think?: (on: boolean) => void, ink?: (step: object) => Promise<object>, inkState?: () => {there: boolean, at: number},
- *   ready?: () => void, asking?: () => boolean, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
+ *   ready?: () => void, asking?: () => boolean, value?: (text: string) => string|null, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
  *   onDone?: (kind: 'first'|'all', opts: object) => void, now?: () => number, setTimer?: Function, clearTimer?: Function}} d
- *   ready: the page lets the mouse and the keyboard go to his program; away: the order takes him to another
+ *   value: today's date, the time, his name for «اكتب التاريخ»; ready: the page lets the mouse and the keyboard go to his program; away: the order takes him to another
  *   program, or writes in one; early: live words may start steps; plan: 5.18 the quick plan, for an order not
  *   understood here; learned: the orders it understood before, done here the next time
  */
@@ -76,7 +76,7 @@ export function createPilotUi(d) {
   const ctx = (named) => {
     const recent = now() - last.at < RECENT_MS; const pen = d.inkState?.() || { there: false, at: -1e9 };
     const wasPen = pen.there && now() - pen.at < INK_MS && pen.at >= last.at - 1500; // (the mind's writing counts too)
-    return { named, recent: recent || wasPen, perched: Boolean(d.perched?.()), lastOp: wasPen ? 'ink' : recent ? last.op : null, ink: pen.there };
+    return { named, recent: recent || wasPen, perched: Boolean(d.perched?.()), lastOp: wasPen ? 'ink' : recent ? last.op : null, ink: pen.there, value: d.value };
   };
   // half a sentence is read by its meaning only for things that hurt nothing («كبر الصفحة»)
   const live = new LiveOrder({ read: (t, named) => {
