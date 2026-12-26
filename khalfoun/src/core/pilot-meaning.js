@@ -181,9 +181,12 @@ function forms(x) {
 const numOf = (n) => { const v = parseNumberToken(n); return Number.isInteger(v) ? v : null; };
 /** «خمسة وعشرين», «مية وخمسة وأربعين» are one number. */
 function numberAt(w, i) {
+  if (!w[i]) return null;
   const one = (x) => { const v = numOf(x); if (v !== null) return v; const b = x.replace(/^(?:وال|ال|لل|ل|بال|ب|و)(?=..)/, ''); return b !== x ? numOf(b) : null; };
-  let v = one(w[i]); if (v === null) return null;
-  let n = 1; let step = v >= 100 ? 100 : v >= 20 ? 10 : v < 10 ? 1 : 0;
+  const ten = /^عشره?$/.test(w[i + 1] || ''); // «خمسة عشر», «اثنا عشر» are one number too
+  let v = ten && /^و?(?:ال|لل|ل|ب)?اثن(?:ا|ي|ين|تا)$/.test(w[i]) ? 2 : ten && /^و?(?:ال|لل|ل|ب)?احد[ي]?$/.test(w[i]) ? 1 : one(w[i]); if (v === null) return null;
+  let n = 1; if (ten && v < 10) { v += 10; n = 2; }
+  let step = v >= 100 ? 100 : v >= 20 ? 10 : v < 10 ? 1 : 0;
   while (i + n < w.length && /^و./.test(w[i + n])) {
     const more = numOf(w[i + n].slice(1)); if (more === null) break;
     if (step === 100 && more < 100) { v += more; step = more < 10 ? 1 : more >= 20 && more % 10 === 0 ? 10 : 0; } else if (step === 1 && more >= 20 && more < 100 && more % 10 === 0) { v += more; step = 0; } else break;
@@ -658,7 +661,7 @@ function away(a, b) {
 export const numberIn = (w) => numberAt(w, 0);
 export const _debug = { read, putAside, settled };
 /** What may stand beside an order that saves, closes, deletes, counts or sorts and changes nothing of it. */
-const BESIDE = /^(?:لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع)$/;
+const BESIDE = /^(?:زر|زرار|لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع)$/;
 function fit(t, all, may, exact, kind) {
   const minds = kind === 'excel' || /^(?:CLOSE|DELETE|SAVE|SUM|AVERAGE|SORT|PRINT|MERGE|LOCK)/.test(all[0]);
   const used = new Map(); // requirement → the word that filled it

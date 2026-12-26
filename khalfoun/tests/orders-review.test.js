@@ -182,3 +182,26 @@ test('a question of Claude\'s is waiting: «لا» answers it, whatever was done
     assert.deepEqual(await w.say('لا', opts), ['CLAUDE «لا»']); assert.deepEqual(asked, []);
   }
 });
+
+// ---------------------------------------------------------------- ORDERS-5
+
+test('a two-digit number keeps its ten, with his name and without it', async () => {
+  const n = { 'ثلاثة عشر': 13, 'خمسة عشر': 15, 'ثمانية عشر': 18, 'تسعة عشر': 19, 'اثنا عشر': 12, 'أحد عشر': 11, 'خمستعش': 15, 'خمسة وعشرين': 25, 'عشرة': 10 };
+  const first = 'روح لشريحة ٧';
+  for (const [w, v] of Object.entries(n)) for (const opts of [NAMED, SESSION]) assert.equal(await done(`روح للشريحة ${w}`, { opts, first }), `PC slide(n=${v})`, w);
+  for (const opts of [NAMED, SESSION]) {
+    assert.equal(await done('خل الصوت خمسة عشر', { opts, first }), 'PC pc(what=volume, value=15)');
+    assert.equal(await done('كبر الخط لثمانية وعشرين', { opts, first }), 'PC format(fmt=size, value=28)');
+    assert.equal(await done('خل الخط ستة عشر', { opts, first }), 'PC format(fmt=size, value=16)');
+  }
+  // no name and nothing just done: right, or left to Claude; never 8 and then 20
+  for (const t of ['كبر الخط لثمانية وعشرين', 'خل الخط ستة وعشرين', 'روح للشريحة خمسة عشر']) assert.equal(await done(t, { opts: SESSION }), '', t);
+});
+
+test('a reading in doubt is not done without his name either', () => {
+  for (const c of [{}, { recent: true, lastOp: 'open' }]) for (const t of ['سكر الكاميرا ما أريد يشوفوني', 'اكتب تحت السؤال الثالث اوجد قيمة س', 'في الجيوجبرا اكتب واي يساوي اكس تربيع ناقص ثلاثة']) assert.equal(parseOrder(t, c), null, t);
+  assert.deepEqual(parseOrder('افتح جوجل كروم', {}).steps, [{ op: 'open', app: 'browser' }]);
+  assert.equal(parseOrder('روح الخلية بي أربعة وحط فيها تسعة وعشرين', {}).steps.length, 2);
+  assert.equal(parseOrder('ابحث في قوقل عن حل ٢س + ٣ = ١١', {}).steps[0].op, 'search');
+  assert.equal(parseOrder('كم الساعة', { named: true }), null);
+});

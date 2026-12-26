@@ -810,10 +810,11 @@ function orderOf(text, ctx = {}) {
   const first = readSaid(text, ctx);
   if (!ctx.named && !ctx.recent && !ctx.core && first && toThePupils(text, first.steps)) return null;
   // 5.18: words nobody wrote down here: by what they mean (only what is surely said to Khalfoun)
-  if ((first && !first.rest && !(ctx.named && doubt(text, first))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
+  const unsure = Boolean(first && !first.rest && doubt(text, first));
+  if ((first && !first.rest && !unsure) || ctx.meaning === false || !(ctx.named || ctx.recent)) return unsure ? null : first;
   const more = readSaid(text, { ...ctx, meaning: true });
   const got = more && (!more.rest || !first) ? { ...more, meant: true } : first;
-  const odd = Boolean(ctx.named && got && (got.rest ? begunWrong(normalize(String(text)), got) : doubt(text, got)));
+  const odd = Boolean(got && (got.rest ? ctx.named && begunWrong(normalize(String(text)), got) : doubt(text, got)));
   if (!ctx.named || ctx.core) return odd ? null : got;
   if (got && !got.rest && !odd) return got;
   // a story around one short order: the order said again without it (pilot-core.js)
@@ -835,9 +836,9 @@ function orderOf(text, ctx = {}) {
  */
 function toThePupils(text, steps) {
   const opens = ['open', 'program', 'focus', 'url', 'file', 'newest', 'folder']; const n = normalize(String(text));
-  if (steps.some((s, i) => s.op === 'type' && ![...opens, 'search', 'press'].includes(steps[i - 1]?.op)) || (steps.some((s) => s.key === 'enter') && /(?:^| )و?اكتب/.test(n))) return true;
+  if (steps.some((s, i) => s.op === 'type' && ![...opens, 'search', 'press', 'cell'].includes(steps[i - 1]?.op)) || (steps.some((s) => s.key === 'enter') && /(?:^| )و?اكتب/.test(n))) return true;
+  if (steps.some((s) => opens.includes(s.op)) || /(?:^| )(?:في |من |ب)?(?:ال)?(?:يوتيوب|قوقل|جوجل|غوغل|نت)(?: |$)/.test(n)) return false;
   if (steps.some((s) => s.op === 'search' && /^(?:ال)?(?:مجهول|جواب|اجابه|حل|ناتج|خطا|غلط|قيمه)(?: |$)/.test(normalize(s.query || '')))) return true;
-  if (steps.some((s) => opens.includes(s.op)) || /(?:^| )(?:في |من )?(?:ال)?(?:يوتيوب|قوقل|جوجل|نت)(?: |$)/.test(n)) return false;
   return /(?:^| )و?(?:ال|هال)?(?:(?:دفتر|دفاتر|كتاب|سبوره|مكيف|باب|ليت|ليتات|شنطه|طاوله|كرسي|مسطره)(?:ك|كم)?|قلمك|ورقتك)(?: |$)/.test(n);
 }
 const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) };
@@ -850,7 +851,7 @@ function unusedPlace(n, steps) {
   if (steps.every((s) => s.op === 'press' && s.target?.name)) return false; // (a name that is not there is not pressed)
   const w = n.split(' '); const used = normalize(JSON.stringify(steps));
   for (let i = 1; i < w.length; i += 1) {
-    if (!/^و?(?:افتح|فج|بطل|شغل|روح|ادخل|موقع|برنامج|في|ف)$/.test(w[i - 1]) || /^(?:ال)?(?:نت|انترنت|ورد|صور|متصفح|ملاحظات)$/.test(w[i])) continue;
+    if (!/^و?(?:افتح|فج|بطل|شغل|روح|ادخل|موقع|برنامج|في|ف)$/.test(w[i - 1]) || /^(?:ال)?(?:نت|انترنت|ورد|صور|متصفح|ملاحظات)$/.test(w[i]) || w[i + 1] === 'كروم') continue;
     const p = findPlace(w[i]) || (/^لل/.test(w[i]) ? findPlace(w[i].replace(/^لل/, 'ال')) : null); if (!p || !['open', 'url', 'program'].includes(p.op) || p.app === 'settings') continue;
     if (used.includes(String(p.app || p.name).toLowerCase()) || used.includes(w[i].replace(/^ال/, ''))) continue;
     if (w.slice(i + 1, i + 6).some((x) => /^(?:لا|قصدي|اقصد|مب|مو|بل)$/.test(x)) && steps.some((s) => s.app || s.name)) continue; // taken back
