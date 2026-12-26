@@ -17,7 +17,6 @@ const MAX_SAY = 1_300_000; // a 40 s push-to-talk recording
 const MAX_PHOTO = 9_000_000; // a phone photo, already made smaller on the phone
 export const MAX_FRAME = 900 * 1024; // one live camera frame
 const LIVE_IDLE_MS = 15000; // the live session ends when no frame came for this long
-const PAIR_QUIET_MS = 30000; // a new address may take over the pairing after this much silence
 /** The phone's control buttons (anything else is refused). */
 export const PHONE_COMMANDS = ['step_next', 'step_back', 'mute', 'bubble', 'random_student', 'timer_1', 'timer_3', 'timer_5', 'celebrate', 'fireworks', 'clear', 'stop', 'emergency', 'undo', 'fx', 'hide', 'cancel', 'live_pick', 'live_back', 'board_move', 'board_layout'];
 export const PHOTO_PURPOSES = ['pick', 'doc', 'grade', 'key', 'problem', 'lesson'];
@@ -116,16 +115,19 @@ export function createPhoneMic(deps) {
   let live = null; // { token, last, frames } while the phone streams its camera
   let liveClosed = null; // the token of a session Khalfoun closed (its frames get «stop»)
   let pairedIp = null; // the teacher's phone (a photo of the QR on another device does not get in)
+  let pairedOn = ''; // the address of this PC it reached
+  let phoneSecret = ''; // given to that phone alone, as a cookie of the page: how it is known when its address changes
   let lastIntruder = 0;
   const ipOf = (req) => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  let pairedSeen = 0; // the paired phone's last request
-  function samePhone(req, opening = false) {
+  function samePhone(req) {
     const ip = ipOf(req);
-    if (!pairedIp || pairedIp === ip) { pairedSeen = Date.now(); return true; }
-    // the teacher's phone may get a new address (another Wi-Fi, a new lease): reopening the page
-    // with the key takes over once the old address has been quiet for a while — and he is told
-    if (opening && Date.now() - pairedSeen > (deps.pairQuietMs ?? PAIR_QUIET_MS)) {
-      log('phone mic: the phone moved to', ip); pairedIp = ip; pairedSeen = Date.now();
+    if (!pairedIp || pairedIp === ip) return true;
+    // the teacher's phone may get a new address (a new lease): it shows the secret it was given at the first
+    // pairing, and he is told. The QR alone is not enough, however long his phone has been quiet: a pupil may
+    // have photographed it. (Another phone of his: «ألغِ ربط الجوالات» makes a new QR.)
+    const has = /(?:^|;\s*)kh=([\w-]+)/.exec(String(req.headers.cookie || ''))?.[1];
+    if (phoneSecret && sameKey(has, phoneSecret)) {
+      log('phone mic: the phone moved to', ip); pairedIp = ip;
       deps.onNewPhone?.(ip);
       return true;
     }
@@ -136,8 +138,8 @@ export function createPhoneMic(deps) {
     if (!key) return false;
     if (req.method === 'GET' && url.pathname === '/') {
       if (!sameKey(url.searchParams.get('k'), key)) return false;
-      if (!samePhone(req, true)) return false;
-      if (!pairedIp) { pairedIp = ipOf(req); pairedSeen = Date.now(); log('phone mic: paired with', pairedIp); }
+      if (!samePhone(req)) return false;
+      if (!pairedIp) { pairedIp = ipOf(req); pairedOn = String(req.socket.localAddress || '').replace(/^::ffff:/, ''); phoneSecret = randomBytes(18).toString('base64url'); log('phone mic: paired with', pairedIp); }
       return true;
     }
     const ts = Number(req.headers['x-kh-ts']); const sig = String(req.headers['x-kh-sig'] || '');
@@ -181,6 +183,7 @@ export function createPhoneMic(deps) {
         const html = await readFile(deps.pagePath, 'utf8');
         res.writeHead(200, {
           'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+          'set-cookie': `kh=${phoneSecret}; Path=/; Max-Age=86400; Secure; HttpOnly; SameSite=Lax`,
           'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
         });
         return res.end(html);
@@ -289,6 +292,8 @@ export function createPhoneMic(deps) {
     async info() {
       if (!server) return { ok: false, error: 'off' };
       const ips = (deps.addresses ? deps.addresses() : lanAddresses()).map((a) => a.address);
+      // this PC is on another network now: the paired phone cannot reach the old address any more, so it pairs again, with a new key
+      if (pairedIp && ips.length && !ips.includes(pairedOn)) { log('phone mic: another network, a new pairing'); key = randomBytes(9).toString('base64url'); pairedIp = null; phoneSecret = ''; }
       const urls = ips.map((ip) => `https://${ip}:${port}/?k=${key}`);
       return { ok: true, url: urls[0], urls, qr: urls[0] ? await deps.toQr(urls[0]) : null, port, ...status() };
     },
@@ -296,7 +301,7 @@ export function createPhoneMic(deps) {
       if (timer) clearInterval(timer);
       timer = null;
       if (server) { server.close(); server.closeAllConnections?.(); log('phone mic: stopped'); }
-      server = null; key = null; port = null; lastSeen = 0; lastAudio = 0; live = null; pairedIp = null;
+      server = null; key = null; port = null; lastSeen = 0; lastAudio = 0; live = null; pairedIp = null; phoneSecret = '';
       tell();
     },
     status,

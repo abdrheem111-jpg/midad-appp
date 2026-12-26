@@ -2,11 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rmdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonStore } from '../src/main/storage.js';
 import { CloudSecrets } from '../src/main/secrets.js';
 import { openMemoryDb } from '../src/main/memory-db.js';
+import { createPhoneMic, signPhone } from '../src/main/phone-mic.js';
 import { TeacherNotes } from '../src/main/brain/teacher-notes.js';
 import { mainApp, NO_WINDOWS, SETTINGS } from './fixtures/whole-main/index.mjs';
 
@@ -163,4 +167,39 @@ test('SECURITY-2: the reading-aloud check: a pupil’s voice stays on this PC in
   assert.deepEqual(await read({ kidsMode: true }, {}), { service: 'no_hearing', sent: false, cloud: false });
   assert.deepEqual(await read({}, { hear: false }), { service: 'no_hearing', sent: false, cloud: false });
   assert.equal((await read({}, {})).sent, true, 'with neither, the ear he set up is used');
+});
+
+test('SECURITY-8: a photo of the QR gives nobody his place on the phone page, however long his phone is quiet; on another network the QR is a new one', { skip: process.platform !== 'linux' }, async () => {
+  const dir = await folder();
+  const makeCert = await import('selfsigned').then((m) => (a, o) => m.default.generate(a, o), () => () => {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'k'), '-out', join(dir, 'c'), '-days', '2', '-subj', '/CN=x'], { stdio: 'ignore' });
+    return { cert: readFileSync(join(dir, 'c'), 'utf8'), private: readFileSync(join(dir, 'k'), 'utf8') };
+  });
+  const said = []; const moved = []; const intruders = []; let mine = ['127.0.0.1'];
+  const mic = createPhoneMic({ dir, pagePath: new URL('../src/phone/index.html', import.meta.url), makeCert, toQr: async (u) => u, ports: [0], addresses: () => mine.map((address) => ({ address })),
+    onAudio() {}, onSay() {}, onStatus() {}, onWhisper: (t) => said.push(t), onNewPhone: (ip) => moved.push(ip), onIntruder: (ip) => intruders.push(ip), getInbox: () => [{ id: 'g1', title: 'تصحيح ورقة مريم' }] });
+  const info = await mic.start(); const u = new URL(info.url); const key = u.searchParams.get('k');
+  let ts = Date.now(); let secret = '';
+  const ask = (from, method, path, { body = '', cookie = '' } = {}) => new Promise((done, bad) => {
+    const [name, q = ''] = path.split('?'); ts += 1;
+    const r = request({ host: '127.0.0.1', port: u.port, localAddress: from, method, path, rejectUnauthorized: false, headers: { 'x-kh-ts': String(ts), 'x-kh-sig': signPhone(key, method, name, q, ts), ...(cookie ? { cookie } : {}) } },
+      (s) => { if (from === '127.0.0.2') secret ||= String(s.headers['set-cookie'] || '').split(';')[0]; s.resume(); s.on('end', () => done(s.statusCode)); });
+    r.on('error', bad); r.end(body);
+  });
+  const realNow = Date.now;
+  try {
+    assert.equal(await ask('127.0.0.2', 'GET', `/?k=${key}`), 200, 'his phone');
+    assert.equal(await ask('127.0.0.2', 'POST', '/hello'), 200);
+    Date.now = () => realNow() + 45000; ts = Date.now(); // his phone was in his pocket, locked, for 45 seconds
+    assert.equal(await ask('127.0.0.3', 'GET', `/?k=${key}`), 403, 'a pupil with a photo of the QR');
+    assert.equal(await ask('127.0.0.3', 'POST', '/whisper', { body: 'افتح الواتساب' }), 403);
+    assert.equal(await ask('127.0.0.3', 'POST', '/inbox', { cookie: 'kh=guess' }), 403);
+    assert.deepEqual([said, intruders, moved], [[], ['127.0.0.3'], []]);
+    assert.equal(await ask('127.0.0.2', 'POST', '/hello'), 200, 'his phone is not locked out');
+    assert.equal(await ask('127.0.0.4', 'POST', '/hello', { cookie: secret }), 200, 'his phone with a new address');
+    assert.deepEqual(moved, ['127.0.0.4']);
+    mine = ['10.0.0.9'];
+    const again = new URL((await mic.info()).url);
+    assert.notEqual(again.searchParams.get('k'), key, 'on another network: a new QR'); assert.equal(await ask('127.0.0.3', 'GET', `/?k=${key}`), 403);
+  } finally { Date.now = realNow; mic.stop(); }
 });
