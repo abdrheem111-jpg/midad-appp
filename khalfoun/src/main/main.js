@@ -2669,6 +2669,7 @@ async function start() {
   const platform = createPlatform({
     shell,
     clipboard,
+    clipboardLost: () => send('notice', { text: 'كنت ناسخ ملف، واستعملت النسخ واللصق عشان أكتب. انسخه مرة ثانية لو تحتاجه.' }),
     capture: captureScreen,
     beforeType: releaseFocus,
     keysHost,

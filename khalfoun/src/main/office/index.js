@@ -6,12 +6,13 @@ import { mkdir, writeFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildDocx } from './docx.js';
 import { buildPptx } from './pptx.js';
-import { buildXlsx, planAsTable } from './xlsx.js';
+import { asNumber, buildXlsx, planAsTable } from './xlsx.js';
 import { planHtml } from './html.js';
 import { fileTitle, THEME } from './theme.js';
 import { SHAPES, COLORS, KINDS, layoutDiagram, planText, textOn, OFFICE_APPS } from '../../core/office-plan.js';
 import { hexOf } from '../../core/colours.js';
 import { linearMath } from '../../core/office-math.js';
+import { FORMULA } from '../../core/pilot.js';
 
 /** Office colours are blue-green-red numbers. */
 export const bgr = (hex) => {
@@ -51,6 +52,14 @@ export function diagramItems(plan) {
     }),
   ];
 }
+
+/** A cell for the open sheet: a number, {f} a formula that points at cells, else the words as they are («1/2», «=س+١»). */
+export const excelCell = (v) => {
+  const n = asNumber(v); if (n !== null) return n;
+  const t = String(v ?? '');
+  return /^=[A-Z0-9$:(),.+\-*/^% ]+$/i.test(t) && /[A-Z]{1,2}\$?\d/i.test(t) && FORMULA(t) ? { f: t } : t;
+};
+const HALF = /^(?:half_done|timeout|host_(?!start))/; // it was begun, or may be done still: never a second copy in a new file
 
 function stamp(now = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
@@ -105,9 +114,11 @@ export function createOfficeActions(deps) {
     const status = await deps.host.call('status', t, 15000);
     if (status.ok && status.data?.app === app && status.data.hasDoc) {
       const c = { ...extras(), items: plan.kind === 'diagram' ? diagramItems(plan) : [], lines: planText(plan).split('\n').filter(Boolean) };
-      const res = await deps.host.call('insert', { ...t, plan: { ...plan, verbatim: Boolean(verbatim) }, c });
-      if (res.ok) return { ok: true, data: { mode: 'inserted', app } };
+      const rows = app === 'excel' && plan.rows ? { rows: plan.rows.map((r) => r.map(excelCell)) } : {};
+      const res = await deps.host.call('insert', { ...t, plan: { ...plan, ...rows, verbatim: Boolean(verbatim) }, c });
+      if (res.ok) return { ok: true, data: { mode: 'inserted', app, ...(res.data?.moved ? { moved: true } : {}) } };
       log('office insert failed:', res.error);
+      if (HALF.test(res.error)) return { ok: false, error: 'half_done' };
       // The document refused (protected view, a dialog open...): paste plain text if it was a few words.
       if (verbatim && deps.typeText) {
         const typed = await deps.typeText(planText(plan));
@@ -209,7 +220,7 @@ export function createOfficeActions(deps) {
   async function slideShow({ action, n }) {
     if (!deps.host.available) return { ok: false, error: 'unsupported' };
     if (!SLIDE_ACTIONS.includes(action)) return { ok: false, error: 'bad_slide' };
-    const res = await deps.host.call('ppt_show', { action, ...(action === 'goto' ? { n } : {}) }, SLIDE_MS);
+    const res = await deps.host.call('ppt_show', { action, ...(action === 'goto' ? { n } : {}) }, deps.host.ready === false ? COLD_MS : SLIDE_MS);
     if (!res.ok) return { ok: false, error: res.error === 'not_running' ? 'no_office' : res.error };
     return { ok: true, data: { index: res.data?.index || 0, count: res.data?.count || 0, inShow: Boolean(res.data?.inShow) } };
   }
@@ -220,3 +231,4 @@ export function createOfficeActions(deps) {
 /** What a slide show can be told to do. */
 export const SLIDE_ACTIONS = ['next', 'prev', 'goto', 'start', 'end'];
 const SLIDE_MS = 3000;
+const COLD_MS = 8000; // the helper is still starting (it closes after ten quiet minutes)

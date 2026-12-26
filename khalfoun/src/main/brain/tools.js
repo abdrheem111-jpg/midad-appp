@@ -126,7 +126,9 @@ function why(res) {
   const map = {
     no_office: 'ما فيه وورد/بوربوينت/إكسل مفتوح.', not_running: 'البرنامج مو شغال.', no_selection: 'ما فيه شي محدد.',
     off_screen: 'النقطة خارج الشاشة.', bad_point: 'إحداثيات غير صحيحة.', bad_key: 'اسم مفتاح غير معروف.', unsupported: 'هذا الجهاز ما يدعم هالعملية.',
-    not_installed: 'البرنامج مو مثبت.', level_too_low: 'مستوى الصلاحيات ما يسمح.', timeout: 'تأخر وما رد.',
+    not_installed: 'البرنامج مو مثبت.', level_too_low: 'مستوى الصلاحيات ما يسمح.', timeout: 'تأخر وما رد، وممكن يسويها بعد شوي: شوف البرنامج قبل لا تعيدها.',
+    half_done: 'انكتب جزء منها في الملف المفتوح وبعدين توقف البرنامج. ما سويت ملف ثاني: شوف وين وصلت قبل لا تكمل.',
+    not_that_button: 'المعلم وافق على زر، وصار مكانه شي ثاني، فما ضغطت. شوف الشاشة من جديد (look_screen).',
     no_file: 'الملف مو موجود أو مو في مجلداته.', bad_file: 'نوع الملف ما ينفتح من هني.',
     no_window: 'النافذة ما عادت موجودة.', bad_window: 'رقم نافذة غير صحيح.',
     blocked_program: 'خلفون ما يفتح موجه الأوامر أو البرامج اللي تشغّل أوامر (للأمان).', blocked_keys: 'هالاختصار ممنوع للأمان.',
@@ -243,7 +245,7 @@ export function khalfounTools(ctx) {
     const voice = ctx.voiceOk?.();
     if (voice && voice.ok === false) return { ok: false, error: 'not_teacher', say: voice.say };
     if (!(await ask(res.data.question))) return { ok: false, error: 'teacher_no' };
-    return ctx.run({ ...action, confirmed: true });
+    return ctx.run({ ...action, confirmed: true, ...(res.data.label ? { forLabel: res.data.label } : {}) });
   };
   const act = async (action, okText) => {
     const res = await runWithYes(action);
@@ -1680,7 +1682,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         const res = await ctx.run({ type: 'office_put', params: { app: a.app, plan, fresh: Boolean(a.new_file), verbatim: Boolean(a.exact), digits: a.digits || digitsNow() } });
         if (!res.ok) return fail(`ما انكتب: ${why(res)}`);
         const m = res.data?.mode;
-        return text(m === 'file' ? `انعمل ملف جديد وانفتح${res.data?.file ? `: ${res.data.file}` : ''}.` : m === 'pasted' ? 'انلصق في البرنامج.' : 'انكتب في المستند المفتوح.');
+        return text(m === 'file' ? `انعمل ملف جديد وانفتح${res.data?.file ? `: ${res.data.file}` : ''}.` : m === 'pasted' ? 'انلصق في البرنامج.' : res.data?.moved ? 'انكتب في الورقة المفتوحة، تحت الجدول اللي فيها: الخلايا اللي عندها المؤشر كانت مليانة. قل له وين انكتب.' : 'انكتب في المستند المفتوح.');
       },
     },
     {

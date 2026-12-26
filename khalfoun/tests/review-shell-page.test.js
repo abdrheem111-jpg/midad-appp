@@ -62,3 +62,12 @@ test('SHELL-6: «امسح المفاتيح» removes every key there is, Audar�
   $('cl-forget').click(); await run(300); b.cloud.set = set;
   assert.deepEqual(Object.entries(s.data).filter(([n, v]) => DEFAULT_CLOUD[n] === '' && v).map(([n]) => n), []);
 });
+
+test('HANDS-3: «تراجع» says what was done, never «مثل ما كانت» for a Ctrl+Z; in Excel it says it cannot', async () => {
+  const undo = b.safety?.undo; const answer = async (r) => { b.safety = { ...(b.safety || {}), undo: async () => r }; p.shown.splice(0); await k.smartUndo(); await run(200); return p.shown.join(' '); };
+  assert.match(await answer({ ok: true, data: { from: 'office_put', keys: true, process: 'WINWORD.EXE' } }), /^سويت تراجع في الوورد/);
+  assert.match(await answer({ ok: true, data: { from: 'type_text', keys: true, process: 'msedge' } }), /^سويت تراجع ↶/);
+  assert.match(await answer({ ok: true, data: { from: 'file_do' } }), /رجّعتها مثل ما كانت/);
+  assert.match(await answer({ ok: false, error: 'nothing', data: { from: 'excel' } }), /ما أقدر أرجّع اللي سويته في الإكسل/);
+  b.safety.undo = undo;
+});

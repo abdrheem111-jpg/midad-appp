@@ -879,7 +879,10 @@ function setFx(on) {
  */
 async function smartUndo(his = true) {
   const r = await bridge.safety?.undo?.();
-  if (r?.ok) { showBubble('رجّعتها مثل ما كانت ↶', 'calm'); return; }
+  if (r?.ok) { // (Ctrl+Z goes to the program in front: what it took back there is not known, so only that is said)
+    const where = { WINWORD: ' في الوورد', POWERPNT: ' في البوربوينت', EXCEL: ' في الإكسل' }[String(r.data?.process || '').replace(/\.exe$/i, '').toUpperCase()] || '';
+    showBubble(r.data?.keys ? `سويت تراجع${where} ↶` : 'رجّعتها مثل ما كانت ↶', 'calm'); return;
+  }
   if (graphPanel.open) { graphPanel.close(); return; }
   if (liveExplain.open) { liveExplain.close(); return; }
   if (bookPlane.open && bookPlane.undoTransform()) { showBubble('رجّعت الشكل مثل ما كان ↶', 'calm'); return; }
@@ -889,6 +892,8 @@ async function smartUndo(his = true) {
   if (planeView.open) { planeView.close(); return; }
   if (ink.hasInk) { ink.undo(); return; }
   if (r?.error === 'idle' && his && pilotUi && pilotOn() && pilotUi.take('تراجع', { typed: true })) return;
+  if (r?.data?.from === 'excel') { showBubble('ما أقدر أرجّع اللي سويته في الإكسل. لو تبي اللي قبله: افتح آخر نسخة محفوظة من الملف.', 'calm'); return; }
+  if (r?.data?.from === 'new_file') { showBubble('هذا ملف جديد. سكّره بدون حفظ أو احذفه لو ما تريده.', 'calm'); return; }
   showBubble(r?.data?.from === 'file_do' ? 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' : 'ما فيه شي أتراجع عنه الحين.', 'calm');
 }
 /** A live explanation asked by voice: the balance takes its steps from the maths engine (or the same solving offline). */

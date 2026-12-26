@@ -130,9 +130,11 @@ export function colorOf(action, settings) {
   return 'green';
 }
 
-/** What «تراجع» can take back for an action that went through, or null. */
-export function undoFor(action) {
+/** What «تراجع» can take back for an action that went through (`res`: what came of it), or null. */
+export function undoFor(action, res) {
   const p = action?.params || {};
+  // Excel empties its undo list when a program changes the sheet, and a new file is no change in an open one: Ctrl+Z takes back nothing there
+  if (/^office_/.test(action?.type || '') && (res?.data?.app === 'excel' || res?.data?.mode === 'file')) return null;
   if (['type_text', 'office_put', 'office_draw', 'office_format', 'office_equation', 'office_circle', 'office_slide'].includes(action?.type)) return { type: 'key_combo', params: { keys: 'ctrl+z' } };
   if (action?.type === 'window_op' && ['minimize', 'maximize'].includes(p.op)) return { type: 'window_op', params: { hwnd: p.hwnd, op: 'restore' } };
   if (action?.type === 'office_do' && !['print', 'pdf'].includes(p.do)) return { type: 'key_combo', params: { keys: 'ctrl+z' } };

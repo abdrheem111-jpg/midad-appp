@@ -41,7 +41,9 @@ const WHY = {
   nothing_found: 'ما لقيت هالكلمة في الملف.', no_table: 'حط المؤشر داخل الجدول وقولها لي مرة ثانية.', no_selection: 'حدد الشي أول وقولها لي مرة ثانية.',
   no_numbers: 'ما لقيت أرقام في هالعمود.', only_slide: 'هذي الشريحة الوحيدة، فما حذفتها.', merge_loses: 'أكثر من خلية فيها كلام، والدمج يمسح الباقي، فما دمجتها.',
   no_explorer: 'افتح المجلد وحدد الملف أول، وقولها لي مرة ثانية.', nothing_picked: 'حدد الملف أول وقولها لي مرة ثانية.', many_picked: 'محدد أكثر من ملف. حدد واحد بس.',
+  many_tabs: 'محدد ملف في أكثر من تبويب. خل التحديد في واحد بس.',
   many_files: 'فيه أكثر من ملف قريب من هالاسم', no_folder: 'ما لقيت هالمجلد.', no_stick: 'ما أشوف فلاش موصول.', not_his: 'هالملف برا مجلداتك، فما ألمسه.', bad_folder: 'ما ينفع أحط المجلد داخل نفسه.',
+  timeout: 'تأخر البرنامج وما رد. شوفه قبل لا تعيدها، ممكن يسويها بعد شوي.', half_done: 'كتبت جزء منها وبعدين توقف البرنامج. شوف الملف.',
   file_busy: 'الملف مفتوح في برنامج. سكره وقولها لي مرة ثانية.', no_space: 'ما فيه مساحة تكفي.',
 };
 /** Steps that close something: in «اسأل قبل» mode he is asked first (by the mind, as before). */
@@ -219,8 +221,8 @@ export function createPilotUi(d) {
     d.show(r?.why === 'ambiguous' ? `فيه أكثر من واحد${names ? `: ${names}` : ''}. قول اسمه كامل.` : WHY[r?.why] || 'ما قدرت أسويها الحين.', r?.why === 'ambiguous' ? 'thinking' : 'sorry', true);
   }
   /** «تم», once what he opened is really there; the job is over meanwhile, a new order does not wait. */
-  function finished(steps, mine) {
-    if (!OPENS.has(steps[steps.length - 1]?.op)) { d.show('تم 👍', 'happy'); return; }
+  function finished(steps, mine, file = '') {
+    if (!OPENS.has(steps[steps.length - 1]?.op)) { d.show(file ? `تم 👍 «${file}»` : 'تم 👍', 'happy'); return; }
     chain.then(() => d.pilot.step({ op: 'land' })).catch(() => null).then((r) => { if (r?.ok && mine === run) d.show('تم 👍', 'happy'); });
   }
 
@@ -348,7 +350,7 @@ export function createPilotUi(d) {
     const on = () => d.gate.live(id) && mine === run;
     const items = steps.map(stepText);
     const many = steps.length > 1;
-    const did = [...already]; const t0 = opts.t0 || now(); let firstAt = 0;
+    const did = [...already]; const t0 = opts.t0 || now(); let firstAt = 0; let picked = ''; // the file he had picked, by its name
     if (steps.some((s) => OPENS.has(s.op) || s.op === 'type')) d.away?.();
     if (!waiting.length) { d.ready?.(); d.pilot.begin(); }
     if (!many) d.show(`${items[0]}…`, 'happy');
@@ -362,6 +364,7 @@ export function createPilotUi(d) {
       if (r?.why === 'no_office' && s.op === 'office' && s.do === 'select' && i < steps.length - 1) continue;
       if (r?.ok) {
         did.push(items[i]); noteStep(s);
+        if (s.op === 'filedo' && s.this) picked = String(r.data?.file || '').split(/[\\/]/).pop();
         if (!firstAt) { d.onDone?.('first', opts); firstAt = now(); }
         if (many) d.steps({ items, at: i, state: 'done' });
         continue;
@@ -393,7 +396,7 @@ export function createPilotUi(d) {
       else later(() => d.toMind(t, opts));
       return;
     }
-    finished(steps, mine);
+    finished(steps, mine, picked);
   }
 
   /** After this job has ended, so the mind's job does not wait behind it; dropped by a «وقف» in between. */

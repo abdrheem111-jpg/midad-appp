@@ -107,7 +107,7 @@ export class OfficeHost {
         }
       }, timeoutMs);
       this.waiting.set(id, (res) => { clearTimeout(timer); resolve(res); });
-      const line = Buffer.from(JSON.stringify({ id, op, args }), 'utf8').toString('base64');
+      const line = Buffer.from(JSON.stringify({ id, op, args, expires: Date.now() + timeoutMs }), 'utf8').toString('base64');
       try { child.stdin.write(`${line}\n`); } catch { clearTimeout(timer); this.waiting.delete(id); resolve({ ok: false, error: 'host_write' }); }
     });
   }

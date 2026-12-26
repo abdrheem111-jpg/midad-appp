@@ -850,14 +850,22 @@ function Pc-Set($a) {
 }
 # 5.18: the files picked in the folder window in front, and the sticks in the computer
 function Picked-Files {
-  $f = [string][KWin]::Front(); $h = ($f -split "`t")[0]
+  $f = [string][KWin]::Front(); $part = $f -split "`t"; $h = $part[0]; $title = [string]$part[5]
   $sh = New-Object -ComObject Shell.Application
+  # Windows 11: every tab of a folder window is one of these, all with the same number. The one he looks at gives the window its title.
+  $tabs = 0; $shown = 0; $picks = @(); $here = ''; $o = @()
   foreach ($w in $sh.Windows()) {
     if ([string]$w.HWND -ne $h) { continue }
+    $tabs++
     $o = @(); foreach ($i in $w.Document.SelectedItems()) { if ($i.IsFileSystem) { $o += [string]$i.Path } }
-    return ($o -join "`n")
+    if ($o.Count -gt 0) { $picks += ($o -join "`n") }
+    if ([string]$w.LocationName -and $title.StartsWith([string]$w.LocationName)) { $shown++; $here = ($o -join "`n") }
   }
-  throw 'no_explorer'
+  if ($tabs -eq 0) { throw 'no_explorer' }
+  if ($tabs -eq 1) { return ($o -join "`n") }
+  if ($shown -eq 1) { return $here }
+  if ($picks.Count -gt 1) { throw 'many_tabs' }
+  return ($picks -join "`n")
 }
 function Win-Do($a) {
   if ([string]$a.hwnd -notmatch '^\d{1,20}$') { throw 'bad_window' }
@@ -1116,7 +1124,7 @@ while ($true) {
   } catch {
     if ($acts) { [KUia]::Mark() }
     $msg = [string]$_.Exception.Message
-    if ($msg -notmatch '^(bad_op|bad_key|bad_value|no_brightness|no_language|no_explorer|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
+    if ($msg -notmatch '^(bad_op|bad_key|bad_value|no_brightness|no_language|no_explorer|many_tabs|off_screen|no_file|bad_window|no_window|stale|secure|unsupported|timeout)$') { $msg = 'input: ' + $msg }
     Send-Answer $id $false $null $msg
   }
 }
