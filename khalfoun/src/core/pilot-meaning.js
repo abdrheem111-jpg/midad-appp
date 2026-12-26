@@ -509,6 +509,8 @@ export function plainWords(w, prev) {
 }
 
 const NTH = [/^ثاني(?:ه)?$/, /^ثالث(?:ه)?$/, /^رابع(?:ه)?$/, /^خامس(?:ه)?$/, /^سادس(?:ه)?$/, /^سابع(?:ه)?$/, /^ثامن(?:ه)?$/];
+/** «هالملف», «هذا الملف», «الملف المحدد»: the one he picked, not a file of that name. */
+const PICKED = /^(?:(?:هذا|هذي) (?:ال)?|ال|ه|هال)(?:ملف|فايل|مجلد|فولدر|صوره)(?: (?:هذا|هذي|(?:ال)?محدد|(?:ال)?محدده|اللي (?:محدده|محدد|حددته|حددتها)))?$/;
 /** @returns {{steps: object[], kind: string}|null|undefined} undefined: not one of these */
 function byName(w, raw, o) {
   const said = w.join(' '); let m;
@@ -548,8 +550,8 @@ function byName(w, raw, o) {
   if (new RegExp(`^${FNOUN}(?: |$)`).test(said)) { const k = w.findIndex((x, i) => i > 0 && /^(?:انقله|انقلها|حركه|حركها|وده|ودها|انسخه|انسخها)$/.test(x)); if (k > 0) { const v = w[k].replace(/(?:ها|ه)$/, ''); return byName([v, ...w.slice(0, k), ...w.slice(k + 1)], [v, ...raw.slice(0, k), ...raw.slice(k + 1)], o) ?? null; } }
   const mv = new RegExp(`^(${MOVE}|${COPY_})(?: لي)? (.{2,60}?)(?: من (?:ال)?(?:تنزيلات|سطح المكتب|ديسكتوب|مستندات|صور))? ((?:الي|علي|في|ل|لل|داخل|لمجلد|للفلاش|بالفلاش|لفولدر)(?: ?.{2,50}))$`).exec(said);
   if (mv && (new RegExp(`^${FNOUN}`).test(mv[2]) || whereTo(mv[3].replace(/^لل/, 'ال').replace(/^لمجلد/, 'مجلد')))) {
-    const to = whereTo(mv[3].replace(/^بال/, 'ال').replace(/^لل/, 'ال').replace(/^ل(?=مجلد|فولدر)/, '')); const from = mv[2]; const q = fileName(from);
-    if (to && (q || /^(?:ال|ه|هال)(?:ملف|صوره)(?: هذا| هذي)?$/.test(from))) return { steps: [{ op: 'filedo', do: new RegExp(`^${COPY_}$`).test(mv[1]) ? 'copy' : 'move', ...(q ? { query: q, ...(kindIn(from) ? { kind: kindIn(from) } : {}) } : { this: true }), to }], kind: 'files' };
+    const to = whereTo(mv[3].replace(/^بال/, 'ال').replace(/^لل/, 'ال').replace(/^ل(?=مجلد|فولدر)/, '')); const from = mv[2]; const q = PICKED.test(from) ? null : fileName(from);
+    if (to && (q || PICKED.test(from))) return { steps: [{ op: 'filedo', do: new RegExp(`^${COPY_}$`).test(mv[1]) ? 'copy' : 'move', ...(q ? { query: q, ...(kindIn(from) ? { kind: kindIn(from) } : {}) } : { this: true }), to }], kind: 'files' };
   }
   // «كتاب الطالب افتحه على صفحة ٦٣»: the file, then its page
   m = new RegExp(`^(?:(?:افتح|هات|طلع|بطل|فج|شغل)(?: لي)? )?(${FNOUN} .{2,50}?) (?:افتحه |افتحها |وروح |وافتحه )?(?:علي|في|ل|عند|من) ?(?:ال)?صفحه (?:رقم )?(.+)$`).exec(said);

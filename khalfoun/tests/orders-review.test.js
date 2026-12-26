@@ -2,10 +2,15 @@
 // The rule behind all of them: never a wrong thing done alone. A sentence in doubt goes to Claude whole.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { road, done, acts, NAMED, SESSION } from './orders-road.mjs';
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { road, done, acts, cut, NAMED, SESSION } from './orders-road.mjs';
 import { parseOrder } from '../src/core/pilot.js';
 import { planStep, worthAPlan } from '../src/core/quick-plan.js';
 import { learnFrom, learnMeant } from '../src/core/learned-orders.js';
+import { createExecutor } from '../src/main/actions/index.js';
+import { createPlatform } from '../src/main/actions/platform.js';
 
 /** Every sentence of the list that did something, with what it did. */
 async function wrong(list, o) { const out = []; for (const t of list) { const d = await done(t, o); if (d) out.push(`${t} → ${d}`); } return out; }
@@ -204,4 +209,68 @@ test('a reading in doubt is not done without his name either', () => {
   assert.equal(parseOrder('روح الخلية بي أربعة وحط فيها تسعة وعشرين', {}).steps.length, 2);
   assert.equal(parseOrder('ابحث في قوقل عن حل ٢س + ٣ = ١١', {}).steps[0].op, 'search');
   assert.equal(parseOrder('كم الساعة', { named: true }), null);
+});
+
+// ---------------------------------------------------------------- HANDS-5, HANDS-6, N3 and N6
+
+/** The app's own reader and executor on real folders. ask: his words → the answer; here: what each folder holds. */
+async function files(there, folders = []) {
+  const root = await mkdtemp(join(tmpdir(), 'kh-orders-')); const D = (x) => join(root, x);
+  for (const d of ['Desktop', 'Documents', 'Downloads', 'usb', ...folders]) await mkdir(D(d), { recursive: true });
+  for (const f of there) await writeFile(D(f), 'x');
+  let mem = {}; const keys = [];
+  const platform = createPlatform({ platform: 'win32', shell: { openPath: async () => '' }, paths: { downloads: D('Downloads'), documents: D('Documents'), desktop: D('Desktop'), pictures: D('Desktop') }, run: async () => ({ ok: true, stdout: '' }) });
+  const ex = createExecutor({ platform, getSettings: () => ({ level: 3 }), downloadsDir: D('Downloads'), journal: { read: async () => mem, write: async (x) => { mem = x; } }, fileRoots: [D('Desktop'), D('Documents'), D('Downloads')],
+    hands: { call: async (op, a) => { if (op === 'keys') keys.push(a.keys); return op === 'sticks' ? { ok: true, data: D('usb') } : { ok: true }; } } });
+  const all = async () => (await readdir(root, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath || e.path, e.name).slice(root.length + 1).replaceAll('\\', '/')).sort();
+  return { ex, keys, all, ask: async (t) => { const { op, ...params } = parseOrder(t, NAMED_ORDER).steps[0]; assert.equal(op, 'filedo', t); return ex.run({ type: 'file_do', params }); } };
+}
+const NAMED_ORDER = { named: true };
+
+test('a file is not moved to another class, nor another class\'s file taken', async () => {
+  const cases = [['انقل ملف كشف الدرجات إلى مجلد الصف السابع', ['Desktop/كشف الدرجات.xlsx'], ['Documents/الصف الثامن']], ['انقل ملف درجات الصف السابع إلى الفلاش', ['Desktop/درجات الصف الثامن.xlsx'], []],
+    ['انقل ملف اختبار الفصل الاول إلى الفلاش', ['Desktop/اختبار الفصل الثاني.docx'], []], ['انقل ملف كشف الدرجات إلى مجلد الصف السابع', ['Desktop/كشف الدرجات.xlsx'], ['Documents/الدرس 7']]];
+  for (const [t, there, folders] of cases) { const w = await files(there, folders); const r = await w.ask(t); assert.equal(r.ok, false, t); assert.equal(r.error, 'many_files', t); assert.equal(r.data.names.length, 1); assert.deepEqual(await w.all(), there); }
+  const p = road({ step: () => ({ ok: false, why: 'many_files', choices: ['الصف الثامن'] }) }); await p.say('انقل ملف كشف الدرجات إلى مجلد الصف السابع');
+  assert.match(p.bubbles.at(-1), /ما لقيت هالاسم بالضبط. أقرب شي «الصف الثامن»/);
+});
+
+test('the right file and the right folder, however the class is written', async () => {
+  for (const [name, folder] of [['الصف السابع', 'الصف السابع'], ['الصف السابع', 'صف سابع'], ['الصف السابع', 'الصف ٧'], ['الصف السابع', 'سابع أ'], ['الاختبارات', 'اختبارات']]) {
+    const w = await files(['Desktop/كشف الدرجات.xlsx'], [`Documents/${folder}`, 'Documents/الصف الثامن']);
+    assert.equal((await w.ask(`انقل ملف كشف الدرجات إلى مجلد ${name}`)).ok, true, folder); assert.deepEqual(await w.all(), [`Documents/${folder}/كشف الدرجات.xlsx`]);
+  }
+});
+
+test('«تراجع» after a copy to the stick, or a tidying that moved nothing, leaves an older move alone', async () => {
+  const w = await files(['Downloads/عقد.pdf', 'Desktop/كشف الدرجات.xlsx']);
+  assert.equal((await w.ex.run({ type: 'organize_downloads', params: {} })).data.moved, 1); const tidy = await w.all();
+  assert.equal((await w.ask('انقل ملف كشف الدرجات للفلاش')).data.copied, true);
+  assert.deepEqual(await w.ex.undo(), { ok: false, error: 'nothing', data: { from: 'file_do' } });
+  await w.ex.run({ type: 'organize_downloads', params: {} }); assert.equal((await w.ex.undo()).ok, false);
+  assert.deepEqual((await w.all()).filter((x) => /Downloads/.test(x)), tidy.filter((x) => /Downloads/.test(x)));
+  // what did move is still brought back
+  await w.ask('انقل ملف كشف الدرجات للمستندات'); assert.equal((await w.ex.undo()).ok, true); assert.ok((await w.all()).includes('Desktop/كشف الدرجات.xlsx'));
+});
+
+test('«هالملف», «هذا الملف», «الملف المحدد» is the file he picked', () => {
+  for (const t of ['انقل هالملف للفلاش', 'انقل هذا الملف للفلاش', 'انسخ هالملف للفلاش', 'انسخ هذا الملف للفلاش', 'انقل هالملف إلى المستندات', 'انسخ الملف المحدد للفلاش', 'ود هالملف للفلاش', 'انقل هالملف لمجلد الصف السابع', 'حط نسخة من هالملف في الفلاش']) { const s = parseOrder(t, NAMED_ORDER).steps[0]; assert.equal(s.this, true, t); assert.equal(s.query, undefined, t); }
+  assert.equal(parseOrder('انقل ملف الدرجات للفلاش', NAMED_ORDER).steps[0].query, 'الدرجات');
+});
+
+/** The page's own smartUndo over the real executor. */
+async function takeBack(before, his) {
+  const w = await files(['Desktop/كشف الدرجات.xlsx']); await before?.(w); const p = road();
+  const S = { bridge: { safety: { undo: () => w.ex.undo() } }, showBubble: (t) => p.bubbles.push(t), graphPanel: {}, liveExplain: {}, bookPlane: {}, planeView: {}, solidView: {}, ink: {}, pilotUi: p.pilotUi, pilotOn: () => true };
+  await new Function('S', `with (S) { ${cut('smartUndo')}; return smartUndo; }`)(S)(his); // eslint-disable-line no-new-func
+  for (let i = 0; i < 20; i += 1) await new Promise((r) => { setImmediate(r); });
+  return { keys: [...w.keys, ...acts(p.did)], said: p.bubbles.at(-1) };
+}
+
+test('«تراجع» when Khalfoun did nothing himself: Ctrl+Z in his program, or he is told', async () => {
+  assert.deepEqual((await takeBack(null, true)).keys, ['PC key(key=undo)']);
+  assert.deepEqual(await takeBack(null, false), { keys: [], said: 'ما فيه شي أتراجع عنه الحين.' }); // in class, without his name
+  // after something of his own that Ctrl+Z does not take back: nothing of the teacher's is undone in its place
+  assert.deepEqual(await takeBack((w) => w.ask('انقل ملف كشف الدرجات للفلاش'), true), { keys: [], said: 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' });
+  assert.deepEqual((await takeBack((w) => w.ex.run({ type: 'window_op', params: { hwnd: '12', op: 'close' } }), true)).keys, []);
 });

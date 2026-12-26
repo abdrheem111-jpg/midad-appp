@@ -214,6 +214,7 @@ export function createPilotUi(d) {
   /** A step that did not work, and nobody else takes it: why, in words. */
   function tell(r) {
     const names = (r?.choices || []).map((c) => `«${c}»`).join(' و');
+    if (r?.why === 'many_files' && r.choices?.length === 1) { d.show(`ما لقيت هالاسم بالضبط. أقرب شي ${names}، فما حركت شي. قول اسمه كامل.`, 'thinking', true); return; }
     if (r?.why === 'many_files') { d.show(`${WHY.many_files}${names ? `: ${names}` : ''}. قول اسمه كامل.`, 'thinking', true); return; }
     d.show(r?.why === 'ambiguous' ? `فيه أكثر من واحد${names ? `: ${names}` : ''}. قول اسمه كامل.` : WHY[r?.why] || 'ما قدرت أسويها الحين.', r?.why === 'ambiguous' ? 'thinking' : 'sorry', true);
   }

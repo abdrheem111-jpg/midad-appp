@@ -869,8 +869,11 @@ function setFx(on) {
   showBubble(on ? 'رجعت المؤثرات ✨' : 'وقّفت المؤثرات لين تقول لي «رجّع المؤثرات».', 'calm');
   pushPhoneState();
 }
-/** «تراجع»: Khalfoun's last action (typing, closing a window, tidying files), else the last drawing. */
-async function smartUndo() {
+/**
+ * «تراجع»: Khalfoun's last action (typing, a window made small, tidying files), else the last drawing, else Ctrl+Z in his program.
+ * @param {boolean} [his] surely said to Khalfoun (his name, a button, typed): in class without it nothing is pressed
+ */
+async function smartUndo(his = true) {
   const r = await bridge.safety?.undo?.();
   if (r?.ok) { showBubble('رجّعتها مثل ما كانت ↶', 'calm'); return; }
   if (graphPanel.open) { graphPanel.close(); return; }
@@ -881,7 +884,8 @@ async function smartUndo() {
   if (solidView.open) { solidView.close(); return; }
   if (planeView.open) { planeView.close(); return; }
   if (ink.hasInk) { ink.undo(); return; }
-  showBubble('ما فيه شي أتراجع عنه الحين.', 'calm');
+  if (r?.error === 'idle' && his && pilotUi && pilotOn() && pilotUi.take('تراجع', { typed: true })) return;
+  showBubble(r?.data?.from === 'file_do' ? 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' : 'ما فيه شي أتراجع عنه الحين.', 'calm');
 }
 /** A live explanation asked by voice: the balance takes its steps from the maths engine (or the same solving offline). */
 async function startLiveExplain(lr, said) {
@@ -1881,7 +1885,7 @@ function hearNow(text, opts = {}) {
   const press = !opts.noPress && bridge.hands?.pressNamed ? parsePressCommand(t) : null;
   if (press && !((recognize(t)?.confidence || 0) >= 0.9)) { localPress(press, t, opts); return; }
   // «تراجع»: the last thing Khalfoun did is taken back (else the drawing, else Ctrl+Z as before)
-  if (/^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/.test(nt)) { smartUndo(); return; }
+  if (/^(يا خلفون )?(تراجع|تراجع عن اخر شي|رجع اللي سويته|الغ اخر شي|كنسل اخر شي)$/.test(nt)) { smartUndo(Boolean(opts.typed || !opts.session)); return; }
   // «كمل» / «ارجع» while the steps of a solution are showing: at once, no thinking needed.
   const sw = stepsDeck.active ? stepWord(normalize(t)) : null;
   if (sw) { bridge.note?.(`heard «${t}» → step ${sw}`); if (sw === 'next') stepsDeck.next(); else stepsDeck.back(); return; }
