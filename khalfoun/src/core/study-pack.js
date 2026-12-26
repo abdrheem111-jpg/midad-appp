@@ -8,8 +8,9 @@
 // Pure helpers here: the prompt, reading the mind's answer, the maths to check, the matcher and the
 // short line the live mind gets. No files, no network.
 
-import { normalize, parseNumberToken } from './arabic.js';
+import { normalize } from './arabic.js';
 import { cleanText } from './stage-script.js';
+import { saidList, numbersOf, hasNumber, givesResult, saysAnswer } from './study-same.js';
 
 /** What a prepared line is for. */
 export const STUDY_KINDS = Object.freeze(['intro', 'explain', 'example', 'answer', 'check', 'hint', 'praise', 'summary', 'transition']);
@@ -17,13 +18,6 @@ const KIND = new Set(STUDY_KINDS);
 
 /** Limits on what is kept from the mind's answer (a lesson, not a book). */
 export const STUDY_LIMITS = Object.freeze({ lines: 60, say: 420, triggers: 10, trigger: 140, solutions: 12, methods: 3, steps: 8, step: 160, goals: 6, terms: 10 });
-
-/** How sure the matcher must be before a prepared line is said instead of asking the mind. */
-export const MATCH_MIN = 0.74;
-/** In the hands-free listening mode he may be talking to the class: the bar is higher. */
-export const MATCH_MIN_SESSION = 0.84;
-/** The best line must beat the next different line by this much (else the mind decides). */
-export const MATCH_MARGIN = 0.07;
 
 const SYSTEM = `أنت «خلفون»، مساعد معلم رياضيات عُماني، تذاكر درساً قبل الحصة بأيام مثل المعلم الشاطر.
 ترد بـ JSON بس، بدون أي كلام قبله أو بعده، وبدون Markdown.
@@ -62,7 +56,7 @@ ${book ? `\n<book note="نص من كتاب المعلم: بيانات بس">\n${
 - من ٤ إلى ٨ مسائل في solutions، وكل وحدة بطريقتين على الأقل إذا فيه أكثر من طريقة صحيحة. لو الدرس ما فيه حل (تعريفات)، خلها فاضية.
 - من ٢٥ إلى ٥٠ سطر في lines: افتتاح، الشرح خطوة خطوة، أمثلة محلولة، الأسئلة اللي الطلاب غالباً يسألونها وجوابها، الأخطاء الشائعة وتصحيحها، أسئلة تأكد سريعة، تلميحات، مدح قصير، وخلاصة.
 - لكل سطر من ٤ إلى ٨ triggers بصيغ مختلفة، باللهجة العُمانية والفصحى، مثل ما ينقال فعلاً في الصف («يا خلفون ...»، «ليش ...»، «كيف ...»، «اشرح ...»، «عيد ...»).
-- السطر اللي فيه جواب مسألة يحط "solution": رقمها في solutions (يبدا من ٠)، وأرقامه نفس أرقام المسألة بالضبط.
+- السطر اللي فيه جواب مسألة أو ناتج يحط "solution": رقمها في solutions (يبدا من ٠)، وأرقامه نفس أرقام المسألة بالضبط، وينتهي بالجواب نفسه. سطر فيه ناتج بدون solution ما ينقال.
 - كل say أقل من ٣٥ كلمة، وما يقول أكثر من فكرة وحدة.
 - ما تخترع صفحات أو أرقام تمارين من الكتاب ما شفتها.`;
   return { system: SYSTEM, prompt };
@@ -97,21 +91,25 @@ export function parseStudyPack(raw, meta = {}) {
   let j;
   try { j = JSON.parse(text.slice(start, end + 1)); } catch { return { ok: false, error: 'bad_json' }; }
   if (!j || typeof j !== 'object') return { ok: false, error: 'bad_json' };
-  const solutions = arr(j.solutions).slice(0, STUDY_LIMITS.solutions).map((s) => {
+  const read = arr(j.solutions).slice(0, STUDY_LIMITS.solutions).map((s) => {
     const methods = arr(s?.methods).slice(0, STUDY_LIMITS.methods).map((m) => ({
       name: cleanText(String(m?.name || ''), 60),
       steps: arr(m?.steps).map((x) => cleanText(String(x || ''), STUDY_LIMITS.step)).filter(Boolean).slice(0, STUDY_LIMITS.steps),
     })).filter((m) => m.steps.length);
     const task = ['solve', 'evaluate', 'simplify', 'factor'].includes(s?.task) ? s.task : 'solve';
     return { problem: cleanText(String(s?.problem || ''), 160), task, expr: cleanExpr(s?.expr), answer: cleanExpr(s?.answer), methods, verified: null };
-  }).filter((s) => s.problem && s.methods.length);
+  });
+  // a solution without steps goes; the numbers the lines point with follow the ones that stay
+  const place = new Map();
+  for (const [i, s] of read.entries()) if (s.problem && s.methods.length) place.set(i, place.size);
+  const solutions = read.filter((s, i) => place.has(i));
   const lines = [];
   for (const [i, l] of arr(j.lines).entries()) {
     if (lines.length >= STUDY_LIMITS.lines) break;
     const say = cleanSay(l?.say);
     if (!say) continue;
     const triggers = [...new Set(arr(l?.triggers).map((t) => cleanText(String(t || ''), STUDY_LIMITS.trigger)).filter((t) => t && !t.endsWith('…')))].slice(0, STUDY_LIMITS.triggers);
-    const sol = Number.isInteger(l?.solution) && l.solution >= 0 && l.solution < solutions.length ? l.solution : null;
+    const sol = place.get(l?.solution) ?? null;
     lines.push({ id: `l${i + 1}`, kind: KIND.has(l?.kind) ? l.kind : 'explain', say, triggers, solution: sol, approved: null });
   }
   if (!lines.length) return { ok: false, error: 'empty' };
@@ -132,6 +130,28 @@ export function parseStudyPack(raw, meta = {}) {
   };
 }
 
+/** An equation that may have more than one root: each root given is checked, and that none is missing. */
+const MORE_ROOTS = /[\^|]|sqrt|abs|sin|cos|tan|\)\s*\*?\s*\(|[a-z]\s*\*?\s*[a-z(]|\/\s*[a-z(]/i;
+
+/** A product as «how many factors with a letter» and «the number before them»; null when it is a sum. */
+function productOf(text) {
+  const t = String(text || '').replace(/\*\*/g, '^').replace(/[\s*×]/g, '');
+  let number = 1;
+  let factors = 0;
+  let i = 0;
+  if (t[0] === '-') { number = -1; i = 1; }
+  while (i < t.length) {
+    let end = i + 1;
+    if (t[i] === '(') {
+      for (let deep = 1; end < t.length && deep; end += 1) deep += t[end] === '(' ? 1 : t[end] === ')' ? -1 : 0;
+    } else if (/\d/.test(t[i])) { while (/[\d.]/.test(t[end] || '')) end += 1; } else if (!/[a-z]/i.test(t[i])) return null;
+    const p = /^\^(\d+)/.exec(t.slice(end));
+    if (/^\(?[\d.]+\)?$/.test(t.slice(i, end))) number *= Number(t.slice(i, end).replace(/[()]/g, '')) ** Number(p?.[1] || 1); else factors += Number(p?.[1] || 1);
+    i = end + (p?.[0].length || 0);
+  }
+  return factors ? { factors, number } : null;
+}
+
 /**
  * The engine checks for the solutions: an answer is right when (expr) − (answer) simplifies to 0
  * (or, for an equation, when the value makes both sides equal).
@@ -146,8 +166,10 @@ export function mathChecks(pack) {
       const vals = s.answer.split(/\s*(?:,|،|or|أو)\s*/).map((a) => a.trim()).filter(Boolean);
       if (!vals.length || vals.some((v) => !/^[a-z]\s*=\s*[-0-9./^()√sqrt ]+$/i.test(v))) continue; // a form the check cannot read: left unchecked
       for (const v of vals) out.push({ i, task: 'check', expr: `${v.replace(/\s+/g, '')} | ${s.expr}` });
+      if (MORE_ROOTS.test(s.expr)) out.push({ i, task: 'solve', expr: s.expr, roots: new Set(vals.map((v) => v.replace(/\s+/g, ''))).size });
     } else if (!s.expr.includes('=') && !s.answer.includes('=')) {
       out.push({ i, task: 'evaluate', expr: `(${s.expr})-(${s.answer})` });
+      if (s.task === 'factor') out.push({ i, task: 'factor', expr: s.expr, answer: s.answer });
     }
   }
   return out;
@@ -157,6 +179,12 @@ export function mathChecks(pack) {
 export function checkPassed(check, result) {
   if (!result?.ok) return null; // the engine could not say: unknown, not wrong
   if (check.task === 'check') return result.correct === true || result.answer === 'صحيح';
+  if (check.task === 'solve') return Array.isArray(result.roots) && result.roots.length === check.roots; // every root was given
+  if (check.task === 'factor') { // the answer is a product, taken as far as the engine takes it
+    const mine = productOf(check.answer);
+    const full = productOf(result.answer);
+    return Boolean(mine && full) && mine.factors === full.factors && mine.number === full.number;
+  }
   const a = String(result.answer ?? '').replace(/\s+/g, '');
   return a === '0' || a === '0.0' || a === '٠';
 }
@@ -170,8 +198,10 @@ export function checkPassed(check, result) {
  */
 export function applyChecks(pack, results) {
   const verdict = new Map();
+  const part = new Set(); // right as far as it goes, but a root is missing or it can be factored more: not proved
   for (const { check, result } of results || []) {
     const v = checkPassed(check, result);
+    if (check.task === 'solve' || check.task === 'factor') { if (v !== true) part.add(check.i); continue; }
     if (v === null) { if (!verdict.has(check.i)) verdict.set(check.i, null); continue; }
     verdict.set(check.i, verdict.get(check.i) === false ? false : v);
   }
@@ -181,7 +211,7 @@ export function applyChecks(pack, results) {
   for (const [i, s] of arr(pack.solutions).entries()) {
     if (wrong.has(i)) continue;
     keep.set(i, solutions.length);
-    solutions.push({ ...s, verified: verdict.get(i) === true ? true : null });
+    solutions.push({ ...s, verified: verdict.get(i) === true && !part.has(i) ? true : null });
   }
   const lines = arr(pack.lines).filter((l) => l.solution === null || !wrong.has(l.solution)).map((l) => ({ ...l, solution: l.solution === null ? null : keep.get(l.solution) }));
   return { pack: { ...pack, solutions, lines }, dropped: wrong.size, droppedLines: arr(pack.lines).length - lines.length };
@@ -193,18 +223,16 @@ export function applyChecks(pack, results) {
  */
 export function sayable(pack, line) {
   if (!line || line.approved === false) return false;
-  // a line learned from a live answer in class: with numbers in it, only once he approved it
-  if (line.learned && /[0-9٠-٩]/.test(line.say) && line.approved !== true) return false;
-  if (line.solution === null || line.solution === undefined) return true;
+  if (line.approved === true) return true;
+  // a line learned from a live answer in class: about the lesson, never about that day (older files hold such lines)
+  if (line.learned && !aboutLesson(pack, line.triggers?.[0], line.say)) return false;
+  const result = givesResult(line.say, line.kind);
+  if (line.solution === null || line.solution === undefined) return !result; // a result nobody checked: the live mind answers
   const s = arr(pack?.solutions)[line.solution];
-  return line.approved === true || s?.verified === true;
+  return s?.verified === true && (!result || saysAnswer(line.say, s.answer));
 }
 
 // ---------------------------------------------------------------- the matcher
-
-const WAKE = /^(?:يا\s+)?(?:خلفون|خلفان)\s+|\s+(?:يا\s+)?(?:خلفون|خلفان)$/;
-const FILLER = new Set(['يا', 'خلفون', 'خلفان', 'لو', 'سمحت', 'ممكن', 'طيب', 'زين', 'يعني', 'الحين', 'الحينه', 'شوي', 'بس', 'ترا', 'تري', 'اوكي', 'تمام', 'اه', 'ايه', 'ام', 'امم']);
-const NEGATION = new Set(['مو', 'مب', 'مش', 'ما', 'لا', 'ليس', 'غلط', 'خطا', 'مافي', 'مافيه', 'ماهو', 'ماهي']);
 
 /** Words without the common prefixes (ال، و، ف، ب، ل) and the plural/feminine ends. */
 function stem(w) {
@@ -217,24 +245,12 @@ function stem(w) {
   return s;
 }
 
-/** The words of a sentence as the matcher compares them, with its numbers on their own. */
-export function matchForm(text) {
-  const n = normalize(String(text || '')).replace(WAKE, '').trim();
-  const words = n ? n.split(' ') : [];
-  const nums = [];
-  const toks = [];
-  let neg = false;
-  for (const w of words) {
-    const v = parseNumberToken(w);
-    if (v !== null) { nums.push(v); continue; }
-    if (NEGATION.has(w)) neg = true;
-    if (FILLER.has(w)) continue;
-    toks.push(stem(w));
-  }
-  const joined = toks.join(' ');
+/** The words of a lesson's title, for finding it by a title he says. */
+function matchForm(text) {
+  const toks = normalize(String(text || '')).split(' ').filter(Boolean).map(stem);
   const grams = new Set();
   for (const t of toks) { const p = ` ${t} `; for (let i = 0; i + 3 <= p.length; i += 1) grams.add(p.slice(i, i + 3)); }
-  return { toks: new Set(toks), grams, nums: nums.sort((a, b) => a - b).join(','), neg, joined, n: toks.length };
+  return { toks: new Set(toks), grams, n: toks.length };
 }
 
 function overlap(a, b) {
@@ -251,48 +267,39 @@ export function similarity(fa, fb) {
 }
 
 /**
- * Prepares a pack's triggers once, so each sentence in class costs only comparisons.
+ * Prepares a pack's triggers once, so each sentence in class costs only comparisons. A trigger with
+ * other numbers than the problem its answer was proved for is left out.
  * @param {object} pack
- * @returns {{line: object, form: ReturnType<typeof matchForm>}[]}
+ * @returns {{line: object, same: string}[]}
  */
 export function indexPack(pack) {
   const out = [];
   for (const line of arr(pack?.lines)) {
     if (!sayable(pack, line)) continue;
+    const s = line.approved === true ? null : arr(pack.solutions)[line.solution];
     for (const t of line.triggers || []) {
-      const form = matchForm(t);
-      if (form.n) out.push({ line, form });
+      const list = saidList(t);
+      if (!list.length) continue;
+      const nums = numbersOf(list);
+      if (s?.expr && nums && nums !== numbersOf(saidList(s.expr))) continue;
+      out.push({ line, same: list.join(' ') });
     }
   }
   return out;
 }
 
 /**
- * The prepared line for what was just said, or null (then the live mind answers). Numbers must
- * be exactly the same, a «no / wrong / not» that the trigger does not have sends it to the mind,
- * and the best line must clearly beat the next different one.
+ * The prepared line for what was just said, or null (then the live mind answers): only when it is
+ * the same question, word for word in what matters (core/study-same.js), and one line answers it.
  * @param {ReturnType<typeof indexPack>} index
  * @param {string} text
- * @param {{session?: boolean}} [o]
  * @returns {{line: object, score: number, margin: number}|null}
  */
-export function matchStudy(index, text, o = {}) {
-  const f = matchForm(text);
-  if (!f.n || f.n > 24) return null;
-  const best = new Map(); // line id → score
-  for (const { line, form } of index || []) {
-    if (form.nums !== f.nums) continue;
-    if (f.neg && !form.neg) continue;
-    const s = f.joined === form.joined ? 1 : similarity(f, form);
-    if (s > (best.get(line.id)?.score || 0)) best.set(line.id, { line, score: s });
-  }
-  const ranked = [...best.values()].sort((a, b) => b.score - a.score);
-  if (!ranked.length) return null;
-  const [top, next] = ranked;
-  const min = o.session ? MATCH_MIN_SESSION : MATCH_MIN;
-  const margin = top.score - (next?.score || 0);
-  if (top.score < min || (next && margin < MATCH_MARGIN)) return null;
-  return { line: top.line, score: Math.round(top.score * 1000) / 1000, margin: Math.round(margin * 1000) / 1000 };
+export function matchStudy(index, text) {
+  const same = saidList(text).join(' ');
+  if (!same) return null;
+  const hits = new Set((index || []).filter((x) => x.same === same).map((x) => x.line));
+  return hits.size === 1 ? { line: [...hits][0], score: 1, margin: 1 } : null;
 }
 
 /**
@@ -378,20 +385,40 @@ export function findPack(packs, title) {
 /** Live answers kept per lesson (the oldest go first). */
 export const LEARNED_MAX = 40;
 
+// a question that asks for an explanation, and the words that tie a sentence to a day, a pupil, or what is on the board
+const EXPLAIN_ASK = new Set(['وش', 'ليش', 'كيف', 'عرف', 'اشرح', 'وضح', 'هل', 'فرق', 'معني', 'قانون', 'قاعده']);
+const OF_THE_DAY = new Set(`هذا هذي هذه هذيك ذا ذيك هنا هني هناك سبوره شاشه صوره اليوم يوم امس بكره باكر باجر حين جاي جايه ماضي ماضيه قادم قادمه حصه درس اختبار امتحان واجب
+  متي وين منو مين غايب غايبين متاخر طالب طلاب صف صح غلط خطا جواب جوابي جوابه عندي عندنا عندك قلت قال قلنا`.split(/\s+/));
+const GENERAL = new Set(['نحل', 'مثال', 'خطوه', 'خطوات', 'طريقه', 'رقم', 'عدد', 'سوال']);
+
+const lessonWords = new WeakMap(); // a pack → its words, read once
+function wordsOfLesson(pack) {
+  if (!lessonWords.has(pack)) lessonWords.set(pack, new Set([pack.title, ...arr(pack.terms), ...arr(pack.lines).filter((l) => !l.learned).flatMap((l) => l.triggers || [])].flatMap((t) => saidList(t).map(stem))));
+  return lessonWords.get(pack);
+}
+
+/** Whether a question he asked in class, and its answer, are about the lesson itself: true again in any class on any day. */
+function aboutLesson(pack, question, say) {
+  const q = saidList(question);
+  if (!EXPLAIN_ASK.has(q[0]) || hasNumber(question) || hasNumber(say)) return false;
+  if ([...q, ...normalize(say).split(' ')].some((w) => OF_THE_DAY.has(w) || OF_THE_DAY.has(w.replace(/^[ولبف]?(?:ال)?/, '')) || /^هال\S{3,}/.test(w))) return false;
+  const lesson = wordsOfLesson(pack);
+  return q.slice(1).some((w) => w.length > 2 && !EXPLAIN_ASK.has(w) && !GENERAL.has(w) && lesson.has(stem(w)));
+}
+
 /**
  * 5.9: a question the lesson did not have, answered live by the mind in one class, joins the
- * lesson, so the next class hears it at once. Only a spoken answer (no tools), short, and never a
- * second copy of what is already there.
+ * lesson, so the next class hears it at once. Only a spoken answer (no tools), short, about the
+ * lesson's own content with no number in it (nobody proved it), and never a second copy.
  * @returns {object|null} the new line, or null when it is not kept
  */
 export function learnedLine(pack, text, reply, n = 0) {
   if (!pack) return null;
   const trigger = cleanText(String(text || ''), STUDY_LIMITS.trigger);
   const say = cleanSay(String(reply || '').replace(/\[[a-z_]+(?::[^\]]*)?\]/gi, ' ').replace(/\s+/g, ' ').trim());
-  const f = matchForm(trigger);
-  if (!trigger || trigger.endsWith('…') || !say || f.n < 2 || f.n > 24) return null;
-  if (say.split(' ').length > 60) return null;
-  const idx = indexPack({ ...pack, lines: (pack.lines || []).map((l) => ({ ...l, approved: l.approved === false ? false : true })) });
-  if (matchStudy(idx, trigger)) return null; // already prepared (or rejected): nothing new
+  const same = saidList(trigger);
+  if (!trigger || trigger.endsWith('…') || !say || same.length < 2 || same.length > 24) return null;
+  if (say.split(' ').length > 60 || !aboutLesson(pack, trigger, say)) return null;
+  if (arr(pack.lines).some((l) => arr(l.triggers).some((t) => saidList(t).join(' ') === same.join(' ')))) return null; // already prepared (or rejected): nothing new
   return { id: `k${n}`, kind: 'answer', say, triggers: [trigger], solution: null, approved: null, learned: true };
 }
