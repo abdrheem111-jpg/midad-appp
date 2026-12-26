@@ -186,7 +186,9 @@ document.addEventListener('keydown', (e) => {
   passageInfo();
   renderHistory();
   const info = await host.info();
-  if (info && !info.cloud && !info.whisper) $('status').textContent = 'تنبيه: السمع غير مفعّل. فعّل Azure أو Gemini من إعدادات خلفون ← السرعة والذكاء.';
-  else if (info && !info.cloud) $('status').textContent = 'يسمع بالاستماع المحلي (بطيء). Azure أو Gemini أسرع وأدق.';
+  // where the pupil's voice goes, said before he reads
+  if (info?.cloud) $('status').textContent = `صوت الطالب يروح لـ${info.azure ? 'مايكروسوفت (Azure)' : 'قوقل (Gemini)'} عشان ينكتب، وبعدها أحسب الكلمات والسرعة هني. ما تبيه يطلع من الجهاز؟ شغّل «وضع الأطفال» أو طفّ «يسمعني بالإنترنت» من الإعدادات.`;
+  else if (info?.whisper) $('status').textContent = 'أسمع الطالب على هالجهاز بس (أبطأ شوي)، وصوته ما يطلع منه.';
+  else if (info) $('status').textContent = info.held ? 'تنبيه: اخترت إن الصوت ما يطلع من الجهاز، والاستماع بدون إنترنت مو مركّب. جهّزه من إعدادات خلفون ← «الاستماع».' : 'تنبيه: السمع غير مفعّل. جهّزه من إعدادات خلفون ← «الاستماع».';
   window.__readingReady = true;
 })();

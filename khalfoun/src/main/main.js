@@ -2141,18 +2141,24 @@ function setupIpc(stores, executor) {
     return { ok: true, text: res.text, saved };
   });
 
-  // The reading-aloud check: the student's recording becomes text, compared on the page.
+  // The reading-aloud check: the student's recording becomes text, compared on the page. It is always a pupil's
+  // voice: in children's mode, or with «يسمعني بالإنترنت» off, it never leaves this PC.
+  const readingOnline = () => {
+    if (secrets.data.use?.hear === false || settings.kidsMode) return [];
+    return [...(secrets.azure ? ['azure'] : []), ...(secrets.geminiKey ? ['gemini'] : [])];
+  };
   ipcMain.handle('rd:transcribe', async (event, wav) => {
     if (!fromReading(event)) return { ok: false, error: 'forbidden' };
     const bytes = wav instanceof Uint8Array ? wav : new Uint8Array(wav || []);
     if (bytes.length < 1000 || bytes.length > 4 * 1024 * 1024) return { ok: false, error: 'bad_audio' };
     const t0 = Date.now();
     let res;
-    if (secrets.azure && secrets.data.use?.hear !== false) {
+    const online = readingOnline();
+    if (online.includes('azure')) {
       res = await transcribeAzure(secrets.azure, bytes, { timeoutMs: 30000 });
       if (res.ok) res.service = 'azure';
     }
-    if ((!res || !res.ok) && secrets.data.gemini) {
+    if ((!res || !res.ok) && online.includes('gemini')) {
       if (!geminiEars) geminiEars = new GeminiAgent({ key: secrets.geminiKey, fetchFn: (url, init) => net.fetch(url, init) });
       res = await geminiEars.transcribe(bytes, { timeoutMs: 45000, reading: true });
       if (res.ok) res.service = 'gemini';
@@ -2167,7 +2173,8 @@ function setupIpc(stores, executor) {
   });
   ipcMain.handle('rd:info', (event) => {
     if (!fromReading(event)) return null;
-    return { cloud: Boolean(secrets.azure || secrets.data.gemini), azure: Boolean(secrets.azure), whisper: whisper.available, kidsMode: !!settings.kidsMode };
+    const online = readingOnline();
+    return { cloud: online.length > 0, azure: online.includes('azure'), whisper: whisper.available, kidsMode: !!settings.kidsMode, held: !online.length && Boolean(secrets.azure || secrets.geminiKey) };
   });
   ipcMain.on('rd:tell', (event, what, data) => {
     if (!fromReading(event)) return;

@@ -146,3 +146,21 @@ test('SHELL-14: «اقفل الذاكرة بتشفير ويندوز» leaves no 
   assert.ok((await readdir(dir)).includes('khalfoun-memory.json.bak'));
   assert.equal((await openMemoryDb({ dir, safeStorage: safe })).list().facts.length, 2);
 });
+
+test('SECURITY-2: the reading-aloud check: a pupil’s voice stays on this PC in children’s mode, and with hearing online off', { skip: NO_WINDOWS }, async () => {
+  const key = (s) => Buffer.from(`enc:${s}`).toString('base64');
+  const read = (settings, use) => mainApp({
+    files: { 'settings.json': { ...SETTINGS, ...settings }, 'cloud.json': { gemini: key(`AIza${'q'.repeat(35)}`), azureKey: key('c'.repeat(32)), azureRegion: 'uaenorth', use: { hear: true, brain: true, voice: true, ...use } } },
+    run: async (a) => {
+      globalThis.__net = async (url) => (/generateContent/.test(url) ? Response.json({ candidates: [{ content: { parts: [{ text: 'ذهب أحمد' }] } }] }) : Response.json({ models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }] }));
+      const real = globalThis.fetch; const out = []; globalThis.fetch = async (u) => { out.push(String(u)); return new Response('no', { status: 500 }); };
+      await a.invoke('action:run', { type: 'open_tool', params: { tool: 'reading' } }); a.world.fetched.length = 0;
+      const r = await a.from('reading', 'rd:transcribe', new Uint8Array(32044).fill(1));
+      const info = await a.from('reading', 'rd:info'); globalThis.fetch = real;
+      return { service: r.service || r.error, sent: a.world.fetched.length + out.length > 0, cloud: info.cloud };
+    },
+  });
+  assert.deepEqual(await read({ kidsMode: true }, {}), { service: 'no_hearing', sent: false, cloud: false });
+  assert.deepEqual(await read({}, { hear: false }), { service: 'no_hearing', sent: false, cloud: false });
+  assert.equal((await read({}, {})).sent, true, 'with neither, the ear he set up is used');
+});
