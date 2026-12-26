@@ -85,3 +85,20 @@ test('a wait of five minutes in a plan is not cut to one', () => {
   assert.equal(planStep({ do: 'wait', what: '300' }), null);
   assert.deepEqual(planStep({ do: 'wait', what: '3' }), { op: 'wait', ms: 3000 });
 });
+
+// ---------------------------------------------------------------- ORDERS-6
+
+test('what he tells his pupils, with no name and nothing just done: nothing is written, opened or closed', async () => {
+  const cold = { opts: SESSION };
+  assert.deepEqual(await wrong(['افتح الدفتر واكتب التاريخ', 'افتح دفترك واكتب المسألة', 'افتح دفترك واكتب العنوان والتاريخ', 'افتح الدفتر وانسخ السؤال', 'انزل تحت واكتب القانون', 'انزل سطر واكتب الناتج', 'انزل سطر جديد واكتب الحل النهائي',
+    'كبر الخط واكتب من جديد', 'صغر الخط واكتب بترتيب', 'سكر النافذة', 'سكر النافذة وشغل المكيف', 'سكر النافذة وافتح الباب', 'سكر الدفتر وطالع السبورة', 'ابحث عن الجواب في الكتاب', 'ابحث عن المجهول'], cold), []);
+  assert.deepEqual(await road().say('افتح الدفتر واكتب التاريخ', SESSION), ['CLAUDE «افتح الدفتر واكتب التاريخ»']);
+});
+
+test('orders for the computer without his name go on as before', async () => {
+  const same = { 'افتح المفكرة واكتب مرحبا': 'PC open(app=notepad) > PC type(text=مرحبا)', 'افتح الوورد واكتب عنوان الدرس الكسور': 'PC open(app=word) > PC type(text=عنوان الدرس الكسور)', 'سكر النافذة هذي': 'PC window(do=close)', 'سكر الوورد': 'PC close(app=word)',
+    'افتح ملف الكتاب': 'PC file(query=الكتاب)', 'ابحث عن قانون المساحة': 'PC search(engine=google, query=قانون المساحة)', 'افتح الدفتر': 'BRAIN tool_open_notebook action open_tool(notebook)', 'كبر الخط': 'PC format(fmt=grow)', 'سكر النافذة وافتح الإكسل': 'PC window(do=close) > PC open(app=excel)' };
+  for (const [t, want] of Object.entries(same)) assert.equal(await done(t, { opts: SESSION }), want, t);
+  assert.equal(await done('سكر النافذة'), 'PC window(do=close)'); // by name
+  assert.equal(await done('سكر النافذة', RECENT), 'PC window(do=close)');
+});

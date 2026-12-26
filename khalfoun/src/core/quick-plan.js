@@ -195,6 +195,8 @@ export function notJustThat(text, r) {
   if (r?.intent === 'date' && /هجري/.test(n)) return true;
   if (['date', 'time'].includes(r?.intent)) return /(?:^|\s)(?:اكتب|اكتبي|سجل|دون|حط)(?:\s|$)/.test(n);
   if (['volume', 'key', 'jump', 'open', 'close', 'office_format', 'search'].includes(r?.intent) && notAnOrderNow(n)) return true; // «احفظ الملف بعد شوي»
+  // «افتح الدفتر واكتب التاريخ» is what the class hears every morning: his notebook does not come up over the lesson for it
+  if (['open_tool', 'close_tool'].includes(r?.intent) && /(?:^| )و(?:اكتب|انسخ|حل|جاوب|طالع|طلع|ارسم|سجل|شوف|اسمع|ركز)\S*(?: |$)/.test(n)) return true;
   const w = n.split(' ');
   // «تعال شغل لي مقطع عن…», «كنت شغال… رجع النافذة…»: a word for Khalfoun himself inside an order for the computer
   if (['come', 'away'].includes(r?.intent) && w.length >= 5 && worthAPlan(text)) return true;

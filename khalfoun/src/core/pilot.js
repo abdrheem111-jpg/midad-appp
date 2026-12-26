@@ -808,6 +808,7 @@ function orderOf(text, ctx = {}) {
   // «اضغط موافق وخلصنا»: the last word asks for nothing; «صور الشاشة واحفظها»: a picture of the screen is kept already
   if (ctx.named && /(?:^|\s)(?:و?خلصنا|و?بس|و?خلاص)\s*$/.test(String(text)) && String(text).trim().split(/\s+/).length > 2) { const o = orderOf(String(text).replace(/\s+(?:و?خلصنا|و?بس|و?خلاص)\s*$/, ''), ctx); if (o && !o.rest) return o; }
   const first = readSaid(text, ctx);
+  if (!ctx.named && !ctx.recent && !ctx.core && first && toThePupils(text, first.steps)) return null;
   // 5.18: words nobody wrote down here: by what they mean (only what is surely said to Khalfoun)
   if ((first && !first.rest && !(ctx.named && doubt(text, first))) || ctx.meaning === false || !(ctx.named || ctx.recent)) return first;
   const more = readSaid(text, { ...ctx, meaning: true });
@@ -827,6 +828,17 @@ function orderOf(text, ctx = {}) {
     if (steps.length && !doubt(text, { steps })) return { steps: tidy(steps), rest: '', meant: true };
   }
   return odd ? null : got;
+}
+/**
+ * «افتح الدفتر واكتب التاريخ», «انزل سطر واكتب الناتج», «سكر النافذة وافتح الباب»: with no name and nothing just done this is said to
+ * the class. Words are written only in a program he opened in the same breath, and a book, a door, a light are not the computer's.
+ */
+function toThePupils(text, steps) {
+  const opens = ['open', 'program', 'focus', 'url', 'file', 'newest', 'folder']; const n = normalize(String(text));
+  if (steps.some((s, i) => s.op === 'type' && ![...opens, 'search', 'press'].includes(steps[i - 1]?.op)) || (steps.some((s) => s.key === 'enter') && /(?:^| )و?اكتب/.test(n))) return true;
+  if (steps.some((s) => s.op === 'search' && /^(?:ال)?(?:مجهول|جواب|اجابه|حل|ناتج|خطا|غلط|قيمه)(?: |$)/.test(normalize(s.query || '')))) return true;
+  if (steps.some((s) => opens.includes(s.op)) || /(?:^| )(?:في |من )?(?:ال)?(?:يوتيوب|قوقل|جوجل|نت)(?: |$)/.test(n)) return false;
+  return /(?:^| )و?(?:ال|هال)?(?:(?:دفتر|دفاتر|كتاب|سبوره|مكيف|باب|ليت|ليتات|شنطه|طاوله|كرسي|مسطره)(?:ك|كم)?|قلمك|ورقتك)(?: |$)/.test(n);
 }
 const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) };
 /** The language it goes to is the other one. */

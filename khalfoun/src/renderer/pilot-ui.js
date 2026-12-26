@@ -171,6 +171,8 @@ export function createPilotUi(d) {
     let order = was && toHim(opts) ? { steps: was.steps, rest: '' } : ok ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
     if (was && order) { taught = { at: now(), key: was.key }; note(`he taught it: «${was.key}»`); }
     if (order && order.steps.length === 1 && !order.rest && order.steps[0].op !== 'ink' && ownedElsewhere(t)) order = null;
+    // «سكر النافذة» to the class is the window of the room: with no name and nothing just done here, Claude judges
+    if (order && !toHim(opts) && order.steps.every((s) => s.op === 'window' && s.do === 'close' && !s.app && !s.name) && !/هالنافذ|النافذ[ةه] هذ/.test(t)) order = null;
     if (order && d.askFirst?.() && order.steps.some(asks)) order = null;
     // «لا، مو كذا» right after an order done the way he taught it: that way is forgotten
     if (!o.many && taught?.key && now() - taught.at < 30000 && isNo(t)) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
