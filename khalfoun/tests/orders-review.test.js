@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { road, done, acts, NAMED, SESSION } from './orders-road.mjs';
 import { parseOrder } from '../src/core/pilot.js';
 import { planStep, worthAPlan } from '../src/core/quick-plan.js';
+import { learnFrom, learnMeant } from '../src/core/learned-orders.js';
 
 /** Every sentence of the list that did something, with what it did. */
 async function wrong(list, o) { const out = []; for (const t of list) { const d = await done(t, o); if (d) out.push(`${t} → ${d}`); } return out; }
@@ -101,4 +102,30 @@ test('orders for the computer without his name go on as before', async () => {
   for (const [t, want] of Object.entries(same)) assert.equal(await done(t, { opts: SESSION }), want, t);
   assert.equal(await done('سكر النافذة'), 'PC window(do=close)'); // by name
   assert.equal(await done('سكر النافذة', RECENT), 'PC window(do=close)');
+});
+
+// ---------------------------------------------------------------- ORDERS-4 and HANDS-4
+
+const box = () => { let l = []; return { all: () => l, keep: (x) => { l = x; } }; };
+
+test('a learned order never brings back yesterday\'s slide, row or letter', () => {
+  const plans = [
+    ['احذف آخر شريحة', [{ do: 'slide', what: '20' }, { do: 'office', what: 'delete_slide' }]], ['احذف هالشريحة الفاضية', [{ do: 'office', what: 'delete_slide' }]], ['وديني شريحة الواجب', [{ do: 'slide', what: '7' }]],
+    ['شيل صف ناصر من الكشف', [{ do: 'office', what: 'delete_row', n: 14 }]], ['روح لصفحة التمارين في الكتاب', [{ do: 'page', what: '89' }]], ['وقف الفيديو الحين', [{ do: 'keys', what: 'k' }]], ['كمل الفيديو من مكانه', [{ do: 'keys', what: 'space' }]], ['رتب الكشف مثل كل مرة', [{ do: 'office', what: 'sort', by: 'الدرجة' }]], ['اطبع نسخ للصف كله', [{ do: 'office', what: 'print', n: 31 }]],
+  ];
+  for (const [said, lines] of plans) { const steps = lines.map(planStep); assert.ok(steps.every(Boolean), said); assert.equal(learnFrom(said, steps, box()), null, said); assert.equal(learnMeant(said, steps, box()), null, said); }
+});
+
+test('a number he said himself, and steps that fit any file, are still learned', () => {
+  assert.ok(learnFrom('ودني شريحة سبعة لو سمحت', [{ op: 'slide', n: 7 }], box()));
+  assert.ok(learnFrom('اطبع لي من هذا خمسة وعشرين نسخة', [{ op: 'office', do: 'print', n: 25 }], box()));
+  assert.ok(learnFrom('رتب الكشف حسب الدرجة', [{ op: 'office', do: 'sort', by: 'الدرجة' }], box()));
+  assert.ok(learnMeant('زغرها شوي', [{ op: 'window', do: 'minimize' }], box()));
+});
+
+test('«احذف شريحة الواجب» another day, another file: the quick plan looks again', async () => {
+  let plans = 0;
+  const w = road({ plan: async (p, on) => { plans += 1; for (const s of [{ op: 'slide', n: 9 }, { op: 'office', do: 'delete_slide' }]) on(s); return { ok: true, end: 'done', steps: 2 }; } });
+  await w.say('احذف شريحة الواجب'); w.wait(20 * 60000); await w.say('احذف شريحة الواجب');
+  assert.equal(plans, 2);
 });
