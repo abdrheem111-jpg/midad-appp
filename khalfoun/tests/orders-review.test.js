@@ -310,3 +310,19 @@ test('what the page does not know is found by the mind, and words are still writ
   for (const t of ['عنوان الدرس الكسور', 'بسم الله الرحمن الرحيم', 'الناتج يساوي خمسة', 'الدرس الأول', 'مرحبا']) assert.equal(await done(`اكتب ${t}`), `PC type(text=${t})`);
   assert.equal(parseOrder('اكتب التاريخ', { named: true }), null); // (nobody to tell the date: never the word)
 });
+
+// ---------------------------------------------------------------- ORDERS-11
+
+test('in class, without his name, a pause in the middle of a sentence opens nothing', async () => {
+  for (const s of ['افتح الواتساب', 'افتح الحاسبة', 'افتح الجيميل', 'افتح الإعدادات', 'افتح مجلد الصور', 'افتح المفكرة']) { const w = road(); assert.deepEqual(await w.live(s, false, 900), [], s); }
+  const w = road(); await w.live('افتح الواتساب', false, 900); assert.deepEqual(acts(await w.say('افتح الواتساب في البيت وشوف الواجب', SESSION)), []);
+  // said whole, it is still done
+  assert.match(await done('افتح الواتساب', { opts: SESSION }), /^PC url\(app=whatsapp/);
+});
+
+test('his chats, mail and pictures never come up before the sentence is over, by name neither', async () => {
+  for (const s of ['افتح الواتساب', 'افتح الجيميل', 'افتح مجلد الصور']) assert.deepEqual(await road().live(s, true, 900), [], s);
+  assert.deepEqual(await road().live('افتح الواتساب وافتح الحاسبة', true, 900), []);
+  assert.deepEqual(await road().live('افتح الحاسبة', true, 300), ['PC open(app=calculator)']); // by name, as before
+  assert.deepEqual(await road().live('افتح الحاسبة وافتح المفكرة', false), ['PC open(app=calculator)']); // the next part is an order too
+});
