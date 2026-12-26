@@ -2090,7 +2090,7 @@ function onPhoneAudio(pcm) {
   wake.feed(f);
 }
 function onPhoneSay(wav) {
-  if (panelsOpen()) return;
+  if (deafPanels()) return;
   voiceOut.stop();
   const b = wav instanceof Uint8Array ? wav : new Uint8Array(wav || []);
   useCommandWav(b);
@@ -2627,7 +2627,7 @@ const wake = new WakeListener({
     if (inSession() && !haltedUi && !voiceOut.speaking) bridge.eye?.soon?.(Boolean(mind?.on));
     if (!wakeBusy && !turn?.held) pilotUi?.letGo(); // (a sentence still being read, or waiting for its rest, keeps what it started)
     if (recorder.active) return; // the button's own sentence
-    if (haltedUi || panelsOpen() || brain.memory.data.streamStt === false || !cloudHearsNow()) { liveEar.drop(); return; }
+    if (haltedUi || deafPanels() || brain.memory.data.streamStt === false || !cloudHearsNow()) { liveEar.drop(); return; }
     // Outside a session: with his own trained ear the sound stays here until it hears «يا خلفون» (5.13);
     // without it a free ear listens to the opening for his name (5.16). Azure's few hours are not spent on that.
     const open = inSession() || brain.dictation || Date.now() < followUntil;
@@ -2809,7 +2809,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
     return;
   }
   screenUi.intent.teacherSpoke(); // 3.20: no suggestion right after the teacher spoke (to anyone)
-  if (recorder.active || panelsOpen() || haltedUi) return;
+  if (recorder.active || deafPanels() || haltedUi) return;
   // the teacher explaining to the class (not to Khalfoun): after a long stretch, a quiet idea
   if (!inSession() && !voiceOut.speaking) { const lt = lessonWatch.talk(ms || 0); if (lt) offerSuggestion(lt); }
   // Did the ear hear his name during this sentence (or just before it)?
@@ -3029,6 +3029,10 @@ function setInteractive(on) {
 }
 
 const panelsOpen = () => !els.onboarding.hidden || !els.settings.hidden || !$('guide').hidden || cameraPanel.open || voiceTest.open || earTrainer.open || cameraPick.open || quizBoard.open || gameShow.open || memoryPanel.open || safety.counting || questionBoard.picking || livePick.open || pronFix.open || Boolean(lessonBoard?.moving);
+
+// He hears nothing while the teacher is in his own windows (the settings, a voice test, his training). A board for the
+// class is not one of them (a contest, the quiz, the live camera, the yellow countdown): there he is run by voice.
+const deafPanels = () => !els.onboarding.hidden || !els.settings.hidden || !$('guide').hidden || cameraPanel.open || voiceTest.open || earTrainer.open || memoryPanel.open || pronFix.open;
 
 let lastMouseX = null;
 document.addEventListener('mousemove', (e) => {

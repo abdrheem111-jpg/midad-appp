@@ -124,6 +124,33 @@ test('EARS-3, 4, 13 on the whole page', async () => {
   await p.says('خلاص خلفون', { after: 2000 }); assert.equal(k.inSession, false, '«خلاص» does not begin a session');
 });
 
+// ---------------------------------------------------------------- his boards are up: he hears the words he himself asks for (CLASS-1)
+test('CLASS-1: a contest is run by voice', async () => {
+  await inSession(); await p.says('مسابقة رياضيات بين ثلاث فرق', { after: 9000 });
+  assert.equal(k.gameShow.open, true); assert.equal(k.gameShow.g.phase, 'ready');
+  await p.says('ابدأ', { after: 1500 }); assert.equal(k.gameShow.g.phase, 'open', '«ابدأ»');
+  await p.says('الفريق الثاني ب', { after: 1500 }); assert.equal(k.gameShow.g.state.answers.size, 1, '«الفريق الثاني ب»');
+  await p.says('يا خلفون وقف المسابقة', { after: 1500 }); assert.equal(k.gameShow.open, false, '«وقف المسابقة»');
+});
+test('CLASS-1: raised hands: «ب ١٢», the very words he tells the teacher to say', async () => {
+  await inSession(); await p.says('مسابقة رياضيات برفع الإيد', { after: 9000 }); await p.says('ابدأ'); await p.room(31000);
+  await p.says('ب ١٢'); assert.deepEqual([...k.gameShow.g.state.counts], [0, 12, 0, 0]); k.gameShow.close();
+});
+test('CLASS-1: the yellow countdown is cancelled with «لا», the quiz board and the move mode hear him, and so does the phone’s button', async () => {
+  await inSession(); window.__softAnswers = [];
+  p.b._emit({ type: 'soft-confirm', id: 1, text: 'أسكر الوورد', seconds: 3 }); await p.room(300); assert.equal(k.safety.counting, true);
+  await p.says('لا', { after: 1000 }); assert.equal(k.safety.counting, false); await run(5000); assert.deepEqual(window.__softAnswers.map((x) => x.ok), [false], 'it was not done');
+  k.board.setMoving(true); assert.equal(k.board.moving, true); await p.says('خلاص التحريك'); assert.equal(k.board.moving, false);
+  p.b._emit({ type: 'inbox-act', kind: 'quiz', action: 'show', data: { title: 'م', questions: [{ q: '٢+٢', choices: ['٣', '٤'], answer: 1 }, { q: '٣+٢', choices: ['٣', '٥'], answer: 1 }] } }); await p.room(500);
+  p.take(); await p.says('التالي'); assert.deepEqual(p.take().shown, ['الجواب ب: ٤'], '«التالي» on the quiz board');
+  const n = p.transcribed.length; p.b._emit({ type: 'phone-say', wav: new Uint8Array(3200) }); await run(500); assert.equal(p.transcribed.length, n + 1, 'the phone’s button');
+  document.dispatchEvent(new p.Ev('keydown', { key: 'Escape' })); await run(100);
+});
+test('CLASS-1: with the settings open he still takes nothing for an order', async () => {
+  await inSession(); k.hear('افتح اعداداتك', { typed: true }); await run(300); assert.equal(p.$('settings').hidden, false); p.take();
+  await p.says('اختار طالب'); assert.deepEqual(p.take(), { shown: [], said: [], asked: [] }); p.$('st-close').click(); await run(300);
+});
+
 // ---------------------------------------------------------------- a session is for him, not for the class (EARS-7, ORDERS-10, CHECK-EV-1)
 test('EARS-7: one «يا خلفون», then only talk to the pupils: the session closes by itself', async () => {
   await p.reset(); await p.says('يا خلفون اشرح لهم الكسور', { after: 5000 });
