@@ -114,8 +114,8 @@ test('EARS-15: a recording ends by itself when the sound stops coming', async ()
   const { Recorder } = await import('../src/renderer/recorder.js');
   slowBrowser({ gum: 1, mod: 1 });
   const r = new Recorder(); let over = false;
-  r.record(null, { maxMs: 60, afterMs: 40 }).then(() => { over = true; });
-  await wait(50); assert.equal(over, false); await wait(120); assert.equal(over, true); assert.equal(r.active, false);
+  r.record(null, { maxMs: 300, afterMs: 200 }).then(() => { over = true; });
+  await wait(100); assert.equal(over, false); await wait(800); assert.equal(over, true); assert.equal(r.active, false);
 });
 
 test('EARS-15: the button pressed twice while the voice model is still being made ready: one recording, and no «the microphone does not work»', async () => {

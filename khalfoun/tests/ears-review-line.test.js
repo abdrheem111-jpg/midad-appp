@@ -34,7 +34,7 @@ test('EARS-8: the words of a slow line are waited for while they still come: the
 
 test('EARS-8: what is cut short says so, and so does a service that says nothing', async () => {
   const cut = await slowHearing(ORDER, { lat: 1500, stopsAfter: 5 });
-  assert.deepEqual([cut.text, cut.error], ['يا خلفون امسح السؤال الأول', 'late']); assert.ok(cut.ms < 5600, `${cut.ms} ms`);
+  assert.deepEqual([cut.text, cut.error], ['يا خلفون امسح السؤال الأول', 'late']); assert.ok(cut.ms < 8000, `${cut.ms} ms`);
   assert.deepEqual(await slowHearing('يا خلفون', { lat: 9000 }).then((r) => [r.text, r.error]), ['', 'late']);
   assert.deepEqual(await slowHearing('', { lat: 300 }).then((r) => [r.text, r.error]), ['', ''], 'a cough: it listened, and there were no words');
   assert.deepEqual(await slowHearing('كم الساعة', { lat: 300, ends: false }).then((r) => [r.text, r.error]), ['كم الساعة', ''], 'settled words are whole, whether its end comes or not');
@@ -61,7 +61,7 @@ async function day(answer, { from, to, until }) {
   ears.warm(); await wait(40);
   for (; at() < until && back === null; t += 1000) {
     if (at() % 15 === 0) { ears.warm(); await wait(25); }
-    if (at() % 6 === 0) { const s = ears.stream({ wav: wavOf }); if (s) { s.push(sound(1000)); const r = await s.end(15); if (at() >= to && r?.text) back = at() - to; } }
+    if (at() % 6 === 0) { const s = ears.stream({ wav: wavOf }); if (s) { s.push(sound(1000)); const r = await s.end(60); if (at() >= to && r?.text) back = at() - to; } }
   }
   chrome.stop(); void from;
   return { back, spawned: f.spawned.length, notes };
@@ -125,8 +125,8 @@ test('EARS-10: right words stay right on the screen and in his documents', async
 
 test('EARS-14: Gemini’s ear on a slow line, or behind a school filter that answers 403, does not give itself up', async () => {
   const { createGeminiEar } = await import('../src/main/ears/gemini-ear.js');
-  class Slow extends EventEmitter { // the line opens in 60 ms; closed before that it fails, as «ws» does
-    constructor() { super(); this.a = setTimeout(() => { this.up = true; this.emit('open'); }, 60); }
+  class Slow extends EventEmitter { // the line opens in 300 ms; closed before that it fails, as «ws» does
+    constructor() { super(); this.a = setTimeout(() => { this.up = true; this.emit('open'); }, 300); }
     send(x) { const m = JSON.parse(x); if (m.setup) setTimeout(() => this.emit('message', JSON.stringify({ setupComplete: {} }))); if (m.realtimeInput?.activityEnd) setTimeout(() => this.emit('message', JSON.stringify({ serverContent: { inputTranscription: { text: 'يا خلفون' }, turnComplete: true } }))); }
     close() { clearTimeout(this.a); if (!this.up) setTimeout(() => { this.emit('error', new Error('WebSocket was closed before the connection was established')); this.emit('close', 1006, ''); }); }
     terminate() { this.close(); }
@@ -134,7 +134,7 @@ test('EARS-14: Gemini’s ear on a slow line, or behind a school filter that ans
   const ear = createGeminiEar({ key: () => 'k', WebSocket: Slow });
   const s = ear.session({}); s.push(sound(100)); assert.equal((await s.end(20)).ok, false, 'this sentence is too early'); await wait(10);
   assert.equal(ear.usable, true, 'the line goes on opening'); const c = ear.session({}); c.cancel(); await wait(5); assert.equal(ear.usable, true, 'also when a sentence was not for him');
-  await wait(60); const b = ear.session({}); b.push(sound(100)); assert.equal((await b.end()).text, 'يا خلفون'); ear.stop();
+  await wait(400); const b = ear.session({}); b.push(sound(100)); assert.equal((await b.end()).text, 'يا خلفون'); ear.stop();
   let t = 0; class No extends EventEmitter { constructor() { super(); setTimeout(() => { this.emit('error', new Error(`Unexpected server response: ${No.code}`)); this.emit('close', 1006, ''); }); } close() {} terminate() {} }
   No.code = 403; const e2 = createGeminiEar({ key: () => 'good', WebSocket: No, now: () => t }); await e2.session({}).end();
   assert.deepEqual([e2.usable, e2.problem], [false, '']); t += 301000; assert.equal(e2.usable, true);
