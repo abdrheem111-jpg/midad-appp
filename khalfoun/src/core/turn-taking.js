@@ -152,7 +152,7 @@ export const isUnfinished = (text, opts) => turnHoldMs(text, opts) > 0;
 
 const STOP_WORDS = new Set(['خلاص', 'اسكت', 'بس', 'وقف', 'كفايه', 'كفي', 'اص', 'اششش', 'شش', 'ششش', 'شششش', 'هس', 'سكوت', 'اسكتي', 'خلاااص']);
 const STOP_SOFT = new Set(['شوي', 'شويه', 'لحظه', 'خلاص']);
-const isName = (w) => /^(?:يا)?خلف(?:و|ا)ن$/.test(w) || w === 'يا';
+const isName = (w) => /^(?:يا|ي)?خلف(?:و|ا)ن$/.test(w) || w === 'يا';
 
 /**
  * «خلاص», «اسكت», «بس», «وقف»… (with his name or «شوي») — the teacher wants him to stop talking.

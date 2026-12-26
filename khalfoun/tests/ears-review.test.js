@@ -3,8 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openPage, run } from './fixtures/ears-page.mjs';
 import { withoutOwnWords } from '../src/core/own-echo.js';
-import { quietsHim } from '../src/core/turn-taking.js';
-import { orderToHim, toSomeoneElse } from '../src/core/for-him.js';
+import { isStopWords, quietsHim } from '../src/core/turn-taking.js';
+import { isOrderBefore, orderToHim, toSomeoneElse } from '../src/core/for-him.js';
+import { findWakeWord } from '../src/core/wake.js';
+import { cleanHeard } from '../src/core/heard-fix.js';
+import { commandKind } from '../src/core/turn-gate.js';
 
 // Claude: he answers what is for him, and says nothing to what is for the pupils
 const CLASS = ['شباب افتحوا الكتاب صفحة ثلاثة وأربعين', 'من يعرف كيف نحل هالمسألة', 'أحمد قوم اكتب الحل على السبورة', 'لا هذا غلط شوف الإشارة', 'أحسنت يا سالم', 'اللي ورا اسكتوا شوي', 'نطرح ثلاثة من الطرفين', 'كم الناتج يا محمد', 'انقلوا السؤال في الدفتر', 'صح', 'كم الساعة الحين', 'خلونا نراجع درس أمس', 'ليش ضربنا في سالب واحد', 'حلوا التمرين الثاني لحالكم', 'تعال هنا يا أحمد', 'الواجب صفحة عشرين'];
@@ -92,6 +95,33 @@ test('EARS-6: a pupil’s «بس», and his own words with خلاص and his name
   const own = 'إذا خلصتوا قولوا خلاص يا خلفون وقف المؤقت. وأنا خلفون أسمعكم يا شباب.';
   k.voiceOut.speak(own);
   for (let i = 0; i < 14; i += 1) { await p.room(300); assert.equal(k.voiceOut.speaking, true, `he stopped himself after ${i * 300} ms`); }
+});
+
+// ---------------------------------------------------------------- his name after the order, in the middle of it, or only about him (EARS-3, 4, 13)
+/** What he takes a sentence for: null (not for him), or the words after his name. */
+const takes = (t) => { const h = findWakeWord(cleanHeard(t), { isOrder: isOrderBefore, toOthers: toSomeoneElse }); return h.found ? h.rest : null; };
+test('EARS-3: an order that ends with his bare name is that order; «يخلفون» is his name said fast', () => {
+  for (const [t, rest] of [['وقف خلفون', 'وقف'], ['خلاص خلفون', 'خلاص'], ['اسكت خلفون', 'اسكت'], ['بس خلفون', 'بس'], ['شكرا خلفون', 'شكرا'], ['كمل خلفون', 'كمل'], ['التالي خلفون', 'التالي'], ['وقف يخلفون', 'وقف'], ['افتح الحاسبة يخلفون', 'افتح الحاسبة'], ['افتح الحاسبة خلفون', 'افتح الحاسبة'],
+    ['اختار طالب خلفون', 'اختار طالب'], ['وقف يا خلفون', 'وقف'], ['هلا خلفون', ''], ['خلفون', ''], ['يا خلفون', ''], ['طيب خلفون افتح الحاسبة', 'افتح الحاسبة']]) assert.equal(takes(t), rest, t);
+  for (const t of ['وقف يخلفون', 'اسكت يخلفون']) { assert.equal(commandKind(t), 'stop', t); assert.equal(isStopWords(t), true, t); }
+});
+test('EARS-4: his name in the middle of an order: all of the order', () => {
+  for (const [t, rest] of [['افتح الوورد يا خلفون واكتب فيه الدرس', 'افتح الوورد واكتب فيه الدرس'], ['افتح الآلة الحاسبة يا خلفون بسرعة', 'افتح الآلة الحاسبة بسرعة'], ['كبر الشاشة يا خلفون شوي', 'كبر الشاشة شوي'],
+    ['احسب لي 25 في 4 يا خلفون كم يطلع', 'احسب لي 25 في 4 كم يطلع'], ['ارسم لي مثلث يا خلفون وحط عليه الزوايا', 'ارسم لي مثلث وحط عليه الزوايا'],
+    // not an order before it: only what comes after, as before
+    ['لو سمحت يا خلفون افتح الحاسبة', 'افتح الحاسبة'], ['ممكن يا خلفون تفتح المتصفح', 'تفتح المتصفح'], ['خلاص يا خلفون افتح الوورد', 'افتح الوورد'], ['افتح الحاسبة يا خلفون لو سمحت', 'افتح الحاسبة'],
+    // he says it again after his name: once
+    ['افتح الوورد يا خلفون افتح الإكسل', 'افتح الإكسل']]) assert.equal(takes(t), rest, t);
+});
+test('EARS-13: talk about him to the class does not wake him', () => {
+  for (const t of ['الطلاب يحبون خلفون', 'الحين خلفون بيشرح لكم الدرس', 'شوفوا خلفون كيف يرسم', 'سمعتوا خلفون', 'هذا خلفون', 'مين خلفون', 'اسألوا خلفون', 'سكتوا خلونا نسمع خلفون', 'من يعرف جواب سؤال خلفون', 'خلفون غلطان يا شباب', 'خلفوه في الإدارة', 'الناس يخلفون']) assert.equal(takes(t), null, t);
+});
+test('EARS-3, 4, 13 on the whole page', async () => {
+  await inSession(); await p.says('شكرا خلفون'); assert.equal(k.inSession, false, '«شكرا خلفون» ends the session');
+  await inSession(); slow = 8000; await p.says('اشرح لهم الكسور', { after: 1500 }); assert.equal(k.mind.busy, true); await p.says('وقف خلفون'); assert.equal(k.mind.busy, false, '«وقف خلفون» stops the job'); slow = 0;
+  await p.reset(); await p.says('افتح الوورد يا خلفون واكتب فيه الدرس', { after: 2000 }); assert.deepEqual(p.take().asked, ['افتح الوورد واكتب فيه الدرس']);
+  await p.reset(); await p.says('الطلاب يحبون خلفون', { after: 2000 }); assert.deepEqual(p.take(), { shown: [], said: [], asked: [] }); assert.equal(k.inSession, false);
+  await p.says('خلاص خلفون', { after: 2000 }); assert.equal(k.inSession, false, '«خلاص» does not begin a session');
 });
 
 // ---------------------------------------------------------------- a session is for him, not for the class (EARS-7, ORDERS-10, CHECK-EV-1)

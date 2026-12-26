@@ -29,7 +29,7 @@ import { EarStream, EarTrigger } from './ear-model.js';
 import { TurnTaking } from './turn-ui.js';
 import { SILERO_URL, SileroVad, pressVad } from './silero-vad.js';
 import { isStopWords, quietsHim, turnHoldMs } from '../core/turn-taking.js';
-import { orderToHim, toSomeoneElse } from '../core/for-him.js';
+import { isOrderBefore, orderToHim, toSomeoneElse } from '../core/for-him.js';
 import { LiveEar } from './live-ear.js'; // 5.16
 import { TurnGate, commandKind } from '../core/turn-gate.js';
 import { failLine } from '../core/mind-rules.js';
@@ -2571,7 +2571,7 @@ function applyMotionLevel(level) {
 // Hearing while he talks: the words show live and are ready when he stops (5.16: live-ear.js, main/ears).
 let hearInfo = { on: true, now: '', free: false, list: [] };
 const liveEar = new LiveEar({ stt: bridge.stt || { streamStart: async () => ({ ok: false }), streamPush() {}, streamEnd: async () => null, streamCancel() {} } });
-const wakeOptions = (earHeard) => ({ students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(earHeard) });
+const wakeOptions = (earHeard) => ({ students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(earHeard), isOrder: isOrderBefore, toOthers: toSomeoneElse });
 /**
  * His own words (the online voice) that a sentence may hold since a moment. None when the sentence began after his last
  * word was over: «أكمل؟» … «كمل» is the teacher's answer, not an echo.
@@ -2982,9 +2982,9 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   const wasAsleep = brain.emotions.asleep;
   if (hit.rest && !['call', 'empty'].includes(recognize(hit.rest).intent)) {
     // «يا خلفون افتح الحاسبة» in one breath: do it, and keep listening for the next one.
-    startSession();
+    if (!SESSION_END.has(normalize(hit.rest))) startSession(); // («شكرا يا خلفون» does not begin one)
     showHeard(hit.rest);
-    hear(hit.rest);
+    hear(hit.rest, { quietIfUnknown: !/(?:^| )(?:يا[ خح]|يخلف)/.test(normalize(res.text)) }); // (his name without «يا»: maybe only about him)
     return;
   }
   if (brain.memory.data.voiceSession !== false) {
