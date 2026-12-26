@@ -103,6 +103,7 @@ export class MindClient {
     const n = this.speech.length;
     this.speech = [];
     this.hushed = this.busy ? this.turnId : 0;
+    this.d.body?.quiet?.(true);
     if (n) this.d.note?.(`voice: ${n} waiting piece(s) dropped (${why})`);
     return n;
   }

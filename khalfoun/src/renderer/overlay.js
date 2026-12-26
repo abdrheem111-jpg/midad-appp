@@ -1085,8 +1085,11 @@ voiceOut.onWindow = (w) => {
   try { liveExplain.voiceWindow(w); } catch { /* the card is closed */ }
   // 5.7: his body with each piece of his voice, stretched to how long the voice really takes
   const say = () => { try { bodyLanguage.speaking(w.text, { durMs: w.dur }); } catch { /* never in the way */ } };
-  if (w?.text) { if (w.inMs > 30) setTimeout(say, w.inMs); else say(); }
+  const seq = voiceOut.seq; // stopped before this piece sounds: no move for it
+  if (w?.text) { if (w.inMs > 30) setTimeout(() => { if (seq === voiceOut.seq) say(); }, w.inMs); else say(); }
 };
+const voiceEnds = voiceOut.onEnd;
+voiceOut.onEnd = () => { bodyLanguage.quiet(); voiceEnds(); }; // his hands stop with his voice
 const showcase = new ShowcasePlayer({
   liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   say: (text, mood) => { showBubble(text, mood || 'happy', true); return Boolean(voiceOut.enabled && voiceOut.speak(text)); },

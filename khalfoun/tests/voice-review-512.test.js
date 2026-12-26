@@ -405,3 +405,26 @@ test('review VOICE-6: every line fetched ahead comes in the end, in order, and o
   assert.deepEqual([...asked].sort(), [...lines].sort(), 'each once');
   vo.stop();
 });
+
+// ------------------------------------------------------------------ his body stops with his voice
+
+test('review VOICE-10: interrupted, he does not go on gesturing for the sentences he did not say', async () => {
+  const cues = []; const moved = [];
+  const body = createBodyLanguage({ character: { kind: '3d', gesture: (g) => { moved.push(g); return true; }, lookAtPoint() {} }, cue: (s) => cues.push(s), accent: (a) => moved.push(a) });
+  const said = 'شوفوا هنا. وبعدين نجمع. وبعدين نطرح. وفي الأخير نقسم.';
+  body.speaking(said, { durMs: 900 }); assert.equal(cues.length, 1);
+  body.quiet(); moved.length = 0; await wait(1100);
+  assert.deepEqual([cues.length, moved], [1, []]);
+  body.speaking(said, { durMs: 900 }); await wait(1100); assert.equal(cues.length, 5, 'and the next answer has all of its own');
+  // a tag of a sentence that was never said is not played over the next answer
+  body.sentence('[gesture:celebrate] مبروك!', { spoken: true }); assert.equal(body.pending, 1);
+  body.quiet(); assert.equal(body.pending, 1, 'the end of a piece is no interruption: the next sentence is on its way');
+  body.quiet(true); assert.equal(body.pending, 0);
+});
+test('review VOICE-10: the page stops his body when his voice ends, and an interruption forgets what was waiting', async () => {
+  const ui = readFileSync(new URL('../src/renderer/overlay.js', import.meta.url), 'utf8');
+  assert.match(ui, /voiceOut\.onEnd = \(\) => \{ bodyLanguage\.quiet\(\); \w+\(\); \}/);
+  let forgot = 0;
+  const p = page(() => new Promise(() => {}), { d: { body: { sentence: (t) => t, quiet: (all) => { forgot += all ? 1 : 0; } } } });
+  try { p.m.ask('اشرح', { via: 'typed' }); await wait(5); p.m.hush('barge-in: voice'); assert.equal(forgot, 1); } finally { p.close(); }
+});

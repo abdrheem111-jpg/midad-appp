@@ -23,6 +23,7 @@ const splitSentences = (t) => String(t || '').split(/(?<=[.!?؟…\n])\s*/).map(
 export function createBodyLanguage(d) {
   const now = d.now || (() => performance.now() / 1000);
   const timer = d.timer || ((fn, ms) => setTimeout(fn, ms));
+  let quiets = 0; // moves set before the last quiet() are not played
   const chooser = createGestureChooser({ random: d.random });
   const pending = []; // tagged sentences waiting for the voice: {key, gestures, looks, at}
 
@@ -71,6 +72,7 @@ export function createBodyLanguage(d) {
       const est = estimateSeconds(sentences.join(' ')) * 1000;
       const k = durMs > 0 && est > 0 ? Math.min(2.2, Math.max(0.45, durMs / est)) : 1;
       const lively = d.level?.() !== 'light';
+      const mine = quiets;
       let before = '';
       for (const s of sentences) {
         const key = normalize(s);
@@ -80,17 +82,19 @@ export function createBodyLanguage(d) {
         if (i < 0 && pending.length && now() - pending[0].at < 20) i = 0;
         const tags = i >= 0 ? pending.splice(i, 1)[0] : {};
         const delay = Math.min(15000, estimateSeconds(before) * 1000 * k);
-        const start = () => { d.cue?.(s); act(s, tags); };
+        const start = () => { if (mine === quiets) { d.cue?.(s); act(s, tags); } };
         if (delay < 60) start(); else timer(start, delay);
         if (lively && d.accent) {
           for (const a of accentsOf(s)) {
             const at = delay + a.at * 1000 * k;
-            if (at < 15000) timer(() => d.accent(a.name), Math.max(0, at));
+            if (at < 15000) timer(() => { if (mine === quiets) d.accent(a.name); }, Math.max(0, at));
           }
         }
         before += ` ${s}`;
       }
     },
+    /** His voice ended or was stopped: the moves of what was not said are not played (forget: nor kept for later). */
+    quiet(forget = false) { quiets += 1; if (forget) pending.length = 0; },
     get pending() { return pending.length; },
   };
 }
