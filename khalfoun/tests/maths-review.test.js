@@ -57,3 +57,34 @@ test('review MATHS-3: his own arithmetic («كم …») reads ÷ and the mixed n
   assert.equal(calculate('كم ٣ ١/٢ + ١ ١/٤').value, 4.75); assert.equal(calculate('كم ٢٠ ÷ ٤ × ٥').value, 25);
   assert.equal(calculate('كم 1,500 + 500').value, 2000);
 });
+
+// ------------------------------------------------------------------ MATHS-1 a function without brackets
+
+test('review MATHS-1: a root, جا or لو without brackets takes what is next to it, not the whole product after it', opts, async () => {
+  for (const [said, answer] of [
+    ['احسب جذر تسعة ضرب أربعة', '12'], ['احسب جذر ستطعش في ثلاثة', '12'], ['احسب جذر ٢ ضرب جذر ٨', '4'], ['حل جذر س ضرب ٢ يساوي ٨', 'x = 16'], ['حل جذر س يساوي خمسة', 'x = 25'],
+  ]) { const r = await ask(said); assert.equal(r.answer, answer, `${said}: ${r.error}`); }
+  for (const [said, answer] of [
+    ['جا ٣٠ × ٤', '2'], ['٢ × جا ٣٠ × ٥', '5'], ['جتا ٤٥ × ١٠', '5√(2) ≈ 7.071'], ['لو ١٠٠ × ٣', '6'], ['√٢ × √٨', '4'], ['√٢√٨', '4'], ['√١٦ ÷ ٢ × ٣', '6'], ['٢√٩ × ٥', '30'],
+    ['جا ٣٠ جتا ٦٠', '1/4 ≈ 0.25'], ['جا −٣٠ × ٤', '-2'], ['√|−٩| × ٢', '6'], ['√جا ٩٠ × ٣', '3'], ['√٥² × ٢', '10'], ['√٩ + ١٦', '19'], ['√4 × 3', '6'],
+  ]) { const r = await ask(said, 'evaluate'); assert.equal(r.answer, answer, `${said}: ${r.error}`); }
+  assert.equal((await ask('جا س جتا س = ٠', 'solve')).answer, 'x = 0° أو x = 90° أو x = 180° أو x = 270°');
+  assert.equal((await ask('جا س × ٢ = ١', 'solve')).answer, 'x = 30° أو x = 150°');
+  assert.equal((await ask('جا ٢س = ١', 'solve')).answer, 'x = 45° أو x = 225°');
+  assert.equal((await ask('√٢ س = ٤', 'solve')).answer, 'x = 2√(2) ≈ 2.828');
+  assert.equal((await ask('√x × 3 = 6', 'solve')).answer, 'x = 4');
+});
+
+test('review MATHS-1: the first line is the problem, with the root sign and the names of the functions', opts, async () => {
+  assert.equal(shown((await ask('حل جذر س يساوي خمسة')).steps[0].expr), '√x = 5');
+  assert.equal(shown((await ask('احسب جذر تسعة ضرب أربعة')).steps[0].expr), '√9 × 4');
+  assert.equal(shown((await ask('جا س جتا س = ٠', 'solve')).steps[0].expr), 'sin(x)cos x = 0');
+  assert.equal(shown((await ask('٤ × جا ٣٠', 'evaluate')).steps[0].expr), '4 × sin 30');
+});
+
+test('review MATHS-1: a function without brackets that can be read in two ways is refused', () => {
+  for (const t of ['√٢س = ٤', 'جذر ٢س', '√س(س + ١)', '√٢(س + ١)', '√سص', 'لو ٢س = ٣', 'لو س ص', 'جا س(س + ١)', 'جا س² = ١', 'جا ٣٠²', 'جا ٢س ص', 'جا س/٢ = ١', 'جا π/٦']) assert.equal(toEngine(t).ok, false, t);
+  assert.equal(toEngine('حل').ok, false);
+  assert.equal(mathCommand('حل جذر اثنين س يساوي اربعه').expr, '√ 2س = 4'); assert.equal(toEngine('√ 2س = 4').ok, false, '√(2x) or (√2)x: he is asked by Claude');
+  for (const [t, e] of [['جا س', 'sin x'], ['جا(٣٠) × ٤', 'sin (30) * 4'], ['√(س + ٧) = س − ٥', 'sqrt ( x + 7) = x - 5']]) assert.equal(toEngine(t).expr, e);
+});

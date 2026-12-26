@@ -56,12 +56,13 @@ def P(s, evaluate=True):
 def D(s):
     """The problem as the teacher wrote it (2(x+1), not 2x+2), for the first line."""
     P(s)  # still checked and parsed
-    t = re.sub(r'\s+', '', MIXED.sub(r'\1~\2/\3', s)).replace('**', '^').replace('sqrt(', '√(')
+    t = MIXED.sub(r'\1~\2/\3', s)
+    for a, b in (('sqrt', '√'), ('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق')):
+        t = re.sub(rf'(?<![a-z]){a}(?![a-z])', b, t)  # (with its spaces still there: «sqrt x», «sin x cos x»)
+    t = re.sub(r'\s+', '', t).replace('**', '^')
     t = re.sub(r'(?<=[\w)])([-+])', r' \1 ', t)  # binary + and − get spaces; a leading minus stays
     t = re.sub(r'(\d)\*(?=[a-z(])', r'\1', t).replace('*', '×')
     t = re.sub(r'\^\((\d+)\)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
-    for a, b in (('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق')):
-        t = re.sub(rf'(?<![a-z]){a}', b, t)
     return t.replace('~', ' ')
 
 

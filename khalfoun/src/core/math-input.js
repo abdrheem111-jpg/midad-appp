@@ -62,6 +62,29 @@ function monomialEnd(k, i) {
   return e === null || (k[e] !== undefined && /^[\d(|a-z]/.test(k[e])) ? null : e;
 }
 
+const TRIG = /^(?:sin|cos|tan)$/;
+// «√٢س», «√س(س + ١)»: how far does the root go? («√٢ س» with its space is clear)
+const ROOT_HANGS = /sqrt *(?:\d+(?:\.\d+)?|[xyzabckmnسصعأابجكمن])(?!sqrt|sin|cos|tan|log|ln|abs)(?=[a-zسصعأابجكمن(])/i;
+/**
+ * A function without brackets gets them round what belongs to it: the number, the letter or the bracket next to
+ * it (with a letter too for جا: «جا ٢س»). SymPy gave it the whole product after it: √٩ × ٤ was √٣٦. Null when it is not sure.
+ */
+function giveBrackets(t) {
+  const k = t.match(TOKEN);
+  for (let i = k.length - 1; i >= 0; i -= 1) {
+    if (!FUNCS.includes(k[i]) || k[i] === 'pi' || !k[i + 1] || /^[(^]$/.test(k[i + 1])) continue;
+    let e = factorEnd(k, i + 1);
+    if (e === null) return null;
+    const trig = TRIG.test(k[i]);
+    if (trig && k.slice(i + 1, e).includes('^') && k[i + 1] !== '|' && !FUNCS.includes(k[i + 1])) return null; // «جا س²» (of س² or of جا س?), and «جا س/٢» below
+    if (trig && /^\d/.test(k[e - 1]) && isLetter(k[e])) e += 1;
+    if (k[e] === '^' || (trig && k[e] === '/' && isLetter(k[e - 1]))) return null;
+    if (k[i] !== 'sqrt' && k[e] !== undefined && /^[\d(|a-z]/.test(k[e]) && !(FUNCS.includes(k[e]) && k[e] !== 'pi')) return null;
+    if (e - i > 2 || (k[e] !== undefined && !/^(?:[-+=)<>,]|<=|>=)$/.test(k[e]))) { k.splice(e, 0, ')'); k.splice(i + 1, 0, '('); }
+  }
+  return k.join(' ');
+}
+
 /** «÷» as the book means it: the fraction bar and a number with its letter come first (١/٢ ÷ ١/٤ = ٢, ٦س² ÷ ٢س = ٣س). Null when it is not sure. */
 function divide(t) {
   if (!t.includes('÷')) return /(?:\d ?\/ ?){3}\d/.test(t.replace(/(\d)\d*(?:\.\d+)?/g, '$1')) ? null : t;
@@ -87,11 +110,12 @@ export function toEngine(src) {
   t = readCommas(t);
   if (t === null) return { ok: false, error: 'فيها فاصلة تنقرأ بأكثر من معنى: اكتب العدد بدون فاصلة، والعشري بالفاصلة «٫»' };
   t = t.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, (m) => `^(${[...m].map((c) => SUPERS[c]).join('')})`);
-  t = t.replace(/[×·]/g, '*').replace(/[−–—]/g, '-').replace(/√/g, 'sqrt').replace(/π/g, 'pi');
+  t = t.replace(/[×·]/g, '*').replace(/[−–—]/g, '-').replace(/√/g, ' sqrt ').replace(/π/g, 'pi');
   t = t.replace(/≤|=<|⩽/g, '<=').replace(/≥|=>|⩾/g, '>=').replace(/\*\*/g, '^');
   t = t.replace(/د\s*\(\s*س\s*\)/g, 'f(x)'); // د(س) = …  →  the right-hand side is the function
   t = t.replace(/^\s*(?:f\s*\(\s*x\s*\)|ص|y)\s*=\s*(?=[^=]*$)/, ''); // «ص = 2س+1» alone means the expression
   for (const [ar, en] of AR_FUNCS) t = t.split(ar).join(` ${en} `);
+  if (ROOT_HANGS.test(t)) return { ok: false, error: 'حط أقواس حول اللي تحت الجذر' };
   t = t.replace(/[سصعأابجكمن]/g, (c) => ` ${AR_LETTERS[c]} `);
   t = t.replace(/[ً-ْـ]/g, ''); // tashkeel and tatweel
   // letter runs: a function name stays whole, anything else must be known single letters (2ax → 2 a x)
@@ -107,7 +131,10 @@ export function toEngine(src) {
   t = t.replace(/\s+/g, ' ').trim();
   const whole = t.replace(MIXED, (m, w, a, b) => (Number(w) && Number(a) && Number(a) < Number(b) ? '#' : m));
   if (/[\d#] [\d#]/.test(whole)) return { ok: false, error: 'فيها رقمين جنب بعض بدون عملية بينهم' };
-  t = divide(t.replace(MIXED, '$1 $2/$3'));
+  t = t.replace(MIXED, '$1 $2/$3');
+  if (/sqrt|sin|cos|tan|log|ln|abs/.test(t) && /\b(?:sqrt|sin|cos|tan|log|ln|abs)\b(?! \()/.test(t)) t = giveBrackets(t);
+  if (t === null) return { ok: false, error: 'حط أقواس بعد الدالة (جا، لو، …) عشان يبين وش داخلها' };
+  t = divide(t);
   if (t === null) return { ok: false, error: 'القسمة فيها تنقرأ بأكثر من معنى: حط أقواس' };
   if (!/^(?:\d+(?:\.\d+)?|[xyzabckmn]|sqrt|sin|cos|tan|log|ln|abs|pi|e|<=|>=|[-+*/^()=<>,|.\s])+$/.test(t)) return { ok: false, error: 'فيها رموز ما أعرفها' };
   if ((t.match(/\(/g) || []).length !== (t.match(/\)/g) || []).length) return { ok: false, error: 'الأقواس ناقصة' };
