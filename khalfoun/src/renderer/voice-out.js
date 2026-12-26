@@ -132,6 +132,9 @@ export class VoiceOut {
   /** 5.17: his own words through the online voice since a moment (this.now()), '' when there were none. */
   farWords(since = 0) { return this.farSaid.filter((x) => x.at >= since).map((x) => x.w).join(' '); }
 
+  /** When his last word was over in the room (Infinity while he talks): a voice that begins after it is not his echo. */
+  farEndedAt() { const l = this.farSaid.at(-1); return l && !this.farBusy ? l.at + 110 * Math.max(3, l.w.length) + 150 : Infinity; }
+
   /** One request to main for sound; it is told when the online voice can take the piece instead. */
   ask(text, turn, opts) { return this.remote(text, turn, this.farReady ? { ...opts, far: true } : opts); }
 

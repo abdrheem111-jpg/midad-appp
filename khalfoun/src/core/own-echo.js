@@ -3,6 +3,9 @@
 // so his words are taken off the start of what was heard; what is left is the teacher's.
 import { normalize } from './arabic.js';
 
+// words that are the teacher's at the end of an echo, however short they are
+const HIS_ORDER = /^(?:يا|ي)?خلف[وا]ن$|^(?:خلاص|اسكت|وقف|كفايه|بس)$/;
+
 const wordsOf = (t) => normalize(String(t || '')).split(' ').filter(Boolean);
 
 /** Nearly the same word (one letter in three may differ: it came back through a room). */
@@ -40,7 +43,8 @@ export function withoutOwnWords(heard, said) {
   }
   if (cut === 1 && h.length > 1) cut = 0; // one common word proves nothing
   // the end of his echo may have come back broken: two words or fewer after a long echo are his too
-  if (cut >= 4 && h.length - cut <= Math.floor(cut / 4)) cut = h.length;
+  // («… من الطرفين خلاص»: that last word is the teacher stopping him)
+  if (cut >= 4 && h.length - cut <= Math.floor(cut / 4) && !h.slice(cut).some((w) => HIS_ORDER.test(w))) cut = h.length;
   return raw.slice(cut).join(' ');
 }
 

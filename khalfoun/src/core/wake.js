@@ -67,11 +67,15 @@ function isWake(token) {
 const KHALFAN = normalize('خلفان');
 const isKhalfan = (n) => [n, ...['يا', 'و', 'ف'].filter((p) => n.startsWith(p)).map((p) => n.slice(p.length))].includes(KHALFAN);
 
+// «هلا خلفون», «طيب خلفون افتح…»: before his name without «يا», these call him; «هذا», «شوفوا», «الحين» speak about him
+const GREETING = new Set(['هلا', 'اهلا', 'مرحبا', 'طيب', 'زين', 'اسمع', 'اسمعني', 'تعال', 'يلا', 'اوكي', 'ممكن', 'ابغاك', 'سمحت'].map(normalize));
+
 /**
  * @param {string} raw text from the recognizer
- * @param {{students?: string[], earHeard?: boolean}} [opts]
+ * @param {{students?: string[], earHeard?: boolean, isOrder?: (words: string, goesOn?: boolean) => boolean, toOthers?: (words: string) => boolean}} [opts]
  *   students: the class list — if a student is called «خلفان», that word wakes him only when his
  *   own ear also heard his name; earHeard: the on-device ear heard «يا خلفون»
+ *   isOrder, toOthers (core/for-him.js): with them the bare name wakes him only when he is called, not when he is talked about
  * @returns {{found: false} | {found: true, rest: string}}
  */
 export function findWakeWord(raw, opts = {}) {
@@ -83,13 +87,15 @@ export function findWakeWord(raw, opts = {}) {
     const n = normalize(tokens[i]);
     if (!n) continue;
     for (const part of n.split(' ')) {
-      if (!isWake(part)) continue;
+      // «افتح الحاسبة يخلفون»: «يا خلفون» said fast; «الناس يخلفون» is another word
+      const fast = part === 'يخلفون' && i > 0 && i === tokens.length - 1 && Boolean(opts.isOrder?.(tokens.slice(0, i).join(' ')));
+      if (!isWake(part) && !fast) continue;
       // he is called at the start («يا خلفون افتح…», «ممكن يا خلفون…») or at the end («افتح الحاسبة يا خلفون»),
       // not in the middle of a sentence about him
       // «يا خلفون» (or «ياخلفون») is a call wherever it is («لو سمحت يا خلفون افتح…»);
       // the bare name counts only at the start or the end, not in a sentence about him
       const prevYa = i > 0 && normalize(tokens[i - 1]) === 'يا';
-      const called = prevYa || part.startsWith('يا');
+      const called = prevYa || fast || part.startsWith('يا');
       const atStart = i <= 1;
       const atEnd = i >= tokens.length - 2;
       if (!called && !atStart && !atEnd) continue;
@@ -97,8 +103,15 @@ export function findWakeWord(raw, opts = {}) {
       let rest = tokens.slice(i + 1).join(' ').replace(/^[\s،,.!؟?:]+/u, '').trim();
       const before = tokens.slice(0, prevYa ? i - 1 : i).join(' ').replace(/[\s،,]+$/u, '').trim();
       // «افتح الحاسبة يا خلفون لو سمحت»: the order is before the name; «لو سمحت» is only politeness
+      if (!called && opts.isOrder) {
+        if (before ? !GREETING.has(normalize(tokens[i - 1])) && !opts.isOrder(before) : opts.toOthers?.(rest)) continue; // «الطلاب يحبون خلفون», «خلفون غلطان يا شباب»
+        if (!before && rest && !/^[وف]?خلفون$/.test(part) && !LATIN.test(part) && !opts.isOrder(rest)) continue; // «خلفوه في الإدارة»
+      }
       const polite = /^(?:لو سمحت|من فضلك|الله يخليك|الله يعافيك|بليز)[\s.!؟?،]*$/u.test(normalize(rest) ? rest : '');
-      if ((!rest || polite) && before && !atStart) rest = before;
+      if (!rest && before && opts.isOrder?.(before)) rest = before; // «وقف خلفون»
+      // «افتح الوورد يا خلفون واكتب فيه الدرس»: one order (another order after his name takes its place, as before)
+      else if (rest && !polite && before && opts.isOrder?.(before, true) && (!opts.isOrder(rest, true) || (/^و/.test(rest) && opts.isOrder(rest.slice(1), true)))) rest = `${before} ${rest}`;
+      else if ((!rest || polite) && before && !atStart) rest = before;
       else if (!rest && before && i > 1) rest = before;
       return { found: true, rest };
     }

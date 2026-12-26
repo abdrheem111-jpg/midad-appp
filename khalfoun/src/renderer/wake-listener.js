@@ -53,8 +53,19 @@ export class WakeListener {
   async start() {
     if (this.active) return;
     this.active = true;
+    // Windows sends several «device changed» for one headset, each a stop() and a start(): an opening
+    // that was overtaken closes what it opened, so there is never a second microphone beside the first
+    const run = this.run = (this.run || 0) + 1;
+    let stream = null; let ctx = null;
+    const overtaken = () => {
+      if (run === this.run) return false;
+      stream?.getTracks().forEach((t) => t.stop());
+      ctx?.close().catch(() => {});
+      return true;
+    };
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...micChoice() } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...micChoice() } });
+      if (overtaken()) return;
       this.stream = stream;
       // The microphone went away under him (a headset switched off, the laptop slept): without
       // this he would stay «listening» and hear nothing for the rest of the lesson.
@@ -65,8 +76,10 @@ export class WakeListener {
           this.onError(new Error('mic_ended'));
         });
       }
-      this.ctx = earContext();
-      await this.ctx.audioWorklet.addModule('recorder-worklet.js');
+      ctx = earContext();
+      await ctx.audioWorklet.addModule('recorder-worklet.js');
+      if (overtaken()) return;
+      this.ctx = ctx;
       this.neural?.reset();
       // Long enough for a whole question read from the board (was 9 s: questions were cut).
       this.vad = new VoiceActivityDetector({ sampleRate: this.ctx.sampleRate, maxMs: 25000 });
@@ -90,6 +103,8 @@ export class WakeListener {
       };
       this.src.connect(this.node);
     } catch (err) {
+      if (overtaken()) return; // (not a failure: another start() took its place)
+      if (!this.ctx) ctx?.close().catch(() => {});
       this.stop();
       this.onError(err);
     }
@@ -188,6 +203,7 @@ export class WakeListener {
   /** Stops listening and releases the microphone. */
   stop() {
     this.active = false;
+    this.run = (this.run || 0) + 1;
     this.neural?.reset();
     try { this.src?.disconnect(); } catch { /* already gone */ }
     if (this.node) this.node.port.onmessage = null;

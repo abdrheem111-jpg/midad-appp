@@ -2022,7 +2022,7 @@ function setupIpc(stores, executor) {
         diag.write(`voice (${isWake ? 'wake' : 'command'}) ${cloud.service || 'the ears'} failed: ${cloud.error}${cloud.detail ? ` (${cloud.detail})` : ''}${whisper.available && !isWake ? ' → whisper' : ''}`);
         if (isWake) wakeHeard.failed += 1;
         // Always-on listening skips the sentence instead of making the PC crawl with whisper.
-        if (isWake) return { ok: true, text: '' };
+        if (isWake) return { ok: false, error: cloud.error || 'failed' }; // (the page tells him after a few)
         if (!whisper.available) return { ok: false, error: `stt_failed: ${cloud.error}` };
       }
       if (!whisperServer) startWhisperServer().catch(() => {}); // no free ear answers: the model stays in the memory from now

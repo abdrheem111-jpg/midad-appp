@@ -43,7 +43,7 @@ line.onmessage = (e) => {
     ctx.resume();
     feed.port.postMessage('hold');
     const h = new Hearing({
-      make: () => new SR(), track, lang: m.lang || 'ar-OM',
+      make: () => new SR(), track, lang: m.lang || 'ar-OM', lastMs: Number(m.last) || 0,
       go: () => { if (now === h) feed.port.postMessage('go'); },
       wait: () => { if (now === h) feed.port.postMessage('wait'); },
       drain: () => { if (now === h) feed.port.postMessage('drain'); },

@@ -71,10 +71,13 @@ export function createGeminiEar(o) {
     try { w?.close(); } catch { /* closed */ }
   }
 
+  /** A sentence is let go: a line that is still opening goes on (cut off, it would count as a failure on a slow line). */
+  const drop = () => { if (!opening) shut(); };
+
   function failed(why) {
     fails += 1;
     if (why === 'bad_key' || why === 'region_blocked') { dead = why; deadKey = o.key(); log('gemini ear stopped', why); return; }
-    restUntil = now() + (why === 'quota' ? REST_MS[3] : REST_MS[Math.min(fails - 1, REST_MS.length - 1)]);
+    restUntil = now() + (why === 'quota' ? REST_MS[3] : why === 'refused' ? REST_MS[2] : REST_MS[Math.min(fails - 1, REST_MS.length - 1)]);
     log('gemini ear rests', why, `${Math.round((restUntil - now()) / 1000)} s`);
   }
 
@@ -117,7 +120,8 @@ export function createGeminiEar(o) {
         if (m.goAway && ws === w && !current) shut();
         if (m.serverContent && ws === w) current?.content(m.serverContent);
       });
-      w.on('error', (e) => { tell(/\b40[13]\b/.test(String(e?.message)) ? 'bad_key' : /\b429\b/.test(String(e?.message)) ? 'quota' : 'offline'); });
+      w.on('error', (e) => { // (403 may be the school's filter: only a 401 or Google's own words speak about the key)
+        tell(/\b401\b/.test(String(e?.message)) ? 'bad_key' : /\b403\b/.test(String(e?.message)) ? 'refused' : /\b429\b/.test(String(e?.message)) ? 'quota' : 'offline'); });
       w.on('close', (code, reason) => {
         const why = closeReason(code, reason);
         if (!told) log('gemini ear closed at the start', code, String(reason || '').slice(0, 160));
@@ -139,7 +143,7 @@ export function createGeminiEar(o) {
    */
   function session(s = {}) {
     if (!usable()) return null;
-    if (current) { const c = current; current = null; shut(); c.fail('replaced'); }
+    if (current) { const c = current; current = null; drop(); c.fail('replaced'); }
     const t0 = now();
     let waiting = []; let live = false; let ended = false; let done = null; let settled = ''; let interim = ''; let grace = null;
     let finish; const end = new Promise((r) => { finish = r; });
@@ -156,7 +160,7 @@ export function createGeminiEar(o) {
         // after he stopped: the settled words, a breath for one more piece, and it is the answer
         if (ended && (c.turnComplete || c.generationComplete)) { if (settled) give(); } else if (ended && c.inputTranscription) { clearTimeout(grace); grace = setTimeout(give, 140); }
       },
-      fail(why) { const t = text(); settle(t ? { ok: true, text: t } : { ok: false, error: why }); },
+      fail(why) { const t = text(); settle(t ? { ok: true, text: t, ...(interim ? { late: true } : {}) } : { ok: false, error: why }); },
     };
     current = me;
     const sound = (f) => send({ realtimeInput: { audio: { data: pcm64(f), mimeType: 'audio/pcm;rate=16000' } } });
@@ -174,11 +178,11 @@ export function createGeminiEar(o) {
       push(samples) { if (done || ended) return; if (live) sound(samples); else if (waiting.length < 600) waiting.push(samples); },
       async end(waitMs = 2200) {
         if (!done && !ended) { ended = true; if (live) send({ realtimeInput: { activityEnd: {} } }); }
-        if (!done) { const t = setTimeout(() => { me.fail('timeout'); if (!current) shut(); }, waitMs); await end; clearTimeout(t); }
+        if (!done) { const t = setTimeout(() => { me.fail('timeout'); if (!current) drop(); }, waitMs); await end; clearTimeout(t); }
         return done;
       },
       // (the line is closed with it: words of the dropped sentence must not land in the next one)
-      cancel() { if (done) return; done = { ok: false, error: 'cancelled' }; clearTimeout(grace); if (current === me) { current = null; shut(); } finish(done); },
+      cancel() { if (done) return; done = { ok: false, error: 'cancelled' }; clearTimeout(grace); if (current === me) { current = null; drop(); } finish(done); },
     };
   }
 

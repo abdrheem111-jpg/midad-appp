@@ -67,7 +67,7 @@ export function createEars(o) {
 
   /** The whole sound at once to an ear that takes it faster than it was said. */
   async function whole(e, samples, waitMs = 6000) {
-    const s = e.session({});
+    const s = e.session({ lastMs: 3600 }); // (asked on purpose: the last words are waited for longer than live)
     if (!s) return { ok: false, error: 'not_open' };
     for (let i = 0; i < samples.length; i += 3200) s.push(samples.subarray(i, i + 3200));
     // Chrome listens at the speed of speech: it gets that long, and a little
@@ -126,16 +126,17 @@ export function createEars(o) {
             await opened;
             const r = live ? await live.end(waitMs) : { ok: false, error: 'not_open' };
             over = true;
-            if (r?.ok && r.text) { kept = []; return tidy(r, e.name); }
-            if (r?.error !== 'empty') failedAt.set(e.name, now());
+            if (r?.ok && r.text && !r.late) { kept = []; return tidy(r, e.name); }
+            if (!r?.ok && r?.error !== 'empty') failedAt.set(e.name, now());
             const sound = joined(kept, size); kept = [];
             const other = sound.length < 4000 ? null : await second(sound, () => s.wav(sound), new Set([e.name]));
             if (other) { log('ears', `${e.name} gave nothing (${r?.error || 'empty'}), ${other.service} heard it`); return other; }
+            if (r?.ok) return tidy(r, e.name); // cut short by a slow line, and nobody else to ask: the page reads it once more before it does it
             // A short call in a loud class («خلفون») sometimes comes back with nothing: once more, louder and with
             // a breath of silence before it, unless he is already saying the next thing.
-            if (r?.error === 'empty' && sound.length >= AGAIN[0] && sound.length <= AGAIN[1] && !busy) {
+            if (['empty', 'late'].includes(r?.error) && sound.length >= AGAIN[0] && sound.length <= AGAIN[1] && !busy) {
               const again = await whole(e, louder(sound));
-              if (again?.ok && again.text) { log('ears', `${e.name} heard it the second time`); return tidy(again, e.name); }
+              if (again?.ok && again.text && !again.late) { log('ears', `${e.name} heard it the second time`); return tidy(again, e.name); }
             }
             // it listened to the end and there were no words in it: a cough, a chair
             return r?.error === 'empty' ? { ok: true, text: '', ms: r.ms || 0, service: e.name } : r;
@@ -155,6 +156,7 @@ export function createEars(o) {
       let last = { ok: false, error: 'no_ear' };
       for (const e of [...can.filter((x) => x.name !== 'chrome'), ...can.filter((x) => x.name === 'chrome')]) {
         if (!fresh(e)) continue;
+        for (let i = 0; e.name === 'chrome' && busy && i < 40; i += 1) await sleep(100); // he is saying the next thing: Chrome hears one at a time
         if (e.name === 'chrome' && !e.ready && !(await Promise.race([e.start(), sleep(o.openMs ?? 8000)]))) continue;
         const r = e.name === 'azure' ? await o.azure.batch(wav, { wake }) : await whole(e, samples);
         if (r?.ok) return tidy({ ...r, text: r.text || '' }, e.name);

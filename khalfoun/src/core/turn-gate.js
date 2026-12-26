@@ -46,7 +46,7 @@ const REPEATABLE = new Set(['كمل', 'التالي', 'بعده', 'اللي بع
   'زيد الصوت', 'نزل الصوت', 'علي الصوت', 'ارفع الصوت', 'وطي الصوت', 'قلل الصوت', 'اختار طالب', 'اختر طالب', 'طالب ثاني', 'واحد ثاني']);
 // 5.3: a point or a star counts: said twice on purpose (the camel race, the class stars)
 const COUNTING = /(?:^| )(?:نقطه|نقطتين|نقاط|نجمه|نجمتين|نجوم)(?: |$)/;
-const NAME_WORD = /^(?:يا)?خلف(?:و|ا)ن$/;
+const NAME_WORD = /^(?:يا|ي)?خلف(?:و|ا)ن$/;
 const NO_WORDS = new Set(['لا', 'لاء']);
 // 5.3: not «بدل» nor «خطا»: normalized, «بدّل الشريحة» (change the slide) and «خطأ في السؤال الثاني»
 // (a mistake in the question) are orders of their own, not corrections of the job being done

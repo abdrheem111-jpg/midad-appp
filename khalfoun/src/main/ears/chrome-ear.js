@@ -20,6 +20,8 @@ const PAGE_DIR = fileURLToPath(new URL('../../ear/', import.meta.url));
 const FILES = { 'ear.html': 'text/html; charset=utf-8', 'ear.js': 'text/javascript; charset=utf-8', 'hearing.js': 'text/javascript; charset=utf-8', 'feed-worklet.js': 'text/javascript; charset=utf-8' };
 const READY_MS = 20000; // a cold Chrome on a slow laptop
 const REST_MS = [20000, 120000, 600000]; // after a failed start, longer each time
+const AGAIN_MS = 15000; // its service does not answer (no internet): opening it again costs a second, so it is tried again soon
+const BAD = { late: 5 }; // so many failures in a row, else three («late» may be a cough the service was slow to call nothing)
 
 /** Where Chrome is installed, or null. */
 export async function findChrome({ env = process.env, platform = process.platform, can = access } = {}) {
@@ -50,8 +52,8 @@ export function createChromeEar(o) {
   let restUntil = 0; let starts = 0; let ids = 0; let current = null; let bad = 0;
 
   const changed = () => o.onChange?.();
-  const rest = (why) => {
-    restUntil = now() + REST_MS[Math.min(starts, REST_MS.length - 1)]; starts += 1;
+  const rest = (why, ms = 0) => {
+    if (ms) restUntil = now() + ms; else { restUntil = now() + REST_MS[Math.min(starts, REST_MS.length - 1)]; starts += 1; }
     log('chrome ear rests', why, `${Math.round((restUntil - now()) / 1000)} s`);
   };
 
@@ -138,18 +140,25 @@ export function createChromeEar(o) {
     let done = null; let heard = ''; let given = 0; // samples
     let finish; const end = new Promise((r) => { finish = r; });
     const settle = (r) => { if (done) return; done = { ...r, ms: now() - t0, service: 'chrome' }; if (current === me) current = null; finish(done); };
+    let came = 0;
+    // «network», «service-not-allowed»…: its service does not answer; «timeout»: the page itself does not. A few in a
+    // row and it is closed: the next ear is used, and a fresh one is opened soon (a stuck page: at once)
+    const failed = (error) => {
+      bad += 1; log('chrome ear', error);
+      if (bad < (BAD[error] || 3)) return;
+      bad = 0; rest(error, error === 'timeout' ? 1000 : AGAIN_MS); close('service');
+    };
     const me = {
       id,
-      words: (t) => { heard = t; if (!done && t) s.onPartial?.(t); },
+      words: (t) => { heard = t; came += 1; if (!done && t) s.onPartial?.(t); },
       last: (t, error) => {
-        // «network», «service-not-allowed»…: its service does not answer (three in a row: it rests)
-        if (error && !t) { bad += 1; log('chrome ear', error); if (bad >= 3) { bad = 0; rest(error); settle({ ok: false, error }); close('service'); return; } } else if (t) { bad = 0; starts = 0; }
-        settle(t ? { ok: true, text: t } : { ok: false, error: error || 'empty' });
+        settle(t ? { ok: true, text: t, ...(error ? { late: true } : {}) } : { ok: false, error: error || 'empty' }); // late: cut short, there may have been more
+        if (error && !t) failed(error); else if (t) { bad = 0; starts = 0; }
       },
-      fail: (error) => settle(heard ? { ok: true, text: heard } : { ok: false, error }),
+      fail: (error) => { const first = !done; settle(heard ? { ok: true, text: heard, late: true } : { ok: false, error }); if (first && error === 'timeout') failed(error); },
     };
     current = me;
-    send(JSON.stringify({ t: 'start', id, lang: s.language || o.language || 'ar-OM' }));
+    send(JSON.stringify({ t: 'start', id, lang: s.language || o.language || 'ar-OM', ...(s.lastMs ? { last: s.lastMs } : {}) }));
     return {
       service: 'chrome',
       /** @param {Float32Array} samples 16 kHz, -1..1 */
@@ -158,7 +167,10 @@ export function createChromeEar(o) {
       async end(waitMs = 2200 + Math.max(0, given / 16 - (now() - t0))) {
         if (!done) {
           send(JSON.stringify({ t: 'end', id }));
-          const t = setTimeout(() => me.fail('timeout'), waitMs);
+          // (its page waits longer while words still come: hearing.js)
+          let seen = came; let more = 3; let t;
+          const out = () => { if (came !== seen && more > 0) { seen = came; more -= 1; t = setTimeout(out, 1000); } else me.fail('timeout'); };
+          t = setTimeout(out, waitMs);
           await end; clearTimeout(t);
         }
         return done;

@@ -57,8 +57,10 @@ export class Recorder {
         vad?.push(s16);
         opts.onChunk?.(s16);
       };
+      // (the limits below are looked at when sound comes: if it stops coming, this ends it)
+      let clock;
       await new Promise((resolve) => {
-        this.finish = resolve;
+        this.finish = resolve; clock = setTimeout(resolve, maxMs + (opts.afterMs ?? 1500));
         node.port.onmessage = (e) => {
           const chunk = e.data;
           chunks.push(chunk);
@@ -78,6 +80,7 @@ export class Recorder {
         src.connect(node);
         opts.onReady?.();
       });
+      clearTimeout(clock);
       node.port.onmessage = null;
       src.disconnect();
       if (vad) spoke = vad.spoke;

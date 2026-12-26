@@ -113,7 +113,8 @@ export class Endpointer {
 // ---------------------------------------------------------------- the smart pause (text)
 
 // normalized words that leave a sentence hanging when they come last
-const HANGING = new Set(['و', 'او', 'ثم', 'بعدين', 'وبعدين', 'يعني', 'اللي', 'الي', 'بس', 'لكن', 'بس', 'لان', 'لانه', 'عشان', 'علشان', 'حتي', 'اذا', 'لو', 'في', 'على', 'علي', 'من', 'الى', 'الي', 'عن', 'مع', 'اقصد', 'مثلا', 'ال', 'زائد', 'زايد', 'ناقص', 'ضرب', 'تقسيم', 'يساوي', 'مقسوم', 'اس', 'وكمان', 'كمان', 'واللي', 'انه', 'ان', 'هل', 'لين', 'لما', 'قبل', 'بعد', 'بين', 'ويا']);
+// (not «بعد», «كمان», «مثلا», «قبل»: «عطني مثال بعد» is a whole order, they end one far more often)
+const HANGING = new Set(['و', 'او', 'ثم', 'بعدين', 'وبعدين', 'يعني', 'اللي', 'الي', 'بس', 'لكن', 'بس', 'لان', 'لانه', 'عشان', 'علشان', 'حتي', 'اذا', 'لو', 'في', 'على', 'علي', 'من', 'الى', 'الي', 'عن', 'مع', 'اقصد', 'ال', 'زائد', 'زايد', 'ناقص', 'ضرب', 'تقسيم', 'يساوي', 'مقسوم', 'اس', 'واللي', 'انه', 'ان', 'هل', 'لين', 'لما', 'بين', 'ويا']);
 // a command verb said alone: the object is coming
 const LONE_VERBS = new Set(['افتح', 'اكتب', 'ارسم', 'احسب', 'حل', 'شغل', 'سكر', 'دور', 'ابحث', 'اعرض', 'وريني', 'قول', 'سوي', 'ابغي', 'ابغا', 'ابا', 'اريد', 'ابي', 'خلني', 'اختار', 'حط', 'امسح']);
 const OPERATORS = new Set(['زائد', 'زايد', 'ناقص', 'ضرب', 'تقسيم', 'يساوي', 'على', 'في', 'اس']);
@@ -152,7 +153,7 @@ export const isUnfinished = (text, opts) => turnHoldMs(text, opts) > 0;
 
 const STOP_WORDS = new Set(['خلاص', 'اسكت', 'بس', 'وقف', 'كفايه', 'كفي', 'اص', 'اششش', 'شش', 'ششش', 'شششش', 'هس', 'سكوت', 'اسكتي', 'خلاااص']);
 const STOP_SOFT = new Set(['شوي', 'شويه', 'لحظه', 'خلاص']);
-const isName = (w) => /^(?:يا)?خلف(?:و|ا)ن$/.test(w) || w === 'يا';
+const isName = (w) => /^(?:يا|ي)?خلف(?:و|ا)ن$/.test(w) || w === 'يا';
 
 /**
  * «خلاص», «اسكت», «بس», «وقف»… (with his name or «شوي») — the teacher wants him to stop talking.
@@ -164,6 +165,18 @@ export function isStopWords(text) {
   if (!words.length || words.length > 4) return false;
   if (!STOP_WORDS.has(words[0])) return false;
   return words.every((w) => STOP_WORDS.has(w) || STOP_SOFT.has(w));
+}
+
+/**
+ * Said over him, these make him quiet however softly they reach the microphone, once his own words were taken off:
+ * «خلاص / اسكت / وقف / كفاية» and nothing else, or a call («يا خلفون»). A lone «بس» is not enough (a pupil says it):
+ * it still needs the loudness of the teacher's voice.
+ * @returns {'stop'|'name'|''}
+ */
+export function quietsHim(text) {
+  const t = normalize(String(text || ''));
+  if (isStopWords(t) && /(?:^| )(?:خلاص|اسكت|اسكتي|وقف|كفايه)(?: |$)/.test(t)) return 'stop';
+  return /(?:^| )(?:يا ?|ي)خلفون(?: |$)/.test(t) ? 'name' : '';
 }
 
 // ---------------------------------------------------------------- barge-in
