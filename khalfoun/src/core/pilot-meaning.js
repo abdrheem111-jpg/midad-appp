@@ -663,7 +663,7 @@ function away(a, b) {
 export const numberIn = (w) => numberAt(w, 0);
 export const _debug = { read, putAside, settled };
 /** What may stand beside an order that saves, closes, deletes, counts or sorts and changes nothing of it. */
-const BESIDE = /^(?:زر|زرار|لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع)$/;
+const BESIDE = /^(?:زر|زرار|لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع|كم|حسب|(?:ال|لل)(?:اعلي|اقل|اكبر|اصغر)|تصاعدي|تنازلي)$/;
 function fit(t, all, may, exact, kind) {
   const minds = kind === 'excel' || /^(?:CLOSE|DELETE|SAVE|SUM|AVERAGE|SORT|PRINT|MERGE|LOCK)/.test(all[0]);
   const used = new Map(); // requirement → the word that filled it

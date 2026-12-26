@@ -86,6 +86,7 @@ import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
 import { notJustThat } from '../core/quick-plan.js';
+import { notAnOrderNow, saidToPupils } from '../core/pilot.js';
 import { FirstAudio, speechEndedAt, SentenceTimes } from '../core/latency.js';
 import { seriousReason, seriousCommand } from '../core/serious-guard.js';
 import { colorsCommand } from '../core/safe-colors.js';
@@ -1931,6 +1932,13 @@ function hearNow(text, opts = {}) {
 
 /** The local brain's turn (core/brain.js): his own rules (the Claude mind takes the rest before this). */
 function localHear(t, opts = {}) {
+  // Claude off or out of reach: «لا تسكر الوورد», «سكره لما أخلص» are not done by the older list either; nor, in class without his
+  // name, what is said to the pupils («افتح الكتاب صفحة عشرين», «سكر النافذة البرد دخل»)
+  if (/^(?:volume|key|jump|open|open_unknown|open_tool|close|search|type_text|office_format|screenshot)$/.test(recognize(t)?.intent || '') && !brain.dictation && (notAnOrderNow(t) || (opts.session && !opts.typed && (/^(?:افتح|سكر|اقفل) (?:ال)?نافذ/.test(normalize(t)) || (saidToPupils(t) && !/^\S+ (?:ال)?(?:دفتر|سبوره)$/.test(normalize(t))))))) {
+    bridge.note?.(`heard «${t}» → not an order for now, nothing done`);
+    if (!opts.quietIfUnknown) showBubble('تمام، ما سويت شي 👍 إذا تبيها الحين قولها لي مباشرة.', 'calm');
+    return;
+  }
   let reply = brain.hear(t);
   // 5.3: said while a job works: his words wait for the job's words (never over them)
   if (gate.busy && reply?.say && !opts.local) reply = politely(reply);

@@ -463,3 +463,12 @@ test('«انسَ كل شي» forgets the learned orders too', () => {
   const m = new Memory({ ...defaultMemory(0), onboarded: true, orders: [{ key: 'احذف شريحه الواجب', parts: ['احذف'], steps: [], n: 1 }] });
   m.forget(); assert.deepEqual(m.data.orders || [], []);
 });
+
+test('with Claude off, or out of reach, the older list does none of them either', async () => {
+  const off = async (t, opts) => { const w = road({ plan: null }); w.mind.on = false; return { did: acts(await w.say(t, opts)), said: w.bubbles.at(-1) }; };
+  for (const t of [...NOT_ORDERS, 'لا تطفي الصوت', 'لا تكتم الصوت', 'سكر الوورد بعد شوي', 'سكر الوورد إذا دق الجرس', 'افتح الواتساب بعد الحصة']) for (const opts of [NAMED, SESSION]) assert.deepEqual((await off(t, opts)).did, [], t);
+  for (const t of ['سكر النافذة', 'سكر النافذة البرد دخل', 'افتح الكتاب صفحة عشرين واكتب المسألة', 'اكتب اسمك فوق', 'اكتب الحل على السبورة', 'افتح دفترك واكتب التاريخ']) assert.deepEqual((await off(t, SESSION)).did, [], t);
+  assert.match((await off('سكر الوورد بعد شوي', NAMED)).said, /ما سويت شي/); assert.equal((await off('سكر الوورد بعد شوي', SESSION)).said, undefined);
+  // orders, reminders and his notebook go on
+  for (const [t, want] of [['سكر الوورد', 'PC close(app=word)'], ['ارفع الصوت', 'BRAIN volume_up action volume(up)'], ['افتح الدفتر', 'BRAIN tool_open_notebook action open_tool(notebook)'], ['ذكرني بعد عشر دقايق أحفظ الملف', 'BRAIN reminder_set action reminder(10 أحفظ الملف false)']]) assert.deepEqual((await off(t, SESSION)).did, [want], t);
+});

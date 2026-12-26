@@ -856,7 +856,7 @@ function toThePupils(text, steps) {
 }
 const CLASS_THINGS = /(?:^| )و?(?:ال|هال|لل)?(?:(?:دفتر|دفاتر|كتاب|كتب|سبوره|مكيف|باب|ليت|ليتات|شنطه|طاوله|كرسي|مسطره)(?:ك|كم)?|قلمك|ورقتك|لمكانك)(?: |$)/;
 /** «سكر الباب وراك», «امسحها يا أحمد», «افتحوا الكتاب»: in class, without his name, this is for the pupils: only the full mind judges it. */
-export const saidToPupils = (text) => { const n = normalize(String(text || '')); return /(?:^| )يا (?!خلف)\S/.test(n) || TO_SOMEONE.test(n) || CLASS_THINGS.test(n) || /^\S{2,}وا(?: |$)/.test(n); };
+export const saidToPupils = (text) => { const n = normalize(String(text || '')); return /(?:^| )يا (?!خلف)\S/.test(n) || TO_SOMEONE.test(n) || CLASS_THINGS.test(n) || /^(?!قالوا|كانوا|خلصوا|راحوا|طلعوا|جابوا|سووا|نسوا)\S{2,}وا(?: |$)/.test(n); };
 const KNOWS = { isOrder: (n) => Boolean(headOf(n)), place: (n) => findPlace(n) };
 /** The language it goes to is the other one. */
 const ctxFlip = (o, n) => { const now = /(?:يكتب|تكتب|يطلع|تطلع|صار|صارت|طالع|طالعه|قالب|قلب)(?: لي)? (?:ب|بال)?(\S+)/.exec(n); return o.steps.some((s) => s.what === 'language' && s.value === (/عربي/.test(now?.[1] || '') ? 'en' : 'ar')); };
