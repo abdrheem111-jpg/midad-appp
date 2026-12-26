@@ -1,0 +1,108 @@
+// The review of 5.12, his ears: the whole real page in a room (fixtures/ears-page.mjs), sound in, what he does out.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openPage, run } from './fixtures/ears-page.mjs';
+import { withoutOwnWords } from '../src/core/own-echo.js';
+import { quietsHim } from '../src/core/turn-taking.js';
+
+const p = await openPage({ claude: true, voice: true });
+const { k } = p;
+const later = (ms, f) => setTimeout(f, ms);
+/** In an open session, nothing said, nothing waiting. */
+const inSession = async () => { await p.reset(); k.startSession(); };
+
+// ---------------------------------------------------------------- whose words are these: his or the teacher's (EARS-2, 5, 6, CHECK-EV-2)
+for (const [who, level, echo] of [['a loud teacher', 0.2, 0.02], ['a softer teacher', 0.03, 0.02], ['headphones, no echo', 0.05, 0]]) {
+  test(`EARS-2: Khalfoun starts to speak over a running sentence (${who}): the whole sentence is still taken`, async () => {
+    await inSession(); p.echo = echo;
+    // his echo was learned from the lines before this one
+    k.turn.barge.kNoRef = 0.03; k.turn.barge.learnedNoRefMs = 5000;
+    later(900, () => k.voiceOut.speak('لحظة، خلني أشوف.'));
+    await p.says('اكتب في أول سطر عنوان الدرس نظرية فيثاغورس', { level, after: 4000 });
+    assert.deepEqual(p.take().asked, ['اكتب في أول سطر عنوان الدرس نظرية فيثاغورس']);
+  });
+}
+
+test('EARS-2: a sentence that begins with his own echo is still started again when the teacher takes over', async () => {
+  await inSession(); p.echo = 0.02; k.turn.barge.kNoRef = 0.02; k.turn.barge.learnedNoRefMs = 5000;
+  k.voiceOut.speak('نطرح ثلاثة من الطرفين وبعدين نقسم على اثنين ونشوف الجواب مع بعض يا شباب.');
+  await p.room(3000);
+  await p.says('اختار طالب من القائمة', { level: 0.3, after: 4000 });
+  assert.ok(p.notes.some((n) => /^barge-in: voice/.test(n)), 'he stopped');
+  assert.match(p.notes.filter((n) => /^heard «/.test(n)).at(-1), /طالب من القائمة/);
+});
+
+for (const [asks, answer] of [['قبل لا أسوي حذف الملف، أكمل؟', 'كمل'], ['أكيد تبغى الجدول، صح؟', 'صح'], ['متأكد أطفي الجهاز؟ قول نعم أو لا.', 'لا'], ['تقصد السؤال الثالث ولا الشكل؟', 'الشكل']]) {
+  for (const gap of [250, 700]) {
+    test(`EARS-5: «${asks}», and ${gap} ms after his last word the teacher answers «${answer}»`, async () => {
+      await inSession(); p.echo = 0.02;
+      k.voiceOut.speak(asks);
+      const n = asks.match(/[\p{L}\p{N}]+/gu).length;
+      await p.room(100 + (n - 1) * 420 + 400 + 150 + gap); // to the end of the last word, and the gap
+      p.notes.length = 0;
+      await p.says(answer, { after: 1500 });
+      assert.ok(p.notes.some((x) => x.startsWith(`heard «${answer}»`)), p.notes.join('\n'));
+    });
+  }
+}
+
+test('EARS-5: his own «أكمل؟» coming back while he talks is still not an answer', async () => {
+  await inSession(); p.echo = 0.02; p.notes.length = 0;
+  k.voiceOut.speak('قبل لا أسوي حذف الملف، أكمل؟');
+  await p.room(5000);
+  assert.equal(p.notes.some((x) => x.startsWith('heard «')), false, p.notes.join('\n'));
+});
+
+const LINE = 'نطرح ثلاثة من الطرفين وبعدين نقسم على اثنين ونشوف الجواب مع بعض يا شباب خطوة خطوة.';
+for (const [room, level, echo] of [['quiet speakers or headphones', 0.05, 0], ['his echo, the teacher only half again as loud', 0.03, 0.02]]) {
+  for (const word of ['خلاص', 'اسكت', 'وقف خلاص', 'يا خلفون', 'يا خلفون خلاص']) {
+    test(`EARS-6: «${word}» said over him makes him quiet (${room})`, async () => {
+      for (const inside of [true, false]) {
+        await p.reset(); if (inside) k.startSession();
+        p.echo = echo; k.turn.barge.begin(); k.turn.barge.kNoRef = echo || 0.05; k.turn.barge.learnedNoRefMs = 5000;
+        k.voiceOut.speak(LINE);
+        await p.room(2200); // (CHECK-EV-2: his echo and the teacher's word are one sentence for the ear)
+        assert.equal(k.voiceOut.speaking, true);
+        await p.says(word, { level, after: 1000 });
+        // («يا خلفون» alone: he is quiet, then answers the call)
+        assert.equal(k.voiceOut.speaking && p.said.at(-1) === LINE, false, `${inside ? 'in' : 'outside'} a session he goes on talking`);
+      }
+    });
+  }
+}
+
+test('EARS-6: an order with his name said over him: he is quiet, and does it', async () => {
+  await p.reset(); p.echo = 0; k.voiceOut.speak(LINE);
+  await p.room(1500);
+  await p.says('يا خلفون اشرح لهم الكسور', { level: 0.05, after: 3000 });
+  assert.equal(k.voiceOut.speaking, false);
+  assert.deepEqual(p.take().asked, ['اشرح لهم الكسور']);
+});
+
+test('EARS-6: a pupil’s «بس», and his own words with خلاص and his name in them, do not stop him', async () => {
+  await inSession(); p.echo = 0.02; k.turn.barge.kNoRef = 0.03; k.turn.barge.learnedNoRefMs = 5000;
+  k.voiceOut.speak(LINE);
+  await p.room(1500); await p.says('بس', { level: 0.02, after: 700 });
+  assert.equal(k.voiceOut.speaking, true, '«بس» still needs the loudness of the teacher');
+  await p.reset(); p.echo = 0.02;
+  const own = 'إذا خلصتوا قولوا خلاص يا خلفون وقف المؤقت. وأنا خلفون أسمعكم يا شباب.';
+  k.voiceOut.speak(own);
+  for (let i = 0; i < 14; i += 1) { await p.room(300); assert.equal(k.voiceOut.speaking, true, `he stopped himself after ${i * 300} ms`); }
+});
+
+test('CHECK-EV-2: a «خلاص» at the end of his echo is the teacher’s; a broken last word of his is still his', () => {
+  const said = 'نطرح ثلاثة من الطرفين وبعدين نقسم على اثنين';
+  for (const [heard, left] of [['نطرح ثلاثة من الطرفين خلاص', 'خلاص'], ['نطرح ثلاثة من الطرفين وبعدين اسكت', 'اسكت'], [`${said} خلاص خلفون`, 'خلاص خلفون'], ['ثلاثة من الطرفين وبعدين يا خلفون', 'يا خلفون'], ['نطرح ثلاثة من الطرفين وبعد', ''], [said, '']]) assert.equal(withoutOwnWords(heard, said), left, heard);
+});
+
+test('EARS-6: at no moment of his own lines would his echo make him quiet, heard well or with every third word broken', () => {
+  const lines = ['إذا تبي تعرف كم باقي من الوقت، قول لي: يا خلفون شغل المؤقت خمس دقايق.', 'خلاص يا شباب، بس قبل لا نوقف نشوف الخطوة الأخيرة مع بعض.', 'بس كذا خلصنا. وقف القلم.', 'أنا خلفون، ولما تقول خلاص أسكت على طول.', 'نطرح خمسة من الطرفين، وبعدين نقسم على اثنين.'];
+  for (const line of lines) {
+    const w = line.match(/[\p{L}\p{N}]+/gu);
+    for (const broken of [false, true]) for (let from = 0; from < w.length; from += 1) for (let to = from + 1; to <= w.length; to += 1) {
+      const heard = w.slice(from, to).map((x, i) => (broken && i % 3 === 1 && x.length > 3 ? x.slice(1) : x)).join(' ');
+      assert.equal(quietsHim(withoutOwnWords(heard, w.slice(Math.max(0, from - 2), to).join(' '))), '', `«${heard}» of «${line}»`);
+    }
+  }
+  assert.deepEqual(['خلاص', 'اسكت يا خلفون', 'وقف', 'يا خلفون', 'ثلاثة يا خلفون افتح', 'بس', 'وقف المؤقت', 'الطلاب يحبون خلفون', ''].map(quietsHim), ['stop', 'stop', 'stop', 'name', 'name', '', '', '', '']);
+});

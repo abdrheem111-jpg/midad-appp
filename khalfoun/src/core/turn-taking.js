@@ -166,6 +166,18 @@ export function isStopWords(text) {
   return words.every((w) => STOP_WORDS.has(w) || STOP_SOFT.has(w));
 }
 
+/**
+ * Said over him, these make him quiet however softly they reach the microphone, once his own words were taken off:
+ * «خلاص / اسكت / وقف / كفاية» and nothing else, or a call («يا خلفون»). A lone «بس» is not enough (a pupil says it):
+ * it still needs the loudness of the teacher's voice.
+ * @returns {'stop'|'name'|''}
+ */
+export function quietsHim(text) {
+  const t = normalize(String(text || ''));
+  if (isStopWords(t) && /(?:^| )(?:خلاص|اسكت|اسكتي|وقف|كفايه)(?: |$)/.test(t)) return 'stop';
+  return /(?:^| )(?:يا ?|ي)خلفون(?: |$)/.test(t) ? 'name' : '';
+}
+
 // ---------------------------------------------------------------- barge-in
 
 export const BARGE = Object.freeze({

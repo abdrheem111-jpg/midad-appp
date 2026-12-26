@@ -17,6 +17,7 @@ const HELD_WAIT_MS = 6000; // the teacher started the rest: wait for it (at most
 // 5.5: a held part that still sounds unfinished when its wait ends gets one more wait (the
 // teacher often stops to think mid-command); the page shows that he is still listening
 const HELD_MORE_MS = 2500;
+const ROOM_TAIL_MS = 250; // his voice may still ring in the room this long after he is done
 const STATS_EVERY = 9375; // frames (~5 minutes of listening)
 
 export class TurnTaking {
@@ -37,6 +38,8 @@ export class TurnTaking {
     this.now = o.now || (() => Date.now());
     this.barge = new BargeIn();
     this.bargedAt = 0;
+    this.hisAt = -Infinity; // the last moment he was talking
+    this.teachers = false; // the running sentence began while he was quiet
     this.held = null;
     this.frames = 0;
     this.ready = false;
@@ -68,6 +71,7 @@ export class TurnTaking {
   /** Every 32 ms mic frame (from the listener). */
   onFrame(prob, level, floor) {
     this.frames += 1;
+    if (this.voiceOut.speaking) this.hisAt = this.now();
     const s = this.wake.neural?.stats;
     if (s && this.frames % STATS_EVERY === 0) this.note(`vad: ${(s.ms / Math.max(1, s.frames)).toFixed(2)} ms per 32 ms frame over ${s.frames} frames`);
     if (!this.voiceOut.speaking || !this.enabled()) return;
@@ -76,12 +80,17 @@ export class TurnTaking {
 
   /**
    * Stops him to listen (the teacher talked over him, said «خلاص», or called his name).
+   * @param {{keep?: boolean}} [o] keep: known by its words, so the sentence is not started again: his own words are taken
+   *   off its text, and what the teacher said after his name is not lost
    * @returns {boolean} false when he was not speaking
    */
-  bargeIn(why) {
+  bargeIn(why, { keep = false } = {}) {
     if (!this.voiceOut.speaking) return false;
+    if (keep) this.teachers = true;
+    const whole = this.teacherFirst; // (asked before stop(): his onEnd looks at it too)
     this.voiceOut.stop();
-    this.wake.restartSegment?.();
+    if (!whole) this.wake.restartSegment?.();
+    this.hisAt = -Infinity; // from here it is the teacher who talks
     this.bargedAt = this.now();
     const b = this.barge;
     const echo = b.k !== null ? ` echo ×${b.k.toFixed(2)}` : (b.kNoRef !== null ? ` echo level ${b.kNoRef.toFixed(3)}` : '');
@@ -149,8 +158,12 @@ export class TurnTaking {
     return `${h.text} ${String(text || '').trim()}`.trim();
   }
 
+  /** The sentence being said now began before he opened his mouth: its start is the teacher's, not his echo. */
+  get teacherFirst() { return Boolean(this.wake.speaking) && this.teachers; }
+
   /** The teacher started speaking again while a sentence is held: wait for the rest. */
   speechStarted() {
+    this.teachers = !this.voiceOut.speaking && this.now() - this.hisAt > ROOM_TAIL_MS;
     const h = this.held;
     if (!h) return;
     clearTimeout(h.timer);

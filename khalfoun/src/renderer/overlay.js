@@ -28,7 +28,7 @@ import { EarTrainerPanel } from './ear-ui.js';
 import { EarStream, EarTrigger } from './ear-model.js';
 import { TurnTaking } from './turn-ui.js';
 import { SILERO_URL, SileroVad, pressVad } from './silero-vad.js';
-import { isStopWords, turnHoldMs } from '../core/turn-taking.js';
+import { isStopWords, quietsHim, turnHoldMs } from '../core/turn-taking.js';
 import { LiveEar } from './live-ear.js'; // 5.16
 import { TurnGate, commandKind } from '../core/turn-gate.js';
 import { failLine } from '../core/mind-rules.js';
@@ -465,7 +465,7 @@ const screenFx = new ScreenFx(document.body, { celebrate: (kind) => { if (kind =
 let turn = null;
 const canBargeIn = () => brain?.memory?.data?.bargeIn !== false && (phoneLive() || ear?.mode === 'on' || Boolean(turn?.ready));
 voiceOut.onStart = () => { turn?.begin(); setStatus('speaking'); if ((wake.active || wake.external) && !canBargeIn()) wake.pause(); };
-voiceOut.onEnd = () => { character.setTalk?.(0); if (statusNow === 'speaking') setStatus('idle'); if (voiceOut.farWords(Date.now() - 4000)) wake.restartSegment?.(); if ((wake.active || wake.external) && wake.paused) wake.resume(); };
+voiceOut.onEnd = () => { character.setTalk?.(0); if (statusNow === 'speaking') setStatus('idle'); if (voiceOut.farWords(Date.now() - 4000) && !turn?.teacherFirst) wake.restartSegment?.(); if ((wake.active || wake.external) && wake.paused) wake.resume(); };
 // lip sync: the mouth follows the loudness of his real voice
 let lipCtx = null;
 voiceOut.lipSync = (audio) => {
@@ -2557,17 +2557,27 @@ function applyMotionLevel(level) {
 let hearInfo = { on: true, now: '', free: false, list: [] };
 const liveEar = new LiveEar({ stt: bridge.stt || { streamStart: async () => ({ ok: false }), streamPush() {}, streamEnd: async () => null, streamCancel() {} } });
 const wakeOptions = (earHeard) => ({ students: brain?.memory?.data?.classroom?.students || [], earHeard: Boolean(earHeard) });
+/**
+ * His own words (the online voice) that a sentence may hold since a moment. None when the sentence began after his last
+ * word was over: «أكمل؟» … «كمل» is the teacher's answer, not an echo.
+ */
+const hisWords = (since, began) => (began > voiceOut.farEndedAt() ? '' : voiceOut.farWords(since));
 /** The words so far: shown, and (5.13) an opening he is sure of starts while he goes on talking. */
 function onLiveWords(text) {
   const st = liveEar.now;
   if (!st) return;
   if (st.press) { showHeard(text); st.press.vad?.extend(turnHoldMs(text)); return; } // the button: a hanging end waits longer
   // 5.17: his online voice reaches the microphone and his live ear writes it too: only what is not his own words counts
-  const echo = voiceOut.farWords(st.at - 1000);
+  const echo = hisWords(st.at - 1000, st.at - 100);
   if (echo) { text = withoutOwnWords(text, echo); if (!text) return; }
-  if (st.overHim) { // over his own voice only «خلاص / اسكت / بس» counts, and only when it is the teacher's voice
-    if (!st.stopped && isStopWords(text) && turn?.takeStopCheck()) { st.stopped = true; turn.bargeIn(`stop words «${text}» (live)`); if (gate.busy) gate.cancel('stop words'); }
-    return;
+  if (st.overHim) { // over his own voice only «خلاص / اسكت / بس» counts when it is the teacher's voice; «يا خلفون» and a plain «خلاص» however soft (his words are known)
+    const sure = voiceOut.farBusy ? quietsHim(text) : '';
+    const stop = () => { if (st.stopped || liveEar.now !== st) return; st.stopped = true; turn?.bargeIn(`stop words «${text}» (live)`); if (gate.busy) gate.cancel('stop words'); };
+    clearTimeout(st.soon);
+    if (sure === 'name') { st.overHim = false; turn?.bargeIn(`his name «${text}» (live)`, { keep: true }); } // the order after it goes on as usual
+    else if (!st.stopped && isStopWords(text) && turn?.takeStopCheck()) { stop(); return; }
+    else if (sure === 'stop') { if (/^وقف$/.test(normalize(text))) st.soon = setTimeout(stop, 500); else stop(); return; } // («وقف المؤقت» may still be coming)
+    else return;
   }
   // (the two dots: in words still coming, the last word is not «the end» yet: «الطلاب يحبون خلفون…» is about him, not to him)
   const called = inSession() || st.named;
@@ -2790,7 +2800,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
   // Did the ear hear his name during this sentence (or just before it)?
   // 3.31: the clock starts when he stopped talking, not when the silence after it was long enough
   const cutAt = Date.now();
-  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut), voicedMs: info?.voicedMs || 0, live, echo: voiceOut.farWords(cutAt - (ms || 3000) - 1000) };
+  const meta = { earHit: Boolean(ear && ear.hitAt && ear.hitAt >= cutAt - (ms || 3000) - 1500), t0: speechEndedAt(cutAt, info), cut: Boolean(info?.cut), voicedMs: info?.voicedMs || 0, live, known: voiceOut.farBusy, echo: hisWords(cutAt - (ms || 3000) - 1000, cutAt - (ms || 3000) + 320) };
   times = new SentenceTimes(meta.t0);
   times.mark('cut', cutAt);
   if (live?.st.stopped) return; // «خلاص» over his voice: already done
@@ -2803,7 +2813,8 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
     if (brain.memory.data.bargeIn === false) return;
     if (meta.earHit) turn.bargeIn('his name while talking (ear)');
     else if (phoneLive()) meta.bargeCheck = true;
-    else if (turn.takeStopCheck()) meta.stopCheck = true; // a short word over him: «خلاص»? «اسكت»?
+    else if (turn.takeStopCheck()) meta.stopCheck = 'any'; // a short word over him: «خلاص»? «اسكت»?
+    else if (live && voiceOut.farBusy) meta.stopCheck = 'sure'; // too soft: only the words that are surely for him
     else return;
   }
   meta.barged = turn.recentlyBarged();
@@ -2832,9 +2843,14 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
   };
   if (meta.stopCheck) {
     // Khalfoun 3.15: a short word while he talks: only «خلاص / اسكت / بس…» stops him
-    const res = live?.ok ? live : await bridge.transcribe(head, 'command');
-    if (res?.ok && isStopWords(others(res.text))) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); } // 5.3: the work too
-    return;
+    const res = live?.ok ? live : meta.stopCheck === 'sure' ? null : await bridge.transcribe(head, 'command');
+    const left = res?.ok ? others(res.text) : '';
+    const sure = meta.known ? quietsHim(left) : '';
+    if (sure !== 'name') {
+      if (sure || (meta.stopCheck === 'any' && isStopWords(left))) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); } // 5.3: the work too
+      return;
+    }
+    turn.bargeIn(`his name «${left}»`, { keep: true }); meta.barged = true; // «يا خلفون …» over him: he is quiet, and does what came with it
   }
   if (live?.ok && missedOverHim({ barged: meta.barged, left: others(live.text), voicedMs: meta.voicedMs })) {
     bridge.note?.(`hearing: he spoke over him and only «${live.text}» came: read once more`);
