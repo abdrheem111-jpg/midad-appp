@@ -9,6 +9,7 @@ import { road, done, acts, cut, NAMED, SESSION } from './orders-road.mjs';
 import { parseOrder } from '../src/core/pilot.js';
 import { planStep, worthAPlan } from '../src/core/quick-plan.js';
 import { learnFrom, learnMeant } from '../src/core/learned-orders.js';
+import { Memory, defaultMemory } from '../src/core/memory.js';
 import { createExecutor } from '../src/main/actions/index.js';
 import { createPlatform } from '../src/main/actions/platform.js';
 
@@ -325,4 +326,24 @@ test('his chats, mail and pictures never come up before the sentence is over, by
   assert.deepEqual(await road().live('افتح الواتساب وافتح الحاسبة', true, 900), []);
   assert.deepEqual(await road().live('افتح الحاسبة', true, 300), ['PC open(app=calculator)']); // by name, as before
   assert.deepEqual(await road().live('افتح الحاسبة وافتح المفكرة', false), ['PC open(app=calculator)']); // the next part is an order too
+});
+
+// ---------------------------------------------------------------- ORDERS-9 and ORDERS-13
+
+test('safe class mode asks about sending and deleting by a shortcut too, and about nothing else', async () => {
+  const press = async (keys, process, o = {}) => {
+    const did = []; const ex = createExecutor({ platform: {}, getSettings: () => ({ level: 3, safeClass: true, ...o.settings }), activeWindow: async () => ({ ok: true, data: { process, title: o.title || 'x' } }), hands: { call: async (op, a) => { did.push(a.keys); return { ok: true }; } } });
+    const r = await ex.run({ type: 'key_combo', params: { keys }, ...(o.confirmed ? { confirmed: true } : {}) }); return { r, did };
+  };
+  for (const [k, p, title] of [['ctrl+enter', 'OUTLOOK'], ['alt+s', 'olk'], ['ctrl+enter', 'msedge'], ['ctrl+enter', 'ms-teams'], ['delete', 'explorer', 'Program Manager'], ['ctrl+d', 'explorer', 'المستندات'], ['shift+delete', 'explorer', 'المستندات']]) {
+    const { r, did } = await press(k, p, { title }); assert.equal(r.error, 'needs_yes', `${k} in ${p}`); assert.ok(r.data.question && r.data.label); assert.deepEqual(did, []);
+  }
+  for (const [k, p] of [['ctrl+enter', 'WINWORD'], ['delete', 'WINWORD'], ['ctrl+d', 'POWERPNT'], ['alt+f4', 'OUTLOOK'], ['ctrl+s', 'OUTLOOK'], ['ctrl+c', 'explorer']]) assert.deepEqual((await press(k, p)).did, [k], `${k} in ${p}`);
+  assert.deepEqual((await press('ctrl+enter', 'OUTLOOK', { confirmed: true })).did, ['ctrl+enter']); // his yes
+  assert.deepEqual((await press('ctrl+enter', 'OUTLOOK', { settings: { safeClass: false } })).did, ['ctrl+enter']);
+});
+
+test('«انسَ كل شي» forgets the learned orders too', () => {
+  const m = new Memory({ ...defaultMemory(0), onboarded: true, orders: [{ key: 'احذف شريحه الواجب', parts: ['احذف'], steps: [], n: 1 }] });
+  m.forget(); assert.deepEqual(m.data.orders || [], []);
 });

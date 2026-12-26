@@ -177,6 +177,15 @@ export function createExecutor(deps) {
         return { ok: false, error: 'needs_yes', data: { label: target.risk.label, say: target.risk.say, question: targetQuestion(target.risk) } };
       }
     }
+    // the same two things by a shortcut: ctrl+enter and alt+s send in a mail or a chat (in Word ctrl+enter is only a new page),
+    // delete and ctrl+d throw away files in a folder and on the desktop itself
+    if (action.type === 'key_combo' && action.confirmed !== true && deps.activeWindow && deps.getSettings().safeClass !== false && /^(?:ctrl\+enter|alt\+s|(?:ctrl\+|shift\+)?del(?:ete)?|ctrl\+d)$/.test(action.params.keys)) {
+      const w = await deps.activeWindow().catch(() => null); const front = String(w?.data?.process || '').replace(/\.exe$/i, '');
+      const sends = /^(?:ctrl\+enter|alt\+s)$/.test(action.params.keys);
+      if (w?.ok && (sends ? /^(?:outlook|olk|hxoutlook|thunderbird|(?:ms-?)?teams|whatsapp(?:\.root)?|telegram|slack|discord|messenger|msedge|chrome|firefox|brave|opera)$/i : /^explorer$/i).test(front)) {
+        return { ok: false, error: 'needs_yes', data: { label: sends ? 'إرسال' : 'حذف', question: sends ? 'أرسلها؟ هالاختصار يرسل، وما ينرد.' : 'أحذف الملف المحدد؟' } };
+      }
+    }
     // keys and typing never go into a command line, the Run box or the Start search
     if ((['type_text', 'key_combo', 'press_key'].includes(action.type) || (action.type === 'ui_do' && action.params?.op === 'set')) && deps.activeWindow) {
       const w = await deps.activeWindow().catch(() => null);
