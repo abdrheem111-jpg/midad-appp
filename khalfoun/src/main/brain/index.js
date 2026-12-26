@@ -281,7 +281,7 @@ export function createClaudeMind(deps) {
     kind: 'cloud',
     // tried unless Khalfoun already knows he signed out (then the next mind answers at once);
     // otherwise Claude's own program says when it is missing or signed out (no_program / auth)
-    ready: () => !(auth.checked && !auth.loggedIn && deps.exePath === undefined),
+    ready: () => maybeIn(),
     ask: async (turn, opts) => {
       if (!brain) {
         // 5.3: made at once (no wait between the sentence being sent and Claude getting it)
@@ -311,7 +311,7 @@ export function createClaudeMind(deps) {
     status: () => router.status(),
     pin: (id) => { const p = router.pin(id); deps.onBrainPin?.(p); return p; },
     setOrder: (order) => router.setOrder(order),
-    clear: (id) => router.clear(id),
+    clear: (id) => { if (!id || id === 'claude') resting = null; router.clear(id); },
     get: (id) => router.brains.get(id) || null,
     // «وقف» / «انسى» reach every mind, not only Claude
     each: (fn) => { for (const b of router.brains.values()) if (b.id !== 'claude') { try { fn(b); } catch { /* one mind failing never stops the others */ } } },
@@ -346,12 +346,35 @@ export function createClaudeMind(deps) {
     });
   }
 
+  let authAgain = null; let checking = false; let unanswered = 0;
   async function checkAuth() {
     if (!(await claudeInstalled(deps.userData, platform)) && deps.exePath === undefined) return auth;
-    const r = await run(['auth', 'status', '--json'], 15000);
+    const waits = deps.claudeWaits || {};
+    const before = auth.loggedIn;
+    checking = true;
+    const r = await run(['auth', 'status', '--json'], waits.authMs ?? 15000).finally(() => { checking = false; });
+    clearTimeout(authAgain); authAgain = null;
+    // no answer at all (the PC is still starting, the program was held up) is not «signed out»: what was known stays,
+    // Claude's own program says it when he really is out, and it is asked again in a while
+    if (!/"loggedIn"/.test(r.out)) {
+      auth = { ...auth, unsure: !auth.loggedIn && (auth.unsure || !auth.checked), checked: Date.now() };
+      log('claude auth', 'no answer', r.error || '');
+      authAgain = setTimeout(() => { if (!login) checkAuth().catch(() => {}); }, (waits.authAgainMs ?? 30000) * Math.min(10, unanswered += 1)); authAgain.unref?.();
+      return auth;
+    }
+    unanswered = 0;
     auth = { ...parseAuthStatus(r.out), checked: Date.now() };
+    if (auth.loggedIn && !before) claudeBack();
     log('claude auth', auth.loggedIn ? `in (${auth.method}${auth.plan ? `, ${auth.plan}` : ''})` : 'out');
     return auth;
+  }
+  /** Signed in (again): the rest he was given for being signed out is over, here, in the router and in the quick plan. */
+  function claudeBack() { resting = null; noLine = 0; router.clear('claude'); quick.awake?.(); }
+  /** He may be signed in: known to be, or not known not to be. Signed out for a while: asked again, behind the sentence. */
+  function maybeIn() {
+    if (deps.exePath !== undefined || !auth.checked || auth.loggedIn || auth.unsure) return true;
+    if (!checking && !login && Date.now() - auth.checked > (deps.claudeWaits?.authStaleMs ?? 120000)) checkAuth().catch(() => {});
+    return false;
   }
 
   async function status() {
@@ -363,7 +386,7 @@ export function createClaudeMind(deps) {
       installed, loggedIn: installed && auth.loggedIn, email: auth.email, plan: auth.plan, method: auth.method,
       on: s.mind === 'claude', model: s.mindModel || 'smart', geminiModel: s.keyModels?.gemini || 'gemini-flash-latest', busy: Boolean(brain?.busy), signingIn: Boolean(login),
       // 4.2: a mind is ready to think (Claude, or ChatGPT / another mind when Claude is not linked)
-      ready: (installed && auth.loggedIn) || await othersReady(),
+      ready: (installed && (auth.loggedIn || auth.unsure === true)) || await othersReady(),
     };
   }
 
@@ -400,6 +423,7 @@ export function createClaudeMind(deps) {
         clearTimeout(timer);
         login = null;
         const a = await checkAuth();
+        if (a.loggedIn) claudeBack();
         emit({ type: 'login', step: a.loggedIn ? 'done' : 'failed' });
         if (brain) brain.restart();
         resolve(a.loggedIn ? { ok: true, auth: a } : { ok: false, error: error || 'not_signed_in' });
@@ -610,7 +634,7 @@ export function createClaudeMind(deps) {
       if (h?.count === 2) log('habit learned', `«${String(text).slice(0, 60)}»`, h.plan.map((p) => p.name).join(', '));
     }
     log('claude turn', `«${String(text).slice(0, 80)}»`, '→', res.ok ? `ok ${((Date.now() - t0) / 1000).toFixed(1)} s «${String(res.text).slice(0, 120)}»` : `failed: ${res.error}`);
-    if (!res.ok && res.error === 'auth' && res.tried?.includes('claude')) auth = { ...auth, loggedIn: false, checked: Date.now() };
+    if (!res.ok && res.error === 'auth' && res.tried?.includes('claude')) auth = { ...auth, loggedIn: false, unsure: false, checked: Date.now() };
     if (res.ok) vibe.noteReply(res.text);
     // 5.3: «acted» goes back to the page: a sentence the mind already acted on is never done again by the classic engine.
     // One short Omani line on every failure (never English, never the raw error); a raw error inside a reply is never said.
@@ -702,7 +726,7 @@ export function createClaudeMind(deps) {
     setModel: (m) => brain?.setModel(m),
     brains,
     plan: planOrder, stopPlan: () => quick.stop(),
-    close: () => { quick.shut(); brain?.close(); brain = null; brains.each((b) => b.close?.()); handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },
+    close: () => { clearTimeout(authAgain); resting = null; quick.shut(); brain?.close(); brain = null; brains.each((b) => b.close?.()); handsServer.close().catch(() => {}); try { login?.child.kill(); } catch { /* gone */ } },
     tools,
   };
 }

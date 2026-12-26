@@ -3915,6 +3915,8 @@ async function start() {
   });
   screenUi.start(); // 3.20: the screen state, «هذا» and the proactive gate
   if (bridge.mind) mind.refresh().then(() => renderMind());
+  // he chose Claude and it is not ready (the login could not be checked at the start, it was fixed elsewhere): looked at again in a while
+  if (bridge.mind) setInterval(() => { if (mind.info.on && !mind.on) mind.refresh(); }, 5 * 60000);
   bridge.onEvent((ev) => {
     switch (ev?.type) {
       case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;

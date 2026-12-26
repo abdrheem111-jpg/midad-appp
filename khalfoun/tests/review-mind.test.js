@@ -2,10 +2,12 @@
 // The messages are the ones Claude's own program really sends (recorded from it against a pretend API).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ClaudeBrain } from '../src/main/brain/claude-brain.js';
+import { claudeExePath } from '../src/main/brain/claude-setup.js';
 import { createClaudeMind } from '../src/main/brain/index.js';
 import { MindClient, yesNo } from '../src/renderer/mind-ui.js';
 import { createQuickPlanner } from '../src/main/brain/quick-planner.js';
@@ -422,4 +424,59 @@ test('MIND-3: a program that dies every time fails the sentence, it is not start
   assert.equal((await b.ask('١')).ok, false); assert.equal((await b.ask('٢')).ok, false);
   assert.ok(started <= 3, `${started}`);
   b.close();
+});
+
+// ---------------------------------------------------------------- MIND-13, MIND-11
+
+/** Set up as on his PC: Claude's program in the data folder, `claude auth status` as he set it. */
+function hisPc({ status = () => ({ loggedIn: true }), answer = () => ok('جواب كلود'), brains = [], waits = {} } = {}) {
+  const userData = mkdtempSync(join(tmpdir(), 'kh-review-auth-'));
+  const exe = claudeExePath(userData, 'win32'); mkdirSync(dirname(exe), { recursive: true });
+  const f = openSync(exe, 'w'); ftruncateSync(f, 60e6); closeSync(f);
+  const seen = { status: 0 };
+  const spawnFn = (file, args) => {
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {};
+    if (args[1] === 'status') { seen.status += 1; const s = status(); if (s) setTimeout(() => { c.stdout.emit('data', JSON.stringify({ authMethod: 'claude.ai', subscriptionType: 'pro', ...s })); c.emit('exit', s.loggedIn ? 0 : 1); }, 5); } else setTimeout(() => c.emit('exit', 0), 5);
+    return c;
+  };
+  const sdk = sdkOf(async (t, n) => answer(n));
+  const k = joined({ sdk, brains, more: { userData, exePath: undefined, platform: 'win32', spawnFn, claudeWaits: { authMs: 60, authAgainMs: 80, ...waits } } });
+  return { ...k, sdk, seen };
+}
+
+test('MIND-13: a slow start of the PC is not «signed out»: the mind is on, and it is asked again', async () => {
+  let busy = true;
+  const pc = hisPc({ status: () => (busy ? null : { loggedIn: true }) }); // no answer while the PC starts
+  await pc.client.refresh();
+  assert.equal(pc.client.on, true, 'not known is not off: Claude\'s own program says it when he is signed out');
+  assert.equal((await pc.mind.ask('اشرح الدرس', {})).ok, true);
+  busy = false; await wait(200);
+  assert.ok(pc.seen.status >= 2, 'checked again by itself');
+  assert.equal((await pc.mind.status()).loggedIn, true);
+  pc.close();
+  // a program that answers «no» is believed
+  const out = hisPc({ status: () => ({ loggedIn: false }) });
+  await out.client.refresh(); assert.equal(out.client.on, false); assert.equal((await out.mind.ask('اشرح', {})).ok, false); assert.equal(out.sdk.asked.length, 0);
+  out.close();
+});
+
+test('MIND-13: one failed login in the middle of the day does not switch Claude off until the settings are opened', async () => {
+  const pc = hisPc({ answer: (n) => (n === 1 ? trouble('authentication_failed', 401, 'Failed to authenticate. API Error: 401 Invalid authentication credentials') : ok('رجعت')), waits: { authStaleMs: 60 } });
+  await pc.client.refresh();
+  assert.equal((await pc.mind.ask('الأول', {})).error, 'auth');
+  await pc.mind.ask('الثاني', {}); assert.equal(pc.sdk.asked.length, 1, 'not hammered');
+  await wait(80); await pc.mind.ask('الثالث', {}); await wait(60); // (asks in the background whether he is signed in)
+  assert.equal((await pc.mind.ask('الرابع', {})).say, 'رجعت');
+  pc.close();
+});
+
+test('MIND-11: after he signs in, Claude answers the next sentence, not after the rest he was given', async () => {
+  let signed = false;
+  const pc = hisPc({ status: () => ({ loggedIn: signed }), answer: () => (signed ? ok('من كلود') : trouble('authentication_failed', 401, 'Not logged in · Please run /login')), brains: [() => ({ id: 'gemini', kind: 'cloud', ask: async () => ({ ok: true, text: 'من جيميناي' }) })] });
+  assert.equal((await pc.mind.ask('الأول', {})).brain, 'gemini');
+  assert.equal(pc.mind.brains.router.cooling('claude'), true);
+  signed = true;
+  assert.equal((await pc.mind.signIn()).ok, true);
+  assert.equal((await pc.mind.ask('الثاني', {})).brain, 'claude');
+  pc.close();
 });

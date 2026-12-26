@@ -84,6 +84,8 @@ export function createQuickPlanner(d) {
     /** «وقف». */
     stop() { if (turn) { close('stopped'); brain?.stop?.('stopped'); } },
     shut,
+    /** He signed in, or his limit is over: asked again from now on. */
+    awake() { rests = 0; },
     get busy() { return Boolean(turn); },
   };
 }
