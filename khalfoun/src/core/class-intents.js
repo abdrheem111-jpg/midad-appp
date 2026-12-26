@@ -13,6 +13,13 @@ const ABSENT_WORDS = S(['غايب', 'غايبه', 'غايبين', 'غايبات'
 const LATE_WORDS = S(['متاخر', 'متاخره', 'متاخرين', 'تاخر', 'تاخرت', 'تاخروا', 'جا متاخر', 'جات متاخره', 'التاخير']);
 const VERB_FORMS = S(['غاب', 'غابت', 'غابوا', 'تاخر', 'تاخرت', 'تاخروا']);
 const PRESENT_WORDS = S(['حاضر', 'حاضره', 'حضر', 'حضرت', 'وصل', 'وصلت', 'موجود', 'موجوده', 'جا', 'جات']);
+// «أحمد مو غايب»: said as it is, not the opposite; «مين قال أحمد غايب؟»: a question is no order
+const NOT = '(?:مو|مب|مش|موب|مهوب|ماهو|ماهي|مهو|مهي|ليس|ليست|ما)';
+const NOT_AWAY = new RegExp(`(?:^| )${NOT} (?:${[...ABSENT_WORDS, ...LATE_WORDS].filter((w) => !w.includes(' ')).join('|')})(?: |$)`);
+const NOT_HERE = new RegExp(`(?:^| )${NOT} (?:حاضر|حاضره|موجود|موجوده)(?: |$)`);
+const NOT_WORDS = S(['مو', 'مب', 'مش', 'موب', 'مهوب', 'ماهو', 'ماهي', 'مهو', 'مهي', 'ليس', 'ليست', 'ما', 'لا', 'نعم']);
+const ASKS = /^(?:مين|منو|من|هل|ليش|ليه|متي|وش|شو|ايش|كيف|اذا|لو|يمكن|ممكن|كم) | (?:ولا|والا|او) (?:لا|حاضر|موجود|غايب|متاخر|حضر)/;
+const ALL_BUT = /^(?:كلهم|الكل|كل الطلاب|كل الصف|الجميع) (?:حاضر|حاضرين|موجودين|موجود)(?: اليوم)? (?:الا|ماعدا|ما عدا|عدا|غير) |^(?:ما في|ما فيه|مافي) غياب(?: اليوم)? (?:الا|غير) |^(?:محد|ماحد|ولا واحد) غايب(?: اليوم)? (?:الا|غير) /;
 const NAME_NOISE = S(['سجل', 'اكتب', 'حط', 'اليوم', 'الحين', 'يا', 'خلفون', 'تراه', 'تراها', 'تراهم', 'كمان', 'بعد', 'برضو', 'الطالب', 'الطالبه', 'الطلاب', 'هم', 'هو', 'هي', 'عندي', 'عندنا', 'في', 'من', 'الصف', 'سجلي', 'لي']);
 
 /** The words of the sentence that are not attendance words: the names, as said. */
@@ -96,6 +103,18 @@ export function recognizeClassroom(text, raw) {
   const firstTwo = words.slice(0, 2).join(' ');
   const lastTwo = words.slice(-2).join(' ');
   const has = (set) => set.has(first) || set.has(last) || set.has(firstTwo) || set.has(lastTwo) || (words[0] === 'سجل' && set.has(words[1]));
+  if (words.length >= 2 && words.length <= 14 && (has(ABSENT_WORDS) || has(LATE_WORDS) || ALL_BUT.test(text) || NOT_HERE.test(text))) {
+    if (ASKS.test(text) || /[؟?]\s*$/.test(String(raw))) return null;
+    // «كلهم حاضرين إلا أحمد»: he is absent, and nobody else; «كلهم غايبين إلا …» would need the whole list turned round: Claude's
+    const but = ALL_BUT.exec(text);
+    if (but) return ['attendance', { kind: 'absent', names: String(raw).replace(/^.*?(?:إلا|الا|ماعدا|ما عدا|عدا|غير)\s+/u, '').replace(/[.!؟?]/g, ' ').trim(), only: true }, 0.9];
+    if (/^(?:كلهم|الكل|كل الطلاب|الجميع) /.test(text)) return null;
+    const away = NOT_AWAY.test(text) && !/(?:^| )ما (?:حضر|جا)/.test(text);
+    if (away || NOT_HERE.test(text)) {
+      const names = namesPart(raw, new Set([...ABSENT_WORDS, ...LATE_WORDS, ...PRESENT_WORDS, ...NOT_WORDS]));
+      return names ? ['attendance', { kind: away ? 'present' : 'absent', names, soft: true }, 0.9] : null;
+    }
+  }
   if (words.length >= 2 && words.length <= 14) {
     // «غايب أحمد ومريم», «أحمد وسالم غايبين», «سجل غياب سعيد»
     // A past verb at the end («الشمس غابت», «سالم تأخر») counts only for a name on the class list.

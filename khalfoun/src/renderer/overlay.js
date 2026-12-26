@@ -67,6 +67,7 @@ import { mathsRound } from '../core/class-quiz.js';
 import { parseQuizCommand } from '../core/quiz-show.js';
 import { parseCurriculumAsk, lookup as curriculumLookup, addressOf, UNCERTAIN_TOPICS, gradeIn } from '../core/curriculum-om.js';
 import { parseStudyCommand } from '../core/study-pack.js';
+import { Attendance } from '../core/attendance.js';
 import { noteResults as noteWarmup, pickWarmup, markShown, parseWarmupAsk, classKey } from '../core/warmup.js';
 import { TEMPLATES as LESSON_TEMPLATES } from '../core/maths-lessons.js';
 import { QuestionBoard } from './question-board.js';
@@ -782,7 +783,8 @@ function onInboxAct(ev) {
 }
 /** «صدّر تقرير المشاركة»: the week in Excel (Documents\خلفون). */
 async function exportWeeklyReport() {
-  const r = await bridge.report?.weekly?.({ room: brain.room().toJSON(), attendance: brain.memory.data.attendance || {} });
+  const room = brain.room();
+  const r = await bridge.report?.weekly?.({ room: room.toJSON(), attendance: new Attendance(brain.memory.data.attendance || {}).forClass(room.cls).toJSON() });
   if (r?.ok) showBubble(`جهزت تقرير المشاركة في Excel 📊\n${r.summary}`, 'happy', true);
   else showBubble(r?.error === 'no_students' ? 'ما عندي أسماء طلاب بعد. قول لي «أسماء الطلاب: …».' : 'ما قدرت أجهز التقرير.', 'sorry', true);
   return r;

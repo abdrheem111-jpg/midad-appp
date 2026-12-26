@@ -1713,7 +1713,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
     {
       name: 'classroom',
       description: 'ONLY for Khalfoun\'s ready classroom games and tools (not for opening files or programs: use open_file / open_app). A short Arabic command, e.g. «لف العجلة», «احتفل», «العاب نارية», «مؤقت ٥ دقايق», «غايب أحمد», «منو غايب اليوم», «نجمة لمريم», «لغز», «سباق الهجن», «مقياس الهدوء», «وضع الصف», «افتح السبورة», «اختبار القراءة», «اختبر السمع», «ذكرني بعد ١٠ دقايق». Returns what happened.',
-      schema: { command: z.string().min(1).max(120) },
+      schema: { command: z.string().min(1).max(1500) }, // «أسماء الطلاب: …» of a whole class
       handler: async ({ command }) => {
         const r = await ctx.ui('classroom', { command }, 15000);
         if (!r) return fail('ما رد.');

@@ -11,6 +11,7 @@ import { parseClassEntry } from './schedule.js';
 import { recognizeClassroom } from './class-intents.js';
 import { recognizeOffice } from './office-intents.js';
 import { parseBrainSwitch } from './brain-intents.js';
+import { parseNames } from './pupil-names.js';
 
 const N = (list) => list.map(normalize).sort((a, b) => b.length - a.length);
 
@@ -195,12 +196,11 @@ const RESET_POINTS = new Set(N(['صفر النقاط', 'امسح النقاط', 
 const TIMER_STOP = new Set(N(['وقف المؤقت', 'الغ المؤقت', 'الغي المؤقت', 'وقف العداد', 'الغ العداد', 'شيل المؤقت']));
 const GROUPS_RE = /^(?:قسم|وزع|قسمهم|وزعهم|قسم الصف|وزع الصف|قسم الطلاب|وزع الطلاب|سو)(?: الصف| الطلاب)?(?: الي| علي| ل)? ?(\S+) (مجموعات|مجموعه|فرق|فريق|قروبات|قروب)$/;
 const GROUPS_SIZE_RE = /^(?:قسمهم|قسم الصف|قسم الطلاب|وزعهم|سو)? ?(?:مجموعات|فرق|قروبات) (?:من|كل وحده|كل مجموعه) (\S+)(?: طلاب| طالب)?$/;
-const AWARD_RE = /^(?:اعط|اعطي|عط|عطي|ادي|حط|زيد|سجل)?\s*(?:(\S+) )?(نجمه|نقطه|نجمتين|نقطتين|(\S+) (?:نجوم|نقاط|نجمات))(?: (?:ل|لـ|الى|حق))? ?(\S+(?: \S+)?)?$/;
-
-function parseNamesLoose(raw) {
-  return String(raw || '').split(/[،,;؛\n\-–]+|\s+و\s+|\s+/u).map((w) => w.replace(/^و(?=\S{2,})/u, '').replace(/[.!؟?«»"]/g, '').trim())
-    .filter((w) => w && w.length <= 30).filter((w, i, all) => all.findIndex((x) => normalize(x) === normalize(w)) === i).slice(0, 60);
-}
+const AWARD_RE = /^(?:اعط|اعطي|عط|عطي|ادي|حط|زيد|سجل)?\s*(?:(\S+(?: \S+){0,3}?) )?(نجمه|نقطه|نجمتين|نقطتين|(\S+) (?:نجوم|نقاط|نجمات))((?: \S+){1,8})?$/;
+const STAR_WORD = /^(?:نجمه|نقطه|نجمتين|نقطتين|نجوم|نقاط|نجمات)$/;
+// «نجمة لك / له / لكل واحد»: said about nobody by name
+const NO_NAME = new Set(['لك', 'لكم', 'لكن', 'له', 'لها', 'لهم', 'لهن', 'لنا', 'لي', 'لكل', 'للكل', 'لكلكم', 'لنفسي', 'لنفسك', 'لواحد', 'لهذا', 'لهذي']);
+const WHY = /^(?:على|عشان|علشان|لأنه|لانه|لأنها|لانها|لأنهم|لانهم|لأن|لان|بسبب|في|لو)$/u; // «نجمة لمريم على المشاركة»: the reason is not her name («علي» is a boy)
 /** The person's own words after the first `skip` words. */
 function rawTail(raw, skip) {
   return String(raw).trim().split(/\s+/).slice(skip).join(' ').replace(/[.!؟?]+$/u, '').trim();
@@ -215,14 +215,23 @@ export function parseAward(raw, text) {
   // «اعط سعيد نجمة» needs a giving verb before the name; «اكتب نقطة» is not an award.
   const verb = /^(?:اعط|اعطي|عط|عطي|ادي|حط|زيد|سجل)\s/.test(t);
   if (m[1] && !verb) return null;
-  let delta = /^(نجمتين|نقطتين)$/.test(m[2]) ? 2 : m[3] ? parseNumberToken(m[3]) : 1;
+  const delta = /^(نجمتين|نقطتين)$/.test(m[2]) ? 2 : m[3] ? parseNumberToken(m[3]) : 1;
   if (!delta || delta > 20) return null;
-  let name = (m[4] || m[1] || '').replace(/^(ل|لـ)(?=\S{2,})/, '');
-  if (!name || /^(ال)?(طالب|طالبه|واحد|هو|هي)$/.test(name)) return null;
-  // keep the person's spelling from the raw sentence
-  const rawWords = String(raw).trim().split(/\s+/);
-  const hit = rawWords.find((w) => normalize(w).replace(/^(ل|لـ)(?=\S{2,})/, '') === name.split(' ')[0]);
-  if (hit) name = hit.replace(/^(ل|لـ)(?=\S{2,})/u, '').replace(/[.!؟?]/g, '');
+  // the name as he said it, whole: the same words of the raw sentence, after the star or before it
+  const said = (m[4] || m[1] || '').trim().split(' ').filter(Boolean);
+  const rawWords = String(raw).trim().split(/\s+/).filter((w) => normalize(w));
+  const from = m[4] ? rawWords.findLastIndex((w) => STAR_WORD.test(normalize(w))) + 1 : rawWords.findIndex((w) => normalize(w) === said[0]);
+  let words = said.length && from >= 0 && said.every((w, i) => normalize(rawWords[from + i] || '') === w) ? rawWords.slice(from, from + said.length) : said;
+  words = words.map((w) => w.replace(/[.!؟?«»"]/g, ''));
+  let to = neg || Boolean(m[1]) || /^(?:اعط|اعطي|عط|عطي|ادي|زيد)\s/.test(t); // «نقطة مهمة» names nobody: without «ل» it needs a giving verb
+  if (/^(?:ل|لـ|الي|حق|من)$/.test(normalize(words[0] || ''))) { to = true; words = words.slice(1); }
+  if (!words.length || NO_NAME.has(normalize(words[0]))) return null;
+  if (/^لل(?:يلى|ينا|يان|مى|مياء|طيفة|جين|ؤي|بنى|يث)$/u.test(words[0])) { to = true; words[0] = words[0].slice(1); } else if (/^لل\S{2,}/u.test(words[0])) { to = true; words[0] = `ال${words[0].slice(2)}`; } else if (/^لـ?\S{2,}/u.test(words[0]) && m[4]) { to = true; words[0] = words[0].replace(/^لـ?/u, ''); }
+  if (/^(?:ال)?(?:طالب|طالبه)$/.test(normalize(words[0]))) words = words.slice(1);
+  const stop = words.findIndex((w) => WHY.test(w));
+  if (stop >= 0) words = words.slice(0, stop);
+  const name = words.join(' ').trim();
+  if (!to || !name || /^(ال)?(واحد|هو|هي)$/.test(normalize(name))) return null;
   return { name, delta: neg ? -delta : delta };
 }
 
@@ -618,10 +627,12 @@ function recognizeText(raw, fuzzy) {
     if (hit) return out(...hit);
   }
   // ---- classroom tools
-  const namesM = /^(?:اسماء|اسامي) (?:الطلاب|الصف|طلابي|الطالبات|طالباتي)\s*(?:هم|هي)?\s*[:：]?\s*(.+)$/u.exec(normalize(String(raw).split(/[:：]/)[0]) === normalize(String(raw)) ? text : `${normalize(String(raw).split(/[:：]/)[0])} ${String(raw).split(/[:：]/).slice(1).join(':')}`);
+  const namesM = /^(?:اسماء|اسامي) (?:الطلاب|الصف|طلابي|الطالبات|طالباتي)\s*(?:هم|هي)?\s*[:：]?\s*([\s\S]+)$/u.exec(normalize(String(raw).split(/[:：]/)[0]) === normalize(String(raw)) ? text : `${normalize(String(raw).split(/[:：]/)[0])} ${String(raw).split(/[:：]/).slice(1).join(':')}`);
   if (namesM) {
     const listRaw = String(raw).includes(':') || String(raw).includes('：') ? String(raw).split(/[:：]/).slice(1).join(':') : String(raw).replace(/^\s*\S+\s+\S+\s*(هم|هي)?\s*/u, '');
-    return out('students_set', { names: parseNamesLoose(listRaw) }, 0.92);
+    const names = parseNames(listRaw);
+    // «أسماء الطلاب الغايبين»: a question about them, not a list to keep in place of his
+    if (!names.some((n) => /^(?:اللي|الي|ال\S+ين|الغياب|ما|كم|وين|في|من)(?: |$)/.test(normalize(n)))) return out('students_set', { names }, 0.92);
   }
   const addM = /^(?:اضف|ضيف|زيد|سجل) (?:الطالب|الطالبه|طالب|طالبه) (.+)$/u.exec(text);
   if (addM) return out('student_add', { name: rawTail(raw, 2) || addM[1] }, 0.9);

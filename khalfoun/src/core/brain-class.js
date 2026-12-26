@@ -22,6 +22,35 @@ export function joinNames(list) {
 function attendance(b) { return new Attendance(b.memory.data.attendance || {}); }
 function saveAttendance(b, a) { b.memory.set({ attendance: a.toJSON() }); }
 
+/** Today's written absences: `key` is where this class's go; `keys` are the ones that may hold its pupils. */
+function today(b, now) {
+  const att = attendance(b);
+  const cls = b.classNow(now);
+  const date = dayKey(now);
+  return { att, key: cls ? `${date}|${cls}` : date, keys: att.keysOn(date, cls) };
+}
+/** Who of this class is written absent or late today (another class's pupils of the same day are not shown). */
+export function awayToday(b, now, kind = 'absent') {
+  const { att, keys } = today(b, now);
+  const list = b.room().students;
+  return [...new Set(keys.flatMap((k) => att.days[k][kind]))].filter((n) => !list.length || list.includes(n));
+}
+/** «أي أحمد؟»: a name that two pupils have, or that is not on the list. */
+const unclear = (b, { which, unknown }) => (which.length
+  ? b.reply('pupil_which', { vars: { student: which[0].said, names: joinNames(which[0].names.slice(0, 5)).replace(/ و(?=\S+(?: \S+)*$)/, ' أو ') } })
+  : b.reply('attendance_not_found', { vars: { names: unknown.slice(0, 3).join('، ') } }));
+
+/** Stars for the pupils he names; a name that is not surely one of them gets no star. */
+export function giveStars(b, said, delta) {
+  const room = b.room();
+  if (!room.students.length) return { reply: b.reply('pick_need_names') };
+  const r = namesIn(said, (n) => room.who(n));
+  if (!r.found.length || r.which.length || r.unknown.length) return { reply: unclear(b, { ...r, unknown: r.found.length ? r.unknown : [said] }) };
+  const results = r.found.map((n) => room.award(n, delta));
+  b.saveRoom(room);
+  return { room, results };
+}
+
 function stamp(time) {
   const d = new Date(time);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -66,24 +95,26 @@ export function routeClassroom(b, r, raw, now) {
         b.emotions.feel('curious', now);
         return b.reply('attendance_no_list');
       }
-      const { found, unknown } = namesIn(s.names, (n) => room.find(n));
+      const { found, unknown, which } = namesIn(s.names, (n) => room.who(n));
       if (!found.length) {
-        if (s.soft) return undefined;
+        if (s.soft && !which.length) return undefined;
         b.emotions.feel('not_understood', now);
-        return b.reply('attendance_not_found', { vars: { names: s.names.slice(0, 40) } });
+        return unclear(b, { which, unknown: unknown.length ? unknown : [s.names.slice(0, 40)] });
       }
-      const att = attendance(b);
-      att.mark(dayKey(now), found, s.kind);
+      const { att, key, keys } = today(b, now);
+      if (s.only) for (const k of keys) att.mark(k, room.students, 'present'); // «كلهم حاضرين إلا …»
+      if (s.kind === 'present') for (const k of keys) att.mark(k, found, 'present'); else att.mark(key, found, s.kind);
       saveAttendance(b, att);
       b.emotions.feel(s.kind === 'present' ? 'success' : 'care', now);
       const sit = (s.kind === 'absent' ? 'attendance_absent' : s.kind === 'late' ? 'attendance_late' : 'attendance_present') + (found.length > 1 ? '_many' : '');
       const rep = b.reply(sit, { vars: { student: found[0], names: joinNames(found), count: toArabicDigits(found.length) } });
-      if (unknown.length && rep.say) return { ...rep, say: `${rep.say} (ما لقيت في القائمة: ${unknown.slice(0, 3).join('، ')})` };
+      const twice = which.map((w) => `أي ${w.said}؟ عندي ${w.names.slice(0, 5).join('، ')}`);
+      if ((unknown.length || twice.length) && rep.say) return { ...rep, say: `${rep.say} (${[unknown.length ? `ما لقيت في القائمة: ${unknown.slice(0, 3).join('، ')}` : '', ...twice].filter(Boolean).join('. ')})` };
       return rep;
     }
     case 'attendance_today': {
-      const day = attendance(b).days[dayKey(now)];
-      if (!day || (!day.absent.length && !day.late.length)) return b.reply('attendance_none_today');
+      const day = { absent: awayToday(b, now), late: awayToday(b, now, 'late') };
+      if (!day.absent.length && !day.late.length) return b.reply('attendance_none_today');
       const parts = [];
       if (day.absent.length) parts.push(`الغياب (${toArabicDigits(day.absent.length)}): ${day.absent.join('، ')}`);
       if (day.late.length) parts.push(`التأخير (${toArabicDigits(day.late.length)}): ${day.late.join('، ')}`);
@@ -93,17 +124,20 @@ export function routeClassroom(b, r, raw, now) {
       return { ...head, say: `${head.say}\n${list}`, long: true };
     }
     case 'attendance_clear': {
-      const att = attendance(b);
-      delete att.days[dayKey(now)];
+      // only this class's pupils: what was written for another class today stays
+      const { att, key, keys } = today(b, now);
+      const list = b.room().students;
+      if (key.includes('|')) delete att.days[key];
+      for (const k of keys) if (att.days[k]) att.mark(k, list.length ? list : [...att.days[k].absent, ...att.days[k].late], 'present');
       saveAttendance(b, att);
       b.emotions.feel('success', now);
       return b.reply('attendance_cleared');
     }
     case 'attendance_student': {
       const room = b.room();
-      const name = room.find(s.name) || null;
-      if (!name) { b.emotions.feel('not_understood', now); return b.reply('attendance_not_found', { vars: { names: s.name || '' } }); }
-      const sum = attendance(b).summary()[name] || { absent: 0, late: 0 };
+      const { name, many } = room.who(s.name);
+      if (!name) { b.emotions.feel('not_understood', now); return unclear(b, { which: many.length ? [{ said: s.name, names: many }] : [], unknown: [s.name || ''] }); }
+      const sum = attendance(b).forClass(room.cls).summary()[name] || { absent: 0, late: 0 };
       return b.reply('attendance_student', { vars: { student: name, absent: toArabicDigits(sum.absent), late: toArabicDigits(sum.late) } });
     }
     case 'export_sheet': {
@@ -116,7 +150,7 @@ export function routeClassroom(b, r, raw, now) {
         rows = [['الطالب', 'النقاط'], ...names.map((n) => [n, String(room.points[n] || 0)]).sort((x, y) => Number(y[1]) - Number(x[1]))];
         label = 'النقاط';
       } else {
-        const att = attendance(b);
+        const att = attendance(b).forClass(room.cls);
         if (!Object.keys(att.days).length) { b.emotions.feel('curious', now); return b.reply('attendance_export_empty'); }
         rows = att.rows(room.students);
         label = 'الغياب';
@@ -136,10 +170,11 @@ export function routeClassroom(b, r, raw, now) {
     case 'wheel': {
       const room = b.room();
       if (room.students.length < 2) { b.emotions.feel('curious', now); return b.reply('pick_need_names'); }
-      const pick = room.pick(b.rng);
+      const away = awayToday(b, now);
+      const pick = room.pick(b.rng, now, away);
       b.saveRoom(room);
       b.emotions.feel('celebrate', now);
-      const names = room.students.slice(0, 30);
+      const names = room.here(away).slice(0, 30);
       if (!names.includes(pick.name)) names[names.length - 1] = pick.name;
       const spin = wheelSpin(names, pick.name, b.rng);
       return { ...b.reply('wheel_result', { vars: { student: pick.name } }), wheel: { names, chosen: pick.name, angle: spin.angle } };

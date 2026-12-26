@@ -2,6 +2,7 @@
 // day, kept in memory; exported as a spreadsheet the teacher can open in Excel.
 
 import { normalize } from './arabic.js';
+import { withoutAnd } from './pupil-names.js';
 
 const MAX_DAYS = 400;
 
@@ -10,12 +11,15 @@ export function dayKey(time) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** Whether a day's key («2026-12-23», or «2026-12-23|رياضيات سابع ٢» for one class) is this class's; '' = any class. */
+const ofClass = (key, cls) => !cls || !key.includes('|') || key.slice(11) === cls;
+
 export class Attendance {
   /** @param {{days?: Record<string, {absent: string[], late: string[]}>}} [data] */
   constructor(data = {}) {
     this.days = {};
     for (const [k, v] of Object.entries(data?.days || {})) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v) continue;
+      if (!/^\d{4}-\d{2}-\d{2}(?:\|.{1,60})?$/.test(k) || !v) continue;
       this.days[k] = { absent: [...new Set((v.absent || []).map(String))].slice(0, 80), late: [...new Set((v.late || []).map(String))].slice(0, 80) };
     }
   }
@@ -23,6 +27,20 @@ export class Attendance {
   toJSON() {
     const keys = Object.keys(this.days).sort().slice(-MAX_DAYS);
     return { days: Object.fromEntries(keys.map((k) => [k, this.days[k]])) };
+  }
+
+  /** The day keys of one date that belong to a class ('' = all of them). */
+  keysOn(date, cls = '') { return Object.keys(this.days).filter((k) => k.slice(0, 10) === date && ofClass(k, cls)); }
+
+  /** One class's days, each under its date only (for the sheet, the report and the counts). */
+  forClass(cls = '') {
+    const out = new Attendance();
+    for (const [k, v] of Object.entries(this.days)) {
+      if (!ofClass(k, cls)) continue;
+      const d = out.day(k.slice(0, 10));
+      d.absent = [...new Set([...d.absent, ...v.absent])]; d.late = [...new Set([...d.late, ...v.late])];
+    }
+    return out;
   }
 
   day(key) {
@@ -86,24 +104,45 @@ export class Attendance {
 
 /**
  * Finds which class names a sentence mentions: «غايب احمد وسالم ومريم».
+ * The longest name of the list comes first («أحمد ناصر» before «أحمد»); a name two pupils have, or a part of
+ * a name with a word after it that is not on the list («أحمد خلفان»), is nobody: never the nearest pupil.
  * @param {string} text the names part of the sentence
- * @param {(name: string) => string|null} find the classroom's fuzzy name finder
- * @returns {{found: string[], unknown: string[]}}
+ * @param {(name: string) => string|null|{name: string|null, many: string[], whole: boolean}} find the class list's finder
+ * @returns {{found: string[], unknown: string[], which: {said: string, names: string[]}[]}}
  */
 export function namesIn(text, find) {
-  const parts = String(text || '').split(/[،,]|\s+و\s*|\s+/u).map((p) => p.replace(/^و(?=\S{2,})/u, '').trim()).filter(Boolean);
+  const parts = String(text || '').split(/[،,]|\s+و(?=\s)|\s+/u).map((p) => p.trim()).filter(Boolean);
   const found = [];
   const unknown = [];
+  const which = [];
+  const ask = (words) => { // «وسام» may be وسام, or «و» and سام
+    for (const first of new Set([words[0], withoutAnd(words[0]), words[0].replace(/^و(?=\S{2,})/u, '')])) {
+      const r = find([first, ...words.slice(1)].join(' '));
+      if (typeof r === 'string') return { name: r, many: [], whole: true };
+      if (r?.name || r?.many?.length) return r;
+    }
+    return { name: null, many: [], whole: false };
+  };
   const SKIP = new Set(['اليوم', 'الحين', 'كلهم', 'يا', 'خلفون', 'و', 'بعد', 'كمان', 'برضو', 'والله', 'تراه', 'تراهم', 'هم', 'هو', 'هي', 'غايب', 'غايبين', 'غايبه', 'متاخر', 'متاخرين', 'تاخر', 'تاخرت', 'حاضر', 'حضر', 'حضرت', 'الطالب', 'الطالبه'].map(normalize));
+  const REASON = /^(?:عشان\S*|علشان\S*|لان\S*|بسبب|مريض\S*|مسافر\S*|تعبان\S*|معه|معها|عنده|عندها|بعذر|بدون|مع)$/; // «غايب سالم لأنه مريض»: the names end there
+  const more = (w) => w !== undefined && !SKIP.has(normalize(w)) && !REASON.test(normalize(w)) && w !== 'و' && withoutAnd(w) === w; // a word that goes on with the name before it
   for (let i = 0; i < parts.length; i += 1) {
     if (SKIP.has(normalize(parts[i]))) continue;
-    // Two-word names first: «عبد الله», «ام كلثوم».
-    const two = i + 1 < parts.length ? find(`${parts[i]} ${parts[i + 1]}`) : null;
-    if (two && !found.includes(two)) { found.push(two); i += 1; continue; }
-    const one = find(parts[i]);
-    if (one) { if (!found.includes(one)) found.push(one); } else if (parts[i].length > 1) unknown.push(parts[i]);
+    if (REASON.test(normalize(parts[i]))) break;
+    let len = 1;
+    while (len < 4 && more(parts[i + len])) len += 1;
+    let hit = null;
+    for (; len >= 1; len -= 1) { hit = ask(parts.slice(i, i + len)); if (hit.name || hit.many.length) break; }
+    const said = withoutAnd(parts[i]);
+    if (len < 1) { if (said.length > 1) unknown.push(said); continue; }
+    const next = parts[i + len];
+    const name = [said, ...parts.slice(i + 1, i + len)].join(' ');
+    // «أحمد خلفان» when the list has another أحمد: not him (two whole names side by side are two pupils)
+    if (more(next) && !(hit.whole && ask([next]).whole)) { unknown.push(`${name} ${next}`); i += len; continue; }
+    if (hit.name) { if (!found.includes(hit.name)) found.push(hit.name); } else which.push({ said: name, names: hit.many });
+    i += len - 1;
   }
-  return { found, unknown };
+  return { found, unknown, which };
 }
 
 /** A CSV that Excel opens with Arabic intact (UTF-8 with BOM). */

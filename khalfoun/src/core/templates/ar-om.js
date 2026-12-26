@@ -334,6 +334,8 @@ export const TEMPLATES = [
   { id: 'grp1', s: 'groups_result', t: 'قسمتهم {count}:', a: 'cheer' },
   { id: 'awd1', s: 'award_ok', t: '{stars} لـ{student}! ⭐ صار [[عنده|عندها]] {points}.', a: 'cheer' },
   { id: 'awd2', s: 'award_ok', t: 'كفو {student}! [[رصيده|رصيدها]] الحين {points}.', a: 'jump' },
+  { id: 'awk1', s: 'award_many', t: '{stars} لكل واحد: {names}! ⭐', a: 'cheer' },
+  { id: 'pwh1', s: 'pupil_which', t: 'أي {student}؟ عندي {names}. قول اسمه الكامل.', a: 'think' },
   { id: 'awm1', s: 'award_minus', t: 'نقصت من {student}. صار {points}. [[بيعوضها|بتعوضها]] إن شاء الله!', a: 'nod' },
   { id: 'brd1', s: 'board_result', t: 'الترتيب الحين، والأول {first}:', a: 'cheer' },
   { id: 'bre1', s: 'board_empty', t: 'للحين ما في نقاط. قول «نجمة لأحمد» وابدأ.', a: 'shrug' },
