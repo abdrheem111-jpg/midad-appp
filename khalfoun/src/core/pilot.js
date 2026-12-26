@@ -774,8 +774,8 @@ function notForNow(text) {
   const plain = (x) => { const h = headOf(x); return Boolean(h && !h.it); };
   /** «تسكر», «نسكر», «أسكر», «سكروا»: an order word in another form, or the order itself. */
   const doing = (x = '') => Boolean(headOf(x) || youForm(x) || (/^[نيا]\S{3,}/.test(x) && headOf(x.slice(1))) || (/وا$/.test(x) && headOf(x.slice(0, -2))));
-  /** «إذا دق الجرس», «لو خلصنا»; not «إذا سمحت», «لو تقدر», «لو تخلي الوورد…». */
-  const whenIf = (i) => (w[i] === 'اذا' || w[i] === 'لو') && Boolean(w[i + 1]) && !/^(?:سمحت|سمحتي|ممكن|تكرمت|تكرمتي|تقدر|قدرت|امكن|فاضي|تبي|تبغي|تسمح)$/.test(w[i + 1]) && !(w[i + 1] === 'ما' && /^(?:عليك|عندك)$/.test(w[i + 2] || '')) && !(w[i] === 'لو' && /^ت/.test(w[i + 1]));
+  /** «إذا دق الجرس», «لو خلصنا»; not «إذا سمحت», «لو تقدر», «لو تخلي الوورد…», «لو العناوين تصير حمرا يكون أحسن». */
+  const whenIf = (i) => (w[i] === 'اذا' || w[i] === 'لو') && Boolean(w[i + 1]) && !/^(?:سمحت|سمحتي|ممكن|تكرمت|تكرمتي|تقدر|قدرت|امكن|فاضي|تبي|تبغي|تسمح)$/.test(w[i + 1]) && !(w[i + 1] === 'ما' && /^(?:عليك|عندك)$/.test(w[i + 2] || '')) && !(w[i] === 'لو' && (/^ت/.test(w[i + 1]) || /(?:^| )[تي](?:صير|كون)\S*(?: |$)|(?:احسن|افضل|حلو|زين)$/.test(n)));
   const later = (i) => whenIf(i) || LATER.test(w.slice(i).join(' ')) || (SOME_DAY.test(w.slice(i).join(' ')) && (i === 0 || headOf(w[i - 1])?.it || Boolean(findPlace(w[i - 1])))) || (/^(?:ع|عال|ال)ساعه$/.test(w[i]) && Boolean(numberIn(w.slice(i + 1))));
   // where words to write or look for begin, or what he will do himself («…برجع له بعد شوي»): nothing after it counts
   let end = w.findIndex((x) => { const h = headOf(x); return HIMSELF.test(x) || Boolean(h && (TYPE.has(h.v) || SEARCH.has(h.v))) || /^و?(?:سجل|سم|سمه|سميه|بدل|استبدل)$/.test(x); }); if (end < 0) end = w.length;

@@ -202,6 +202,7 @@ test('polite words, a complaint, a reason and «a little more» are not «later�
     'ما أحتاج الوورد سكره': 'PC close(app=word)', 'مو هذا افتح الوورد': 'PC open(app=word)', 'الخط مو واضح كبره': 'PC format(fmt=grow)', 'الطلاب ما يشوفون كبر الخط': 'PC format(fmt=grow)', 'قبل ما أشرح افتح ملف الدرس': 'PC file(query=الدرس)', 'سكر الصفحة قبل لا يشوفونها': 'PC key(key=close_tab)',
     'سكر الوورد وبعدين افتح الإكسل': 'PC close(app=word) > PC open(app=excel)', 'كبر الخط بعد شوي': 'PC format(fmt=grow)', 'اكتب لما نخلص الدرس نحل الواجب': 'PC type(text=لما نخلص الدرس نحل الواجب)', 'اكتب المدير قال سكروا الجوالات': 'PC type(text=المدير قال سكروا الجوالات)', 'لا مشكلة سكر الوورد': 'PC close(app=word)', 'ما تفتح الصفحة حدثها': 'PC key(key=refresh)', 'نزل لي هذا البرنامج تحت بس لا تسكره برجع له بعد شوي': 'PC window(do=minimize)' };
   for (const [t, want] of Object.entries(same)) assert.equal(await done(t), want, t);
+  assert.ok(worthAPlan('لو العناوين في الوورد تصير بالعنابي يكون أحسن')); assert.ok(worthAPlan('لو تخلي عنوان الوورد يصير مثل لون الرمان')); // wishes, not «if»
 });
 
 test('a wait of five minutes in a plan is not cut to one', () => {
