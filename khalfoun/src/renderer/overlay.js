@@ -628,7 +628,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   learned: { all: () => brain?.memory?.data?.orders || [], keep: (orders) => brain.memory.set({ orders }) },
   ink: (s) => inkOrders.do(s), inkState: () => ({ there: ink.hasInk, at: ink.usedAt }),
   pilot: bridge.pilot, gate, steps: (p) => safety.steps(p), note: (t) => bridge.note?.(t),
-  show: (t, mood, long) => showBubble(t === 'تم 👍' && heldCard() ? 'تم 👍 والشرح واقف، قول «كمل» لما تجهز.' : t, mood, long),
+  show: (t, mood, long) => showBubble(t === 'تم 👍' && waits() ? 'تم 👍 والشرح واقف، قول «كمل» لما تجهز.' : t, mood, long),
   away: () => holdCard({ away: true }),
   local: (t) => handle(brain.hear(t)),
   toMind: (t, opts) => hear(t, { ...opts, noPress: true }),
@@ -657,21 +657,25 @@ async function measureSpeed() {
 let held = null; // the explanation that stands still because he was stopped, talked over or taken to another program
 let heldAway = false; // … taken to another program
 const heldCard = () => Boolean(held && liveExplain.open && liveExplain.scene === held && liveExplain.paused);
+const waits = () => heldCard() || Boolean(screenUi.layer.open && screenUi.layer.paused); // (on his card, or drawn on the page itself)
 /**
  * The explanation waits for «كمل» instead of talking over what comes: he was told to stop, the teacher talked over him,
  * or he goes to another program (away). @param {{cut?: boolean, away?: boolean}} [o] cut: his sentence was cut just now
  * @returns {boolean} it was running
  */
 function holdCard({ cut = false, away = false } = {}) {
-  if (!liveExplain?.open || liveExplain.paused || !liveExplain.running) return false;
-  held = liveExplain.scene; heldAway = away; liveExplain.pause(cut); voiceOut.stop();
+  const card = liveExplain.open && !liveExplain.paused && liveExplain.running; const page = screenUi.layer.running && !screenUi.layer.paused;
+  if (!card && !page) return false;
+  if (page) screenUi.layer.pause(cut);
+  if (card) { held = liveExplain.scene; heldAway = away; liveExplain.pause(cut); }
+  voiceOut.stop();
   bridge.note?.(`the explanation waits: ${away ? 'he went to another program' : 'he was stopped'}`);
   return true;
 }
 const tellHeld = () => showBubble(`الشرح واقف 👍 قول «${inSession() ? 'كمل' : 'يا خلفون كمل'}» لما تجهز.`, 'calm');
 /** Told to stop («وقف / خلاص / اسكت»): true when an explanation waits because of it (stopped: his work and voice are stopped already). */
 function hushCard(stopped = false) {
-  if (!holdCard() && !(stopped && heldCard())) return false;
+  if (!holdCard() && !(stopped && waits())) return false;
   tellHeld(); return true;
 }
 // The sentence being heard now is the one that made the explanation wait (it was said over him): «كمل» in it means
@@ -683,7 +687,7 @@ function cardTalkedOver(cut = false) { if (holdCard({ cut })) overAt = Date.now(
 /** That sentence is over: if the explanation still waits and nothing was shown since, he says how to go on. */
 function cardHeardOut() {
   const at = overAt; overAt = 0;
-  if (at && heldCard() && performance.now() - bubbleShownAt > Date.now() - at) tellHeld();
+  if (at && waits() && performance.now() - bubbleShownAt > Date.now() - at) tellHeld();
 }
 /** «كمل» after that: a step that was cut is said again from its start; a question to the class goes on waiting. */
 function takeUpCard() {
@@ -1146,6 +1150,7 @@ const screenUi = createScreenUi({
   // while dictating, the page changes with every word he says: nothing to offer, and his words are the dictation's
   busy: () => Boolean(mind?.busy || liveExplain.open || stepsDeck.active || panelsOpen() || ink.pen || brain?.dictation),
   dictating: () => Boolean(brain?.dictation),
+  card: () => liveExplain.open, hold: () => hushCard(true), overHim: () => overHim(),
   speaking: () => Boolean(voiceOut.speaking || recorder.active || wake?.speaking), // never while the teacher (or Khalfoun) talks
   note: (t) => bridge.note?.(t),
 });

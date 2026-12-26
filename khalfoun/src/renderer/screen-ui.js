@@ -3,6 +3,8 @@
 // Khalfoun walking to and pointing at each target. overlay.js only calls the few hooks here.
 
 import { normalize } from '../core/arabic.js';
+import { liveControl } from '../core/live-intents.js';
+import { isStopWords } from '../core/turn-taking.js';
 import { parseDeixis, answerChoice } from '../core/deixis.js';
 import { pointsAtSaid } from '../core/said-refs.js';
 import { chipAnswer } from '../core/proactive-gate.js';
@@ -18,7 +20,10 @@ const READ_VERBS = /^(?:يا خلفون )?(?:اقرا|اقرالي|اقرا لي
 /**
  * @param {{bridge, brain, showBubble, voiceOut, animator, motion, character, charW: number, stage: () => DOMRect|null,
  *   bubble: () => DOMRect|null, showChoices, hideChoices, hear: (t: string, o?: object) => void, mind: () => object|null,
- *   busy: () => boolean, speaking: () => boolean, dictating?: () => boolean, note: (s: string) => void}} d
+ *   busy: () => boolean, speaking: () => boolean, dictating?: () => boolean, note: (s: string) => void,
+ *   card?: () => boolean, hold?: () => boolean, overHim?: () => boolean}} d
+ *   card: an explanation is open on his card (the words are for it); hold: everything he explains waits; overHim: the
+ *   sentence being heard was said over his voice
  */
 export function createScreenUi(d) {
   const students = () => d.brain?.memory?.data?.classroom?.students || [];
@@ -59,6 +64,7 @@ export function createScreenUi(d) {
     rewrite: (t) => restoreNames(t, students()),
     safeColors: () => d.brain?.memory?.data?.safeColors !== false, // 3.31: on unless he chose the old colours
     onDrawn: (r) => intent.drew(r),
+    speaking: () => Boolean(d.voiceOut.speaking || d.voiceOut.farBusy),
   });
 
   /** A choice from the chip (or ينفذ): Claude does it; without Claude, what can be done here. */
@@ -177,6 +183,13 @@ export function createScreenUi(d) {
       }
       if (layer.open && /^(يا خلفون )?(امسح الشرح|شيل الشرح|سكر الشرح|خلاص الشرح)$/.test(nt)) { layer.clear(); return true; }
       if (layer.open && /^(يا خلفون )?(عيد الشرح|عيده)$/.test(nt)) { layer.replay(); return true; }
+      // while he explains on the page: «كمل / رجع / عيد / لحظة» («وقف / خلاص» stop his other work too: the page does that)
+      if (layer.running && !d.card?.() && !d.dictating?.() && !isStopWords(nt)) {
+        const op = liveControl(nt);
+        if (op === 'pause') return Boolean(d.hold?.());
+        if (op === 'next' && d.overHim?.()) layer.cut = false; // («كمل» over his voice: go on from here)
+        if (op && layer.control(op)) return true;
+      }
       if (!d.mind()?.on && SHOW_VERBS.test(nt) && parseDeixis(t)) {
         const res = intent.resolveNow(t);
         if (!res?.item) return false;

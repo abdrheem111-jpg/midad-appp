@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openPage, run } from './fixtures/ears-page.mjs';
+import { TEXTBOOK_OCR, TEXTBOOK_FIGURE } from './fixtures/screen-pages.js';
+import { buildScreenState } from '../src/core/screen-state.js';
 
 const p = await openPage({ claude: true, voice: true, mind: () => [{ text: '[quiet]' }] });
 const { k, b } = p; const L = k.liveExplain;
@@ -113,6 +115,57 @@ test('EXPLAIN-9: closing a card that has nothing more to say does not cut someth
   await water(); await until(() => !L.running, 120000);
   k.voiceOut.speak('الواجب صفحة عشرين يا شباب.'); await p.room(500); button('✕').click();
   assert.equal(talks(), true); k.voiceOut.stop();
+});
+
+// ---------------------------------------------------------------- EXPLAIN-10: the explanation drawn on the book's own page
+const LAYER = k.screenUi.layer;
+const LONG = 'هذي المعطيات اللي نحتاجها في السؤال: الطول ثمانية سنتيمتر والعرض خمسة سنتيمتر، وانتبهوا إن الوحدة وحدة سنتيمتر في الطرفين، فما نحتاج نحول شي قبل ما نضرب.';
+const STEPS = [
+  { op: 'circle', target: 'q3', say: 'شوفوا السؤال الثالث، يطلب منا مساحة المستطيل.' },
+  { op: 'underline', target: 'p2', text: 'المعطيات', say: LONG },
+  { op: 'arrow', target: 'f1', text: 'هذا المستطيل', say: 'وهذا الشكل اللي يتكلم عنه السؤال.' },
+];
+const page = async (quietFirst = 0) => {
+  L.close(); LAYER.clear(); await p.reset(); p.echo = 0.02; k.turn.barge.kNoRef = 0.02; k.turn.barge.learnedNoRefMs = 5000; k.startSession();
+  const state = buildScreenState({ ocr: TEXTBOOK_OCR, figures: [TEXTBOOK_FIGURE] }); state.items.forEach((i) => { i.ob = { ...i.box }; });
+  assert.equal(k.screenUi.command({ steps: STEPS, state }).drawn, 3); await p.room(quietFirst);
+};
+
+for (const w of ['وقف', 'خلاص يا خلفون', 'اسكت', 'لحظة لحظة', 'وقف الشرح', 'سالم اجلس مكانك وانتبه معي']) {
+  test(`EXPLAIN-10: «${w}» while he explains on the page: no new step, and «كمل» says the cut one again`, async () => {
+    await page(1500); assert.deepEqual(p.take().said, [STEPS[0].say]);
+    await p.says(w, { level: 0.3 }); await p.room(20000);
+    assert.deepEqual(p.said, []); assert.equal(LAYER.i, 0); assert.equal(LAYER.open, true);
+    assert.match(p.shown.at(-1) || '', /كمل/);
+    k.startSession(); await p.says('كمل');
+    assert.deepEqual(p.said, [STEPS[0].say]); assert.equal(LAYER.i, 0);
+    await until(() => LAYER.i === 2, 60000); assert.deepEqual(p.said, STEPS.map((s) => s.say));
+  });
+}
+
+test('EXPLAIN-10: a long sentence on the page is said to its end before the next step', async () => {
+  const cut = []; const speak = k.voiceOut.speak; k.voiceOut.speak = (t, o) => { if (talks()) cut.push(t); return speak(t, o); };
+  try { await page(); await until(() => LAYER.i === 2, 60000); await until(() => !talks()); } finally { k.voiceOut.speak = speak; }
+  assert.deepEqual(cut, []); assert.deepEqual(p.said, STEPS.map((s) => s.say));
+});
+
+test('EXPLAIN-10: «كمل / عيد / رجع / عيد من البداية» move the explanation on the page', async () => {
+  await page(1000); p.take();
+  const typed = async (t) => { k.hear(t, { typed: true }); await run(200); return p.take().said; };
+  assert.deepEqual(await typed('كمل'), [LONG]); assert.equal(LAYER.i, 1);
+  assert.deepEqual(await typed('عيد'), [LONG]); assert.equal(LAYER.i, 1);
+  assert.deepEqual(await typed('رجع'), [STEPS[0].say]); assert.equal(LAYER.i, 0);
+  assert.equal(LAYER.root.querySelectorAll('.os-note').length, 0, 'the note of the step he left is gone');
+  assert.deepEqual(await typed('كمل'), [LONG]);
+  assert.deepEqual(await typed('عيد من البداية'), [STEPS[0].say]);
+});
+
+test('EXPLAIN-10: when it is over, «كمل» is Claude\'s again, and marks alone never take his words', async () => {
+  await page(); await until(() => !LAYER.running, 60000); p.take();
+  k.hear('كمل', { typed: true }); await run(500); assert.deepEqual(p.asked(), ['كمل']); assert.equal(LAYER.open, true);
+  const state = buildScreenState({ ocr: TEXTBOOK_OCR, figures: [TEXTBOOK_FIGURE] }); state.items.forEach((i) => { i.ob = { ...i.box }; });
+  k.screenUi.command({ steps: [{ op: 'circle', target: 'q3' }], state }); p.take();
+  k.hear('التالي', { typed: true }); await run(500); assert.deepEqual(p.asked(), ['التالي']); LAYER.clear();
 });
 
 test('no error was thrown on the page', () => { assert.deepEqual(p.errors || [], []); assert.ok(b); });

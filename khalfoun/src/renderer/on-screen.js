@@ -14,7 +14,8 @@ const AR = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(
 export class OnScreen {
   /**
    * @param {{parent?: HTMLElement, pointAt?: (rect: object, op: object) => void, say?: (text: string) => void,
-   *   keepClear?: () => Array<object>, calm?: () => boolean, rewrite?: (s: string) => string, onDrawn?: (rect: object) => void, note?: Function}} d
+   *   keepClear?: () => Array<object>, calm?: () => boolean, rewrite?: (s: string) => string, onDrawn?: (rect: object) => void, note?: Function,
+   *   speaking?: () => boolean}} d speaking: his voice is still saying something (the next step waits for it)
    */
   constructor(d = {}) {
     this.d = d;
@@ -27,6 +28,8 @@ export class OnScreen {
   }
 
   get open() { return Boolean(this.root); }
+  /** An explanation that is not over yet: more steps to come, or its last sentence still being said (never marks alone). */
+  get running() { return this.open && !this.quiet && (this.i < this.ops.length - 1 || Boolean(this.ops[this.i]?.say && (this.paused || this.d.speaking?.()))); }
 
   /** Plans and plays the steps. Returns { ok, drawn, missing, labels }. */
   show({ steps, state, keep = 90, quiet = false } = {}) {
@@ -52,20 +55,59 @@ export class OnScreen {
 
   /** The next step (also used by «كمل»). */
   next() {
-    clearTimeout(this.timer);
+    clearTimeout(this.timer); this.paused = false;
     if (!this.root || this.i >= this.ops.length - 1) return false;
     this.i += 1;
     const op = this.ops[this.i];
     for (const old of this.root.querySelectorAll('.os-now')) old.classList.remove('os-now');
     this.draw(op, this.i);
+    this.tell(op);
+    if (!this.quiet) this.d.onDrawn?.(op.rect);
+    return true;
+  }
+
+  /** He points at the step and says it; the next one comes when its time is over and he has said it to the end. */
+  tell(op = this.ops[this.i]) {
+    clearTimeout(this.timer); clearTimeout(this.fadeTimer); this.paused = false; this.cut = false;
     if (!this.quiet) {
       this.d.pointAt?.(op.rect, op);
       if (op.say) this.d.say?.(op.say);
-      this.d.onDrawn?.(op.rect);
     }
-    if (this.i < this.ops.length - 1) this.timer = setTimeout(() => this.next(), op.ms);
-    else { clearTimeout(this.fadeTimer); this.fadeTimer = setTimeout(() => this.clear(), this.keep * 1000); }
+    const go = () => { if (!this.quiet && this.d.speaking?.()) this.timer = setTimeout(go, 250); else this.next(); };
+    if (this.i < this.ops.length - 1) this.timer = setTimeout(go, op.ms);
+    else this.fadeTimer = setTimeout(() => this.clear(), this.keep * 1000);
     return true;
+  }
+
+  /** Stands still («وقف», the teacher talking over him); the caller stops his voice. @param {boolean} [cut] his sentence was cut just now */
+  pause(cut = false) {
+    if (!this.root) return false;
+    if (!this.paused) this.cut = Boolean(cut || this.d.speaking?.());
+    this.paused = true; clearTimeout(this.timer); clearTimeout(this.fadeTimer);
+    this.fadeTimer = setTimeout(() => this.clear(), 180000); // (never taken up again: the marks do not stay over his next page)
+    return true;
+  }
+
+  /** «كمل / رجع / عيد …» by voice (core/live-intents.js liveControl); false: not a word for it. */
+  control(op) {
+    if (!this.root) return false;
+    switch (op) {
+      case 'next': return this.paused && this.cut ? this.tell() : this.next();
+      case 'back': return this.goTo(this.i - 1);
+      case 'replay': return this.tell();
+      case 'restart': return this.replay();
+      case 'close': this.clear(); return true;
+      default: return false;
+    }
+  }
+
+  /** Back to a step: what came after it goes from the page. */
+  goTo(j) {
+    for (const n of [...this.root.querySelectorAll('.os-step')]) n.remove();
+    const to = Math.max(0, j);
+    for (let k = 0; k < to; k += 1) this.draw(this.ops[k], k);
+    this.i = to - 1;
+    return this.next();
   }
 
   /** Draws every remaining step at once (marks that belong together, like the two candidates of a question). */
@@ -120,7 +162,7 @@ export class OnScreen {
   clear() {
     clearTimeout(this.timer); clearTimeout(this.fadeTimer);
     this.root?.remove();
-    this.root = null; this.ops = []; this.i = -1;
+    this.root = null; this.ops = []; this.i = -1; this.paused = false;
   }
 
   close() { this.clear(); }
