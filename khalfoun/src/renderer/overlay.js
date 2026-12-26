@@ -816,16 +816,16 @@ async function offerSuggestion(moment) {
   document.body.append(suggestIcon);
   setTimeout(() => { suggestIcon?.remove(); suggestIcon = null; }, 4 * 60000); // goes by itself
 }
-// routines
+// routines he records by voice (`voiceRoutines`, by name; the brain's own `routines` are the daily habits)
 let recording = null; // { name, steps }
 function saveRoutine(name, steps) {
   const key = normalize(name);
-  brain.memory.set({ routines: { ...(brain.memory.data.routines || {}), [key]: { name, steps: steps.slice(0, 12), at: Date.now() } } });
+  brain.memory.set({ voiceRoutines: { ...(brain.memory.data.voiceRoutines || {}), [key]: { name, steps: steps.slice(0, 12), at: Date.now() } } });
   return key;
 }
 let routineRunning = false;
 async function runRoutine(key) {
-  const r = (brain.memory.data.routines || {})[key];
+  const r = (brain.memory.data.voiceRoutines || {})[key];
   if (!r || routineRunning) return;
   routineRunning = true;
   bridge.note?.(`routine «${r.name}»: ${r.steps.length} steps`);
@@ -846,9 +846,9 @@ function rememberCommand(text) {
   if (!p) return;
   const key = p.steps.map(normalize).join(' | ');
   const offered = brain.memory.data.routinesOffered || [];
-  if (offered.includes(key) || Object.values(brain.memory.data.routines || {}).some((r) => r.steps.map(normalize).join(' | ') === key)) return;
+  if (offered.includes(key) || Object.values(brain.memory.data.voiceRoutines || {}).some((r) => r.steps.map(normalize).join(' | ') === key)) return;
   brain.memory.set({ routinesOffered: [...offered, key].slice(-50) });
-  const name = (brain.memory.data.routines || {})[normalize('ابدأ الحصة')] ? `روتين ${(Object.keys(brain.memory.data.routines || {}).length + 1).toLocaleString('ar-EG')}` : 'ابدأ الحصة';
+  const name = (brain.memory.data.voiceRoutines || {})[normalize('ابدأ الحصة')] ? `روتين ${(Object.keys(brain.memory.data.voiceRoutines || {}).length + 1).toLocaleString('ar-EG')}` : 'ابدأ الحصة';
   toInbox({ kind: 'routine', title: '💡 لاحظت أوامر تسويها مع بعض', body: `${p.steps.join(' ← ')}\nأحفظها روتين باسم «${name}»؟ بعدها تقول «${name}» وتتنفذ كلها.`, actions: [{ id: 'save', label: 'احفظه', main: true }, { id: 'dismiss', label: 'لا' }], data: { name, steps: p.steps } });
 }
 let haltedUi = false;
@@ -1673,7 +1673,7 @@ function hearNow(text, opts = {}) {
     if (fixed !== t) { bridge.note?.(`dictionary: «${t}» → «${fixed}»`); hear(fixed, { ...opts, dictDone: true }); return; }
   }
   // routines: «سجل روتين ابدأ الحصة» … «خلاص الروتين», then «ابدأ الحصة»
-  const rc = routineCommand(t, brain.memory.data.routines || {});
+  const rc = routineCommand(t, brain.memory.data.voiceRoutines || {});
   if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [] }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
   if (rc?.op === 'end') {
     if (!recording?.steps.length) { recording = null; showBubble('ما سجلت خطوات.', 'calm'); return; }
@@ -1682,11 +1682,11 @@ function hearNow(text, opts = {}) {
     recording = null; return;
   }
   if (rc?.op === 'delete') {
-    const all = { ...(brain.memory.data.routines || {}) }; const k = normalize(rc.name);
-    if (all[k]) { delete all[k]; brain.memory.set({ routines: all }); showBubble(`حذفت روتين «${rc.name}».`, 'calm'); } else showBubble('ما لقيت روتين بهالاسم.', 'calm');
+    const all = { ...(brain.memory.data.voiceRoutines || {}) }; const k = normalize(rc.name);
+    if (all[k]) { delete all[k]; brain.memory.set({ voiceRoutines: all }); showBubble(`حذفت روتين «${rc.name}».`, 'calm'); } else showBubble('ما لقيت روتين بهالاسم.', 'calm');
     return;
   }
-  if (rc?.op === 'list') { const r = Object.values(brain.memory.data.routines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
+  if (rc?.op === 'list') { const r = Object.values(brain.memory.data.voiceRoutines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
   if (recording && !opts.routineStep && !opts.part) recording.steps.push(t);
   // 5.14: words for his open card stay with it, alone or beside an order («سكر الشرح وافتح الوورد», «سكرها»)

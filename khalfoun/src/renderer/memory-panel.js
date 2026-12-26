@@ -55,9 +55,9 @@ export class MemoryPanel {
     const habits = Array.isArray(l) ? [] : l.habits || [];
     this.section('اللي تعلّمه عنك', notes.map((n) => this.row(`${KIND[n.kind] || n.kind}: ${n.text}`, () => this.d.bridge.mind.forget(n.id))), 'ما تعلّم شي بعد.');
     this.section('عاداتك (يسويها على طول)', habits.map((h) => this.row(`«${h.phrase}» (${Number(h.count || 0).toLocaleString('ar-EG')} مرات)`, () => this.d.bridge.mind.forget(h.id))), 'ما فيه عادات بعد.');
-    const routines = Object.entries(data.routines || {});
+    const routines = Object.entries(data.voiceRoutines || {});
     this.section('الروتينات (قلها باسمها وتتنفذ)', routines.map(([k, r]) => this.row(`«${r.name || k}»: ${(r.steps || []).join(' ← ')}`, () => {
-      const all = { ...(this.d.getData().routines || {}) }; delete all[k]; this.d.setData({ routines: all });
+      const all = { ...(this.d.getData().voiceRoutines || {}) }; delete all[k]; this.d.setData({ voiceRoutines: all });
     })), 'ما فيه روتينات. قل «سجل روتين ابدأ الحصة» وبعدها الخطوات، وفي الأخير «خلاص الروتين».');
     const pron = Object.entries(data.pronounce || {});
     this.section('نطق الكلمات (صوته)', pron.map(([w, say]) => this.row(`«${w}» ينقال: ${say}`, () => {

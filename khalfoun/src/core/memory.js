@@ -120,6 +120,12 @@ function migrate(data) {
   merged.emotion = { ...base.emotion, ...(data.emotion || {}) };
   for (const k of ['likes', 'seen', 'commands', 'aliases']) if (!merged[k] || typeof merged[k] !== 'object') merged[k] = {};
   if (!Array.isArray(merged.log)) merged.log = [];
+  // until 5.12 the routines he records by voice (by name) and the daily habits (a list) shared `routines`
+  if (merged.routines && !Array.isArray(merged.routines)) {
+    const all = Object.entries(merged.routines);
+    merged.voiceRoutines = { ...Object.fromEntries(all.filter(([, r]) => Array.isArray(r?.steps))), ...(merged.voiceRoutines || {}) };
+    merged.routines = all.map(([, r]) => r).filter((r) => r?.key && r.action);
+  }
   merged.level = clamp(Number(merged.level) || 0, 0, 3);
   merged.humor = clamp(Number.isFinite(Number(merged.humor)) ? Number(merged.humor) : 1, 0, 2);
   merged.version = MEMORY_VERSION;
