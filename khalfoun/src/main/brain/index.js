@@ -18,6 +18,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as realSdk from '@anthropic-ai/claude-agent-sdk';
 import { createQuickPlanner } from './quick-planner.js';
+import { officeLines } from '../../core/quick-plan.js';
 import { ClaudeBrain, MODELS } from './claude-brain.js';
 import { providerEnv, providerKind } from './provider.js';
 import { khalfounTools, khalfounServer } from './tools.js';
