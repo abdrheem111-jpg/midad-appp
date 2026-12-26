@@ -41,6 +41,9 @@ export function brainError(text = '') {
   return 'failed';
 }
 
+/** The talk is left for a fresh one, between two sentences, before Claude's program has to sum it up (tokens) or the API refuses it (32 MB a request, pictures mostly). */
+const BIG_TOKENS = 120000; const BIG_BYTES = 16e6;
+
 /** What Claude's own program calls its trouble (`error` on its message, or on a retry) → our word. */
 const TROUBLE = { authentication_failed: 'auth', oauth_org_not_allowed: 'plan', billing_error: 'limit', rate_limit: 'limit', overloaded: 'busy', server_error: 'busy' };
 
@@ -84,7 +87,8 @@ export class ClaudeBrain {
    * @param {{sdk: {query: Function}, exePath?: string, 
    *   makeServer: () => object, toolNames: string[], persona: () => string, model?: string,
    *   effort?: string, cwd: string, log?: (...a: any[]) => void, onEvent?: (e: object) => void,
-   *   env?: object, idleResetMs?: number, turnTimeoutMs?: number, firstWordMs?: number, now?: () => number}} o
+   *   env?: object, idleResetMs?: number, turnTimeoutMs?: number, firstWordMs?: number, silentMs?: number,
+   *   writingMs?: number, compactMs?: number, now?: () => number}} o
    */
   constructor(o) {
     this.o = o;
@@ -114,6 +118,9 @@ export class ClaudeBrain {
     // (the next sentence was already sent): it is thrown away until that result (or `owedMs`).
     this.owed = 0;
     this.owedUntil = 0;
+    // the review: how big the talk is (its last request's tokens, the pictures sent in it)
+    this.tokens = 0; this.bytes = 0; this.full = false;
+    this.lastText = ''; this.carry = '';
   }
 
   /** True while the stopped turns' last messages may still come (nothing of them is used). */
@@ -207,6 +214,7 @@ export class ClaudeBrain {
         // a long silent think are not an answer: before, they cleared the wait and the class sat
         // through 25 s of thinking with no fallback.
         if (isFirstWord(msg)) this.heard();
+        this.alive(msg);
         if (msg.type === 'rate_limit_event') {
           const info = msg.rate_limit_info || {};
           if (this.current && info.status === 'rejected' && Number(info.resetsAt) > 0) this.current.back = Number(info.resetsAt) * 1000;
@@ -240,9 +248,12 @@ export class ClaudeBrain {
         } else if (msg.type === 'assistant' && (msg.error || msg.message?.model === '<synthetic>')) {
           // the program's own words about its trouble (in English): kept as a word, never handed on as Claude's
           const said = (msg.message?.content || []).map((b) => b.text || '').join(' ');
+          if (msg.api_error_status === 413 || /prompt is too long|request too large/i.test(said)) this.full = true;
           this.log('claude trouble', msg.error || '', msg.api_error_status || '', said.slice(0, 160));
           if (this.current) this.current.trouble = { kind: msg.error || '', status: msg.api_error_status ?? null, text: said };
         } else if (msg.type === 'assistant') {
+          const size = msg.message?.usage; // (this request's own: the result's is the sum of every request of the turn)
+          if (size) this.tokens = (size.input_tokens || 0) + (size.cache_read_input_tokens || 0) + (size.cache_creation_input_tokens || 0);
           for (const block of msg.message?.content || []) {
             if (block.type === 'tool_use') this.emit({ type: 'tool', name: String(block.name).replace(/^mcp__khalfoun__/, ''), input: block.input });
             else if (block.type === 'text' && block.text) this.emit({ type: 'text', text: block.text });
@@ -255,6 +266,7 @@ export class ClaudeBrain {
           this.log('claude usage', `first word ${first ?? '-'} ms`, `in ${u.input_tokens ?? '-'}`, `cache read ${u.cache_read_input_tokens ?? '-'}`, `cache write ${u.cache_creation_input_tokens ?? '-'}`, `out ${u.output_tokens ?? '-'}`, `${msg.duration_ms ?? '-'} ms`);
           const why = this.current?.trouble; const back = this.current?.back;
           const err = ok ? null : why ? troubleWord(why) : brainError(`${msg.subtype} ${msg.result || ''} ${(msg.errors || []).join(' ')}`);
+          if (ok) this.lastText = String(msg.result || text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
           this.finish(ok ? { ok: true, text: String(msg.result || text || '').trim(), cost: msg.total_cost_usd, ms: msg.duration_ms }
             : { ok: false, error: err, text: String(msg.result || ''), ...(err === 'limit' && back ? { back } : {}) });
           text = '';
@@ -292,6 +304,13 @@ export class ClaudeBrain {
 
   next() {
     if (this.draining) return; // the stopped turn's last messages first (endDrain starts the next)
+    if (!this.current && (this.full || this.tokens > BIG_TOKENS || this.bytes > BIG_BYTES)) {
+      this.log('claude: the talk grew big, a fresh one begins', this.tokens, 'tokens', Math.round(this.bytes / 1e6), 'MB of pictures');
+      const running = this.session;
+      this.reset(this.lastText ? `[كلام جديد. آخر رد لك قبله: «${this.lastText}»]\n` : '');
+      if (running && !this.session) this.start(); // ready before his next sentence
+      return;
+    }
     if (this.current || !this.turns.length) { if (!this.current) this.status = this.session ? 'ready' : this.status; return; }
     const session = this.start();
     if (!session) return;
@@ -303,10 +322,14 @@ export class ClaudeBrain {
     // within this time and the classic engine takes the sentence instead.
     // 5.5: 15 s (was 30) — now that only a real word counts, a longer wait is a stuck turn.
     this.current.sentAt = this.now();
-    this.current.quiet = setTimeout(() => this.stop('timeout'), this.o.firstWordMs ?? 15000);
+    this.arm();
+    let { content } = this.current;
+    if (this.carry) content = typeof content === 'string' ? `${this.carry}${content}` : content.map((c) => (c.type === 'text' ? { ...c, text: `${this.carry}${c.text}` } : c));
+    this.carry = '';
+    if (Array.isArray(content)) for (const c of content) this.bytes += c.source?.data?.length || 0;
     session.inbox.push({
       type: 'user',
-      message: { role: 'user', content: this.current.content },
+      message: { role: 'user', content },
       parent_tool_use_id: null,
     });
   }
@@ -332,8 +355,52 @@ export class ClaudeBrain {
 
   /** The first sign that Claude is answering this sentence. */
   heard() {
-    if (this.current && !this.current.firstAt) this.current.firstAt = this.now();
-    if (this.current?.quiet) { clearTimeout(this.current.quiet); this.current.quiet = null; }
+    if (this.current && !this.current.firstAt) { this.current.firstAt = this.now(); this.current.begun = true; }
+  }
+
+  /**
+   * The one silence timer of a turn: how long nothing may come before the line counts as dead. Before the
+   * first word 15 s; after it 25 s (every message of the turn starts it again); longer while a long text is
+   * being written into a tool (the API holds it back until it is whole), while he thinks, or searches the web;
+   * and 90 s while the talk is being summed up. None while a tool of ours works or waits for the teacher.
+   */
+  arm() {
+    const t = this.current;
+    if (!t) return;
+    clearTimeout(t.quiet);
+    const { o } = this;
+    const ms = t.compacting ? o.compactMs ?? 90000 : !t.begun ? o.firstWordMs ?? 15000 : t.writing ? o.writingMs ?? 60000 : o.silentMs ?? 25000;
+    t.quiet = t.hands ? null : setTimeout(() => { if (this.current === t) this.stop('timeout'); }, ms);
+  }
+
+  /** What a message says about the line (not a retry nor «requesting»: those are Claude's program alone). */
+  alive(msg) {
+    const t = this.current;
+    if (msg.type === 'system') {
+      if (msg.subtype === 'compact_boundary') { this.tokens = 0; this.bytes = 0; this.full = false; }
+      if (msg.subtype !== 'status' || !t) return;
+      if (msg.status === 'compacting') { if (!t.compacting) this.emit({ type: 'compacting' }); t.compacting = true; this.arm(); }
+      else if (t.compacting && !msg.status) { t.compacting = false; if (msg.compact_result === 'failed') this.full = true; this.arm(); }
+      return;
+    }
+    if (!t?.begun || !['stream_event', 'assistant', 'user', 'tool_progress'].includes(msg.type)) return;
+    const ev = msg.type === 'stream_event' ? msg.event?.type : null;
+    if (ev === 'content_block_start') t.writing = /tool_use|thinking/.test(msg.event.content_block?.type || '');
+    else if (ev === 'content_block_stop' || ev === 'message_start' || msg.type === 'user') t.writing = false;
+    else if (msg.type === 'assistant') t.writing = (msg.message?.content || []).some((c) => c.type === 'tool_use' && !/^mcp__khalfoun__/.test(c.name)); // (the web search)
+    this.arm();
+  }
+
+  /** One of our own tools works, or waits for the teacher: the line may be silent meanwhile. Returns «it ended» (with its answer: a picture makes the talk bigger). */
+  working() {
+    const t = this.current;
+    if (t) { this.heard(); t.hands = (t.hands || 0) + 1; this.arm(); }
+    return (r) => {
+      for (const c of r?.content || []) if (c?.type === 'image') this.bytes += String(c.data || '').length;
+      if (!t) return;
+      t.hands -= 1;
+      if (this.current === t) this.arm();
+    };
   }
 
   get busy() { return Boolean(this.current) || this.turns.length > 0; }
@@ -353,7 +420,8 @@ export class ClaudeBrain {
     }
     if (!t) return;
     // 4.1: the router may give a sentence that never got a first word to another brain
-    this.lastQuiet = reason === 'timeout' && Boolean(t.quiet);
+    this.lastQuiet = reason === 'timeout' && !t.begun;
+    if (t.compacting) this.full = true; // cut in the middle of summing up: it would begin again from nothing at every sentence
     this.lastRetry = t.retry || null; // what its program was trying again for
     if (s) { this.owed += 1; this.owedUntil = this.now() + (this.o.owedMs ?? 30000); this.startDrain(); }
     this.current = null;
@@ -378,9 +446,10 @@ export class ClaudeBrain {
     this.next();
   }
 
-  /** «انسى»: a new conversation. */
-  reset() {
+  /** «انسى»: a new conversation (`carry`: one line of the last one, for a talk that only grew too big). */
+  reset(carry = '') {
     this.sessionId = null;
+    this.tokens = 0; this.bytes = 0; this.full = false; this.lastText = ''; this.carry = carry;
     this.restart();
   }
 

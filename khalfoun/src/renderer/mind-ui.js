@@ -337,7 +337,7 @@ export class MindClient {
   onEvent(e) {
     if (!e) return;
     // 5.3: words and steps of another turn, or of a stopped one, are dropped
-    if (['delta', 'text', 'tool', 'tool_stream'].includes(e.type)) {
+    if (['delta', 'text', 'tool', 'tool_stream', 'compacting'].includes(e.type)) {
       if (e.turn !== undefined && e.turn !== this.turnId) return;
       if (this.dead) return;
     }
@@ -368,6 +368,8 @@ export class MindClient {
     } else if (e.type === 'tool_stream') {
       // 3.17: the stage tool's input as Claude writes it: each beat plays the moment it is complete
       if (e.name === 'stage') this.d.liveExplain?.stageStream(e);
+    } else if (e.type === 'compacting') {
+      if (this.busy) this.d.showBubble('أرتب أفكاري لحظة…', 'focused');
     } else if (e.type === 'login' || e.type === 'install') {
       this.d.onSetup?.(e);
     }

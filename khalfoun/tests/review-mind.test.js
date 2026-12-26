@@ -294,3 +294,98 @@ test('MIND-7: a program that never takes the interrupt does not hold the next or
   const r = await Promise.race([p.plan({ text: 'Y' }, () => {}), wait(1500).then(() => 'still waiting')]);
   assert.equal(r.end, 'slow'); p.shut();
 });
+
+// ---------------------------------------------------------------- MIND-4, MIND-5
+
+const brainOf = (sdk, extra = {}) => new ClaudeBrain({ sdk, makeServer: () => ({}), toolNames: [], persona: () => 'أنت خلفون', cwd: '/tmp', env: {}, ...extra });
+const word = (t) => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } });
+const never = () => new Promise(() => {});
+
+test('MIND-4: the line goes quiet after the first word: he notices in seconds and the next order goes', async () => {
+  const sdk = sdkOf(async function* (text, n) { if (n > 1) { yield* ok('الثاني'); return; } yield word('خلنا نبدأ'); await never(); });
+  const b = brainOf(sdk, { silentMs: 60, turnTimeoutMs: 1500 });
+  const t0 = Date.now();
+  const [a, c] = await Promise.all([b.ask('اشرح'), b.ask('افتح الصفحة')]);
+  assert.deepEqual([a.ok, a.error], [false, 'timeout']);
+  assert.equal(b.lastQuiet, false, 'he had begun: no second mind says it again');
+  assert.equal(c.text, 'الثاني');
+  assert.ok(Date.now() - t0 < 700, `${Date.now() - t0} ms`);
+  b.close();
+});
+
+test('MIND-4: words that keep coming, a tool of ours at work and a question that waits are not a dead line', async () => {
+  let k;
+  const sdk = sdkOf(async function* (text, n, tools) {
+    for (let i = 0; i < 6; i += 1) { yield word(`كلمة ${i} `); await wait(25); }
+    yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__khalfoun__ask_user', input: { question: 'أمسحها؟' } }] } };
+    await tools.get('ask_user').handler({ question: 'أمسحها؟' }); // he thinks about it for longer than a line may be silent
+    yield* ok('تم');
+  });
+  k = joined({ sdk, more: { claudeWaits: { silentMs: 60, firstWordMs: 60 } } });
+  const p = k.client.ask('امسح', {});
+  for (let i = 0; i < 100 && !k.client.question; i += 1) await wait(5);
+  await wait(200);
+  assert.ok(k.client.question, 'the question still waits');
+  k.client.answer('yes');
+  assert.equal(await p, true);
+  assert.ok(k.events.some(([, e]) => e.type === 'text' && e.text === 'تم'));
+  k.close();
+});
+
+test('MIND-4: a long text being written into a tool (the API holds it back) has longer than a silent line', async () => {
+  const sdk = sdkOf(async function* () {
+    yield { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'mcp__khalfoun__office_doc', id: 't1' } } };
+    await wait(140);
+    yield* ok('كتبتها');
+  });
+  const b = brainOf(sdk, { silentMs: 50, writingMs: 400 });
+  assert.equal((await b.ask('اكتب ورقة عمل')).ok, true);
+  b.close();
+});
+
+test('MIND-5: summing the talk up is not a silent line; when it fails, a fresh talk begins instead of trying it again', async () => {
+  const events = [];
+  const long = sdkOf(async function* () {
+    yield { type: 'system', subtype: 'status', status: 'requesting' };
+    yield { type: 'system', subtype: 'status', status: 'compacting' };
+    await wait(150);
+    yield { type: 'system', subtype: 'status', status: null, compact_result: 'success' };
+    yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { post_tokens: 500 } };
+    yield* ok('رتبت أفكاري');
+  });
+  const b = brainOf(long, { firstWordMs: 50, compactMs: 600, onEvent: (e) => events.push(e.type) });
+  assert.equal((await b.ask('اشرح')).text, 'رتبت أفكاري');
+  assert.ok(events.includes('compacting'), 'the page can say why it takes a moment');
+  b.close();
+
+  const stuck = sdkOf(async function* (text, n) { if (n > 1) { yield* ok('من جديد'); return; } yield { type: 'system', subtype: 'status', status: 'compacting' }; await never(); });
+  const c = brainOf(stuck, { firstWordMs: 30, compactMs: 60 });
+  assert.equal((await c.ask('اشرح')).ok, false);
+  assert.equal((await c.ask('اشرح مرة ثانية')).text, 'من جديد');
+  assert.equal(stuck.opened.length, 2); assert.equal(stuck.opened[1].resume, undefined);
+  c.close();
+});
+
+test('MIND-5: a talk that grew big (tokens, pictures) is left for a fresh one between two sentences, with one line of what came before', async () => {
+  const big = (t, tokens) => { const m = ok(t); m[2].message.usage = { input_tokens: 1000, cache_read_input_tokens: tokens, cache_creation_input_tokens: 0 }; m[3].usage = { input_tokens: 9000, cache_read_input_tokens: tokens * 6 }; return m; };
+  // six steps of 40 thousand each are a talk of 40 thousand, not of 240: the last message counts, not the turn's sum
+  const small = sdkOf(async () => big('تم', 40000)); const s = brainOf(small);
+  await s.ask('١'); await s.ask('٢'); assert.equal(small.opened.length, 1); s.close();
+  const sdk = sdkOf(async (text, n) => big(`جواب ${n}`, n === 1 ? 150000 : 30000));
+  const b = brainOf(sdk);
+  await b.ask('ارسم المثلث');
+  const r = await b.ask('كمل');
+  assert.equal(r.text, 'جواب 2'); assert.equal(sdk.opened.length, 2); assert.equal(sdk.opened[1].resume, undefined);
+  assert.match(sdk.asked[1], /جواب 1[\s\S]*كمل$/);
+  await b.ask('وبعدين'); assert.equal(sdk.opened.length, 2); assert.equal(sdk.asked[2], 'وبعدين');
+  b.close();
+  // pictures: 32 MB is the ceiling of one request, about 50 of his screens
+  const pics = sdkOf(async () => ok('شفتها')); const p = brainOf(pics);
+  for (let i = 0; i < 40; i += 1) await p.ask(`حل ${i}`, { image: { data: 'x'.repeat(632000), mime: 'image/jpeg' } });
+  assert.ok(pics.opened.length >= 2, `${pics.opened.length}`); assert.ok(pics.opened.every((o) => !o.resume));
+  p.close();
+  // a program that says the talk is too long starts afresh too
+  const full = sdkOf(async (text, n) => (n === 1 ? trouble('invalid_request', 413, 'Request too large (max 32MB). Accumulated images…') : ok('هلا'))); const f = brainOf(full);
+  assert.equal((await f.ask('١')).ok, false); assert.equal((await f.ask('٢')).ok, true); assert.equal(full.opened.length, 2);
+  f.close();
+});

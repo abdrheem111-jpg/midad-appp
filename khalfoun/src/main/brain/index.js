@@ -195,7 +195,8 @@ export function createClaudeMind(deps) {
   // the next sentence was already sent); another mind that took the sentence meanwhile keeps its hands
   const claudeTools = tools.map((t) => ({ ...t, handler: async (a0) => {
     if (brain?.settling) { log('tool refused: Claude is finishing the stopped turn', t.name); return { isError: true, content: [{ type: 'text', text: 'وقف: المعلم أوقف هذا الطلب. لا تكمل.' }] }; }
-    return claudeScope.run(true, () => t.handler(a0));
+    const ended = brain?.working?.(); let r; // (its silence timer rests meanwhile)
+    try { r = await claudeScope.run(true, () => t.handler(a0)); return r; } finally { ended?.(r); }
   } }));
   // 5.3 «وقف» on the PC side: every stop moves `stopGen` on; a sentence remembers the one it began
   // under and gives up at its next step when they differ, and a tool step is refused while the
