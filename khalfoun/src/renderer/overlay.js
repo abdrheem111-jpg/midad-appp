@@ -65,7 +65,8 @@ import { QuizBoard } from './quiz-board.js';
 import { GameShowBoard } from './game-show.js';
 import { mathsRound } from '../core/class-quiz.js';
 import { parseQuizCommand } from '../core/quiz-show.js';
-import { parseCurriculumAsk, lookup as curriculumLookup, addressOf, UNCERTAIN_TOPICS } from '../core/curriculum-om.js';
+import { parseCurriculumAsk, lookup as curriculumLookup, addressOf, UNCERTAIN_TOPICS, gradeIn } from '../core/curriculum-om.js';
+import { parseStudyCommand } from '../core/study-pack.js';
 import { noteResults as noteWarmup, pickWarmup, markShown, parseWarmupAsk, classKey } from '../core/warmup.js';
 import { TEMPLATES as LESSON_TEMPLATES } from '../core/maths-lessons.js';
 import { QuestionBoard } from './question-board.js';
@@ -1754,8 +1755,12 @@ function hearNow(text, opts = {}) {
   if (isShowcaseAsk(nt)) { bridge.note?.(`heard «${t}» → showcase`); showcase.start(); remember('topic', 'عرض خلفون'); return; }
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); toCard(lc); return; } }
   // 3.30 «فهرس المنهج»: «اشرح درس ٥-٢ ثاني عشر أساسي»، «وش في الوحدة الخامسة للصف الثاني عشر»
-  const ca = parseCurriculumAsk(t);
-  if (ca) {
+  // The index knows grades 11 and 12: without a grade (said, or this hour's in his timetable) the number may be
+  // his own book's lesson, so Claude takes it (he reads his books); «ذاكر درس ٢-١» is always the study's.
+  const ca = parseStudyCommand(t) ? null : parseCurriculumAsk(t);
+  if (ca && !ca.grade) ca.grade = gradeIn(periodNow());
+  if (ca && !ca.grade && !mind?.on) { showBubble('أي صف تقصد؟ قولها مع رقم الدرس، مثل «اشرح الدرس ٥-٢ للصف الثاني عشر».', 'thinking', true); return; }
+  if (ca?.grade) {
     const found = curriculumLookup(ca);
     bridge.note?.(`heard «${t}» → curriculum ${ca.grade || '?'}/${ca.track || '?'} unit ${ca.unit}${ca.lesson ? ` lesson ${ca.lesson}` : ''}: ${found.unit ? found.unit.id : `${found.candidates.length} matches`}`);
     if (found.candidates.length > 1) { showBubble(`عندي أكثر من وحدة ${found.candidates[0].unit}: ${found.candidates.map((c) => addressOf(c)).join('، أو ')}. أي صف تقصد؟`, 'thinking', true); return; }
