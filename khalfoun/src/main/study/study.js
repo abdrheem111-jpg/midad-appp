@@ -96,8 +96,10 @@ export function createStudy(d) {
   /** What the book and the maths library say about the lesson (both optional). */
   async function sources(title, grade) {
     let book = '';
+    let which = null;
     try {
       const r = await d.books?.lookup?.(`${title}${grade ? ` الصف ${grade}` : ''}`);
+      which = r?.which || null;
       const t = String(r?.text || '');
       if (t && !/ما (?:لقيت|فيه)|مو متاح/.test(t.slice(0, 60))) book = t;
     } catch { /* no books */ }
@@ -106,7 +108,7 @@ export function createStudy(d) {
       const found = searchLessons({ text: title, limit: 3 });
       library = found.map((l) => `${l.gradeName}: ${l.unit} — ${l.topicName}: ${l.goal}`).join(' | ');
     } catch { /* the library cannot place it */ }
-    return { book, library };
+    return { book, library, which };
   }
 
   /**
@@ -129,6 +131,9 @@ export function createStudy(d) {
     const grade = String(l?.grade || picked?.grade || '').slice(0, 20);
     try {
       const src = picked ? { book: picked.text, library: '' } : await sources(title, grade);
+      // «ذاكر درس ٢-١»: two books have it → he says which; no book has it → no lesson made up from a number
+      if (src.which) return { ok: false, error: 'which_lesson', say: `عندي أكثر من درس بهالرقم: ${src.which.join('، أو ')}. قول «ذاكر درس ${title}» ومعه الصف.` };
+      if (!src.book && !/\p{L}{2,}/u.test(title)) return { ok: false, error: 'no_lesson' };
       const { system, prompt } = studyPrompt({ title, grade, unit: picked?.unit, book: src.book, library: src.library, notes: l.notes });
       log('study: asking the mind', `«${title}»`, src.book ? `book ${src.book.length} chars` : 'no book', src.library ? 'library' : '');
       const raw = await d.oneShot(system, prompt, { label: 'study', model: 'sonnet', timeoutMs: STUDY_MS });

@@ -3054,7 +3054,7 @@ async function studyCommand(cmd, told) {
   // the study runs on its own; he is told when it is ready, then the voice is made quietly
   study.prepare({ title: cmd.title, grade: cmd.grade, bookId: cmd.bookId, sectionId: cmd.sectionId }).then(async (r) => {
     if (!r.ok) {
-      told(r.error === 'no_mind' ? 'ما قدرت أذاكر الدرس: المخ مو متصل الحين. جرب بعدين.' : r.error === 'no_lesson' ? 'ما لقيت نص هالدرس في الكتاب.' : 'ما قدرت أذاكر الدرس هالمرة. جرب مرة ثانية بعد شوي.');
+      told(r.say ? r.say : r.error === 'no_mind' ? 'ما قدرت أذاكر الدرس: المخ مو متصل الحين. جرب بعدين.' : r.error === 'no_lesson' ? 'ما لقيت نص هالدرس في الكتاب.' : 'ما قدرت أذاكر الدرس هالمرة. جرب مرة ثانية بعد شوي.');
       return;
     }
     const checked = r.solutions ? ` وحليت ${r.solutions} مسائل${r.verified ? `، ${r.verified} منها تأكدت منها بالحساب` : ''}` : '';
