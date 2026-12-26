@@ -68,7 +68,7 @@ const limitNow = (resetsAt) => [
   ...trouble('rate_limit', 429, "You've hit your 5-hour limit · resets 5:21pm (UTC)"),
 ];
 
-const eyes = { look: async () => ({ ok: false }), find: async () => ({ ok: true, boxes: [] }), changed() {}, screen: null };
+const eyes = { look: async () => ({ ok: false }), find: async () => ({ ok: true, boxes: [] }), changed() {}, screen: { toPhysical: (x, y) => ({ x, y }), toOverlay: (x, y) => ({ x, y }), size: () => ({ width: 1280, height: 720 }), pictureScale: () => 1, boxToOverlay: (b) => b, boxFromOverlay: (b) => b } };
 /** Main's mind and the page's mind joined as in the app; `said` is what the class hears. */
 export function joined({ sdk, brains = [], settings = {}, more = {}, memory = {}, voice = true } = {}) {
   const said = []; const shown = []; const events = []; const ran = [];
@@ -479,4 +479,32 @@ test('MIND-11: after he signs in, Claude answers the next sentence, not after th
   assert.equal((await pc.mind.signIn()).ok, true);
   assert.equal((await pc.mind.ask('الثاني', {})).brain, 'claude');
   pc.close();
+});
+
+// ---------------------------------------------------------------- MIND-9
+
+test('MIND-9: after «وقف» a tool that was still working puts nothing on the class screen', async () => {
+  const page = { ok: true, state: { rtl: true, items: [{ id: 'q1', kind: 'exercise', n: '1', text: 'x', box: { x: 700, y: 100, w: 400, h: 60 } }] } };
+  const cases = {
+    screen_write: [{ text: 'س = ٤', near: 'q1' }, { screenWatch: { get: async () => { await wait(80); return page; } } }],
+    math: [{ task: 'solve', expr: '2x+3=11' }, { math: { solve: async () => { await wait(80); return { ok: true, answer: 'x = 4', steps: [{ expr: '2x+3=11' }, { expr: 'x=4', why: '' }] }; } } }],
+  };
+  for (const [name, [input, more]] of Object.entries(cases)) {
+    const sdk = sdkOf(async function* (text, n, tools) {
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: `mcp__khalfoun__${name}`, input }] } };
+      await tools.get(name).handler(input);
+      yield* ok('تم');
+    });
+    const k = joined({ sdk, more });
+    const p = k.client.ask('سو لي هذا الشي', {});
+    await wait(40);
+    k.client.cancel(); const n = k.events.length;
+    await p; await wait(160);
+    const late = k.events.slice(n).filter(([ch, e]) => ch === 'mind:ui' && !['feel', 'hands_steps'].includes(e.kind)).map(([, e]) => e.kind);
+    assert.deepEqual(late, [], name);
+    k.close();
+  }
+  // and what was not stopped still reaches the page
+  const k = joined({ sdk: sdkOf(async function* (text, n, tools) { yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__khalfoun__screen_write', input: {} }] } }; await tools.get('screen_write').handler({ text: 'س = ٤', x: 10, y: 10 }); yield* ok('تم'); }) });
+  await k.client.ask('اكتب', {}); assert.ok(k.events.some(([ch, e]) => ch === 'mind:ui' && e.kind === 'ink')); k.close();
 });

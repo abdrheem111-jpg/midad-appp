@@ -129,9 +129,12 @@ export function createClaudeMind(deps) {
   // 5.3: the stop count a sentence began under, for the minds the router reaches after its own awaits
   const askScope = new AsyncLocalStorage();
   const askStopped = () => { const a = askScope.getStore(); return Boolean(a) && a.gen !== stopGen; };
+  /** This step belongs to a turn that was stopped meanwhile. */
+  const overtaken = () => { const step = stepScope.getStore(); return Boolean(step) && (step.gen !== stopGen || (step.claude && Boolean(brain?.settling))); };
+  /** The same check for what a tool shows on the page or writes in a file. */
+  const unlessStopped = (what, fn) => fn && (async (...a) => { if (overtaken()) { log('not done: the turn was stopped', what, typeof a[0] === 'string' ? a[0].slice(0, 40) : ''); return { ok: false, error: 'stopped' }; } return fn(...a); });
   const runAction = async (action) => {
-    const step = stepScope.getStore();
-    if (step && (step.gen !== stopGen || (step.claude && brain?.settling))) { log('action refused: the turn was stopped', action?.type); return { ok: false, error: 'stopped' }; }
+    if (overtaken()) { log('action refused: the turn was stopped', action?.type); return { ok: false, error: 'stopped' }; }
     if (action?.type !== 'ui_list') eyes.changed(); // 5.11: reading a window's buttons changes nothing on the screen
     return deps.run(action);
   };
@@ -160,16 +163,15 @@ export function createClaudeMind(deps) {
   const pilot = deps.pilot ? {
     begin: () => deps.pilot().begin(),
     step: async (s) => {
-      const step = stepScope.getStore();
-      if (step && (step.gen !== stopGen || (step.claude && brain?.settling))) return { ok: false, why: 'stopped' };
+      if (overtaken()) return { ok: false, why: 'stopped' };
       eyes.changed();
       return deps.pilot().step(s, { mind: true });
     },
   } : null;
   const tools = khalfounTools({
     pilot, front: deps.front, onWindowNow: (fn) => { windowNow = fn; },
-    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: deps.saveLesson, askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, voiceOk: () => deps.voiceOk?.() || { ok: true }, saveDoc: deps.saveDoc, saveFile: deps.saveFile, pickWord: deps.pickWord, actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
-    ui: (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }, log,
+    digits: () => deps.getSettings().digits || 'arabic', run: runAction, math: deps.math, saveLesson: unlessStopped('lesson', deps.saveLesson), askFirst: () => deps.getSettings().askFirst === true, safeClass: () => deps.getSettings().safeClass !== false, voiceOk: () => deps.voiceOk?.() || { ok: true }, saveDoc: unlessStopped('doc', deps.saveDoc), saveFile: unlessStopped('file', deps.saveFile), pickWord: unlessStopped('pick', deps.pickWord), actions: hands, classes, look: eyes.look, find: eyes.find, screen: eyes.screen, snap: eyes.snap, read: eyes.read, resolve: eyes.resolve,
+    ui: unlessStopped('page', (k, p, ms) => { if (k === 'ink') eyes.changed('ink'); return ui(k, p, ms); }), log,
     screenState: (o) => screenWatch.get(o), students: () => gated(), hideNames: () => hideNames,
     learn: async (kind, note) => { await notesReady; const n = await notes.add(kind, note); if (n) log('learned', kind, `«${n.text.slice(0, 80)}»`); return n; },
     // 3.14: the long memory (main/memory-db.js), when main opened it
