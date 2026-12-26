@@ -597,7 +597,7 @@ export function createClaudeMind(deps) {
     const classLine = periodNow ? classes.book.line(classOf(periodNow)) : '';
     if (classLine) turn = `${classLine}\n${turn}`;
     // 5.9: the lesson he studied before class goes with the turn, so a new question fits the lesson
-    const studyLine = deps.study?.()?.summary?.() || '';
+    const studyLine = deps.study?.()?.summary?.(ctx.period || '') || '';
     if (studyLine) turn = `[${gateText(studyLine, gated())}]\n${turn}`;
     // 3.40 accessibility: dyscalculia mode (a setting) changes how every explanation is given
     if (deps.getSettings?.().dyscalculia === true) turn = `${DYSCALCULIA_LINE}\n${turn}`;
@@ -668,7 +668,7 @@ export function createClaudeMind(deps) {
     }
     const said = restoreNames(spokenGuard(speakable(extractActs(res.text).text)), gated()); // (without the tags for his body: the page has played them as they streamed)
     // 5.9: an answer to something the studied lesson did not have joins it (spoken answers only)
-    if (!steps?.length && !pic && ctx.session !== true) Promise.resolve(deps.study?.()?.learn?.(text, said)).catch(() => {});
+    if (!steps?.length && !pic && ctx.session !== true) Promise.resolve(deps.study?.()?.learn?.(text, said, ctx.period || '')).catch(() => {});
     return { ok: true, say: said, ms: Date.now() - t0, brain: res.brain };
   }
 
