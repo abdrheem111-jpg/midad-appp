@@ -149,3 +149,36 @@ test('«احفظ باسم» and «احفظ في الفلاش» never save over t
   assert.deepEqual((await wrong(['احفظ باسم', 'احفظه باسم', 'احفظ الملف باسم', 'احفظ الملف باسم ثاني', 'احفظ الملف باسم اختبار نهائي', 'احفظ نسخة باسم ثاني', 'احفظ في الفلاش', 'احفظ الملف في الفلاش', 'احفظ الملف على سطح المكتب'])).filter((x) => /save/.test(x)), []); // (a button of that name is looked for, then the quick plan)
   for (const t of ['احفظ الشغل', 'احفظ كل شي', 'احفظ اللي كتبته', 'احفظ التعديلات']) assert.equal(await done(t), 'PC key(key=save)', t);
 });
+
+// ---------------------------------------------------------------- ORDERS-7
+
+const slow = () => ({ plan: async () => ({ ok: false, end: 'slow', steps: 0 }) });
+
+test('«لا، مو هذا» after a wrong step: Claude is told so, and never gets the bare order again', async () => {
+  const w = road(slow()); await w.say('سكر النافذة');
+  const got = await w.say('لا مو هذا');
+  assert.equal(got.length, 1); assert.match(got[0], /^CLAUDE «سكر النافذة» \[.*مو هذا اللي يبيه.*لا تعيد/);
+});
+
+test('«لا», «غلط», «مو كذا» to a pupil within 25 s of an order take nothing back', async () => {
+  const asked = [];
+  for (const t of ['لا', 'غلط', 'خطأ', 'لا لا', 'لا غلط', 'غلط الجواب', 'مو كذا', 'لا مو كذا', 'مو هو', 'لا يا سالم']) {
+    const w = road({ plan: async (p) => { asked.push(`${t}: ${p.text}`); return { ok: false, end: 'slow', steps: 0 }; } });
+    await w.say('روح لشريحة ٧'); const got = await w.say(t, SESSION);
+    assert.deepEqual(acts(got), [], t); assert.ok(!got.some((x) => /روح لشريحة/.test(x)), `${t}: ${got}`);
+  }
+  assert.deepEqual(asked, []);
+});
+
+test('in class he can still put an order right in his own words', async () => {
+  const w = road(); await w.say('كبر الخط');
+  assert.deepEqual(acts(await w.say('لا قصدي صغر الخط', SESSION)), ['PC format(fmt=shrink)']);
+});
+
+test('a question of Claude\'s is waiting: «لا» answers it, whatever was done just before', async () => {
+  for (const opts of [NAMED, SESSION]) {
+    const asked = []; const w = road({ plan: async (p) => { asked.push(p.text); return { ok: false, end: 'slow', steps: 0 }; } });
+    await w.say('روح لشريحة ٧'); w.mind.question = { id: 1 };
+    assert.deepEqual(await w.say('لا', opts), ['CLAUDE «لا»']); assert.deepEqual(asked, []);
+  }
+});

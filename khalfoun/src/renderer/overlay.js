@@ -630,7 +630,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   away: () => holdCard(),
   local: (t) => handle(brain.hear(t)),
   toMind: (t, opts) => hear(t, { ...opts, noPress: true }),
-  mindOn: () => Boolean(mind?.on),
+  mindOn: () => Boolean(mind?.on), asking: () => Boolean(mind?.question),
   askFirst: () => brain?.memory?.data?.askFirst === true,
   // his program gets the mouse and the keyboard back before anything is done in it
   ready: () => { if (!els.command.hidden) closeCommand({ forceGiveBack: true }); if (!ink.pen && !panelsOpen()) setInteractive(false); },
@@ -1916,7 +1916,7 @@ function hearNow(text, opts = {}) {
       const key = g.key;
       // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
       screenUi.withDeixis(t, gate.guard((deixis) => {
-        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true }); }), { key, supersede });
+        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true }); }), { key, supersede });
         if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
       }), { endedAt: opts.t0 });
       return;

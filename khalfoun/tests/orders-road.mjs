@@ -51,7 +51,7 @@ export function road(o = {}) {
     pilot: { step: async (s) => { if (s.op !== 'land') say(`PC ${words(s)}`); return o.step ? o.step(s) : { ok: true }; }, begin() {}, stop() {}, done() {} },
     hands: { pressNamed: async (t) => { say(`PRESS «${t}»`); return { ok: true, name: '?' }; } },
   };
-  const mind = { on: true, busy: false, question: null, ask: async (t, opts) => { say(`CLAUDE «${t}»${opts?.note ? ` [${opts.note}]` : ''}`); return true; }, cancel() {}, hush() {} };
+  const mind = { on: true, busy: false, question: null, ask: async (t, opts) => { say(`CLAUDE «${t}»${opts?.deixis ? ` [${opts.deixis}]` : ''}`); return true; }, cancel() {}, hush() {} };
   let pilotUi = null;
   const gate = new core.TurnGate({ now: () => clock, setTimer: () => 0, clearTimer: () => {}, onCancel: () => { pilotUi?.stop(); } });
   const W = {

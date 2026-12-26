@@ -60,7 +60,7 @@ const MAX_LOOKS = 4; const LEAVES_OPEN = (s) => ['press', 'pick'].includes(s?.op
  *   plan?: (o: {text: string, pen: string, done: string[], note?: string}, onStep: (s: object) => void) => Promise<{ok: boolean, end: string, steps: number}>,
  *   learned?: {all: () => object[], keep: (list: object[]) => void}, penNow?: () => string,
  *   think?: (on: boolean) => void, ink?: (step: object) => Promise<object>, inkState?: () => {there: boolean, at: number},
- *   ready?: () => void, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
+ *   ready?: () => void, asking?: () => boolean, away?: () => void, perched?: () => boolean, early?: () => boolean, note?: (line: string) => void,
  *   onDone?: (kind: 'first'|'all', opts: object) => void, now?: () => number, setTimer?: Function, clearTimer?: Function}} d
  *   ready: the page lets the mouse and the keyboard go to his program; away: the order takes him to another
  *   program, or writes in one; early: live words may start steps; plan: 5.18 the quick plan, for an order not
@@ -165,7 +165,10 @@ export function createPilotUi(d) {
       }
     }
     // «لا، قصدي صغّرها»: done that way now, and his first words mean it from now on
-    const meant = !o.many && before && now() - before.at < 30000 ? whatHeMeant(t) : null;
+    // (a question of Claude's is waiting: «لا» answers it. And in class «لا», «غلط», «مو كذا» are said to every wrong answer: only
+    //  with what he meant is it a correction there, else Claude hears it whole)
+    let meant = !o.many && before && now() - before.at < 30000 && !d.asking?.() ? whatHeMeant(t) : null;
+    if (meant === '' && opts.session && !opts.typed) meant = null;
     if (meant !== null && ok) { const first = before; const did = mend(t, meant, first, opts, o); if (did) return true; }
     const was = ok && !o.many && d.learned ? meantBefore(t, d.learned.all()) : null;
     let order = was && toHim(opts) ? { steps: was.steps, rest: '' } : ok ? parseOrder(t, ctx(Boolean(opts.typed || !opts.session))) : null;
@@ -175,7 +178,7 @@ export function createPilotUi(d) {
     if (order && !toHim(opts) && order.steps.every((s) => s.op === 'window' && s.do === 'close' && !s.app && !s.name) && !/هالنافذ|النافذ[ةه] هذ/.test(t)) order = null;
     if (order && d.askFirst?.() && order.steps.some(asks)) order = null;
     // «لا، مو كذا» right after an order done the way he taught it: that way is forgotten
-    if (!o.many && taught?.key && now() - taught.at < 30000 && isNo(t)) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
+    if (!o.many && taught?.key && now() - taught.at < 30000 && isNo(t) && (opts.typed || !opts.session || /(?:^|\s)(?:مو|مب)\s/.test(t))) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
     // 5.18: said before in these words (or with another program, colour or text in the same place)
     const knew = (!order || order.rest) && d.learned && !o.many ? matchLearned(t, d.learned.all(), !toHim(opts)) : null;
     if (knew && !(d.askFirst?.() && knew.steps.some(asks))) { order = { steps: knew.steps, rest: '' }; taught = { at: now(), key: knew.key }; note(`learned before: «${knew.key}»`); }
@@ -234,7 +237,7 @@ export function createPilotUi(d) {
       if (!d.plan || !d.mindOn() || !toHim(opts)) return false;
       if (taught?.key) { d.learned?.keep(d.learned.all().filter((x) => x.key !== taught.key)); note(`forgotten: «${taught.key}»`); taught = null; }
       note(`heard «${t}» → «${first.said}» was not that`);
-      d.gate.begin(`plan «${first.said.slice(0, 40)}»`, (id) => flyPlan(id, first.said, opts, { said: first.said, mark: `Just done for these words: ${first.steps.map(stepText).join('، ').slice(0, 200)}. He says that is NOT what he meant. If one step takes it back (its opposite, or ctrl+z for words and looks), begin with it; then do the other thing he may mean. If you are not sure, only ask.` }), { key: o.key ?? null, supersede: true });
+      d.gate.begin(`plan «${first.said.slice(0, 40)}»`, (id) => flyPlan(id, first.said, opts, { said: first.said, hint: 'قال هالكلام قبل شوي وسويته، وبعدها قال إنه مو هذا اللي يبيه. لا تعيد نفس الشي، رجّعه إذا ينرجع، وإذا ما عرفت وش يقصد اسأله.', mark: `Just done for these words: ${first.steps.map(stepText).join('، ').slice(0, 200)}. He says that is NOT what he meant. If one step takes it back (its opposite, or ctrl+z for words and looks), begin with it; then do the other thing he may mean. If you are not sure, only ask.` }), { key: o.key ?? null, supersede: true });
       return true;
     }
     const order = parseOrder(meant, ctx(true));
@@ -275,7 +278,7 @@ export function createPilotUi(d) {
     /** Goes on from here with what the window shows now. */
     const lookAgain = (o) => later(() => { d.gate.begin(`plan «${t.slice(0, 40)}»`, (n) => flyPlan(n, t, opts, { ...p, guess: null, did, done: [...before_, ...done], look: true, looks: looks + 1, ...o })); });
     const t0 = opts.t0 || now(); let firstAt = 0;
-    const toMind = () => { d.think?.(false); d.steps(null); d.pilot.done(did); later(() => d.toMind(p.said, opts)); };
+    const toMind = () => { d.think?.(false); d.steps(null); d.pilot.done(did); later(() => d.toMind(p.said, p.hint ? { ...opts, hint: p.hint } : opts)); };
     if (!did.length) { d.ready?.(); d.pilot.begin(); }
     const asks_ = p.guess ? (o, on) => { for (const s of p.guess.buf) on(s); p.guess.on = on; return p.guess.end; } : d.plan;
     Promise.resolve(asks_({ text: t, pen: d.penNow?.() || '', done: [...did], note: p.mark || '', ...(p.look ? { look: true } : {}) }, (s) => { queue.push(s); wake(); })).catch(() => null).then((r) => { ended = r || { ok: false, end: 'slow' }; wake(); });
