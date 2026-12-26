@@ -33,11 +33,20 @@ export const FEELING_LOOK = {
 const YES = new Set(['نعم', 'ايه', 'اي', 'ايوه', 'اكيد', 'تمام', 'اوكي', 'موافق', 'سوها', 'سويها', 'يلا', 'طيب', 'ok', 'yes', 'نعم سوها', 'ايه سوها', 'اوكي سوها', 'ايوا']);
 const NO = new Set(['لا', 'لاء', 'لا لا', 'خلاص لا', 'لا تسوي', 'لا تسويها', 'وقف', 'الغي', 'لا شكرا', 'no', 'بلاش', 'لا خلها']);
 
+// the review: a yes, perhaps said twice, then at most the step itself («ارسلها»، «اضغط الزر»)
+const HEAD = '(?:نعم|ايه|اي|ايوه|ايوا|اكيد|تمام|اوكي|موافق|طيب|يلا|ok|yes)';
+const ONLY_YES = new RegExp(`^${HEAD}(?: ${HEAD}){0,2}(?: (?:سوها|سويها|سوه|توكل|(?:اضغط|ارسل|احذف|اعتمد|نفذ)(?:ه|ها| عليه| عليها| الزر| الايميل| الرساله| الملف)?))?(?: الحين| عادي| لو سمحت)?$`);
+
+/**
+ * His answer to a yes/no question. A yes is a short sentence that is nothing but a yes («نعم»,
+ * «اي ارسلها»): «أي واحد يعرف الجواب؟» and «تمام يا شباب…» are for the class, and a risky press
+ * must never take them for one. Any «لا…» is a no (a no is safe).
+ */
 export function yesNo(text) {
-  const t = normalize(String(text || '')).replace(/[^\p{L}\p{N} ]/gu, '').trim();
-  if (YES.has(t) || /^(?:نعم|ايه|اي|ايوه|اكيد|تمام|اوكي|موافق)(?: |$)/.test(t)) return 'yes';
+  const t = normalize(String(text || '')).replace(/[^\p{L}\p{N} ]/gu, '').replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/ +/g, ' ').trim();
   if (NO.has(t) || /^(?:لا|لاء|بلاش)(?: |$)/.test(t)) return 'no';
-  return null;
+  if (/[؟?]/.test(String(text))) return null;
+  return YES.has(t) || ONLY_YES.test(t) ? 'yes' : null;
 }
 
 /** Sentences that stop Claude at once, without asking it (5.3: one list, in core/mind-route.js). */

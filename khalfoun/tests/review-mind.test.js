@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeBrain } from '../src/main/brain/claude-brain.js';
 import { createClaudeMind } from '../src/main/brain/index.js';
-import { MindClient } from '../src/renderer/mind-ui.js';
+import { MindClient, yesNo } from '../src/renderer/mind-ui.js';
 import { failLine } from '../src/core/mind-rules.js';
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -209,4 +209,43 @@ test('MIND-6: a program that says it is trying again names the trouble: the serv
     assert.equal((await k.mind.ask('اشرح', {})).error, want);
     k.close();
   }
+});
+
+// ---------------------------------------------------------------- MIND-2
+
+const YES = ['نعم', 'ايه', 'أي', 'إي نعم', 'ايوه سوها', 'نعم يا خلفون', 'يا خلفون نعم', 'أي ارسلها', 'تمام ارسل', 'طيب', 'موافق', 'أكيد', 'ايه ايه', 'نعم نعم ارسلها', 'اوكي اضغط الزر', 'نعم.', 'yes'];
+const NOT_YES = ['أي واحد يعرف الجواب؟', 'أي واحد يعرف الجواب', 'أي طالب ما فتح الكتاب', 'تمام يا شباب افتحوا صفحة عشرين', 'اي سؤال ثاني؟', 'نعم يا أحمد وش عندك؟', 'نعم يا أحمد', 'ايه يا محمد اجلس',
+  'تمام وقف لا تضغط', 'اي لا لا', 'نعم؟', 'موافق بس مو الحين', 'اكيد لا', 'تمام كمل', 'طيب يا أحمد', 'تمام أحسنت', 'نعم الجواب صحيح', 'ايه افتحوا الكتاب', 'اوكي نكمل الدرس', 'موافق مب الحين', 'أي الملف', 'أي من', 'أي زر'];
+
+test('MIND-2: a yes is a short sentence that is only a yes; words for the class are not one', () => {
+  for (const t of YES) assert.equal(yesNo(t), 'yes', t);
+  for (const t of NOT_YES) assert.notEqual(yesNo(t), 'yes', t);
+  for (const t of ['لا', 'لا خلها', 'لا لا', 'لا يا خلفون', 'بلاش', 'لا تضغط']) assert.equal(yesNo(t), 'no', t);
+});
+
+test('MIND-2: a risky press waits for his yes: what he says to the class meanwhile never presses it', async () => {
+  const EL = '1\tButton\tإرسال\t10,10,50,20\t\t';
+  const run = (list) => async (words) => {
+    const sdk = sdkOf(async function* (text, n, tools) {
+      if (n > 1) { yield* ok('تمام'); return; }
+      const input = { target: 'زر إرسال' };
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__khalfoun__press_named', input }] } };
+      await tools.get('press_named').handler(input);
+      yield* ok('تم');
+    });
+    const did = [];
+    const k = joined({ sdk, more: { run: async (a) => { did.push(a); return a.type === 'ui_list' ? { ok: true, data: list } : { ok: true, data: {} }; } } });
+    const p = k.client.ask('اضغط زر الإرسال في الإيميل', { via: 'voice' });
+    for (let i = 0; i < 60 && !k.client.question; i += 1) await wait(10);
+    assert.ok(k.client.question, 'he asks first');
+    did.length = 0;
+    // (overlay.js hear: a yes or a no answers it; anything else is a new order that replaces it)
+    if (yesNo(words)) k.client.ask(words, { session: true }); else k.client.cancel();
+    await p; await wait(30);
+    k.close();
+    return did.filter((a) => a.type !== 'ui_list').map((a) => a.type);
+  };
+  assert.deepEqual(await run(EL)('أي واحد يعرف الجواب؟'), []);
+  assert.deepEqual(await run(EL)('تمام يا شباب افتحوا صفحة عشرين'), []);
+  assert.deepEqual(await run(EL)('نعم اضغط'), ['ui_do']);
 });
