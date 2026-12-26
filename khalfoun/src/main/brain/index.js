@@ -34,6 +34,7 @@ import { BrainRouter, brainLine, actedBy } from '../../core/brain-router.js';
 import { parseBrainSwitch, switchLine } from '../../core/brain-intents.js';
 import { createHandsServer } from './hands-server.js';
 import { saysByLook, soundsLikeControl } from '../../core/pilot.js';
+import { extractActs } from '../../core/acts.js';
 import { failLine, spokenGuard, screenData, screenField, looksLikeRawError, dropRawErrors } from '../../core/mind-rules.js';
 import { checkToolInput } from '../../core/tool-guide.js';
 import { toolHint } from '../../core/mind-route.js';
@@ -606,7 +607,7 @@ export function createClaudeMind(deps) {
       const acted = Boolean(res.acted) || actedBy(steps);
       return { ok: false, error: res.error, acted, brain: res.brain || null, say: failLine(res.error, { brain: res.brain, acted }) };
     }
-    const said = spokenGuard(speakable(res.text));
+    const said = spokenGuard(speakable(extractActs(res.text).text)); // (without the tags for his body: the page has played them as they streamed)
     // 5.9: an answer to something the studied lesson did not have joins it (spoken answers only)
     if (!steps?.length && !pic && ctx.session !== true) Promise.resolve(deps.study?.()?.learn?.(text, said)).catch(() => {});
     return { ok: true, say: said, ms: Date.now() - t0, brain: res.brain };

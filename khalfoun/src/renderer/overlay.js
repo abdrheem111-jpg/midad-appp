@@ -936,7 +936,7 @@ async function localMath(mc, said, opts = {}) {
   const deck = mathDeck(r, { show: 'steps', explain: mc.explain, size: { width: innerWidth, height: innerHeight }, dir: brain.memory.data.mathDir, digits, ...(box ? { box } : {}) });
   const steps = deck.map((st) => ({
     shapes: cleanSketch(st.items, { pt: (x, y) => ({ x: Math.round(x), y: Math.round(y) }), len: (v) => Math.round(v), digits }),
-    say: st.say ? mathText(st.say, { digits }).replace(/[\uE000-\uE003]/g, '') : '',
+    say: st.say ? mathText(st.say, { digits, office: true }) : '',
   }));
   lessonBoard?.beforeSteps({ expr: mc.expr, task: mc.task, answer: r.answer, laidOut: Boolean(box) });
   stepsDeck.start({ title: '', color: 'blue', steps });
@@ -1092,8 +1092,11 @@ voiceOut.onWindow = (w) => {
   try { liveExplain.voiceWindow(w); } catch { /* the card is closed */ }
   // 5.7: his body with each piece of his voice, stretched to how long the voice really takes
   const say = () => { try { bodyLanguage.speaking(w.text, { durMs: w.dur }); } catch { /* never in the way */ } };
-  if (w?.text) { if (w.inMs > 30) setTimeout(say, w.inMs); else say(); }
+  const seq = voiceOut.seq; // stopped before this piece sounds: no move for it
+  if (w?.text) { if (w.inMs > 30) setTimeout(() => { if (seq === voiceOut.seq) say(); }, w.inMs); else say(); }
 };
+const voiceEnds = voiceOut.onEnd;
+voiceOut.onEnd = () => { bodyLanguage.quiet(); voiceEnds(); }; // his hands stop with his voice
 const showcase = new ShowcasePlayer({
   liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   say: (text, mood) => { showBubble(text, mood || 'happy', true); return Boolean(voiceOut.enabled && voiceOut.speak(text)); },
@@ -1122,7 +1125,7 @@ lessonBoard = new LessonBoard(document.body, {
   ink, graphPanel, questionBoard, stepsDeck, solidView, planeView, liveExplain,
   // where Khalfoun stands now (he can be moved anywhere): drawings keep clear of him and his bubble
   keepClear: () => [els.stage?.getBoundingClientRect(), els.bubble && !els.bubble.hidden ? els.bubble.getBoundingClientRect() : null],
-  write: (t) => (brain?.memory?.data?.digits === 'latin' ? t : mathText(t, { digits: 'arabic' }).replace(/[\uE000-\uE003]/g, '')),
+  write: (t) => (brain?.memory?.data?.digits === 'latin' ? t : mathText(t, { digits: 'arabic', office: true })),
   say: (t) => showBubble(t, 'happy'),
   note: (t) => bridge.note?.(t),
   setInteractive: (on) => setInteractive(on),
@@ -2017,6 +2020,7 @@ async function listen() {
   if (micOpening) return;
   if (recorder.active) { recorder.stop(); return; }
   voiceOut.stop(); // he stops talking when you start
+  mind?.hush?.('mic button'); // and what Claude still writes of that answer is only shown
   if (!voiceAvailable) {
     handle(brain.event('stt_unavailable'));
     openCommand();
@@ -2115,6 +2119,7 @@ function onPhoneAudio(pcm) {
 function onPhoneSay(wav) {
   if (deafPanels()) return;
   voiceOut.stop();
+  mind?.hush?.('phone button');
   const b = wav instanceof Uint8Array ? wav : new Uint8Array(wav || []);
   useCommandWav(b);
 }

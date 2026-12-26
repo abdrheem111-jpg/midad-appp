@@ -8,11 +8,23 @@ const TASHKEEL = /[ً-ْٰـ]/g; // harakat, tanween, shadda, sukun, dagger alif
 /** «مَرْحَبًا» → «مرحبا» (for the bubble). */
 export const stripTashkeel = (t) => String(t || '').replace(TASHKEEL, '');
 
-const SUPER = { '²': ' تربيع', '³': ' تكعيب', '¹': ' أس واحد', '⁴': ' أس أربعة', '⁵': ' أس خمسة', '⁻¹': ' أس سالب واحد' };
+const RAISED = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-', '⁺': '+', 'ⁿ': 'ن', 'ˣ': 'س' };
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const LETTER_NAMES = { س: 'سين', ص: 'صاد', ع: 'عين' };
 // 5.3: the name of a one-letter unknown said after «سالب» (Latin letters are named later, by sayLatin)
 const UNKNOWN_NAMES = { ...LETTER_NAMES, ن: 'نون', ق: 'قاف', م: 'ميم', ل: 'لام', ك: 'كاف', ب: 'باء', ج: 'جيم', د: 'دال', ه: 'هاء', ر: 'راء', ط: 'طاء', ف: 'فاء', ت: 'تاء', ح: 'حاء', ز: 'زاي', و: 'واو', ي: 'ياء', أ: 'ألف', ا: 'ألف' };
+
+/** Powers in words, however they were written (س², س⁻², ^٢, ^(-٢), ^ن, ^(ن+١)): the sign inside belongs to the power. */
+function sayPowers(text) {
+  const t = text.replace(/[⁰¹²³⁴-⁹⁺⁻ⁿˣ]+/g, (m) => `^(${[...m].map((c) => RAISED[c]).join('')})`)
+    .replace(/\^\s*(?:\(\s*([+−-]?)\s*(\d+(?:\.\d+)?)\s*\)|([+−-]?)(\d+(?:\.\d+)?))/g, (m, s1, n1, s2, n2) => {
+      const sign = s1 || s2 || ''; const n = n1 ?? n2;
+      if (!sign && (n === '2' || n === '3')) return n === '2' ? ' تربيع ' : ' تكعيب ';
+      return ` أس ${/[−-]/.test(sign) ? 'سالب ' : ''}${n} `;
+    });
+  return t.replace(/\^\s*\(([^()]*)\)/g, (m, e) => (/\S\s*[+−\-×÷*/]/.test(e) ? ` أس قوس ${e.replace(/(?<=\S)\s*[−-]\s*/g, ' ناقص ')} سكّر القوس ` : ` أس ${e} `))
+    .replace(/\^\s*(?=[\p{L}(√−-])/gu, ' أس ');
+}
 
 /**
  * Maths symbols and numbers → spoken Arabic words. Only touches symbols; ordinary words are
@@ -21,10 +33,9 @@ const UNKNOWN_NAMES = { ...LETTER_NAMES, ن: 'نون', ق: 'قاف', م: 'ميم
 export function spokenMath(text) {
   let t = String(text || '');
   t = t.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d))).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6F0)); // the voice reads Western digits most reliably (Persian digits too)
-  t = t.replace(/(\d)[٫](\d)/g, '$1.$2').replace(/(\d),(\d{3})(?!\d)/g, '$1$2'); // ٣٫٥ → 3.5; 1,000 → 1000
+  t = t.replace(/(\d)[٫](\d)/g, '$1.$2').replace(/(?<![\d,.])\d{1,3}(?:,\d{3})+(?!\d)/g, (n) => n.replace(/,/g, '')); // ٣٫٥ → 3.5; 1,000,000 → 1000000
   // powers first («س^(-٢)»: the minus inside belongs to the power)
-  t = t.replace(/⁻¹/g, SUPER['⁻¹']).replace(/[²³¹⁴⁵]/g, (c) => SUPER[c]);
-  t = t.replace(/\^\(?\s*([−-]?\d+)\s*\)?/g, (_, n) => (n === '2' ? ' تربيع' : n === '3' ? ' تكعيب' : ` أس ${n.replace(/[−-]/, 'سالب ')}`));
+  t = sayPowers(t);
   t = t.replace(/(^|[\s(=])[−-](?=\d)/g, '$1سالب ');
   // 5.3: a unary minus before a one-letter unknown («ص = -س + ٢», «y = -x», «(-س)») is «سالب», and
   // the unknown is said by its name (a bare «-» left there was dropped by the last tidy: «ص = س»)
@@ -40,16 +51,20 @@ export function spokenMath(text) {
   t = t.replace(/((?:الساعه|الساعة|الحصه|الحصة|من|الى|إلى|لين)\s*)(\d{1,2})\.(\d{2})(?!\d)/g, '$1$2:$3');
   t = t.replace(/(\d{1,2})\.(\d{2})(?=\s*(?:ص|م|صباح|مساء|الصبح|العصر|الظهر)(?![\p{L}]))/gu, '$1:$2');
   t = t.replace(/(\d)\.(\d)/g, '$1 فاصلة $2');
-  t = t.replace(/(\d)\s*%/g, '$1 بالمئة');
-  t = t.replace(/(\d)\s*°/g, '$1 درجة');
+  t = t.replace(/(\d|(?<!\p{L})[سصع])\s*[%٪]/gu, '$1 بالمئة');
+  t = t.replace(/(\d|(?<!\p{L})[سصع])\s*°/gu, '$1 درجة');
+  // «٥! = ١٢٠» is the factorial; «يساوي ٥٦!» is only said with joy
+  t = t.replace(/(\d+|(?<!\p{L})[نرسم])!(?=\s*[=×+\-−÷*/]|\s*على )/gu, ' مضروب $1 ');
+  if (t.includes(' مضروب ')) t = t.replace(/(\d+|(?<!\p{L})[نرسم])!/gu, ' مضروب $1 '); // «٥!/٣!»
   t = t.replace(/≠/g, ' لا يساوي ').replace(/≥/g, ' أكبر من أو يساوي ').replace(/≤/g, ' أصغر من أو يساوي ').replace(/±/g, ' زائد أو ناقص ');
-  t = t.replace(/\s=\s|(?<=[\d؀-ۿa-z)])=(?=[\s\d؀-ۿa-z(])/gi, ' يساوي ');
-  t = t.replace(/(?<=[\d)ء-يa-z]\s?)>(?=\s?[\d(ء-يa-z])/gi, ' أكبر من ').replace(/(?<=[\d)ء-يa-z]\s?)<(?=\s?[\d(ء-يa-z])/gi, ' أصغر من ');
+  t = t.replace(/(?<![=<>!])=(?![=>])/g, ' يساوي '); // every one: a sign dropped in silence is another equation
+  t = t.replace(/(?<=[\d)ء-يa-z]\s*)>(?=\s?[\d(ء-يa-z])/gi, ' أكبر من ').replace(/(?<=[\d)ء-يa-z]\s*)<(?=\s?[\d(ء-يa-z])/gi, ' أصغر من ');
   t = t.replace(/[×✕]|(?<=\d\s?)\*(?=\s?\d)/g, ' ضرب ').replace(/÷/g, ' قسمة ');
   t = t.replace(/\+/g, ' زائد ').replace(/(?<=[\d)سصعxy]\s?)[−-](?=\s?[\d(سصعxy])|\s[−-]\s|−/g, ' ناقص ');
   t = t.replace(/(\d)([سصعxyأبج])(?![\p{L}])/gu, '$1 $2');
   // a lone س / ص / ع in an equation is read as the letter's name
-  t = t.replace(/(^|[\s(\d])([سصع])(?=[\s)\d]|$)/g, (m, pre, l) => `${pre}${LETTER_NAMES[l]}`);
+  t = t.replace(/(^|[\s(\d«"])([سصع])(?=[\s)\d،,.؟?!:؛»"]|$)/g, (m, pre, l) => `${pre}${LETTER_NAMES[l]}`);
+  t = t.replace(/(?<=(?<![\p{L}\p{M}])(?:سين|صاد|عين|لو|(?![وفبلك])[ء-ي])|[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/gu, ' '); // «سين١», «أ٢»: two words, never one («و٣», «الـ٣» stay)
   t = t.replace(/[()]/g, ' ');
   return t.replace(/\s{2,}/g, ' ').trim();
 }

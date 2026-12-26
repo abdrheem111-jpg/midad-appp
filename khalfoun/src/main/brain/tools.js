@@ -1199,7 +1199,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         const scale = ctx.screen.pictureScale();
         const deck = steps.map((s) => ({
           shapes: s.items?.length ? cleanSketch(s.items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() }) : [],
-          say: s.say ? mathText(s.say, { digits: digitsNow() }).replace(/[\uE000-\uE003]/g, '') : '',
+          say: s.say ? mathText(s.say, { digits: digitsNow(), office: true }) : '',
         }));
         const r = await ctx.ui('steps', { title: title || '', color: inkColour(color, 'blue'), steps: deck });
         return r?.ok ? text(`جهزت ${deck.length} خطوات، والأولى طالعة. المعلم يكمل بالريموت أو الجوال أو «كمل».`) : fail('ما قدرت أعرض الخطوات.');
@@ -1439,7 +1439,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
         const scale = ctx.screen.pictureScale();
         const steps = deck.map((st) => ({
           shapes: cleanSketch(st.items, { pt: (x, y) => ctx.screen.toOverlay(x, y), len: (v) => Math.round(v * scale), digits: digitsNow() }),
-          say: st.say ? mathText(st.say, { digits: digitsNow() }).replace(/[\uE000-\uE003]/g, '') : '',
+          say: st.say ? mathText(st.say, { digits: digitsNow(), office: true }) : '',
         }));
         const u = await ctx.ui('steps', { title: title || '', color: 'blue', steps, meta: { expr, task, answer: r.answer, ...(label !== undefined ? { label } : {}), laidOut: Boolean(box) } });
         if (!u?.ok) return fail('حليتها بس ما قدرت أعرضها.');
