@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { road, done, acts, NAMED, SESSION } from './orders-road.mjs';
 import { parseOrder } from '../src/core/pilot.js';
-import { worthAPlan } from '../src/core/quick-plan.js';
+import { planStep, worthAPlan } from '../src/core/quick-plan.js';
 
 /** Every sentence of the list that did something, with what it did. */
 async function wrong(list, o) { const out = []; for (const t of list) { const d = await done(t, o); if (d) out.push(`${t} → ${d}`); } return out; }
@@ -54,4 +54,34 @@ test('«سكره» just after a window was opened, «كبرها» after a page, 
   assert.equal(await done('كبرها', { opts: SESSION, first: 'افتح الكتاب صفحة ٢٠' }), 'PC key(key=zoom_in)');
   assert.equal(await done('سكره'), 'PC window(do=close)');
   assert.equal(await done('افتح المفكرة وسكرها', { opts: SESSION }), 'PC open(app=notepad) > PC window(do=close)');
+});
+
+// ---------------------------------------------------------------- ORDERS-3 and N5
+
+test('for later, or only if: before the order or after it, nothing is done now', async () => {
+  const later = ['بعد خمس دقايق سكر الوورد', 'بعد شوي سكر العرض', 'لما أقول لك سكر الوورد', 'بعد ما أخلص سكر الوورد', 'لو خلصنا سكر الوورد', 'إذا رن الجرس سكر العرض', 'إذا طلبت منك احفظ الملف', 'الساعة عشر سكر العرض', 'آخر الحصة سكر الوورد',
+    'بكرة الصبح افتح ملف الدرس', 'أول ما يدق الجرس سكر الوورد', 'لين أخلص سكر الوورد', 'خلها لين أخلص وبعدين سكرها', 'ذكرني أحفظ الملف', 'طيب بعد شوي سكر العرض', 'الفسحة سكر الوورد',
+    'سكر الوورد بعد خمس دقايق', 'سكر الوورد بعد شوي', 'سكر الوورد بعدين', 'سكر الوورد لما أخلص', 'سكر الوورد إذا دق الجرس', 'سكر الوورد الساعة ١٠', 'سكر الوورد بكرة', 'سكر الوورد نهاية الحصة', 'سكر الوورد مو الحين', 'احفظ الملف بعد شوي', 'اقفل الجهاز لما أطلع', 'أبغاك تسكر الوورد بعد الحصة', 'خلك من الملف وسكره بعدين'];
+  assert.deepEqual(await wrong(later), []);
+  assert.deepEqual(await wrong(later, RECENT), []);
+  assert.deepEqual(await road().say('سكر الوورد لما أخلص'), ['CLAUDE «سكر الوورد لما أخلص»']); // whole, and not by the quick plan
+});
+
+test('told, or said that he did not ask: nothing is done', async () => {
+  const told = ['ما قلت لك سكر الوورد', 'أنا ما قلت سكر الوورد', 'مو تسكر الوورد', 'مب لازم تسكر الوورد', 'مو لازم تحفظ', 'مو قصدي تسكر الوورد', 'ما أبغاك تسكر الصفحة', 'مو الحين تسكر الوورد', 'ممنوع تحذف الشريحة', 'إياك تسكر الوورد', 'حذاري تسكر الوورد',
+    'من قال لك سكر الوورد', 'مين قال سكر الوورد', 'منو سكر الوورد', 'الولد سكر الوورد', 'خالد قال لي سكر الوورد', 'المدير قال سكروا الوورد', 'قال المدير سكر الوورد', 'كنت بسكر الوورد', 'كنت أقول سكر الوورد', 'أمس قلت لك سكر الوورد'];
+  assert.deepEqual(await wrong(told), []);
+  assert.deepEqual(await wrong(told, RECENT), []);
+});
+
+test('polite words, a complaint, a reason and «a little more» are not «later»', async () => {
+  const same = { 'إذا سمحت سكر الوورد': 'PC close(app=word)', 'سكر الوورد إذا ممكن': 'PC close(app=word)', 'لو تقدر سكر الوورد': 'PC close(app=word)', 'بعد إذنك سكر الوورد': 'PC close(app=word)', 'سكر الوورد الحين': 'PC close(app=word)', 'خلصنا الدرس سكر البوربوينت': 'PC close(app=powerpoint)',
+    'ما أحتاج الوورد سكره': 'PC close(app=word)', 'مو هذا افتح الوورد': 'PC open(app=word)', 'الخط مو واضح كبره': 'PC format(fmt=grow)', 'الطلاب ما يشوفون كبر الخط': 'PC format(fmt=grow)', 'قبل ما أشرح افتح ملف الدرس': 'PC file(query=الدرس)', 'سكر الصفحة قبل لا يشوفونها': 'PC key(key=close_tab)',
+    'سكر الوورد وبعدين افتح الإكسل': 'PC close(app=word) > PC open(app=excel)', 'كبر الخط بعد شوي': 'PC format(fmt=grow)', 'اكتب لما نخلص الدرس نحل الواجب': 'PC type(text=لما نخلص الدرس نحل الواجب)', 'نزل لي هذا البرنامج تحت بس لا تسكره برجع له بعد شوي': 'PC window(do=minimize)' };
+  for (const [t, want] of Object.entries(same)) assert.equal(await done(t), want, t);
+});
+
+test('a wait of five minutes in a plan is not cut to one', () => {
+  assert.equal(planStep({ do: 'wait', what: '300' }), null);
+  assert.deepEqual(planStep({ do: 'wait', what: '3' }), { op: 'wait', ms: 3000 });
 });

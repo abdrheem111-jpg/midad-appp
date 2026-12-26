@@ -24,7 +24,7 @@ import { isFast } from './fast-layer.js';
 import { BLOCKED_PROGRAM, blockedKeys } from './shell-guard.js';
 import { numberIn, meaningOf, writeInside, plainWords, startsOrder } from './pilot-meaning.js';
 import { cores, heardRight, HIMSELF } from './pilot-core.js';
-import { forbids } from './turn-gate.js';
+import { forbids, keyOf } from './turn-gate.js';
 
 /** The most steps one order may have. */
 export const MAX_STEPS = 10;
@@ -745,8 +745,60 @@ function titled(text, o) {
   return { ...o, steps: [{ op: 'office', do: 'select', text: 'title' }, ...o.steps] };
 }
 
+// «بعد خمس دقايق سكر الوورد», «سكره لما أخلص», «ما قلت لك سكر الوورد», «المدير قال سكر الوورد»: an order word is in it, and
+// it is for later, or no order at all. Such a sentence is never done here in part: it goes to Claude whole.
+const SPAN = '(?:دقيقه|دقيقتين|ثانيتين|ساعه|ساعتين|(?:نص|ربع|ثلث)(?: ساعه)?|\\S+ (?:دقايق|دقيقه|ثواني|ثانيه|ساعات|ساعه))';
+const LESSON = '(?:ال)?(?:حصه|درس|شرح|فسحه|صلاه|دوام|اختبار|فيديو|طابور)';
+const LATER = new RegExp(`^(?:(?:و?بعد|و?عقب) (?:شوي|ما \\S+|بكره|${SPAN}|${LESSON})(?: |$)|(?:لما|لمن|حين|حينما|وقت ما|متي ما|اول ما) \\S|كل ما (?:اقول|قلت|نقول) |(?:بكره|باكر)(?: |$)|(?:اليوم |في |وقت )?(?:العصر|الظهر|المغرب|المسا|الليل|الفسحه)(?: |$)|(?:في |ب)?(?:ال)?(?:اخر|نهايه) (?:ال)?(?:حصه|درس|شرح|دوام|يوم)(?: |$)|(?:عندك|باقي|خلال) ${SPAN}(?: |$))`);
+const BEFORE_IT = /^(?:(?:انا|يعني|خلاص|طيب|زين|لا|لاء|بس|كيف|اصلا|اسمع|شوف|اوكي|ممكن|تقدر|ابغاك|اباك|ابيك|اريدك|بليز|رجاء|الحين|لو سمحت|اذا سمحت|خليك جاهز|والله) )+/;
+const PERSON = /^(?:ال)?(?:ولد|طالب|طالبه|بنت|استاذ|مدير|مديره|مشرف|مشرفه|موجه|موجهه|معلم|معلمه|واحد|احد|حد)$/;
+const SAYS = /^(?:قال|قالت|قالوا|قالي|قالتلي|قالولي|قايل|يقول|تقول|يقولون|يقولوا)$/;
+/** Orders of more or less: «كبر الخط بعد شوي» is «a little more». */
+const MORE_OR_LESS = /^و?(?:كبر|صغر|قرب|بعد|وسع|ارفع|نزل|انزل|اطلع|اصعد|علي|وطي|قصر|زيد|قلل|نقص|خفف|قوي)(?:ها|ه)?$/;
+function notForNow(text) {
+  const n = keyOf(text).replace(BEFORE_IT, ''); const w = n.split(' ');
+  const plain = (x) => { const h = headOf(x); return Boolean(h && !h.it); };
+  /** «تسكر», «نسكر», «أسكر», «سكروا»: an order word in another form, or the order itself. */
+  const doing = (x = '') => Boolean(headOf(x) || youForm(x) || (/^[نياا]\S{3,}/.test(x) && headOf(x.slice(1))) || (/وا$/.test(x) && headOf(x.slice(0, -2))));
+  /** «إذا دق الجرس», «لو خلصنا»; not «إذا سمحت», «لو تقدر», «لو تخلي الوورد…». */
+  const whenIf = (i) => (w[i] === 'اذا' || w[i] === 'لو') && Boolean(w[i + 1]) && !/^(?:سمحت|سمحتي|ممكن|تكرمت|تكرمتي|تقدر|قدرت|امكن|فاضي|تبي|تبغي|تسمح)$/.test(w[i + 1]) && !(w[i + 1] === 'ما' && /^(?:عليك|عندك)$/.test(w[i + 2] || '')) && !(w[i] === 'لو' && /^ت/.test(w[i + 1]));
+  const later = (i) => whenIf(i) || LATER.test(w.slice(i).join(' ')) || (/^(?:ع|عال|ال)ساعه$/.test(w[i]) && Boolean(numberIn(w.slice(i + 1))));
+  // ---- told: nobody asks him for it now
+  if (/^(?:ذكرني|نبهني|فكرني|ممنوع|حذاري|اياك|اياكم|مستحيل) \S/.test(n) || /^(?:لازم|حاول|بدون|من غير) ما \S/.test(n) || (w[0] === 'انتبه' && youForm(w[1] || ''))) return true;
+  if (/^(?:ما|مو|مب|مش|مهب)$/.test(w[0]) && w.length > 1) {
+    if (/^(?:قلت|قلنا|طلبت|طلبنا|لازم|معناته|معناها|الحين)$/.test(w[1])) return true;
+    const k = /^(?:قصدي|قصدت|ابغي|ابغا|ابغاك|ابي|ابيك|ابا|اباك|اريد|اريدك|نبغي|نبا|نبي|نريد|ودي|احب)$/.test(w[1]) ? (/^(?:ان|انك|اني|منك|لك)$/.test(w[2] || '') ? 3 : 2) : 1;
+    // (but «ما تفتح الصفحة، حدثها» tells what is wrong, then orders)
+    if (doing(w[k]) && !plain(w[k]) && !w.slice(k + 1).some((x) => headOf(x) && !headOf(x).and)) return true;
+    if (k > 1 && plain(w[k])) return true;
+  }
+  if (/^كنت (?:ب\S{3,}|ابغي|ابغا|ابي|ابا|اريد|اقول|ناوي|ودي) /.test(n) || /^(?:امس|البارحه) /.test(n)) return true;
+  { const i = /^(?:مين|منو|من)$/.test(w[0]) || PERSON.test(w[0]) ? (w[1] === 'اللي' ? 2 : 1) : 0; if (i && w[i + 1] && (SAYS.test(w[i]) || w[i] === 'طلب' || plain(w[i]) || (/^(?:ال)/.test(w[0]) === false && doing(w[i])))) return true; }
+  const say = w.findIndex((x, i) => i < 4 && SAYS.test(x));
+  if (say >= 0) { let k = say + 1; while (/^(?:لي|لنا|لك|لكم|لهم|له|لها|ان|انه|انك)$/.test(w[k] || '')) k += 1; if (doing(w[k]) || (w[k + 1] && plain(w[k + 1]) && !thingWord(w[k]))) return true; }
+  // ---- later, or only if
+  /** «لين أخلص», not «لين الآخر», «لين أربعين». */
+  const until = (i) => /^(?:لين|حتي)$/.test(w[i]) && /^[اينت]\S{2,}/.test(w[i + 1] || '') && !/^(?:ال)?(?:اخر|اول|تحت|فوق|نهايه|بدايه)/.test(w[i + 1]) && !numberIn(w.slice(i + 1));
+  if (later(0) || until(0)) return true;
+  // …said after the order; not inside words to write or look for, nor in what he will do himself («…برجع له بعد شوي»)
+  let end = w.findIndex((x) => { const h = headOf(x); return HIMSELF.test(x) || Boolean(h && (TYPE.has(h.v) || SEARCH.has(h.v))) || /^و?(?:سجل|سم|سمه|سميه|بدل|استبدل)$/.test(x); }); if (end < 0) end = w.length;
+  const first = w.findIndex((x, i) => i < end && doing(x)); if (first < 0) return false;
+  for (let i = first + 1; i < end; i += 1) {
+    if (w[i] === 'بعدين' && i === w.length - 1) return true;
+    if (/^(?:مو|مب|مش|مهب)$/.test(w[i]) && w[i + 1] === 'الحين' && i + 2 >= end) return true;
+    if (until(i) && w.slice(i + 2, end).some((x) => headOf(x)?.and)) return true; // «خل الوورد لين أخلص وسكره»
+    if (!later(i)) continue;
+    if (/^(?:بعد|عقب)$/.test(w[i]) && w[i + 1] === 'شوي' && i + 2 >= end && MORE_OR_LESS.test(w[first]) && w.slice(first + 1, i).every((x) => /^(?:ال|هال)?(?:صوت|خط|كلام|صفحه|سطوع|نص|كتابه|اضاءه|زوم|عنوان|تحت|فوق|لي)$/.test(x))) continue;
+    return true;
+  }
+  return false;
+}
+const thingWord = (x) => /^(?:ما|مو|مب|انا|احنا)$/.test(x) || /^(?:ال|هال)?(?:صفحه|خط|كلام|كتابه|جدول|صوت|شاشه|نص|عنوان|صوره|فيديو|شريحه)$/.test(x);
+/** An order that is not for now («بعد شوي…», «لما أخلص…», «إذا…») or none («ما قلت لك…», «لا تسكر…»): only Claude judges it. */
+export const notAnOrderNow = (text) => forbids(text) || notForNow(text);
+
 function orderOf(text, ctx = {}) {
-  if (!ctx.core && forbids(text)) return null;
+  if (!ctx.core && notAnOrderNow(text)) return null;
   // a site opens in a tab of its own anyway: «افتح موقع جيوجبرا في تاب ثاني»
   if (ctx.named && /(?:افتح|فج|بطل).{3,40}\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/.test(String(text))) { const t = String(text).replace(/\sفي\s(?:ال)?(?:تاب|تبويب)\s(?:ثاني|جديد)(?=\s|$)/, ''); const o = orderOf(t, ctx); if (o?.steps.some((s) => s.op === 'url')) return o; }
   if (ctx.named && ctx.meaning !== false && !ctx.core && !ctx.heard) {
@@ -928,6 +980,7 @@ const MEANT_ALREADY = (s, rest) => (s?.op === 'office' && ['sum', 'average'].inc
  * quick plan reads the sentence. @returns {{steps: object[], rest: string}|null}
  */
 export function pressByName(text) {
+  if (notAnOrderNow(text)) return null;
   const all = complaintOff(trimPolite(wordsOf(text)));
   const w = all.map((x) => x.n);
   if (w.length < 2 || w.length > 7 || SECRET.test(w.join(' ')) || /[؟?]\s*$/.test(String(text)) || !startsOrder(`و${w[0]}`)) return null;
@@ -1295,7 +1348,7 @@ export function flyStep(a) {
     case 'move_file': case 'copy_file': { const f = findPlace(normalize(words)); return cleanStep({ op: 'filedo', do: a.do === 'copy_file' ? 'copy' : 'move', ...(what ? { query: what } : { this: true }), to: /^(?:usb|فلاش|الفلاش)$/i.test(words.trim()) ? { usb: true } : f?.op === 'folder' ? { folder: f.folder } : { name: words } }); }
     case 'rename_file': return cleanStep({ op: 'filedo', do: 'rename', ...(what ? { query: what } : { this: true }), name: words });
     case 'lock': return { op: 'pc', what: 'lock', value: 'now' };
-    case 'wait': return cleanStep({ op: 'wait', ms: (Number(what) || 1) * 1000 });
+    case 'wait': return Number(what) > 60 ? null : cleanStep({ op: 'wait', ms: (Number(what) || 1) * 1000 }); // (five minutes are not cut to one: the full mind has reminders)
     default: return null;
   }
 }
