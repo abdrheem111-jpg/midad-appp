@@ -111,10 +111,10 @@ export class LessonBoard {
       if (!view || view.__board) continue;
       view.__board = true;
       const show = view.show.bind(view); const close = view.close.bind(view);
-      view.show = (spec = {}) => {
+      view.show = (spec = {}, how) => { // how: the explanation card's own second argument ({place, speed, autoplay})
         const o = getObject(this.state, kind);
         const want = o?.rect && (o.moved || o.pinned || this.state.layout !== 'free') ? o.rect : (this.state.layout !== 'free' ? zoneFor(this.state.layout, kind, this.state.mirrored) : null);
-        const r = show(want ? { ...spec, place: this.px(want) } : spec);
+        const r = kind === 'live' ? show(spec, want ? { ...how, place: this.px(want) } : how) : show(want ? { ...spec, place: this.px(want) } : spec);
         if (r?.ok && view.root) {
           addObject(this.state, { id: kind, kind, home: this.frac(view.root.getBoundingClientRect()) });
           if (!want) this.makeRoom(kind);
