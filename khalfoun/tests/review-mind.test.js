@@ -508,3 +508,29 @@ test('MIND-9: after «وقف» a tool that was still working puts nothing on the
   const k = joined({ sdk: sdkOf(async function* (text, n, tools) { yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__khalfoun__screen_write', input: {} }] } }; await tools.get('screen_write').handler({ text: 'س = ٤', x: 10, y: 10 }); yield* ok('تم'); }) });
   await k.client.ask('اكتب', {}); assert.ok(k.events.some(([ch, e]) => ch === 'mind:ui' && e.kind === 'ink')); k.close();
 });
+
+// ---------------------------------------------------------------- MIND-8
+
+test('MIND-8: the line drops in the middle of an answer and Claude\'s program asks again: no sentence is said twice', async () => {
+  const start = { type: 'stream_event', event: { type: 'message_start' } };
+  const full = 'رد رقم ستة. هذا كلام ثاني. وهذا ثالث.';
+  const sdk = sdkOf(async function* () {
+    yield start; yield word('أبشر.'); yield { type: 'assistant', message: { content: [{ type: 'text', text: 'أبشر.' }] } }; // (a first block, whole)
+    yield start; yield word('رد رقم ستة. هذا '); yield word('كلا'); // cut here
+    yield { type: 'system', subtype: 'api_retry', attempt: 1, error_status: null, error: 'unknown' };
+    yield start; for (const p of full.match(/.{1,7}/gs)) { yield word(p); await wait(2); }
+    yield { type: 'assistant', message: { content: [{ type: 'text', text: full }] } };
+    yield { type: 'result', subtype: 'success', is_error: false, result: full };
+  });
+  const k = joined({ sdk });
+  assert.equal(await k.heard('اشرح لهم'), true);
+  const words = k.said.join(' ');
+  for (const s of ['أبشر', 'رد رقم ستة', 'هذا كلام ثاني', 'وهذا ثالث']) assert.equal(words.split(s).length - 1, 1, `«${s}» in: ${words}`);
+  k.close();
+  // two blocks of one answer with a tool between them are not a broken try
+  const two = joined({ sdk: sdkOf(async function* () {
+    for (const t of ['أبشر.', 'أبشر.']) { yield start; yield word(t); yield { type: 'assistant', message: { content: [{ type: 'text', text: t }] } }; }
+    yield { type: 'result', subtype: 'success', is_error: false, result: 'أبشر.' };
+  }) });
+  await two.heard('اشرح'); assert.equal(two.said.join(' ').split('أبشر').length - 1, 2); two.close();
+});

@@ -63,6 +63,7 @@ export class MindClient {
     this.busy = false;
     this.explained = false; // the last failure was told to him in words (the classic engine then keeps «ما فهمت» to itself)
     this.toldAt = {};
+    this.saidOpen = [];
     this.question = null; // { id, ask } while a yes/no question waits
     this.speech = [];
     this.spoken = '';
@@ -142,6 +143,8 @@ export class MindClient {
     if (feeling) this.feel(feeling);
     const t = this.bodyCue(words);
     if (!t) return;
+    if (this.saidBefore?.length) { if (bare(t) === this.saidBefore[0]) { this.saidBefore.shift(); return; } this.saidBefore = null; }
+    this.saidOpen.push(bare(t));
     // 3.38 وقت الانتظار: a question to the class gets a quiet thinking wait after it is said
     if (isClassQuestion(t)) this.d.onClassQuestion?.(t);
     this.spoken += `${t}\n`;
@@ -246,6 +249,7 @@ export class MindClient {
     this.dead = false;
     this.busy = true;
     this.explained = false;
+    this.saidBefore = null; this.saidOpen = []; // sentences of a broken try, of the block being streamed
     this.spoken = '';
     this.stream.reset();
     this.rawCut = false;
@@ -337,7 +341,7 @@ export class MindClient {
   onEvent(e) {
     if (!e) return;
     // 5.3: words and steps of another turn, or of a stopped one, are dropped
-    if (['delta', 'text', 'tool', 'tool_stream', 'compacting'].includes(e.type)) {
+    if (['delta', 'text', 'tool', 'tool_stream', 'compacting', 'restart'].includes(e.type)) {
       if (e.turn !== undefined && e.turn !== this.turnId) return;
       if (this.dead) return;
     }
@@ -347,7 +351,7 @@ export class MindClient {
       // the block is complete: only the part not said yet (all of it if it never streamed)
       const rest = this.stream.take(e.text);
       if (rest) this.sayStreamed(rest);
-      this.blockShown = '';
+      this.blockShown = ''; this.saidOpen = [];
     } else if (e.type === 'text') {
       // «[happy] هلا والله»: the feeling plays on his face, the words are said.
       const { feeling, text: words } = splitFeeling(this.local(e.text));
@@ -368,6 +372,11 @@ export class MindClient {
     } else if (e.type === 'tool_stream') {
       // 3.17: the stage tool's input as Claude writes it: each beat plays the moment it is complete
       if (e.name === 'stage') this.d.liveExplain?.stageStream(e);
+    } else if (e.type === 'restart') {
+      // the answer begins again after a cut line: what he already said of it is not said twice
+      this.stream.reset();
+      this.blockShown = '';
+      this.saidBefore = this.saidOpen.splice(0);
     } else if (e.type === 'compacting') {
       if (this.busy) this.d.showBubble('أرتب أفكاري لحظة…', 'focused');
     } else if (e.type === 'login' || e.type === 'install') {

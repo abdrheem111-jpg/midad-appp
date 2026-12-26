@@ -197,7 +197,7 @@ export class ClaudeBrain {
   }
 
   async read(session) {
-    let text = '';
+    let text = ''; let open = false; // open: words of a block that is not finished yet
     const blocks = new Map(); // streamed tool inputs: content block index → {name, id}
     try {
       for await (const msg of session.q) {
@@ -229,10 +229,12 @@ export class ClaudeBrain {
         } else if (msg.type === 'stream_event') {
           const ev = msg.event;
           if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
-            text += ev.delta.text;
+            text += ev.delta.text; open = true;
             this.emit({ type: 'delta', text: ev.delta.text });
           } else if (ev?.type === 'message_start') {
-            text = '';
+            // words of a message that never finished: the line was cut and the program asks again, the answer begins anew
+            if (open) this.emit({ type: 'restart' });
+            text = ''; open = false;
             blocks.clear();
           } else if (ev?.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
             // 3.17: a tool whose input is worth showing while it is written (the stage's beats)
@@ -257,7 +259,7 @@ export class ClaudeBrain {
           if (size) this.tokens = (size.input_tokens || 0) + (size.cache_read_input_tokens || 0) + (size.cache_creation_input_tokens || 0);
           for (const block of msg.message?.content || []) {
             if (block.type === 'tool_use') this.emit({ type: 'tool', name: String(block.name).replace(/^mcp__khalfoun__/, ''), input: block.input });
-            else if (block.type === 'text' && block.text) this.emit({ type: 'text', text: block.text });
+            else if (block.type === 'text' && block.text) { open = false; this.emit({ type: 'text', text: block.text }); }
           }
         } else if (msg.type === 'result') {
           const ok = !msg.is_error && msg.subtype === 'success';
