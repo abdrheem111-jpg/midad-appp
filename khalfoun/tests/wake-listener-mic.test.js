@@ -109,3 +109,26 @@ test('switched off while the microphone is still opening: it closes as soon as i
   assert.equal(b.live(), 0);
   assert.equal(w.active, false);
 });
+
+test('EARS-15: a recording ends by itself when the sound stops coming', async () => {
+  const { Recorder } = await import('../src/renderer/recorder.js');
+  slowBrowser({ gum: 1, mod: 1 });
+  const r = new Recorder(); let over = false;
+  r.record(null, { maxMs: 60, afterMs: 40 }).then(() => { over = true; });
+  await wait(50); assert.equal(over, false); await wait(120); assert.equal(over, true); assert.equal(r.active, false);
+});
+
+test('EARS-15: the button pressed twice while the voice model is still being made ready: one recording, and no «the microphone does not work»', async () => {
+  // the page's own listen(), with the real recorder (the model needs a moment to be made: buttonVad)
+  const { Recorder } = await import('../src/renderer/recorder.js'); const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/renderer/overlay.js', import.meta.url), 'utf8');
+  const code = /^(?:let micOpening[^\n]*\n)?async function listen\(\) \{\n[\s\S]*?\n\}\n/m.exec(src)[0];
+  slowBrowser({ gum: 20, mod: 1 });
+  const cl = { add() {}, remove() {} }; const events = []; const recorder = new Recorder(); let made = 0;
+  const env = { recorder, voiceOut: { stop() {} }, voiceAvailable: true, els: { command: { hidden: false }, mic: { classList: cl }, micLevel: { style: { setProperty() {} } } }, openCommand() {}, handle: (e) => events.push(e), brain: { event: (n) => n }, phoneLive: () => false,
+    wake: { active: false }, buttonVad: async () => { made += 1; await wait(50); return null; }, cloudHearsNow: () => false, liveEar: { now: null, drop() {}, begin() {} }, sounds: { cue() {} }, bridge: {}, useCommandWav: async () => {}, console: { warn() {} } };
+  const listen = new Function(...Object.keys(env), `${code}; return listen;`)(...Object.values(env));
+  listen(); await wait(10); listen(); await wait(120);
+  assert.deepEqual([made, recorder.active, events], [1, true, ['listening']]);
+  listen(); await wait(20); assert.equal(recorder.active, false, 'the next press ends it');
+});

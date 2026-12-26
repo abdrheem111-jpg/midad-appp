@@ -1999,7 +1999,9 @@ els.input.addEventListener('input', armCommandTimeout);
 
 // ------------------------------------------------------------------- voice
 
+let micOpening = false; // pressed, and the microphone is not open yet: a second press in that moment is the same one
 async function listen() {
+  if (micOpening) return;
   if (recorder.active) { recorder.stop(); return; }
   voiceOut.stop(); // he stops talking when you start
   if (!voiceAvailable) {
@@ -2019,13 +2021,14 @@ async function listen() {
   }
   const listening = wake.active && !wake.paused;
   if (listening) wake.pause(); // one sentence, one ear: the always-on listener does not take it too
+  micOpening = true;
   try {
     const vad = await buttonVad();
     const press = { vad };
     const { wav, spoke } = await recorder.record((level) => els.micLevel.style.setProperty('--level', String(1 + level * 0.6)), {
       vad,
       // the sound that says «talk» comes when the microphone is really open: the first word is not lost
-      onReady: () => { sounds.cue('start'); if (cloudHearsNow()) liveEar.begin(null, { press, at: Date.now() }); },
+      onReady: () => { sounds.cue('start'); micOpening = false; if (cloudHearsNow()) liveEar.begin(null, { press, at: Date.now() }); },
       onChunk: (f) => { if (liveEar.now?.press === press) liveEar.frame(f); },
     });
     const live = liveEar.now?.press === press ? liveEar.take() : null;
@@ -2039,7 +2042,7 @@ async function listen() {
     console.warn('microphone error', err);
     bridge.note?.(`mic error: ${err?.name || ''} ${err?.message || err}`);
     handle(brain.event('mic_error'));
-  } finally { if (listening) wake.resume(); }
+  } finally { micOpening = false; if (listening) wake.resume(); }
 }
 
 /** 5.16: the voice detector for the button (none yet: the loudness decides, as before). */
