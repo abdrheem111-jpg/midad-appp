@@ -190,7 +190,7 @@ export class ClaudeBrain {
       return null;
     }
     this.status = 'starting';
-    const session = { q, inbox };
+    const session = { q, inbox, resumed: Boolean(this.sessionId), spoke: false };
     session.loop = this.read(session);
     this.session = session;
     return session;
@@ -213,7 +213,8 @@ export class ClaudeBrain {
         // 5.5: only a real word or a real action ends the first-word wait. The stream's start and
         // a long silent think are not an answer: before, they cleared the wait and the class sat
         // through 25 s of thinking with no fallback.
-        if (isFirstWord(msg)) this.heard();
+        if (msg.type === 'result' && msg.is_error && this.unopened(session)) return;
+        if (isFirstWord(msg)) { session.spoke = true; this.heard(); }
         this.alive(msg);
         if (msg.type === 'rate_limit_event') {
           const info = msg.rate_limit_info || {};
@@ -272,11 +273,23 @@ export class ClaudeBrain {
           text = '';
         }
       }
-      if (this.session === session) this.lost('ended');
+      if (this.session === session && !this.unopened(session)) this.lost('ended');
     } catch (err) {
       this.log('claude session failed', String(err?.message || err).slice(0, 300));
-      if (this.session === session) this.lost(brainError(err?.message || String(err)));
+      if (this.session === session && !this.unopened(session)) this.lost(brainError(err?.message || String(err)));
     }
+  }
+
+  /**
+   * A talk that was to be opened again and ended before any word of it (the program died before the talk
+   * was saved, or its folder was cleaned): it is forgotten, and the sentence is asked in a fresh one
+   * (nothing was done yet). Before, every later sentence tried the same lost talk again.
+   */
+  unopened(session) {
+    if (!session.resumed || session.spoke) return false;
+    this.log('claude: the last talk could not be opened again, a fresh one begins');
+    this.reset();
+    return true;
   }
 
   /** The session stopped: pending sentences fail, the next one starts a new session (resumed). */

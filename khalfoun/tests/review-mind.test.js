@@ -389,3 +389,37 @@ test('MIND-5: a talk that grew big (tokens, pictures) is left for a fresh one be
   assert.equal((await f.ask('١')).ok, false); assert.equal((await f.ask('٢')).ok, true); assert.equal(full.opened.length, 2);
   f.close();
 });
+
+// ---------------------------------------------------------------- MIND-3
+
+test('MIND-3: a talk that cannot be opened again (the program died before it was saved) is dropped, and the sentence is answered', async () => {
+  // as the real program does it: the resumed session says so and its process ends with code 1
+  for (const how of ['throws', 'result, then throws']) {
+    let n = 0;
+    const sdk = sdkOf(async function* (text) { n += 1; if (n === 1) throw new Error('Claude Code process terminated by signal SIGKILL'); yield* ok(`جواب ${text}`); });
+    const query = sdk.query.bind(sdk);
+    sdk.query = (a) => {
+      if (!a.options.resume) return query(a);
+      sdk.opened.push(a.options);
+      const g = (async function* () {
+        if (how !== 'throws') yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: [`No conversation found with session ID: ${a.options.resume}`] };
+        throw new Error('Claude Code process exited with code 1');
+      }());
+      g.interrupt = async () => {}; g.close = () => {}; return g;
+    };
+    const b = brainOf(sdk);
+    assert.equal((await b.ask('الأول')).ok, false);
+    const [r, s] = await Promise.all([b.ask('الثاني'), b.ask('الثالث')]);
+    assert.deepEqual([r.text, s.text], ['جواب الثاني', 'جواب الثالث'], how);
+    assert.equal(sdk.opened.length, 3, 'one try at the old talk, then a fresh one');
+    b.close();
+  }
+});
+
+test('MIND-3: a program that dies every time fails the sentence, it is not started for ever', async () => {
+  let started = 0;
+  const b = brainOf({ query() { started += 1; const g = (async function* () { yield { type: 'system', subtype: 'init', session_id: 'x' }; throw new Error('exited with code 1'); }()); g.interrupt = async () => {}; g.close = () => {}; return g; } });
+  assert.equal((await b.ask('١')).ok, false); assert.equal((await b.ask('٢')).ok, false);
+  assert.ok(started <= 3, `${started}`);
+  b.close();
+});
