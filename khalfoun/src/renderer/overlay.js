@@ -213,6 +213,8 @@ const gate = new TurnGate({ note: (t) => bridge.note?.(t), onCancel: (job, why) 
 /** Everything the stopped job still had going: the mind, his voice, the countdown, the plan's next parts. */
 function stopWork(why) {
   bridge.note?.(`stop work (${why})`);
+  // «وقف» stops a live explanation too (a correction or a stuck job does not)
+  if (!/^(?:replaced|took too long)/.test(String(why))) holdCard();
   mind?.cancel?.();
   voiceOut.stop();
   safety.cancel();
@@ -221,8 +223,6 @@ function stopWork(why) {
   waitingQueue = false;
   if (brain) brain.queue = [];
   turn?.clearHeld?.();
-  // «وقف» stops a live explanation too (a correction or a stuck job does not)
-  if (!/^(?:replaced|took too long)/.test(String(why)) && liveExplain?.open && !liveExplain.paused) liveExplain.pause();
   // 5.3: a job let go because it never ended is said in one short line (never silence)
   if (why === 'took too long') handle({ say: failLine('timeout'), situation: 'job_overdue' });
 }
@@ -629,7 +629,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   ink: (s) => inkOrders.do(s), inkState: () => ({ there: ink.hasInk, at: ink.usedAt }),
   pilot: bridge.pilot, gate, steps: (p) => safety.steps(p), note: (t) => bridge.note?.(t),
   show: (t, mood, long) => showBubble(t === 'تم 👍' && heldCard() ? 'تم 👍 والشرح واقف، قول «كمل» لما تجهز.' : t, mood, long),
-  away: () => holdCard(),
+  away: () => holdCard({ away: true }),
   local: (t) => handle(brain.hear(t)),
   toMind: (t, opts) => hear(t, { ...opts, noPress: true }),
   mindOn: () => Boolean(mind?.on), asking: () => Boolean(mind?.question), value: (t) => brain.typedValue(t, Date.now()),
@@ -654,18 +654,42 @@ async function measureSpeed() {
   } finally { measuring = false; }
 }
 // 5.14: an explanation and an order for the computer in the same minute
-let held = null; // the explanation that stands still because he was taken to another program
+let held = null; // the explanation that stands still because he was stopped, talked over or taken to another program
+let heldAway = false; // … taken to another program
 const heldCard = () => Boolean(held && liveExplain.open && liveExplain.scene === held && liveExplain.paused);
-/** He is going to another program: the explanation waits for «كمل» instead of talking over what he does. */
-function holdCard() {
-  if (!liveExplain.open || liveExplain.paused || !liveExplain.running) return;
-  held = liveExplain.scene; liveExplain.pause(); voiceOut.stop();
-  bridge.note?.('the explanation waits: he went to another program');
+/**
+ * The explanation waits for «كمل» instead of talking over what comes: he was told to stop, the teacher talked over him,
+ * or he goes to another program (away). @param {{cut?: boolean, away?: boolean}} [o] cut: his sentence was cut just now
+ * @returns {boolean} it was running
+ */
+function holdCard({ cut = false, away = false } = {}) {
+  if (!liveExplain?.open || liveExplain.paused || !liveExplain.running) return false;
+  held = liveExplain.scene; heldAway = away; liveExplain.pause(cut); voiceOut.stop();
+  bridge.note?.(`the explanation waits: ${away ? 'he went to another program' : 'he was stopped'}`);
+  return true;
+}
+const tellHeld = () => showBubble(`الشرح واقف 👍 قول «${inSession() ? 'كمل' : 'يا خلفون كمل'}» لما تجهز.`, 'calm');
+/** Told to stop («وقف / خلاص / اسكت»): true when an explanation waits because of it (stopped: his work and voice are stopped already). */
+function hushCard(stopped = false) {
+  if (!holdCard() && !(stopped && heldCard())) return false;
+  tellHeld(); return true;
+}
+// The sentence being heard now is the one that made the explanation wait (it was said over him): «كمل» in it means
+// «go on from here», in a later sentence «say what was cut again».
+let overAt = 0;
+const overHim = () => Date.now() - overAt < 8000;
+/** The teacher talks over his explanation, or pressed a button to talk. */
+function cardTalkedOver(cut = false) { if (holdCard({ cut })) overAt = Date.now(); }
+/** That sentence is over: if the explanation still waits and nothing was shown since, he says how to go on. */
+function cardHeardOut() {
+  const at = overAt; overAt = 0;
+  if (at && heldCard() && performance.now() - bubbleShownAt > Date.now() - at) tellHeld();
 }
 /** «كمل» after that: a step that was cut is said again from its start; a question to the class goes on waiting. */
 function takeUpCard() {
   held = null; const p = liveExplain.phase;
   if (p === 'play' || p === 'hold') return liveExplain.replay();
+  if (p === 'ask' && !heldAway) return liveExplain.next(); // (stopped while the class was thinking: the answer; stopped in the question: the question again)
   return p === 'wait' && liveExplain.i < liveExplain.last ? liveExplain.next() : liveExplain.resume();
 }
 /** His cards that are open now, and when the newest of them came up («سكرها» is about what came up last). */
@@ -681,7 +705,9 @@ const cardIsIt = () => cardsWere.length > 0 && !(pilotUi && pilotUi.cameUp > car
 function toCard(lc) {
   if (lc === 'close' && !liveExplain.open) { cardsWere.at(-1)?.close(); return; }
   cardAt = Date.now();
-  if (heldCard() && lc === 'next') takeUpCard(); else if (heldCard() && lc === 'pause') showBubble('الشرح واقف 👍 قول «كمل» لما تجهز.', 'calm'); else liveExplain.control(lc);
+  if (heldCard() && overHim() && lc === 'next') { liveExplain.cut = false; liveExplain.next(); return; }
+  if (heldCard() && lc === 'next') takeUpCard(); else if (lc === 'pause') { holdCard(); if (liveExplain.paused) tellHeld(); } else liveExplain.control(lc);
+  if (heldCard() && overHim() && /^(?:faster|slower)$/.test(lc)) takeUpCard();
 }
 /** @param {boolean} many only an order of two parts or more (said before the class features look at the words) */
 function flyOrder(t, opts, g, many) {
@@ -1055,10 +1081,12 @@ function stagePoint(x, y, o = {}) {
   try { animator.play(y < r.top - 80 ? 'point_up' : x < hx ? 'point_left' : 'point_right'); } catch { /* no move */ }
 }
 // 3.16: live explanations (core/live-scenes.js + renderer/live-explain.js); Khalfoun talks, points and reacts with each beat
+let cardLine = -1; // which of his sentences is the card's (voiceOut.seq): ⏸ and ✕ stop that one only
 const liveExplain = new LiveExplain({
   parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   // 3.23: the beat's motion waits for his voice to start (the promise), so they move together
-  say: (text, mood) => { if (!liveExplain.teacher) showBubble(text, mood || 'happy', true); return voiceOut.enabled && voiceOut.speak(text) ? voiceOut.started() : null; },
+  say: (text, mood) => { if (!liveExplain.teacher) showBubble(text, mood || 'happy', true); if (!voiceOut.enabled || !voiceOut.speak(text)) return null; cardLine = voiceOut.seq; return voiceOut.started(); },
+  hush: () => { if (voiceOut.seq !== cardLine || !(voiceOut.speaking || voiceOut.farBusy)) return false; voiceOut.stop(); return true; },
   prefetch: (lines) => { if (voiceOut.enabled) voiceOut.prefetch(lines); },
   play: (n) => { try { animator.play(n); } catch { /* unknown move */ } },
   pointAt: (x, y, o = {}) => stagePoint(x, y, o),
@@ -1657,10 +1685,11 @@ function hearNow(text, opts = {}) {
   const g = gate.heard(t, { internal: Boolean(opts.local || opts.dictDone || opts.routineStep || opts.noPress), repeat: Boolean(opts.typed) || Boolean(pilotUi?.again(t)) });
   if (g.act === 'drop') { cameOfIt = 'nothing'; bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
   if (g.act === 'stop') { pilotUi?.stop(); mind?.hush?.('stop words'); } // 5.5: nothing he was about to say comes after «خلاص»
+  if (g.act === 'stop' && !g.cancelled.length && hushCard()) { bridge.note?.(`heard «${t}» → the explanation waits`); return; }
   if (g.act === 'stop' && g.cancelled.length) {
     bridge.note?.(`heard «${t}» → stop (jobs ${g.cancelled.join(', ')})`);
     character.setEmotion({ emotion: 'calm', intensity: 1 });
-    showBubble('وقفت 👍', 'calm');
+    if (!hushCard(true)) showBubble('وقفت 👍', 'calm');
     return;
   }
   hearingKey = g.key;
@@ -2019,7 +2048,7 @@ let micOpening = false; // pressed, and the microphone is not open yet: a second
 async function listen() {
   if (micOpening) return;
   if (recorder.active) { recorder.stop(); return; }
-  voiceOut.stop(); // he stops talking when you start
+  cardTalkedOver(); voiceOut.stop(); // he stops talking when you start
   mind?.hush?.('mic button'); // and what Claude still writes of that answer is only shown
   if (!voiceAvailable) {
     handle(brain.event('stt_unavailable'));
@@ -2059,7 +2088,7 @@ async function listen() {
     console.warn('microphone error', err);
     bridge.note?.(`mic error: ${err?.name || ''} ${err?.message || err}`);
     handle(brain.event('mic_error'));
-  } finally { micOpening = false; if (listening) wake.resume(); }
+  } finally { micOpening = false; if (listening) wake.resume(); cardHeardOut(); }
 }
 
 /** 5.16: the voice detector for the button (none yet: the loudness decides, as before). */
@@ -2118,10 +2147,10 @@ function onPhoneAudio(pcm) {
 }
 function onPhoneSay(wav) {
   if (deafPanels()) return;
-  voiceOut.stop();
+  cardTalkedOver(); voiceOut.stop();
   mind?.hush?.('phone button');
   const b = wav instanceof Uint8Array ? wav : new Uint8Array(wav || []);
-  useCommandWav(b);
+  useCommandWav(b).finally(cardHeardOut);
 }
 
 els.mic.addEventListener('click', listen);
@@ -2615,7 +2644,7 @@ function onLiveWords(text) {
   if (echo) { text = withoutOwnWords(text, echo); if (!text) return; }
   if (st.overHim) { // over his own voice only «خلاص / اسكت / بس» counts when it is the teacher's voice; «يا خلفون» and a plain «خلاص» however soft (his words are known)
     const sure = voiceOut.farBusy ? quietsHim(text) : '';
-    const stop = () => { if (st.stopped || liveEar.now !== st) return; st.stopped = true; turn?.bargeIn(`stop words «${text}» (live)`); if (gate.busy) gate.cancel('stop words'); };
+    const stop = () => { if (st.stopped || liveEar.now !== st) return; st.stopped = true; turn?.bargeIn(`stop words «${text}» (live)`); if (gate.busy) gate.cancel('stop words'); overAt = 0; hushCard(true); };
     clearTimeout(st.soon);
     if (sure === 'name') { st.overHim = false; turn?.bargeIn(`his name «${text}» (live)`, { keep: true }); } // the order after it goes on as usual
     else if (!st.stopped && isStopWords(text) && turn?.takeStopCheck()) { stop(); return; }
@@ -2664,7 +2693,7 @@ const wake = new WakeListener({
     liveEar.begin(pre, { at: Date.now(), wait: !open && ownEar && !voiceOut.speaking, overHim: voiceOut.speaking, toHim: open });
   },
   onSpeechFrame: (f) => { if (!recorder.active) liveEar.frame(f); },
-  onSpeechNothing: () => { if (!recorder.active) liveEar.drop(); },
+  onSpeechNothing: () => { if (!recorder.active) { liveEar.drop(); cardHeardOut(); } },
   onAudio: (samples) => onEarAudio(samples),
   onError: (err) => {
     // The microphone can be busy for a moment (a call, another app): try again instead of
@@ -2695,6 +2724,7 @@ turn = new TurnTaking({
   },
   onBarge: (why) => {
     mind?.hush?.(`barge-in: ${why}`); // 5.5: the rest of his words is not said over the teacher
+    cardTalkedOver(true); // nor the next step of the explanation
     character.setTalk?.(0);
     setStatus('listening');
     try { animator.play('present'); } catch { /* no move */ } // «تفضل»: go ahead, I'm listening
@@ -2833,7 +2863,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
     phoneCommandUntil = 0;
     els.mic.classList.remove('recording');
     sounds.cue('stop');
-    useCommandWav(wav, live?.words);
+    useCommandWav(wav, live?.words).finally(cardHeardOut);
     return;
   }
   screenUi.intent.teacherSpoke(); // 3.20: no suggestion right after the teacher spoke (to anyone)
@@ -2873,6 +2903,7 @@ async function onWakeSentence(wav, head = wav, ms = 0, info = {}) {
     while (wakeQueue.length) await readWakeSentence(...wakeQueue.shift());
   } finally {
     wakeBusy = false;
+    cardHeardOut();
   }
 }
 
@@ -2891,7 +2922,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     const left = res?.ok ? others(res.text) : '';
     const sure = meta.known ? quietsHim(left) : '';
     if (sure !== 'name') {
-      if (sure || (meta.stopCheck === 'any' && isStopWords(left))) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); } // 5.3: the work too
+      if (sure || (meta.stopCheck === 'any' && isStopWords(left))) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); hushCard(true); } // 5.3: the work too
       return;
     }
     turn.bargeIn(`his name «${left}»`, { keep: true }); meta.barged = true; // «يا خلفون …» over him: he is quiet, and does what came with it
@@ -2993,11 +3024,14 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     if (!said) { startSession(); return; }
     showHeard(said);
     // «خلاص / اسكت» right after interrupting him: stop talking (he did), not the end of the session
-    if (meta.barged && isStopWords(said)) { bridge.note?.(`barge-in: «${said}» → quiet`); if (gate.busy) gate.cancel('stop words'); return; }
+    if (meta.barged && isStopWords(said)) { bridge.note?.(`barge-in: «${said}» → quiet`); if (gate.busy) gate.cancel('stop words'); hushCard(true); return; }
     // 5.3: «خلاص / بس / وقف» while he is still working stop the work (the session stays open);
     // only when he has nothing going do they end the session
     if ((gate.busy || mind?.busy) && commandKind(said) === 'stop') { hear(said, { session: true }); return; }
-    if (SESSION_END.has(normalize(said))) { endSession('words'); return; }
+    if (SESSION_END.has(normalize(said))) {
+      if (/^(?:خلاص|بس|كفايه|خلصت)/.test(normalize(said)) && hushCard()) return; // first what he is explaining; a second «خلاص» ends the session
+      endSession('words'); return;
+    }
     if (hit.found) sessionUntil = Date.now() + SESSION_MS(); // (without his name: only when something comes of it, keepListening)
     // He may be talking to the class, not to Khalfoun: Claude is told so, and stays quiet then.
     // Called by name he always answers («يا خلفون …»; the bare name may be only about him).
@@ -3007,7 +3041,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     return;
   }
   // outside a session: «خلاص / اسكت / بس» after interrupting him only means «be quiet»
-  if (meta.barged && isStopWords(hit.found ? hit.rest || res.text : res.text)) { bridge.note?.(`barge-in: «${res.text}» → quiet`); if (gate.busy) gate.cancel('stop words'); return; }
+  if (meta.barged && isStopWords(hit.found ? hit.rest || res.text : res.text)) { bridge.note?.(`barge-in: «${res.text}» → quiet`); if (gate.busy) gate.cancel('stop words'); hushCard(true); return; }
   if (!hit.found) {
     // A follow-up right after he answered needs no name; Claude (or the rules) decide
     // whether it was meant for him, and he stays quiet if not.

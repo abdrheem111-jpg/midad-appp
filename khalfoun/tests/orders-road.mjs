@@ -86,7 +86,7 @@ export function road(o = {}) {
     haltedUi: false, hearingKey: null, statusNow: 'idle', seriousManual: null, followUntil: 0, recording: null, cardsWere: [], times: null, firstAudio: { heard() {} }, lastPickAt: 0,
     setStatus() {}, useSafeColors() {}, $: () => null, els: { command: { hidden: true } }, closeCommand() {}, setInteractive() {}, panelsOpen: () => false, ink: { pen: false }, isPreview: false,
     showBubble: (t) => bubbles.push(t), safety: { counting: false, cancel() {} }, screenUi: { hearHook: () => false, withDeixis: (t, go) => go(null), intent: {} }, measureSpeed() {},
-    character: { setEmotion() {}, setPenColor() {} }, noteCards() {}, hisCards: () => [], cardIsIt: () => false, toCard() {}, saveRoutine() {}, runRoutine() {}, offerSuggestion() {}, lessonWatch: { command: () => null }, rememberCommand() {}, periodNow: () => null, voiceOut: { enabled: false, speak() {} },
+    character: { setEmotion() {}, setPenColor() {} }, noteCards() {}, hisCards: () => [], cardIsIt: () => false, toCard() {}, hushCard: () => false, saveRoutine() {}, runRoutine() {}, offerSuggestion() {}, lessonWatch: { command: () => null }, rememberCommand() {}, periodNow: () => null, voiceOut: { enabled: false, speak() {} },
     lessonMem: () => ({ whereWeStopped: () => null }), lessonBoard: { results: { lastFor: () => null }, voice: () => false }, claudeOnly: true,
     signs: { show: (n) => say(`SIGN ${n}`) }, animator: { play() {} }, remember() {}, mathsLessons: { command: () => ({ ok: true }), has: () => false },
     startTemplate() {}, startStage() {}, startLiveExplain() {}, startLive() {}, startGame() {}, livingBody: () => false,

@@ -142,7 +142,8 @@ export class LiveExplain {
    * @param {{parent?: HTMLElement, digits?: () => string, calm?: () => boolean, now?: () => number,
    *   say?: (text: string, mood?: string) => void, play?: (anim: string) => void, pointAt?: (x: number, y: number) => void,
    *   sound?: (name: string) => void, talking?: () => boolean, note?: (t: string) => void,
-   *   prefetch?: (lines: string[]) => void}} d
+   *   prefetch?: (lines: string[]) => void, hush?: () => boolean}} d
+   *   hush: his voice stops if it is saying this card's sentence (true when it was)
    * 3.23: `say` may return a promise that resolves when his voice starts (the beat moves with it).
    */
   constructor(d = {}) {
@@ -200,7 +201,7 @@ export class LiveExplain {
     this.close(true);
     this.scene = scene; this.spec = { kind: scene.kind, place: o.place };
     this.speed = Math.max(0.4, Math.min(2.5, Number(o.speed) || 1));
-    this.paused = false; this.autoplay = o.autoplay !== false;
+    this.paused = false; this.cut = false; this.autoplay = o.autoplay !== false;
     this.asked = new Set(); this.boxes.clear();
     const rect = this.placeOf(o.place);
     const root = el('section', `live-card fx-ui kind-${scene.kind}${scene.subject ? ` subject-${scene.subject}` : ''}`);
@@ -300,6 +301,7 @@ export class LiveExplain {
   close(quiet = false) {
     cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.rest); this.quietAt = 0;
     const was = Boolean(this.root);
+    if (!quiet && this.running) this.d.hush?.(); // the card is closed in the middle: its sentence stops too
     if (this.onResize) window.removeEventListener('resize', this.onResize);
     if (this.teacher) { this.teacher.close(); this.teacher = null; this.d.living?.(false); }
     this.root?.remove();
@@ -427,7 +429,7 @@ export class LiveExplain {
   /** Goes to beat i and plays it (asking the class first, once, when the beat asks). */
   go(i, { ask = true } = {}) {
     if (!this.scene) return false;
-    this.i = Math.max(0, Math.min(this.last, i));
+    this.i = Math.max(0, Math.min(this.last, i)); this.cut = false;
     this.clock = 0; this.askClock = 0; this.reacted = false; this.popped = false;
     const b = this.beat;
     if (b.ask && ask && !this.asked.has(this.i)) {
@@ -474,6 +476,7 @@ export class LiveExplain {
 
   next() {
     if (!this.scene) return false;
+    if (this.paused && this.cut) return this.replay();
     this.paused = false;
     if (this.phase === 'ask') this.startPlay();
     else if (this.phase === 'play' && (this.clock < this.beat.ms || this.teacher?.settled === false)) { this.voiceGate = 0; this.clock = this.beat.ms; this.teacher?.finish(); this.kick(true); }
@@ -484,12 +487,21 @@ export class LiveExplain {
   }
 
   back() { if (!this.scene) return false; this.paused = false; this.go(Math.max(0, this.i - (this.phase === 'play' && this.clock < 400 ? 2 : 1)), { ask: false }); return true; }
-  replay() { if (!this.scene) return false; this.paused = false; this.go(this.i, { ask: false }); return true; }
+  /** The step again; a question the class is still thinking about is asked again (not answered). */
+  replay() { if (!this.scene) return false; this.paused = false; const ask = this.phase === 'ask'; if (ask) this.asked.delete(this.i); this.go(this.i, { ask }); return true; }
   restart() { if (!this.scene) return false; this.paused = false; this.asked.clear(); this.go(0); return true; }
   faster() { this.speed = Math.min(2.5, Math.round(this.speed * 1.5 * 100) / 100); this.updateUi(); return this.speed; }
   slower() { this.speed = Math.max(0.4, Math.round((this.speed / 1.5) * 100) / 100); this.updateUi(); return this.speed; }
-  pause() { this.paused = true; this.updateUi(); return true; }
-  resume() { this.paused = false; this.updateUi(); this.kick(true); return true; }
+  /**
+   * Stands still, and his voice with it. A sentence that is cut here («cut»: it was cut a moment ago, by the teacher
+   * talking over him) is said again by «كمل» and ▶, so the class loses nothing.
+   */
+  pause(cut = false) {
+    if (!this.paused) this.cut = false;
+    if ((this.d.hush?.() || cut || this.d.talking?.()) && this.phase !== 'wait') this.cut = true;
+    this.paused = true; this.updateUi(); return true;
+  }
+  resume() { if (this.paused && this.cut) return this.replay(); this.paused = false; this.updateUi(); this.kick(true); return true; }
   toggle() { return this.paused ? this.resume() : this.pause(); }
 
   /** «كمل / رجع / عيد …» by voice (core/live-intents.js liveControl). */
