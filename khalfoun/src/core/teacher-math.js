@@ -26,19 +26,30 @@ export function fractionWords(num, den) {
   return f[2] ? `${UNITS_AR[n]} ${f[2]}` : null;
 }
 
-// a group with an operation inside: «(س + ١)», «(٢ − ٣×س)»; not «(٣، ٤)», «(-٣)» or «f(x)»
-const GROUP = /\(([^()]*[\d٠-٩\p{L}²³)]\s*[+−\-×÷*]\s*[\d٠-٩\p{L}(√−-][^()]*)\)/u;
-/** «(٢ + ٣) × ٤» → «قوس ٢ + ٣ سكّر القوس × ٤»; «٢(س + ١)» → «٢ في قوس س + ١ سكّر القوس». */
+// an operation inside a bracket: «(س + ١)», «(٢ − ٣×س)»; not «(٣، ٤)», «(-٣)» or «f(x)»
+const OPERATION = /[\d٠-٩\p{L}⁰¹²³⁴-⁹٪%°\uE022]\s*[+−\-×÷*±]\s*[\d٠-٩\p{L}\uE021√∛−-]/u;
+const NUMBER_ONLY = /^\s*(?:سالب\s|[+−-])?\s*[\d٠-٩]+(?:[.٫][\d٠-٩]+)?\s*$/;
+/**
+ * «(٢ + ٣) × ٤» → «قوس ٢ + ٣ سكّر القوس × ٤»; «٢(س + ١)» → «٢ في قوس س + ١ سكّر القوس»; two side by
+ * side → «… سكّر القوس في قوس …». From the inside out; a bracket with no operation stays as it is
+ * (marked \uE021 \uE022 meanwhile, so the ones around it can be read).
+ */
 export function sayBrackets(text) {
   let t = String(text ?? '');
-  for (let i = 0; i < 6 && GROUP.test(t); i += 1) {
-    t = t.replace(GROUP, (m, inner, at, all) => {
+  for (let i = 0; i < 200 && /\([^()]*\)/.test(t); i += 1) {
+    t = t.replace(/\(([^()]*)\)/, (m, inner, at, all) => {
       const before = all.slice(0, at);
-      const open = /(?:قوس|القوس)\s*$/.test(before) ? '' : /√\s*$/.test(before) ? ' القوس' : /[\d٠-٩)²³]\s*$/.test(before) ? ' في قوس' : ' قوس';
+      if (!OPERATION.test(inner) || /^\s*(?:قول|اكتب)\s/.test(inner)) { // (a «(قول …)» hint is dropped whole later)
+        // «(-٣)(-٤)», «٢(٣)»: a product; «السؤال ٣(٢)» is not
+        const times = NUMBER_ONLY.test(inner) && (/\uE022$/.test(before) || (/[\d٠-٩]$/.test(before) && !/(?:سؤال|تمرين|نشاط|فرع|بند|مثال|شكل|صفحة|رقم)\s*[\d٠-٩]+$/.test(before)));
+        return `${times ? ' × ' : ''}\uE021${inner}\uE022`;
+      }
+      const open = /سك\u0651?ر القوس\s*$/.test(before) ? ' في قوس' : /(?:قوس|القوس)\s*$/.test(before) ? '' : /√\s*$/.test(before) ? ' القوس'
+        : /(?:[\d٠-٩²³\uE022]|(?<![\p{L}\p{M}])[سصعxy])\s*$/u.test(before) ? ' في قوس' : ' قوس';
       return `${open} ${inner} سكّر القوس `;
     });
   }
-  return t;
+  return t.replace(/\uE021/g, '(').replace(/\uE022/g, ')');
 }
 
 /** «٣/٤» → «ثلاثة أرباع»; dates (١٥/٣/٢٠٢٦), mixed numbers (٣ ١/٢) and big ones are left alone. */

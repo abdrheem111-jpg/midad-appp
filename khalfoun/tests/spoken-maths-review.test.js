@@ -40,3 +40,22 @@ test('review VOICE-3: the solution he says by himself (no Claude) and the lesson
   // the marks for the ink layer are never thrown away again: a voice and a bubble take the real raised signs
   for (const f of ['src/renderer/overlay.js', 'src/main/brain/tools.js']) assert.doesNotMatch(read(f), /mathText\([^\n]*\.replace\(\/\[\\uE000/, f);
 });
+
+// ------------------------------------------------------------------ brackets
+
+test('review VOICE-12: every bracket that is closed was opened: two side by side, a common factor, signed numbers', () => {
+  for (const [t, words] of [
+    ['(س + ٣)(٢س + ١)', 'قوس سين زائد ثلاثة سكر القوس في قوس اثنين سين زائد واحد سكر القوس'],
+    ['(س - ٢)(س - ٣) = ٠', 'قوس سين ناقص اثنين سكر القوس في قوس سين ناقص ثلاثة سكر القوس يساوي صفر'],
+    ['(س + ١)²(س - ٢)', 'قوس سين زائد واحد سكر القوس تربيع في قوس سين ناقص اثنين سكر القوس'],
+    ['س(س + ٣) = ٠', 'سين في قوس سين زائد ثلاثة سكر القوس يساوي صفر'],
+    ['(-٣) + (-٥) = -٨', 'سالب ثلاثة زائد سالب خمسة يساوي سالب ثمانية'], // it was one bracket around both
+    ['(-٣)(-٤) = ١٢', 'سالب ثلاثة ضرب سالب أربعة يساوي اثنا عشر'],
+    ['٢(٣) + ١ = ٧', 'اثنين ضرب ثلاثة زائد واحد يساوي سبعة'],
+    ['((س + ١)² - ٤)', 'قوس قوس سين زائد واحد سكر القوس تربيع ناقص أربعة سكر القوس'],
+    ['السؤال ٣(٢)', 'السؤال ثلاثة اثنين'],
+    ['افتح قوس (س + ١)', 'افتح قوس سين زائد واحد سكر القوس'],
+  ]) assert.equal(said(t), words, t);
+  const two = said('حلل: (٢س + ١)(س + ٣)(س - ٤)').split(' ');
+  assert.equal(two.filter((w) => w === 'قوس').length, two.filter((w) => w === 'القوس').length);
+});
