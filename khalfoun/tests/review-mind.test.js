@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ClaudeBrain } from '../src/main/brain/claude-brain.js';
 import { claudeExePath } from '../src/main/brain/claude-setup.js';
+import { khalfounTools } from '../src/main/brain/tools.js';
 import { createClaudeMind } from '../src/main/brain/index.js';
 import { MindClient, yesNo } from '../src/renderer/mind-ui.js';
 import { createQuickPlanner } from '../src/main/brain/quick-planner.js';
@@ -533,4 +534,20 @@ test('MIND-8: the line drops in the middle of an answer and Claude\'s program as
     yield { type: 'result', subtype: 'success', is_error: false, result: 'أبشر.' };
   }) });
   await two.heard('اشرح'); assert.equal(two.said.join(' ').split('أبشر').length - 1, 2); two.close();
+});
+
+// ---------------------------------------------------------------- MIND-10
+
+test('MIND-10: a tool says «done» only when the page did it', async () => {
+  const toolsWith = (ui) => Object.fromEntries(khalfounTools({ run: async () => ({ ok: true }), look: async () => ({}), find: async () => ({ ok: true, boxes: [] }), screen: eyes.screen, snap: async () => ({ ok: true, rect: { x: 1, y: 1, w: 9, h: 9 }, image: 'x' }), resolve: async () => ({ ok: true, rect: { x: 1, y: 1, w: 9, h: 9 }, ids: ['L2'], text: 'السطر' }), ui }).map((t) => [t.name, t]));
+  const calls = [['screen_fx', { effect: 'confetti' }], ['screen_fx', { effect: 'crumple', x: 10, y: 10, w: 100, h: 100 }], ['screen_write', { text: 'س = ٤', x: 10, y: 10 }], ['screen_write', { text: 'س = ٤' }],
+    ['screen_draw', { items: [{ type: 'circle', x: 50, y: 50, r: 30 }], fixed: true }], ['screen_mark', { x: 1, y: 1, w: 5, h: 5, kind: 'circle' }], ['point_at', { target: 'السطر الثاني', style: 'highlight' }], ['point_at', { target: 'السطر الثاني', style: 'zoom' }],
+    ['geometry', { shape: 'circle', given: { r: 3 } }], ['screen_clear', {}], ['camera_pick', {}], ['remember', { fact: 'عندي اختبار بكرة' }]];
+  const did = toolsWith(async () => ({ ok: true })); const refused = toolsWith(async () => ({ ok: false, error: 'ما سويته: الحين وقت جد (أذان).' })); const silent = toolsWith(async () => null);
+  for (const [name, input] of calls) {
+    assert.ok(!(await did[name].handler(input)).isError, name);
+    const r = await refused[name].handler(input); assert.equal(r.isError, true, `${name}: ${r.content[0].text}`);
+    assert.equal((await silent[name].handler(input)).isError, true, `${name} with no answer from the page`);
+  }
+  assert.match((await refused.screen_fx.handler({ effect: 'confetti' })).content[0].text, /وقت جد/);
 });
