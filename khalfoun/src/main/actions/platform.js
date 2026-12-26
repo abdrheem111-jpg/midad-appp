@@ -372,9 +372,10 @@ export function createPlatform(deps) {
     return { ok: true };
   }
 
-  async function search(query, engine) {
+  async function search(query, engine, { safe = false } = {}) {
     const make = SEARCH_URLS[engine] || SEARCH_URLS.google;
-    await shell.openExternal(make(query));
+    const url = make(query);
+    await shell.openExternal(safe && /^https:\/\/www\.google\.com\/search\?/.test(url) ? `${url}&safe=active` : url); // «وضع الأطفال»: Google's own filter
     return { ok: true };
   }
 

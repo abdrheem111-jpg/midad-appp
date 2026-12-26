@@ -73,7 +73,7 @@ export const ACTION_RISK = {
 };
 
 /** Sites a child may open in kids mode. */
-export const KIDS_SAFE_HOSTS = ['www.google.com', 'www.youtube.com', 'youtube.com', 'google.com', 'kids.youtube.com', 'www.youtubekids.com'];
+export const KIDS_SAFE_HOSTS = ['www.google.com', 'www.youtube.com', 'youtube.com', 'google.com', 'kids.youtube.com', 'www.youtubekids.com', 'www.geogebra.org'];
 
 /**
  * @param {{type: string, params?: any}} action
@@ -89,10 +89,8 @@ export function decide(action, settings) {
 
   if (settings?.kidsMode) {
     if (risk === 'modify' || risk === 'destructive') return { allowed: false, confirm: false, reason: 'kids_mode' };
-    if (action.type === 'open_url' || action.type === 'search') {
-      const url = action.type === 'open_url' ? action.params?.url : null;
-      if (url && !isKidsSafeUrl(url)) return { allowed: false, confirm: false, reason: 'kids_mode' };
-    }
+    // any page by its address: his ready sites, and what the mind or «افتح موقع …» asks for (a search is a safe one: platform.js)
+    if ((action.type === 'open_url' || action.type === 'open_web') && !isKidsSafeUrl(action.params?.url)) return { allowed: false, confirm: false, reason: 'kids_mode' };
   }
 
   if (level <= LEVELS.ACQUAINT) return { allowed: false, confirm: false, reason: 'level_too_low' };

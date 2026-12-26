@@ -329,7 +329,7 @@ export function createExecutor(deps) {
           const e = await platform.openPath(stick); return e ? { ok: false, error: 'failed' } : { ok: true };
         }
         case 'open_settings': return platform.openSettings ? await platform.openSettings(p.page) : { ok: false, error: 'unsupported' };
-        case 'search': return await platform.search(p.query.trim(), p.engine);
+        case 'search': return await platform.search(p.query.trim(), p.engine, { safe: deps.getSettings().kidsMode === true });
         case 'volume': return await platform.volume(p.direction);
         case 'screenshot': return await platform.screenshot();
         // The Claude mind clicked where the text goes: paste right there (no window switching).

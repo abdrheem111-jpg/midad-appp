@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { JsonStore } from '../src/main/storage.js';
 import { CloudSecrets } from '../src/main/secrets.js';
 import { openMemoryDb } from '../src/main/memory-db.js';
+import { createExecutor } from '../src/main/actions/index.js';
+import { createPlatform } from '../src/main/actions/platform.js';
 import { createPhoneMic, signPhone } from '../src/main/phone-mic.js';
 import { TeacherNotes } from '../src/main/brain/teacher-notes.js';
 import { mainApp, NO_WINDOWS, SETTINGS } from './fixtures/whole-main/index.mjs';
@@ -202,4 +204,16 @@ test('SECURITY-8: a photo of the QR gives nobody his place on the phone page, ho
     const again = new URL((await mic.info()).url);
     assert.notEqual(again.searchParams.get('k'), key, 'on another network: a new QR'); assert.equal(await ask('127.0.0.3', 'GET', `/?k=${key}`), 403);
   } finally { Date.now = realNow; mic.stop(); }
+});
+
+test('SECURITY-4: «وضع الأطفال … مواقع آمنة فقط»: no other site opens, by any road, and a search is a safe one', async () => {
+  const opened = []; let kidsMode = true;
+  const platform = createPlatform({ platform: 'win32', shell: { openExternal: async (u) => { opened.push(u); } }, paths: {}, wait: async () => {}, run: async () => ({ ok: true, stdout: '' }) });
+  const ex = createExecutor({ platform, getSettings: () => ({ level: 3, kidsMode }) });
+  const web = (url) => ex.run({ type: 'open_web', params: { url } });
+  assert.equal((await web('https://any-site.example/')).error, 'kids_mode'); assert.deepEqual(opened, []);
+  assert.equal((await web('https://www.youtube.com/watch?v=x')).ok, true); assert.equal((await web('https://www.geogebra.org')).ok, true);
+  await ex.run({ type: 'search', params: { query: 'الكسور', engine: 'images' } }); assert.match(opened.at(-1), /google\.com\/search\?udm=2&q=[^&]+&safe=active$/);
+  kidsMode = false; assert.equal((await web('https://any-site.example/')).ok, true);
+  await ex.run({ type: 'search', params: { query: 'الكسور', engine: 'google' } }); assert.doesNotMatch(opened.at(-1), /safe=/);
 });
