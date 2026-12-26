@@ -7,6 +7,9 @@ import { createEdgeVoice } from '../src/main/voice/edge-voice.js';
 import { createVoiceRouter } from '../src/main/voice/providers.js';
 import { EdgeSynth } from '../src/renderer/edge-synth.js';
 import { VoiceOut } from '../src/renderer/voice-out.js';
+import { MindClient } from '../src/renderer/mind-ui.js';
+import { createBodyLanguage } from '../src/renderer/body-language.js';
+import { createClaudeMind } from '../src/main/brain/index.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, ms = 4000) { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error(`waited too long: ${f}`); await wait(5); } }
@@ -169,4 +172,73 @@ test('review VOICE-5: a slow sentence with pauses is not taken for a silence', a
     r.vo.speak('نطرح خمسة من الطرفين.'); await until(() => r.edge.heard.length === 4); await until(() => !r.vo.speaking);
     assert.deepEqual([r.pc.length, r.log.length, r.ev.ready], [0, 0, true]);
   } finally { r.close(); }
+});
+
+// ------------------------------------------------------------------ what Claude writes is said once
+
+/** Claude's program as the SDK gives it: the words one by one, the finished block, the result. */
+const sdkSaying = (answer) => ({
+  tool: (name, description, schema, handler) => ({ name, description, schema, handler }),
+  createSdkMcpServer: (o) => ({ type: 'sdk', name: o.name, tools: o.tools }),
+  query({ prompt, options }) {
+    const it = prompt[Symbol.asyncIterator]();
+    async function* run() {
+      yield { type: 'system', subtype: 'init', session_id: 's', model: options.model };
+      while (!(await it.next()).done) {
+        for (const text of answer.match(/\S+\s*/g)) { yield { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } }; await wait(2); }
+        yield { type: 'assistant', message: { content: [{ type: 'text', text: answer }] } };
+        yield { type: 'result', subtype: 'success', is_error: false, result: answer, total_cost_usd: 0, duration_ms: 1 };
+      }
+    }
+    const g = run(); g.interrupt = async () => {}; g.close = () => {}; return g;
+  },
+});
+const eyes = { look: async () => ({ ok: false }), find: async () => ({ ok: true, boxes: [] }), changed() {}, screen: null };
+
+/** The page's mind and voice; `ask` answers for main. */
+function page(ask, { data = {}, d = {} } = {}) {
+  const heard = []; const shown = [];
+  const vo = new VoiceOut({ synth: null, Audio: null, AudioContext: audioOf((t) => heard.push(t), () => 0.02) });
+  vo.remote = async (t) => ({ ok: true, audio: new TextEncoder().encode(t) }); vo.setEnabled(true);
+  const body = createBodyLanguage({ character: { kind: '3d', gesture: () => true, lookAtPoint() {} }, timer: () => {} });
+  const m = new MindClient({ body, bridge: { mind: { ask, stop() {} } }, brain: { memory: { data } }, voiceOut: vo, showBubble: (t) => shown.push(t), character: { setEmotion() {} }, animator: { play() {} }, note() {}, setStatus() {}, ...d });
+  m.info = { on: true, ready: true };
+  return { m, vo, heard, shown, close: () => { clearInterval(m.timer); vo.stop(); } };
+}
+
+const TAGGED = [
+  '[happy] [gesture:welcome] صباح الخير أستاذ! شحالكم اليوم؟ [look:class] يلا نبدأ.',
+  '[proud] [gesture:celebrate] كفو هند! لاحظتوا؟',
+  '[happy] أبشر. [gesture:nod] فتحته لك.',
+  'خلنا نحسبها [gesture:think] الجواب ٢٥.',
+  '*يحك راسه* طيب، الجواب ٢٥. صح؟',
+  '[focused] نطرح ٥ من الطرفين، يعني ٢س = ٦. وبعدين نقسم على ٢، فيطلع س = ٣.',
+];
+test('review VOICE-11: an answer that begins with a tag for his body is said once, and no tag is ever shown', async () => {
+  for (const answer of TAGGED) {
+    let p; let given = '';
+    const mind = createClaudeMind({ userData: '/tmp/kh512', exePath: '/tmp/claude.exe', platform: 'linux', sdk: sdkSaying(answer), eyes, run: async () => ({ ok: true }), hideWhile: (fn) => fn(),
+      send: (ch, e) => { if (ch === 'mind:event') p.m.onEvent(e); }, log() {}, getSettings: () => ({ mind: 'claude', mindModel: 'smart' }) });
+    p = page(async (text, o) => { const r = await mind.ask(text, o); given = r.say; return r; });
+    try {
+      await p.m.ask('سؤال', { via: 'typed' });
+      await until(() => p.heard.length > 0 && !p.vo.speaking && !p.m.speech.length); await wait(260);
+      const words = p.heard.join(' ').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+      const once = answer.replace(/\[[^\]]*\]|\*[^*]*\*/g, ' ');
+      const last = once.replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/).at(0);
+      assert.equal(words.filter((w) => w === last).length, 1, `${answer} → ${p.heard.join(' | ')}`);
+      assert.doesNotMatch(p.shown.join(' '), /\[|gesture|يحك راسه/, answer);
+      assert.doesNotMatch(given, /\[|يحك راسه/, 'nor kept in the studied lesson');
+    } finally { p.close(); mind.close(); }
+  }
+});
+
+test('review VOICE-11: names hidden from Claude: the answer that calls a student is said once, by the real name', async () => {
+  const answer = 'أحسنت يا طالب 1، إجابتك صحيحة.';
+  let p; p = page(async (_, o) => { for (const w of answer.match(/\S+\s*/g)) p.m.onEvent({ type: 'delta', text: w, turn: o.turn }); p.m.onEvent({ type: 'text', text: answer, turn: o.turn }); return { ok: true, say: answer, ms: 1 }; }, { data: { hideNames: true, classroom: { students: ['سالم'] } } });
+  try {
+    await p.m.ask('صحح له', { via: 'typed' }); await until(() => p.heard.length > 0 && !p.vo.speaking && !p.m.speech.length); await wait(260);
+    assert.equal(p.heard.join(' ').match(/إجابتك/g).length, 1, p.heard.join(' | '));
+    assert.doesNotMatch(p.shown.join(' '), /طالب 1/);
+  } finally { p.close(); }
 });

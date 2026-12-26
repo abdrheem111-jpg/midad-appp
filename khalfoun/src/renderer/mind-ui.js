@@ -13,6 +13,7 @@ import { splitFeeling } from '../core/claude-persona.js';
 import { stripTashkeel } from '../core/speech-text.js';
 import { createSentenceStream } from '../core/sentence-stream.js';
 import { extractBodyTags } from '../core/gesture-cues.js';
+import { extractActs } from '../core/acts.js';
 import { waitDelay } from '../core/waiting-phrases.js';
 import { spokenReaction, narrationFor, shouldNarrate } from '../core/spoken-react.js';
 import { commandKind } from '../core/turn-gate.js';
@@ -275,7 +276,7 @@ export class MindClient {
     if (res?.ok && !this.firstNoted) { this.firstNoted = true; this.d.metric?.('claude_first', Date.now() - this.askedAt); }
     this.lastAct = Date.now();
     if (res?.ok) {
-      const finalText = String(res.say || '').trim();
+      const finalText = extractActs(this.local(String(res.say || ''))).text.trim(); // read as the streamed words were (tags out, the real names in), so the two match
       // The last piece is usually what was already spoken while Claude worked.
       if (finalText && !bare(this.spoken).includes(bare(finalText).slice(0, 40))) this.say(finalText);
       if (!finalText && !this.spoken) this.d.character.setEmotion({ emotion: 'calm', intensity: 1 });
