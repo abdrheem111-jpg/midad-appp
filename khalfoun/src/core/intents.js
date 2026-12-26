@@ -699,7 +699,8 @@ function recognizeText(raw, fuzzy) {
     const repeat = / كل (\S+ )?(دقيقه|دقايق|دقائق|دقيقتين|ساعه|ساعات|ساعتين|ربع|نص|نصف)( |$)/.test(` ${text} `);
     // «ذكرني الساعة خمس العصر»: a clock time rather than «بعد خمس دقايق».
     const clock = !repeat && !/ بعد /.test(` ${text} `) ? parseClock(text) : null;
-    const minutes = clock ? null : parseMinutes(text);
+    const said = clock ? null : parseMinutes(text);
+    const minutes = said ? Math.max(1, Math.round(said)) : null; // reminders are in whole minutes
     return out('reminder', { minutes, clock, note: reminderNote(raw, L.remind, repeat), repeat }, minutes || clock ? 0.92 : 0.6);
   }
 

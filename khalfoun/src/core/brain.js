@@ -31,6 +31,13 @@ const STREAK_WINDOW_MS = 2 * 60 * 1000;
 
 /** "بعد 5 دقايق" with correct Arabic number agreement. */
 export function durationPhrase(minutes) {
+  const seconds = Math.round(minutes * 60);
+  if (seconds > 0 && seconds % 60 && seconds < 3600) { // «٣٠ ثانية», «دقيقتين ونص», «٢٠ دقيقة و١٠ ثواني»
+    const s = seconds % 60;
+    const few = s <= 10 ? `${toArabicDigits(s)} ثواني` : `${toArabicDigits(s)} ثانية`;
+    if (seconds < 60) return few;
+    return `${durationPhrase(Math.floor(seconds / 60))} و${s === 30 ? 'نص' : s === 15 ? 'ربع' : few}`;
+  }
   const m = Math.round(minutes);
   const hours = (h) => (h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h <= 10 ? `${toArabicDigits(h)} ساعات` : `${toArabicDigits(h)} ساعة`);
   if (m % 60 === 0 && m >= 60) return hours(m / 60);

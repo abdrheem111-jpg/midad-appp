@@ -55,6 +55,9 @@ const NUMBER_WORDS = new Map([
   ['سبعطعش', 17], ['سبعتعش', 17],
   ['ثمنطعش', 18], ['ثمانطعش', 18], ['ثمنتعش', 18],
   ['تسعطعش', 19], ['تسعتعش', 19],
+  // the same with their «ر» (the ear and Claude write it)
+  ['ثلاثطعشر', 13], ['ثلاثتعشر', 13], ['ثلطعشر', 13], ['اربعطعشر', 14], ['اربعتعشر', 14], ['خمسطعشر', 15], ['خمستعشر', 15], ['سطعشر', 16], ['ستطعشر', 16], ['ستعشر', 16],
+  ['سبعطعشر', 17], ['سبعتعشر', 17], ['ثمنطعشر', 18], ['ثمانطعشر', 18], ['ثمنتعشر', 18], ['تسعطعشر', 19], ['تسعتعشر', 19],
 ]);
 
 /**
@@ -71,7 +74,7 @@ export function parseNumberToken(token) {
 
 /**
  * Extracts a duration in minutes from free text such as
- * "بعد 5 دقايق", "بعد ربع ساعه", "بعد ساعتين", "بعد دقيقتين".
+ * "بعد 5 دقايق", "بعد ربع ساعه", "بعد ساعتين", "بعد دقيقتين", "٣٠ ثانيه" (0.5), "دقيقتين ونص" (2.5).
  * @param {string} text normalized or raw text
  * @returns {number|null}
  */
@@ -108,6 +111,8 @@ export function parseMinutes(text) {
     // Words that carry their own number.
     if (w === 'ساعتين') { value = 120; unit = 'h'; }
     else if (w === 'دقيقتين') { value = 2; unit = 'm'; }
+    else if (w === 'ثانيتين') { value = 2 / 60; unit = 's'; }
+    else if (/^(نص|نصف|ربع)$/.test(w) && tokens[i + 1] === 'دقيقه') { value = w === 'ربع' ? 0.25 : 0.5; unit = 'm'; len = 2; }
     else if ((w === 'ربع' || w === 'نص' || w === 'نصف' || w === 'ثلث') && HOUR.test(tokens[i + 1] || '')) {
       value = { ربع: 15, نص: 30, نصف: 30, ثلث: 20 }[w]; unit = 'h'; len = 2;
     } else if (w === 'ثلاث' && /^ارباع$/.test(tokens[i + 1] || '') && HOUR.test(tokens[i + 2] || '')) {
@@ -118,7 +123,7 @@ export function parseMinutes(text) {
         const u = tokens[i + num.len] || '';
         if (MIN.test(u)) { value = num.n; unit = 'm'; len = num.len + 1; }
         else if (HOUR.test(u)) { value = num.n * 60; unit = 'h'; len = num.len + 1; }
-        else if (SEC.test(u)) { value = Math.max(1, Math.round(num.n / 60)); unit = 's'; len = num.len + 1; }
+        else if (SEC.test(u)) { value = num.n / 60; unit = 's'; len = num.len + 1; }
       } else if (w === 'ساعه') { value = 60; unit = 'h'; }
       else if (w === 'دقيقه') { value = 1; unit = 'm'; }
     }
@@ -133,6 +138,14 @@ export function parseMinutes(text) {
       if (FRACTION.has(after)) { value += FRACTION.get(after); len += 1; }
       else if (FRACTION.has(after2)) { value += FRACTION.get(after2); len += 2; }
       else if (after === 'الا' && ['ربع', 'ثلث'].includes(tokens[i + len + 1])) { value -= tokens[i + len + 1] === 'ربع' ? 15 : 20; len += 2; }
+    }
+    // «دقيقة ونص», «دقيقتين وربع»: half and a quarter of a minute
+    if (unit === 'm') {
+      const after = tokens[i + len] || '';
+      const part = (x) => ({ نص: 0.5, نصف: 0.5, ربع: 0.25 })[x] || 0;
+      const spaced = after === 'و' && tokens[i + len + 2] !== 'ساعه' && tokens[i + len + 2] !== 'دقيقه' ? part(tokens[i + len + 1]) : 0;
+      const joinedPart = after.startsWith('و') && !/^(ساعه|دقيقه)$/.test(tokens[i + len + 1] || '') ? part(after.slice(1)) : 0;
+      if (spaced) { value += spaced; len += 2; } else if (joinedPart) { value += joinedPart; len += 1; }
     }
     total += value;
     found = true;

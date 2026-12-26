@@ -119,7 +119,7 @@ export class Signs {
     if (!s) return false;
     const [sym, words, color, sound, style] = s;
     this.clear();
-    if (name === 'think_time') return this.countdown({ from: Math.max(10, Math.min(60, Math.round(o.seconds || 30))), text: o.text || '⏰ خلص الوقت', label: '⏳ وقت تفكير', quietTicks: true, color });
+    if (name === 'think_time') return this.countdown({ from: Math.max(10, Math.min(180, Math.round(o.seconds || 30))), text: o.text || '⏰ خلص الوقت', label: '⏳ وقت تفكير', quietTicks: true, color });
     if (style === 'count') return this.countdown(o);
     const box = el('div', `sign sign-${style}`);
     box.style.setProperty('--c', color);
@@ -137,7 +137,7 @@ export class Signs {
   /** ٣ … ٢ … ١ … يلا! */
   countdown(o = {}) {
     clearTimeout(this.timer);
-    const from = Math.max(1, Math.min(o.quietTicks ? 60 : 10, o.from || 3));
+    const from = Math.max(1, Math.min(o.quietTicks ? 180 : 10, o.from || 3));
     let n = from;
     const box = el('div', 'sign sign-count');
     if (o.color) { box.style.setProperty('--c', o.color); box.style.setProperty('--ink', inkFor(o.color)); }

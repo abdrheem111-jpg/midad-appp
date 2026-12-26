@@ -827,18 +827,34 @@ function saveRoutine(name, steps) {
   return key;
 }
 let routineRunning = false;
+/** Stop words over him: the work stops, and a routine between two steps too. */
+function stopJobs(why) { if (gate.busy || routineRunning) gate.cancel(why); }
+/**
+ * «وقف» and the timer on the screen: when the timer is all that runs, it is what he means; beside other work (and for
+ * «خلاص», which only ends his listening) the pupils' time goes on, and he says so.
+ * @returns {string} the words to add ('' without a timer)
+ */
+function timerOnStop(isIt) {
+  if (!timerEnd) return '';
+  if (!isIt) return 'والمؤقت مكمل ⏱ قول «وقف المؤقت» لو ما تبغاه.';
+  stopTimer();
+  return 'وقفت المؤقت ⏱';
+}
 async function runRoutine(key) {
   const r = (brain.memory.data.routines || {})[key];
   if (!r || routineRunning) return;
   routineRunning = true;
   bridge.note?.(`routine «${r.name}»: ${r.steps.length} steps`);
   showBubble(`أبدأ «${r.name}» (${r.steps.length.toLocaleString('ar-EG')} خطوات)`, 'happy');
+  const stops = gate.stops;
   try {
     for (const step of r.steps) {
+      if (gate.stops !== stops || haltedUi) { bridge.note?.(`routine «${r.name}» stopped before «${step}»`); break; } // «وقف», ✋, the red key
       hear(step, { typed: true, routineStep: true });
       const t0 = Date.now();
       await new Promise((res) => setTimeout(res, 700));
-      while ((mind?.busy || gate.busy) && Date.now() - t0 < 40000) await new Promise((res) => setTimeout(res, 300));
+      // (he spoke over him: his words are heard before the next step says anything)
+      while ((mind?.busy || gate.busy || (turn?.bargedAt && turn.now() - turn.bargedAt < 4000)) && Date.now() - t0 < 40000) await new Promise((res) => setTimeout(res, 300));
     }
   } finally { routineRunning = false; }
 }
@@ -861,7 +877,7 @@ function setHalted(on) {
   safety.halt(on);
   setStatus(on ? 'halted' : 'idle');
   if (on) {
-    gate.cancel('emergency'); stopWork('emergency'); cameraPick.close();
+    gate.cancel('emergency'); stopWork('emergency'); cameraPick.close(); stopTimer();
     if (recorder.active) recorder.stop();
     if (wake.active) wake.stop();
     endSession?.('emergency');
@@ -926,8 +942,10 @@ function startTemplate(id, said) {
 async function localMath(mc, said, opts = {}) {
   bridge.note?.(`heard «${said}» → maths engine (${mc.task}: ${mc.expr})`);
   setStatus('thinking');
-  const r = await bridge.math.solve(mc.task, mc.expr);
-  setStatus('idle');
+  const stops = gate.stops;
+  const r = await Promise.resolve(bridge.math.solve(mc.task, mc.expr)).catch((err) => ({ ok: false, error: 'محرك الرياضيات ما رد', detail: String(err?.message || err) }));
+  if (statusNow === 'thinking') setStatus('idle');
+  if (gate.stops !== stops) { bridge.note?.('maths engine: he said stop, its answer is not shown'); return; }
   if (!r?.ok) {
     // the engine could not read it: Claude (if on) gets the sentence as it was said
     if (mind?.on) hear(said, { ...opts, local: false, typed: true, noMath: true });
@@ -1215,6 +1233,7 @@ function renderBubbleSwitch() {
 }
 function onPhoneCommand(name) {
   bridge.note?.(`phone button: ${name}`);
+  const working = gate.busy || routineRunning || voiceOut.speaking;
   switch (name) {
     case 'undo': smartUndo(); break;
     case 'live_pick': case 'live_again': if (livePick.open) livePick.pick(); break;
@@ -1236,7 +1255,7 @@ function onPhoneCommand(name) {
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
     case 'clear': ink.clear(); screenFx.clear(); screenUi.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
-    case 'stop': gate.cancel('phone stop'); stopWork('phone stop'); cameraPick.close(); break;
+    case 'stop': gate.cancel('phone stop'); stopWork('phone stop'); cameraPick.close(); if (timerEnd) showBubble(timerOnStop(!working), 'calm'); break;
     default: break;
   }
   pushPhoneState();
@@ -1659,13 +1678,16 @@ function hearNow(text, opts = {}) {
   // 5.3 the turn gate: «وقف / خلاص / بس» stop every job at once; the same words twice are done once
   const g = gate.heard(t, { internal: Boolean(opts.local || opts.dictDone || opts.routineStep || opts.noPress), repeat: Boolean(opts.typed) || Boolean(pilotUi?.again(t)) });
   if (g.act === 'drop') { cameOfIt = 'nothing'; bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
-  if (g.act === 'stop') { pilotUi?.stop(); mind?.hush?.('stop words'); } // 5.5: nothing he was about to say comes after «خلاص»
-  if (g.act === 'stop' && g.cancelled.length) {
+  const spoke = voiceOut.speaking;
+  if (g.act === 'stop') { pilotUi?.stop(); mind?.hush?.('stop words'); if (statusNow === 'thinking') setStatus('idle'); } // 5.5: nothing he was about to say comes after «خلاص»
+  if (g.act === 'stop' && (g.cancelled.length || routineRunning)) {
     bridge.note?.(`heard «${t}» → stop (jobs ${g.cancelled.join(', ')})`);
     character.setEmotion({ emotion: 'calm', intensity: 1 });
-    showBubble('وقفت 👍', 'calm');
+    showBubble(['وقفت 👍', timerOnStop(false)].filter(Boolean).join(' '), 'calm');
     return;
   }
+  // only the timer is running: «وقف» is for it
+  if (g.act === 'stop' && timerEnd && !spoke && !panelsOpen() && !liveExplain.open && /^(?:يا خلفون |خلفون )?(?:وقف|وقفه|وقفها|الغي|الغ|كنسل|استوب|وقف كل شي)(?: يا خلفون| خلفون)?$/.test(nt)) { showBubble(timerOnStop(true), 'calm'); return; }
   hearingKey = g.key;
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
@@ -1745,7 +1767,7 @@ function hearNow(text, opts = {}) {
     if (/^(?:يا خلفون )?(?:عد|عدها) (?:للثلاثه|لثلاثه|ثلاثه اثنين واحد|٣ ٢ ١)$/.test(nt)) { signs.show('countdown'); return; }
     // «وقت تفكير»، «وقت تفكير دقيقه»، «وقت تفكير ٣٠ ثانيه»: a visible thinking time (ticks only at the end)
     const tt = /^(?:يا خلفون )?(?:عطهم |اعطهم |خل )?وقت (?:تفكير|للتفكير)(?: (دقيقه|نص دقيقه|دقيقتين|([\d٠-٩]+) ثانيه))?$/.exec(nt);
-    if (tt) { const sec = tt[1] === 'دقيقه' ? 60 : tt[1] === 'نص دقيقه' ? 30 : tt[1] === 'دقيقتين' ? 60 : tt[2] ? Number(String(tt[2]).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))) : 30; signs.show('think_time', { seconds: sec }); animator.play('think'); return; }
+    if (tt) { const sec = tt[1] === 'دقيقه' ? 60 : tt[1] === 'نص دقيقه' ? 30 : tt[1] === 'دقيقتين' ? 120 : tt[2] ? Number(String(tt[2]).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))) : 30; signs.show('think_time', { seconds: sec }); animator.play('think'); return; }
     if (/^(?:يا خلفون )?(?:اقلام فوق|الاقلام فوق|نزلوا الاقلام)$/.test(nt)) { signs.show('pens_down'); return; }
     if (/^(?:يا خلفون )?(?:ناقش زميلك|ناقشوا زملاءكم|ناقشوا مع زميلكم)$/.test(nt)) { signs.show('discuss'); return; }
     const mv = /^(?:يا خلفون )?(?:سو|سوي|اعمل|ورني) (?:لي )?حركه (.{2,30})$/.exec(nt);
@@ -2622,7 +2644,7 @@ function onLiveWords(text) {
   if (echo) { text = withoutOwnWords(text, echo); if (!text) return; }
   if (st.overHim) { // over his own voice only «خلاص / اسكت / بس» counts when it is the teacher's voice; «يا خلفون» and a plain «خلاص» however soft (his words are known)
     const sure = voiceOut.farBusy ? quietsHim(text) : '';
-    const stop = () => { if (st.stopped || liveEar.now !== st) return; st.stopped = true; turn?.bargeIn(`stop words «${text}» (live)`); if (gate.busy) gate.cancel('stop words'); };
+    const stop = () => { if (st.stopped || liveEar.now !== st) return; st.stopped = true; turn?.bargeIn(`stop words «${text}» (live)`); stopJobs('stop words'); };
     clearTimeout(st.soon);
     if (sure === 'name') { st.overHim = false; turn?.bargeIn(`his name «${text}» (live)`, { keep: true }); } // the order after it goes on as usual
     else if (!st.stopped && isStopWords(text) && turn?.takeStopCheck()) { stop(); return; }
@@ -2818,7 +2840,7 @@ function endSession(why) {
   $('session-chip').hidden = true;
   bridge.note?.(`voice session ended (${why})`);
   if (why === 'timeout') { const r = brain.event('session_timeout'); if (r?.say) showBubble(r.say, 'calm'); } // (shown only: the teacher may be explaining)
-  else if (why === 'words') handle(brain.event('session_end'));
+  else if (why === 'words') { const r = brain.event('session_end'); const w = timerOnStop(false); handle(r && w ? { ...r, say: `${r.say} ${w}` } : r); }
 }
 
 function showSessionChip() {
@@ -2898,7 +2920,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     const left = res?.ok ? others(res.text) : '';
     const sure = meta.known ? quietsHim(left) : '';
     if (sure !== 'name') {
-      if (sure || (meta.stopCheck === 'any' && isStopWords(left))) { turn.bargeIn(`stop words «${res.text}»`); if (gate.busy) gate.cancel('stop words'); } // 5.3: the work too
+      if (sure || (meta.stopCheck === 'any' && isStopWords(left))) { turn.bargeIn(`stop words «${res.text}»`); stopJobs('stop words'); } // 5.3: the work too
       return;
     }
     turn.bargeIn(`his name «${left}»`, { keep: true }); meta.barged = true; // «يا خلفون …» over him: he is quiet, and does what came with it
@@ -3000,11 +3022,11 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     if (!said) { startSession(); return; }
     showHeard(said);
     // «خلاص / اسكت» right after interrupting him: stop talking (he did), not the end of the session
-    if (meta.barged && isStopWords(said)) { bridge.note?.(`barge-in: «${said}» → quiet`); if (gate.busy) gate.cancel('stop words'); return; }
+    if (meta.barged && isStopWords(said)) { bridge.note?.(`barge-in: «${said}» → quiet`); stopJobs('stop words'); return; }
     // 5.3: «خلاص / بس / وقف» while he is still working stop the work (the session stays open);
     // only when he has nothing going do they end the session
     if ((gate.busy || mind?.busy) && commandKind(said) === 'stop') { hear(said, { session: true }); return; }
-    if (SESSION_END.has(normalize(said))) { endSession('words'); return; }
+    if (SESSION_END.has(normalize(said))) { if (isStopWords(said)) stopJobs('stop words'); endSession('words'); return; }
     if (hit.found) sessionUntil = Date.now() + SESSION_MS(); // (without his name: only when something comes of it, keepListening)
     // He may be talking to the class, not to Khalfoun: Claude is told so, and stays quiet then.
     // Called by name he always answers («يا خلفون …»; the bare name may be only about him).
@@ -3014,7 +3036,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     return;
   }
   // outside a session: «خلاص / اسكت / بس» after interrupting him only means «be quiet»
-  if (meta.barged && isStopWords(hit.found ? hit.rest || res.text : res.text)) { bridge.note?.(`barge-in: «${res.text}» → quiet`); if (gate.busy) gate.cancel('stop words'); return; }
+  if (meta.barged && isStopWords(hit.found ? hit.rest || res.text : res.text)) { bridge.note?.(`barge-in: «${res.text}» → quiet`); stopJobs('stop words'); return; }
   if (!hit.found) {
     // A follow-up right after he answered needs no name; Claude (or the rules) decide
     // whether it was meant for him, and he stays quiet if not.

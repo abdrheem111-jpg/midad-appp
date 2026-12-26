@@ -111,6 +111,7 @@ export class TurnGate {
     this.lastKey = null; // 5.3: the last command taken (a duplicate comes right after it)
     this.seq = 0;
     this.epoch = 0; // goes up on every cancel: timers a stopped job left behind check it
+    this.stops = 0; // goes up when he stops everything (not on a correction): a routine, a sum being solved look at it
     this.stats = { started: 0, ended: 0, cancelled: 0, dropped: 0, duplicates: 0 };
   }
 
@@ -226,6 +227,7 @@ export class TurnGate {
 
   /** Stops everything: the job being done and every waiting one. @returns {number[]} the ids stopped */
   cancel(why = 'stopped') {
+    this.stops += 1;
     const waiting = this.queue.map((q) => q.id);
     this.queue = [];
     this.stats.cancelled += waiting.length;
