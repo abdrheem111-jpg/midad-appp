@@ -116,3 +116,9 @@ test('EARS-8: another ear is asked about a sentence cut short; alone, it is hand
 test('EARS-8: a name check that failed is told to the page as failed', () => {
   assert.doesNotMatch(read('src/main/main.js'), /if \(isWake\) return \{ ok: true, text: '' \};/);
 });
+
+test('EARS-10: right words stay right on the screen and in his documents', async () => {
+  const { cleanHeard } = await import('../src/core/heard-fix.js');
+  for (const t of ['لا اله الا الله محمد رسول الله', 'اله الناس', 'المتجه الصفري', 'درس التشابه', 'المثلث المتشابه', 'شوفوا هالوجه', 'هالاتجاه', 'الوجوه', 'الترفيه', 'خذ العدد وقسمه على خمسين', 'خذ الورقة وصوره', 'النسبة 7:10', 'مقياس الرسم 1:50', 'بسط 12:18']) assert.equal(cleanHeard(t), t);
+  for (const [was, is] of [['افتح الاله الحاسبه', 'افتح الآلة الحاسبة'], ['اله حاسبه', 'آلة حاسبة'], ['اله تصوير', 'آلة تصوير'], ['القسمه على ثلاثه', 'القسمة على ثلاثة'], ['قصه قصيره', 'قصة قصيرة'], ['لعبه للصف', 'لعبة للصف'], ['صوره المثلث', 'صورة المثلث'], ['المتشابهه', 'المتشابهة'], ['سبعة 7:10', 'سبعة 7 و10']]) assert.equal(cleanHeard(was), is);
+});
