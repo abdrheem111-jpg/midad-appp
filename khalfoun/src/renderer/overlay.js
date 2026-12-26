@@ -930,7 +930,8 @@ async function startLiveExplain(lr, said) {
     setStatus('idle');
     p = { kind: lr.kind, equation: lr.equation, steps: r?.ok ? r.steps : undefined };
   }
-  const out = liveExplain.explain(p);
+  let out;
+  try { out = liveExplain.explain(p); } catch (err) { bridge.note?.(`live explain failed: ${err?.message || err}`); out = { ok: false }; }
   if (!out.ok) { showBubble(out.error || 'ما قدرت أشرحها كذا.', 'sorry', true); return; }
   remember('topic', `شرح حي: ${out.title || lr.kind}`);
 }

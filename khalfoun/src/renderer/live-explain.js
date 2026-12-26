@@ -834,6 +834,7 @@ export class LiveExplain {
       carrying = u > 0.16 && u < 0.92;
     } else if (b.op === 'show' && !calm) tilt = Math.sin(u * Math.PI * 3) * 6 * (1 - u);
     else if (b.op === 'done' && !calm) tilt = Math.sin(u * Math.PI * 4) * 2 * (1 - u);
+    else if (b.op === 'never' && b.heavy) tilt = screenSide(b.heavy) * 11 * (calm ? 0.7 : 1) * ease(sub(u, 0.1, 0.5)); // no number solves it: it falls to one side and stays
     if (this.phase === 'ask' && b.op === 'move' && !calm) tilt = Math.sin(t * 2.2) * 1.2;
     const rad = (tilt * Math.PI) / 180;
     const toWorld = (bx, by) => ({ x: pivot.x + bx * Math.cos(rad) - by * Math.sin(rad), y: pivot.y + bx * Math.sin(rad) + by * Math.cos(rad) });
