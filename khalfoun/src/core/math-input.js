@@ -10,7 +10,71 @@ const AR_LETTERS = { س: 'x', ص: 'y', ع: 'z', أ: 'a', ا: 'a', ب: 'b', ج: '
 const FUNCS = ['sqrt', 'sin', 'cos', 'tan', 'log', 'ln', 'abs', 'pi'];
 const LETTERS = 'xyzabckmn';
 
+const TOKEN = /\d+ \d+\/\d+|\d+(?:\.\d+)?|[a-z]+|<=|>=|\S/g;
+const MIXED = /(?<![\d.]|[\^/] ?)(\d+) (\d+) ?\/ ?(\d+)(?![\d.]| ?[\^/])/g; // «3 1/2»: a whole number with a proper fraction beside it
+
 export const MATH_TASKS = ['solve', 'inequality', 'factor', 'simplify', 'system', 'check', 'evaluate', 'derivative', 'integral'];
+
+/**
+ * The commas of a line: «1,500» and «١٬٥٠٠» are thousands, «٢،٥» is a decimal, the one between two equations
+ * separates them. Null when it can be read in two ways («١،٥٠٠» is a rial and a half too; «(٢،٥)» is a point).
+ */
+function readCommas(t) {
+  t = t.replace(/(\d)٬(?=\d{3}(?!\d))/g, '$1').replace(/؛/g, ' , ');
+  if (!/\d[,،]\d/.test(t)) return t.replace(/،/g, ',');
+  const apart = (t.match(/=/g) || []).length - 1; // how many commas separate the equations
+  const all = (t.match(/[,،]/g) || []).length; const inside = (t.match(/\d[,،](?=\d)/g) || []).length;
+  if (apart > 0 && all === apart) return t.replace(/[,،]/g, ' , ');
+  if (apart > 0 && all - inside !== apart) return null;
+  let two = false;
+  t = t.replace(/(\(\s*-?)?(?<![\d.,،])(\d+(?:[,،]\d+)+)(\.\d+)?(\s*\))?/g, (m, open, n, tail = '', close) => {
+    if ((open && close) || (/^\d{1,3}،\d{3}$/.test(n) && !/^0/.test(n))) two = true;
+    else if (/^\d{1,3}(?:,\d{3})+$/.test(n) || /^\d{1,3}(?:[,،]\d{3}){2,}$/.test(n)) return `${open || ''}${n.replace(/\D/g, '')}${tail}${close || ''}`;
+    else if (!tail && /^\d+[,،]\d+$/.test(n)) return `${open || ''}${n.replace(/[,،]/, '.')}${close || ''}`;
+    two = true;
+    return m;
+  });
+  return two ? null : t.replace(/،/g, ',');
+}
+
+/** The place of the bracket that closes the one at i. */
+function closeOf(k, i) {
+  let depth = 0;
+  do { if (k[i] === '(') depth += 1; else if (k[i] === ')') depth -= 1; i += 1; } while (depth && i < k.length);
+  return i - 1;
+}
+
+/** Where one factor ends (a number, a letter, a bracket or a function, with its power); null when it is cut. */
+function factorEnd(k, i) {
+  while (k[i] === '-' || k[i] === '+') i += 1;
+  if (k[i] === undefined || /^[*/÷^)=<>,]/.test(k[i])) return null;
+  if (FUNCS.includes(k[i]) && k[i] !== 'pi') return factorEnd(k, i + 1);
+  if (k[i] === '|') { i = k.indexOf('|', i + 1); if (i < 0) return null; } else if (k[i] === '(') i = closeOf(k, i);
+  return k[i + 1] === '^' ? factorEnd(k, i + 2) : i + 1;
+}
+
+const isLetter = (w) => /^(?:[a-z]|pi)$/.test(w || '');
+/** What one side of a fraction or of «÷» holds: a factor, or a number with its letters (2 x y); null when more hangs on it («÷ 2(x + 1)»). */
+function monomialEnd(k, i) {
+  const plain = /^\d/.test(k[i]) || isLetter(k[i]);
+  let e = factorEnd(k, i);
+  while (e !== null && plain && isLetter(k[e])) e = factorEnd(k, e);
+  return e === null || (k[e] !== undefined && /^[\d(|a-z]/.test(k[e])) ? null : e;
+}
+
+/** «÷» as the book means it: the fraction bar and a number with its letter come first (١/٢ ÷ ١/٤ = ٢, ٦س² ÷ ٢س = ٣س). Null when it is not sure. */
+function divide(t) {
+  if (!t.includes('÷')) return /(?:\d ?\/ ?){3}\d/.test(t.replace(/(\d)\d*(?:\.\d+)?/g, '$1')) ? null : t;
+  const k = t.match(TOKEN);
+  for (let i = k.indexOf('÷'); i >= 0; i = k.indexOf('÷', i)) {
+    let e = monomialEnd(k, i + 1);
+    if (e !== null && k[e] === '/') { e = monomialEnd(k, e + 1); if (k[e] === '/') return null; }
+    if (e === null) return null;
+    k[i] = '/';
+    if ((e - i > 2 && !(k[i + 1] === '(' && closeOf(k, i + 1) === e - 1)) || k[i + 1].includes('/')) { k.splice(e, 0, ')'); k.splice(i + 1, 0, '('); }
+  }
+  return k.join(' ');
+}
 
 /**
  * @param {string} src
@@ -19,9 +83,11 @@ export const MATH_TASKS = ['solve', 'inequality', 'factor', 'simplify', 'system'
 export function toEngine(src) {
   let t = String(src || '').trim();
   if (!t || t.length > 300) return { ok: false, error: 'المسألة فاضية أو طويلة' };
-  t = t.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d))).replace(/٫/g, '.').replace(/[،؛]/g, ',');
+  t = t.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d))).replace(/٫/g, '.');
+  t = readCommas(t);
+  if (t === null) return { ok: false, error: 'فيها فاصلة تنقرأ بأكثر من معنى: اكتب العدد بدون فاصلة، والعشري بالفاصلة «٫»' };
   t = t.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, (m) => `^(${[...m].map((c) => SUPERS[c]).join('')})`);
-  t = t.replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/[−–—]/g, '-').replace(/√/g, 'sqrt').replace(/π/g, 'pi');
+  t = t.replace(/[×·]/g, '*').replace(/[−–—]/g, '-').replace(/√/g, 'sqrt').replace(/π/g, 'pi');
   t = t.replace(/≤|=<|⩽/g, '<=').replace(/≥|=>|⩾/g, '>=').replace(/\*\*/g, '^');
   t = t.replace(/د\s*\(\s*س\s*\)/g, 'f(x)'); // د(س) = …  →  the right-hand side is the function
   t = t.replace(/^\s*(?:f\s*\(\s*x\s*\)|ص|y)\s*=\s*(?=[^=]*$)/, ''); // «ص = 2س+1» alone means the expression
@@ -39,6 +105,10 @@ export function toEngine(src) {
   });
   if (bad) return { ok: false, error: `ما أعرف «${bad}» في المسائل` };
   t = t.replace(/\s+/g, ' ').trim();
+  const whole = t.replace(MIXED, (m, w, a, b) => (Number(w) && Number(a) && Number(a) < Number(b) ? '#' : m));
+  if (/[\d#] [\d#]/.test(whole)) return { ok: false, error: 'فيها رقمين جنب بعض بدون عملية بينهم' };
+  t = divide(t.replace(MIXED, '$1 $2/$3'));
+  if (t === null) return { ok: false, error: 'القسمة فيها تنقرأ بأكثر من معنى: حط أقواس' };
   if (!/^(?:\d+(?:\.\d+)?|[xyzabckmn]|sqrt|sin|cos|tan|log|ln|abs|pi|e|<=|>=|[-+*/^()=<>,|.\s])+$/.test(t)) return { ok: false, error: 'فيها رموز ما أعرفها' };
   if ((t.match(/\(/g) || []).length !== (t.match(/\)/g) || []).length) return { ok: false, error: 'الأقواس ناقصة' };
   return { ok: true, expr: t };

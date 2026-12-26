@@ -224,7 +224,16 @@ export function parseDisplay(src) {
   function atom() {
     const t = peek();
     if (!t) fail('end');
-    if (t.k === 'num') { p += 1; return N('num', { v: t.v }); }
+    if (t.k === 'num') {
+      p += 1;
+      const whole = N('num', { v: t.v });
+      const [a, bar, b] = [peek(), peek(1), peek(2)];
+      if (a?.k === 'num' && a.sp && bar?.k === 'op' && bar.v === '/' && b?.k === 'num' && ![t, a, b].some((q) => q.v.includes('.')) && Number(a.v) < Number(b.v)) { // «3 1/2»: three and a half, not «31/2»
+        p += 3;
+        return N('prod', { kids: [whole, N('frac', { num: N('num', { v: a.v }), den: N('num', { v: b.v }) })], ops: [null], mixed: true });
+      }
+      return whole;
+    }
     if (t.k === 'id') { p += 1; return N('id', { v: t.v }); }
     if (t.k === 'const') { p += 1; return N('const', { v: t.v }); }
     if (t.k === 'inf') { p += 1; return N('inf', { v: '∞' }); }
@@ -688,7 +697,7 @@ export function mathPlain(src, { digits = 'arabic' } = {}) {
       case 'row': return n.kids.map((k) => (k.t === 'sep' ? S(k) : ` ${S(k)}`)).join('').trim();
       case 'rel': return n.kids.map((k, i) => (i ? ` ${n.ops[i - 1]} ` : '') + S(k)).join('');
       case 'sum': return n.kids.map((k, i) => (i ? ` ${n.ops[i - 1]} ` : '') + S(k)).join('');
-      case 'prod': return n.kids.map((k, i) => (i ? (n.ops[i - 1] ? ` ${n.ops[i - 1]} ` : '') : '') + S(k)).join('');
+      case 'prod': return n.mixed ? n.kids.map(S).join(' ') : n.kids.map((k, i) => (i ? (n.ops[i - 1] ? ` ${n.ops[i - 1]} ` : '') : '') + S(k)).join('');
       case 'frac': return `${simple(n.num) ? S(n.num) : `(${S(n.num)})`}/${simple(n.den) ? S(n.den) : `(${S(n.den)})`}`;
       case 'neg': return `−${S(n.a)}`;
       case 'pm': return `±${S(n.a)}`;

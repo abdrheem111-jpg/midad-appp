@@ -20,6 +20,7 @@ from sympy.core.parameters import distribute
 x, y, z = Symbol('x', real=True), Symbol('y', real=True), Symbol('z', real=True)
 PARAMS = {n: Symbol(n) for n in 'abckmn'}
 SAFE = re.compile(r'^(?:\d+(?:\.\d+)?|[xyzabckmn]|sqrt|sin|cos|tan|log|ln|abs|pi|e|<=|>=|[-+*/^()=<>,|.\s])+$')
+MIXED = re.compile(r'(?<![\d.])(\d+) (\d+)/(\d+)(?![\d.])')  # «3 1/2» is 3 + 1/2 (math-input.js leaves no other two numbers side by side)
 T = standard_transformations + (implicit_multiplication_application, convert_xor)
 
 
@@ -39,8 +40,11 @@ LOCALS = {'x': x, 'y': y, 'z': z, **PARAMS}
 
 def P(s, evaluate=True):
     s = s.strip()
-    if not s or not SAFE.match(s) or '__' in s:
+    if not s or not SAFE.match(s) or '__' in s or ',' in s:  # (a comma left here is a list, never one value)
         raise ValueError('ما فهمت المسألة')
+    s = MIXED.sub(r'(\1+\2/\3)', s)
+    if re.search(r'\d\s+\d', s):
+        raise ValueError('فيها رقمين جنب بعض بدون عملية بينهم')
     s = re.sub(r'\|([^|]+)\|', r'abs(\1)', s)
     e = parse_expr(s, local_dict=dict(LOCALS), global_dict=dict(GLOBALS_DEG if MODE['deg'] else GLOBALS), transformations=T, evaluate=evaluate)
     # 0.5x + 1 = 3 is worked with ½ (no «1.00000000000000» on the board); decimals come back at the end
@@ -52,13 +56,13 @@ def P(s, evaluate=True):
 def D(s):
     """The problem as the teacher wrote it (2(x+1), not 2x+2), for the first line."""
     P(s)  # still checked and parsed
-    t = re.sub(r'\s+', '', s).replace('**', '^').replace('sqrt(', '√(')
+    t = re.sub(r'\s+', '', MIXED.sub(r'\1~\2/\3', s)).replace('**', '^').replace('sqrt(', '√(')
     t = re.sub(r'(?<=[\w)])([-+])', r' \1 ', t)  # binary + and − get spaces; a leading minus stays
     t = re.sub(r'(\d)\*(?=[a-z(])', r'\1', t).replace('*', '×')
     t = re.sub(r'\^\((\d+)\)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
     for a, b in (('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق')):
         t = re.sub(rf'(?<![a-z]){a}', b, t)
-    return t
+    return t.replace('~', ' ')
 
 
 def paren(v):
