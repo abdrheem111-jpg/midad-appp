@@ -274,3 +274,22 @@ test('«تراجع» when Khalfoun did nothing himself: Ctrl+Z in his program, o
   assert.deepEqual(await takeBack((w) => w.ask('انقل ملف كشف الدرجات للفلاش'), true), { keys: [], said: 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' });
   assert.deepEqual((await takeBack((w) => w.ex.run({ type: 'window_op', params: { hwnd: '12', op: 'close' } }), true)).keys, []);
 });
+
+// ---------------------------------------------------------------- ORDERS-8 and ORDERS-14
+
+test('the older quick list no longer takes an order before the reader that knows it better', async () => {
+  const want = { 'خل الصوت على خمسين': 'PC pc(what=volume, value=50)', 'خل الصوت على ستين بالمية': 'PC pc(what=volume, value=60)', 'ارفع الصوت لثمانين': 'PC pc(what=volume, value=80)', 'ارفع الصوت لين الآخر': 'PC pc(what=volume, value=100)', 'نزل الصوت لين عشرة': 'PC pc(what=volume, value=10)', 'وطي الصوت لعشرة': 'PC pc(what=volume, value=10)',
+    'كبر النافذة': 'PC window(do=maximize)', 'رجع اللي مسحته': 'BRAIN key_ok action press_key(undo)', 'رجع اللي تراجعت عنه': 'BRAIN key_ok action press_key(redo)', 'صغر الزوم': 'PC key(key=zoom_out)', 'كبر الزوم': 'PC key(key=zoom_in)' };
+  for (const [t, w] of Object.entries(want)) assert.equal(await done(t), w, t);
+  for (const t of ['الصوت واطي', 'الصوت واطي ارفعه', 'الصوت ضعيف']) assert.equal(await done(t), 'CLASS «ارفع الصوت» action volume', t);
+});
+
+test('«الصوت طفى» is not «mute», and a complaint about the sound in class lowers nothing', async () => {
+  for (const o of [{}, { opts: SESSION }, RECENT]) assert.deepEqual(await wrong(['الصوت طفى', 'الصوت طفى فجأة'], o), []);
+  assert.doesNotMatch(await done('الصوت واطي ما ينسمع', { opts: SESSION }), /down/);
+});
+
+test('plain orders of the quick list stay as they were', async () => {
+  const same = { 'ارفع الصوت': 'BRAIN volume_up action volume(up)', 'نزل الصوت': 'BRAIN volume_down action volume(down)', 'زيد الصوت شوي': 'BRAIN volume_up action volume(up)', 'علي الصوت': 'BRAIN volume_up action volume(up)', 'الصوت عالي': 'BRAIN volume_down action volume(down)', 'اكتم الصوت': 'BRAIN volume_mute action volume(mute)', 'كبر الشاشة': 'BRAIN key_ok action press_key(zoom_in)', 'احفظ الملف': 'BRAIN key_ok action press_key(save)' };
+  for (const opts of [NAMED, SESSION]) for (const [t, want] of Object.entries(same)) assert.equal(await done(t, { opts }), want, t);
+});

@@ -12,6 +12,7 @@ import { SHAPES } from './office-plan.js';
 import { cleanStep, flyStep, findPlace, soundsLikeControl, orderIn, notAnOrderNow, SECRET } from './pilot.js';
 import { isFast } from './fast-layer.js';
 import { recognize } from './intents.js';
+import { numberIn } from './pilot-meaning.js';
 
 export const QUICK_PROMPT = `You turn one spoken order of an Omani teacher into steps that a Windows PC helper does for him at once.
 Answer with JSON objects ONLY, one per line, nothing before or after them. Each line is done the moment you write it, so begin with the first step immediately.
@@ -195,6 +196,9 @@ export function notJustThat(text, r) {
   if (r?.intent === 'date' && /هجري/.test(n)) return true;
   if (['date', 'time'].includes(r?.intent)) return /(?:^|\s)(?:اكتب|اكتبي|سجل|دون|حط)(?:\s|$)/.test(n);
   if (['volume', 'key', 'jump', 'open', 'close', 'office_format', 'search'].includes(r?.intent) && notAnOrderNow(n)) return true; // «احفظ الملف بعد شوي»
+  // «خل الصوت على خمسين», «ارفعه لين الآخر», «الصوت واطي ارفعه», «الصوت طفى»: how much, or what is wrong: the reader knows them
+  if (r?.intent === 'volume' && (/(?:^| )(?:واطي|ضعيف|نازل)(?: |$)/.test(n) || /(?:^| )(?:ال|لل)?(?:اخر|اقصي|نص|صفر)(?: |$)/.test(n) || /(?:^| )(?:علي|الي|لين|ل\S+) /.test(`${n} `) && n.split(' ').some((x, i, w) => numberIn(w.slice(i))) || /طفي$/.test(n))) return true;
+  if (r?.intent === 'key' && /كبر/.test(n) && /(?:^| )(?:ال|ه|هال)?نافذه(?: |$)/.test(n)) return true; // the window made big, not F11
   // «افتح الدفتر واكتب التاريخ» is what the class hears every morning: his notebook does not come up over the lesson for it
   if (['open_tool', 'close_tool'].includes(r?.intent) && /(?:^| )و(?:اكتب|انسخ|حل|جاوب|طالع|طلع|ارسم|سجل|شوف|اسمع|ركز)\S*(?: |$)/.test(n)) return true;
   const w = n.split(' ');

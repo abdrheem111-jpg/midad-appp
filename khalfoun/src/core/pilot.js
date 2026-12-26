@@ -309,6 +309,7 @@ function parseClause(w, raw, env) {
   if (prev?.op === 'cell' && PUT.has(v) && /^في(?:ها|ه)$/.test(r[0] || '') && r.length > 1) { const parts = r.slice(1).map((x) => parseNumberToken(x.replace(/^و(?=..)/, ''))); const n = parts.every(Number.isInteger) && parts.length <= 3 ? parts.reduce((a, b) => a + b, 0) : null; return [{ op: 'type', text: n !== null ? String(n) : written(sayRest.slice(1)) }]; }
 
   // ---- a key or a shortcut he calls by name («احفظ», «انسخ», «الشريحة الجاية»)
+  if ((GROW.has(v) || v === 'صغر') && /^(?:ال)?زو+م$/.test(rest)) return [{ op: 'key', key: GROW.has(v) ? 'zoom_in' : 'zoom_out' }]; // the page's, not the window of a Zoom meeting
   if (GROW.has(v) && THIS_WINDOW.test(rest)) return [{ op: 'window', do: 'maximize' }];
   const key = keyFor(said) || keyFor(said.replace(/ (?:هذا|هذي|هال\S+|الملف|المستند|الكلام|النص|المحدد|الكلام المحدد)$/, '')) || KEY_SAID.find(([re]) => re.test(said))?.[1];
   if (key) return [{ op: 'key', key }];
@@ -772,6 +773,7 @@ function notForNow(text) {
     if (doing(w[k]) && !plain(w[k]) && !w.slice(k + 1).some((x) => headOf(x) && !headOf(x).and)) return true;
     if (k > 1 && plain(w[k])) return true;
   }
+  if (/^الصوت (?:طفي|انطفي|اختفي|راح)(?: \S+)?$/.test(n)) return true; // what happened to it, not «mute it»
   if (/^كنت (?:ب\S{3,}|ابغي|ابغا|ابي|ابا|اريد|اقول|ناوي|ودي) /.test(n) || /^(?:امس|البارحه) /.test(n)) return true;
   { const i = /^(?:مين|منو|من)$/.test(w[0]) || PERSON.test(w[0]) ? (w[1] === 'اللي' ? 2 : 1) : 0; if (i && w[i + 1] && (SAYS.test(w[i]) || w[i] === 'طلب' || plain(w[i]) || (/^(?:ال)/.test(w[0]) === false && doing(w[i])))) return true; }
   const say = w.findIndex((x, i) => i < 4 && SAYS.test(x));
