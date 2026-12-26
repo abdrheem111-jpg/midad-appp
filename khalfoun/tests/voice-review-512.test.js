@@ -372,3 +372,36 @@ test('review VOICE-9: a file is written aside and put in its place whole', async
     await w; assert.deepEqual([...seen].filter((n) => n !== big.length), [], 'never seen half written');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ------------------------------------------------------------------ the voice on the PC: one worker, one line at a time
+
+test('review VOICE-6: the show is stopped and he is asked something: the answer waits for a line or two, not for the whole show', async () => {
+  const heard = []; const asked = []; let line = Promise.resolve(); const MAKE = 40;
+  const vo = new VoiceOut({ synth: null, Audio: null, AudioContext: audioOf((t) => heard.push(t), () => 0.03) });
+  vo.remote = (text) => { asked.push(text); line = line.then(() => wait(MAKE)); return line.then(() => ({ ok: true, audio: new TextEncoder().encode(text) })); }; // first come, first served
+  vo.maxChunk = 240; vo.setEnabled(true);
+  const show = Array.from({ length: 20 }, (_, i) => `هذي الحركة رقم ${i + 1} من العرض.`);
+  assert.equal(vo.prefetch(show), 20);
+  await wait(5); assert.ok(asked.length <= 2, `${asked.length} lines asked for at once`);
+  vo.speak(show[0]); await until(() => heard.length === 1);
+  vo.speak(show[1]); await until(() => heard.length === 2); // the show goes on, its lines ready ahead
+  assert.equal(asked.filter((t) => t === asked[1]).length, 1, 'a line fetched ahead is not made twice');
+  const before = asked.length;
+  vo.stop(); vo.speak('الجواب خمسة وعشرين.'); const t0 = Date.now();
+  await until(() => heard.some((t) => /الجواب/.test(t)));
+  assert.ok(Date.now() - t0 < MAKE * 5, `${Date.now() - t0} ms`);
+  await wait(MAKE * 6); assert.ok(asked.length <= before + 2, 'the lines of the stopped show are not made any more');
+  vo.stop();
+});
+test('review VOICE-6: every line fetched ahead comes in the end, in order, and one said early is not asked for twice', async () => {
+  const asked = [];
+  const vo = new VoiceOut({ synth: null, Audio: null, AudioContext: audioOf(() => {}, () => 0.01) });
+  vo.remote = async (text) => { asked.push(text); await wait(5); return text.includes('الثالث') ? { ok: false, error: 'failed' } : { ok: true, audio: new Uint8Array([1]) }; };
+  vo.setEnabled(true);
+  const lines = ['الأول هنا.', 'الثاني هنا.', 'الثالث هنا.', 'الرابع هنا.', 'الخامس هنا.'];
+  vo.prefetch(lines); vo.prefetch(lines); // the same lines again: nothing new
+  vo.speak('الخامس هنا.');
+  await wait(120);
+  assert.deepEqual([...asked].sort(), [...lines].sort(), 'each once');
+  vo.stop();
+});

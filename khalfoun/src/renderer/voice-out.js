@@ -51,6 +51,9 @@ export const PIECE_LIMIT_MS = 50 * 1000;
 const FAR_MAX = 900;
 const FAR_TAIL_MS = 260;
 
+/** How many pieces are fetched ahead at once (the rest wait for them, and are dropped when he is stopped). */
+const AHEAD_AT_ONCE = 2;
+
 /** Polite lines (a reminder, a new download) waiting for the end of the current reply, at most. */
 const LATER_MAX = 3;
 
@@ -116,6 +119,8 @@ export class VoiceOut {
     this.utterances = new Set(); // the Windows voice drops utterances nobody holds (and their onend)
     this.startWaiters = []; // started() promises of the reply being said
     this.ahead = new Map(); // piece text → audio promise, fetched before it is said (prefetch)
+    this.aheadWait = []; // pieces to fetch ahead, not asked for yet (AHEAD_AT_ONCE at a time)
+    this.aheadBusy = 0;
     /** @type {null | ((w: {text: string, inMs: number, dur: number}) => void)} a piece sounds in `inMs` ms, for `dur` ms */
     this.onWindow = null;
     /** 5.17 @type {null | {ready: boolean, speak: Function, cancel: Function}} the online voice in Edge (renderer/edge-synth.js) */
@@ -253,16 +258,31 @@ export class VoiceOut {
       const line = speakableText(text, this.lexicon());
       if (!line) continue;
       for (const c of voiceChunks(line, { max, firstAlone: true, ...this.firstCut() })) {
-        if (this.ahead.has(c)) continue;
-        const p = Promise.resolve().then(() => this.ask(c, undefined, {})).then((r) => (r?.ok && r.audio ? r : null)).catch(() => null);
-        // a failed fetch ahead is forgotten: the piece is asked for again when it is said
-        p.then((r) => { if (!r && this.ahead.get(c) === p) this.ahead.delete(c); });
-        this.ahead.set(c, p);
+        if (this.ahead.has(c) || this.aheadWait.includes(c)) continue;
+        this.aheadWait.push(c);
         n += 1;
-        if (this.ahead.size > 60) this.ahead.delete(this.ahead.keys().next().value);
+        if (this.aheadWait.length > 60) this.aheadWait.shift();
       }
     }
+    this.fetchAhead();
     return n;
+  }
+
+  /** The next pieces ahead, a few at a time: the voice on the PC makes one after another, and what he must say now would wait behind them all. */
+  fetchAhead() {
+    while (this.aheadBusy < AHEAD_AT_ONCE && this.aheadWait.length) {
+      const c = this.aheadWait.shift();
+      const p = Promise.resolve().then(() => this.ask(c, undefined, {})).then((r) => (r?.ok && r.audio ? r : null)).catch(() => null);
+      // a failed fetch ahead is forgotten: the piece is asked for again when it is said
+      p.then((r) => { if (!r && this.ahead.get(c) === p) this.ahead.delete(c); });
+      this.ahead.set(c, p);
+      if (this.ahead.size > 60) this.ahead.delete(this.ahead.keys().next().value);
+      this.aheadBusy += 1;
+      let timer = null; let freed = false;
+      const free = () => { if (freed) return; freed = true; if (timer) clearTimeout(timer); this.aheadBusy -= 1; this.fetchAhead(); };
+      if (typeof setTimeout !== 'undefined') { timer = setTimeout(free, this.pieceLimitMs); timer?.unref?.(); } // (one that never comes holds nobody up)
+      p.then(free);
+    }
   }
 
   /** Resolves true when the reply being said first sounds, false if it is stopped first. */
@@ -289,6 +309,7 @@ export class VoiceOut {
       this.ahead.delete(item.text);
     }
     if (!item.audio) {
+      if (this.aheadWait.length) this.aheadWait = this.aheadWait.filter((c) => c !== item.text); // said now: asked for here
       // 3.23: a piece fetched ahead keeps the same time limit (a stuck fetch is asked for again)
       const asked = early || Promise.resolve().then(() => (item.noFar ? this.remote(item.text, turn, { feeling }) : this.ask(item.text, turn, { feeling })));
       // 3.22: a piece that never comes must not keep him silent for the rest of the reply
@@ -664,7 +685,7 @@ export class VoiceOut {
 
   /** Silence now. A new reply keeps the polite lines waiting; anything else drops them too. */
   stop({ keepLater = false } = {}) {
-    if (!keepLater) this.later = [];
+    if (!keepLater) { this.later = []; this.aheadWait = []; }
     this.sounded(false);
     this.seq += 1;
     this.visemes.clear();
