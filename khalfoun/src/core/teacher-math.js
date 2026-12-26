@@ -44,7 +44,7 @@ function leftOf(before, table = false) {
   const c = b.at(-1);
   if (c === undefined || c === '\n') return 'start';
   if (c === '|') return table || (b.slice(b.lastIndexOf('\n') + 1).match(/\|/g).length % 2) ? 'open' : 'value';
-  if (/[=+×÷*/^<>≤≥≠±([{،,؛;:−–-]/.test(c)) return 'open';
+  if (/[=+×÷*/^<>≤≥≠≈±∈→⇒←(\[{،,؛;:−–-]/.test(c)) return 'open';
   if (/[\d٠-٩٪%°∞π²³¹⁰⁴-⁹ⁿ½¼¾⅓⅔]/.test(c) || /[\d٠-٩]!$/.test(b)) return 'value';
   if (c === ')') { // «أ) -٣» and «(ب) -٣» are choices, «١) -٣» a list; «(س + ١) - ٣» is a value
     let depth = 0; let i = b.length - 1;
