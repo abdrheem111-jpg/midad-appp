@@ -747,6 +747,7 @@ export function createClaudeMind(deps) {
     toOverlayRect: (r) => eyes.screen.boxToOverlay(r),
     forget: async (id) => { await notesReady; return notes.remove(id); },
     forgetAll: async () => { await notesReady; return notes.clear(); },
+    forgetWords: async (text) => { await notesReady; return notes.forgetWords(text); },
     stop: () => { stopGen += 1; quick.stop(); deps.pilot?.()?.stop(); early = null; brain?.stop(); brains.each((b) => b.stop?.()); },
     reset: () => { brain?.reset(); brains.each((b) => b.reset?.()); },
     setModel: switchModel,

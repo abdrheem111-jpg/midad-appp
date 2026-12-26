@@ -5,6 +5,8 @@ import { mkdir, mkdtemp, readFile, readdir, rmdir, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonStore } from '../src/main/storage.js';
+import { openMemoryDb } from '../src/main/memory-db.js';
+import { TeacherNotes } from '../src/main/brain/teacher-notes.js';
 import { mainApp, NO_WINDOWS, SETTINGS } from './fixtures/whole-main/index.mjs';
 
 const folder = () => mkdtemp(join(tmpdir(), 'kh-shell-'));
@@ -45,4 +47,63 @@ test('SHELL-1: the whole app: memory.json and settings.json left as zeros come b
   const look = async (a, wait) => { await a.sleep(wait); const s = await a.invoke('state:load'); return [s.memory?.classroom?.students?.length, s.settings.onboarded, s.settings.level]; };
   assert.deepEqual(await mainApp({ home, files, run: look, arg: 2500 }), [3, true, 3]);
   assert.deepEqual(await mainApp({ home, keep: true, run: look, arg: 0 }), [3, true, 3], 'the next start');
+});
+
+const AT = new Date(2026, 11, 22, 8, 5).getTime(); // Tuesday 08:05, in class
+const TIMETABLE = [{ id: 1, days: [2], hour: 8, minute: 0, subject: 'رياضيات عاشر' }];
+
+test('SHELL-3: «انسَ إن …» takes the fact, his own sentence about it, and what a past lesson kept of it', async () => {
+  let clock = AT; const dir = await folder();
+  const db = await openMemoryDb({ dir, now: () => clock });
+  db.store.addEpisode({ kind: 'lesson', period: 'رياضيات عاشر', start: AT - 86400000, summary: 'شرحنا الكسور. ومن كلامك: «سالم عنده مرض السكري لازم يطلع»', topics: ['الكسور'], snippets: ['سالم عنده مرض السكري لازم يطلع', 'الواجب صفحة عشرين'] });
+  db.remember({ text: 'سالم عنده مرض السكري' });
+  db.said('سالم عنده مرض السكري انتبهوا له', 'رياضيات عاشر'); db.said('اليوم نراجع القسمة', 'رياضيات عاشر');
+  assert.ok(db.forget('سالم عنده مرض السكري').length >= 1);
+  clock += 50 * 60000;
+  await db.tick({ schedule: TIMETABLE, lessons: {} });
+  await db.flush();
+  const kept = JSON.stringify(await db.recall({ query: 'سالم السكري' })) + JSON.stringify(db.list()) + db.profile() + await readFile(join(dir, 'khalfoun-memory.json'), 'utf8');
+  assert.doesNotMatch(kept, /السكري/);
+  assert.match(kept, /نراجع القسمة/, 'the rest of the lesson stays');
+  assert.match(kept, /الواجب صفحة عشرين/);
+});
+
+test('SHELL-3: what Claude noted about him goes with «انسَ إن …» too', async () => {
+  const n = await new TeacherNotes(join(await folder(), 'teacher-notes.json')).load();
+  await n.add('fact', 'سالم عنده مرض السكري'); await n.add('like', 'يحب الأمثلة من الحياة');
+  assert.equal(await n.forgetWords('سالم عنده السكري'), 1);
+  assert.deepEqual(n.data.notes.map((x) => x.text), ['يحب الأمثلة من الحياة']);
+});
+
+test('SHELL-3, SECURITY-3: «انسَ كل شي» in the whole app: nothing he told is left in any file, nor in the copies beside them', { skip: NO_WINDOWS }, async () => {
+  const secret = 'سالم عنده مرض السكري';
+  const files = {
+    'khalfoun-memory.json': { version: 1, meta: { migrated: { at: 1 }, said: [{ t: Date.now(), text: secret }] }, facts: [{ id: 'f1', text: secret }], episodes: [{ id: 'e1', kind: 'lesson', period: 'عاشر', start: 5, summary: secret, topics: ['الكسور'], snippets: [secret] }] },
+    'khalfoun-memory.json.bak': { facts: [{ text: secret }] }, 'khalfoun-memory.json.bak-2026-12-20': { facts: [{ text: secret }] },
+    'teacher-notes.json': { notes: [{ id: 1, kind: 'fact', text: secret }], habits: {} }, 'teacher-notes.json.bak': { notes: [{ id: 1, kind: 'fact', text: secret }] },
+    'memory.json': { version: 1, claudeNotes: [secret], classroom: { students: ['سالم'] } }, 'memory.json.bak': { claudeNotes: [secret] }, 'memory.corrupt-1700000000000.json': { claudeNotes: [secret] },
+    'voice-phrases.json': { v: 1, list: [{ text: `أبشر، ${secret}`, n: 3, s: 3, t: Date.now() }] },
+    'khalfoun-log.txt': Buffer.from(`heard «${secret}»\n`), 'khalfoun-log.txt.old': Buffer.from(`heard «${secret}»\n`),
+  };
+  const left = await mainApp({ files, arg: secret, run: async (a, text) => {
+    await a.sleep(600);
+    await a.invoke('memory:save', { version: 1, classroom: { students: ['سالم'] } }); // what the page keeps
+    const said = await a.invoke('mind:forget-all');
+    await a.sleep(300);
+    const l = await a.invoke('memory:list');
+    return { said, facts: l.facts.length, episodes: l.episodes.length, holds: a.list().filter((f) => (a.read(f) || '').includes(text)), students: JSON.parse(a.read('memory.json')).classroom.students };
+  } });
+  assert.deepEqual(left, { said: true, facts: 0, episodes: 0, holds: [], students: ['سالم'] });
+});
+
+test('SHELL-5: a lesson he deleted in the memory panel stays deleted', async () => {
+  let clock = AT; let asked = 0;
+  const lessons = { episodes: [{ period: 'رياضيات عاشر', start: AT - 7200000, last: AT - 3600000, topics: ['مشكلة سالم في البيت'], students: ['سالم'], stop: '' }] };
+  const db = await openMemoryDb({ dir: await folder(), now: () => clock, summarize: async () => { asked += 1; return null; } });
+  await db.tick({ schedule: [], lessons });
+  assert.equal(db.remove(db.list().episodes[0].id), true);
+  clock += 60000;
+  assert.equal((await db.tick({ schedule: [], lessons })).length, 0);
+  assert.equal(db.list().episodes.length, 0);
+  assert.equal(asked, 1, 'and no new summary is asked for');
 });

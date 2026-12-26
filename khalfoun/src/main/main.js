@@ -1452,7 +1452,7 @@ function setupIpc(stores, executor) {
       return pick.canceled ? null : pick.filePaths[0] || null;
     },
     onProgress: (p) => send('books-progress', p) });
-  registerMemoryIpc({ ipcMain, fromApp, db: () => memoryDb, model: {
+  registerMemoryIpc({ ipcMain, fromApp, db: () => memoryDb, notes: async (text) => (mind?.forgetWords ? mind.forgetWords(text) : 0), model: {
     status: async () => ({ ready: await embedModelReady(memModelDir), loaded: Boolean(memoryDb?.list().status.model), busy: Boolean(memModelJob), mb: EMBED_MODEL.approxMB, license: EMBED_MODEL.license }),
     download: async () => {
       if (memModelJob || setupJob) return { ok: false, error: 'busy' };
@@ -1922,7 +1922,19 @@ function setupIpc(stores, executor) {
   ipcMain.handle('local:remove', async (event) => (fromApp(event) && localMind() ? localMind().remove() : { ok: false }));
   // «شو تعلّم خلفون عني»: the notes and habits, and forgetting one of them.
   ipcMain.handle('mind:learned', async (event) => (fromApp(event) && mind ? mind.learned() : null));
-  ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
+  // «انسَ كل شي» (the page has saved memory.json without what he learned): the notes, the long memory, the
+  // sentences kept for the voice, the open talk, the log, and the older copies of all of them
+  ipcMain.handle('mind:forget-all', async (event) => {
+    if (!fromApp(event)) return false;
+    await mind?.forgetAll?.();
+    await memoryDb?.clear();
+    phrases.forget(); await phrases.save();
+    mind?.reset?.();
+    await stores.memory.dropBackups();
+    await diag.clear();
+    diag.write('«forget everything»: done');
+    return true;
+  });
   ipcMain.handle('mind:forget', async (event, id) => (fromApp(event) && mind && (typeof id === 'string' || typeof id === 'number') ? mind.forget(String(id).slice(0, 200)) : false));
   // A voice sentence just ended: take the screenshot while its words are recognised.
   const ownPlaces = (list) => (Array.isArray(list) ? list.slice(0, 12).map((r) => ({ x: Number(r?.x), y: Number(r?.y), w: Number(r?.w), h: Number(r?.h) })).filter((r) => Object.values(r).every(Number.isFinite)) : []);

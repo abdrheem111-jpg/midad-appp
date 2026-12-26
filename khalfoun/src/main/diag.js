@@ -49,6 +49,12 @@ export class DiagLog {
     return this.queue;
   }
 
+  /** «انسَ كل شي»: his sentences in the log go too. */
+  clear() {
+    this.queue = this.queue.then(async () => { for (const f of [this.file, `${this.file}.old`]) await rm(f, { force: true }); }).catch(() => {});
+    return this.queue;
+  }
+
   async append(line) {
     try {
       if ((await stat(this.file)).size > LIMIT) {

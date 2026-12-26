@@ -13,6 +13,7 @@
 import { normalize } from './arabic.js';
 import { tokens, Bm25, cosine, rrf } from './memory-text.js';
 import { classOf } from './lesson-memory.js';
+import { extractiveSummary } from './lesson-summary.js';
 
 export const STORE_VERSION = 1;
 const MAX_FACTS = 2000;
@@ -158,16 +159,33 @@ export class MemoryStore {
     }
   }
 
-  /** «انسَ إن …»: facts that match are deleted for real (privacy), with their history. */
+  /** «انسَ إن …»: facts that match are deleted for real (privacy), with their history, and his own sentences that said it. */
   forget(query) {
     const q = tokens(query);
     if (!q.length) return [];
-    const hits = this.facts.filter((f) => { const w = new Set(tokens(f.text)); return q.filter((x) => w.has(x)).length >= Math.max(1, Math.ceil(q.length * 0.6)); });
+    const says = (text) => { const w = new Set(tokens(text)); return q.filter((x) => w.has(x)).length >= Math.max(1, Math.ceil(q.length * 0.6)); };
+    const hits = this.facts.filter((f) => says(f.text));
     const keys = new Set(hits.map((f) => f.key).filter(Boolean));
     const gone = this.facts.filter((f) => hits.includes(f) || (f.key && keys.has(f.key) && f.to !== null));
     this.facts = this.facts.filter((f) => !gone.includes(f));
-    if (gone.length) this.changed();
-    return gone;
+    const said = [];
+    const without = (list, text = (x) => x) => list.filter((x) => { const hit = says(text(x)); if (hit) said.push({ kind: 'said', text: text(x) }); return !hit; });
+    if (Array.isArray(this.meta.said)) this.meta.said = without(this.meta.said, (s) => s.text);
+    for (const e of this.episodes) {
+      const n = said.length;
+      e.snippets = without(e.snippets);
+      if (says(e.summary)) { e.summary = extractiveSummary(e); e.summaryBy = 'local'; said.push({ kind: 'said', text: '' }); }
+      if (said.length > n) { delete e.vec; delete e.vecModel; }
+    }
+    if (gone.length || said.length) this.changed();
+    return [...gone, ...said];
+  }
+
+  /** «انسَ كل شي»: nothing stays (only that the old memory was already copied in, and the lock). */
+  clear() {
+    this.facts = []; this.episodes = [];
+    this.meta = { migrated: this.meta.migrated, encrypt: this.meta.encrypt };
+    this.changed();
   }
 
   edit(id, text) {
@@ -184,6 +202,8 @@ export class MemoryStore {
 
   remove(id) {
     const before = this.facts.length + this.episodes.length;
+    const lesson = this.episodes.find((e) => e.id === id);
+    if (lesson) this.meta.gone = [...(Array.isArray(this.meta.gone) ? this.meta.gone : []), lesson.start].slice(-200); // never made again from the page's own list
     this.facts = this.facts.filter((f) => f.id !== id);
     this.episodes = this.episodes.filter((e) => e.id !== id);
     const ok = before !== this.facts.length + this.episodes.length;

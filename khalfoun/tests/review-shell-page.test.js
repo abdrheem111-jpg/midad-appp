@@ -25,3 +25,21 @@ test('SHELL-2: the routines he records and the daily habits are two things: neit
   assert.deepEqual(d.routines, []);
   assert.equal(Object.keys(d.voiceRoutines).length, 2, '«الغ العادات» leaves what he recorded');
 });
+
+test('SHELL-3: «تذكر إن …» and «انسَ إن …» are not written down as sentences of the lesson, and «انسَ كل شي» asks main to forget after memory.json was saved', async () => {
+  const kept = []; const calls = [];
+  b.memory = { ...(b.memory || {}), said: (t) => kept.push(t), remember: async () => ({ op: 'add', fact: {} }), forget: async () => 1 };
+  await says('تذكر إن سالم عنده مرض السكري'); await says('انسَ إن سالم عنده مرض السكري'); await says('كم الساعة');
+  assert.deepEqual(kept, ['كم الساعة']);
+  assert.doesNotMatch(JSON.stringify(k.brain.memory.data.cmdHistory), /السكري/);
+  k.brain.memory.set({ orders: [{ said: 'x' }], results: ['x'] });
+  const save = b.saveMemory; const all = b.mind.forgetAll;
+  b.saveMemory = async (d) => { calls.push(`save orders:${(d.orders || []).length} history:${(d.cmdHistory || []).length}`); return true; };
+  b.mind.forgetAll = async () => { calls.push('forget'); return true; };
+  window.confirm = () => true;
+  p.shown.splice(0);
+  $('st-forget').click(); await run(400);
+  assert.deepEqual(calls.slice(0, 2), ['save orders:0 history:0', 'forget']);
+  assert.match(p.shown.join(' '), /نسيت كل اللي تعلمته عنك.*باقية/);
+  await run(1000); b.saveMemory = save; b.mind.forgetAll = all;
+});

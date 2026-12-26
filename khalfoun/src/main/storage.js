@@ -103,6 +103,18 @@ export class JsonStore {
     } catch (err) { this.log(`storage: backup of ${basename(this.file)} failed: ${err.message}`); }
   }
 
+  /** He asked to forget (or to lock) what is in here: the older copies beside the file go too; today's next save makes a new one. */
+  dropBackups() {
+    this.queue = this.queue.then(async () => {
+      const dir = dirname(this.file); const name = basename(this.file); const stem = `${name.replace(/\.json$/, '')}.`;
+      for (const f of await readdir(dir).catch(() => [])) {
+        if (f.startsWith(`${name}.bak`) || (f.startsWith(stem) && /^(?:corrupt|unread)-\d+\.json$/.test(f.slice(stem.length)))) await unlink(join(dir, f)).catch(() => {});
+      }
+      this.backedUp = '';
+    });
+    return this.queue;
+  }
+
   /** Writes are serialized so two saves never interleave. */
   write(data) {
     this.queue = this.queue.then(async () => {

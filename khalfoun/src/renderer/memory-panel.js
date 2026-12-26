@@ -233,7 +233,7 @@ export class MemoryPanel {
 
   longRow(text, item, old, query) {
     const m = this.d.bridge.memory;
-    const r = this.row(text, () => m.remove(item.id), () => {
+    const r = this.row(text, () => { if (Number.isFinite(item.start)) this.d.dropLesson?.(item.start); return m.remove(item.id); }, () => {
       const v = prompt('عدّلها:', item.text ?? item.summary ?? '');
       if (v && v.trim()) m.edit(item.id, v.trim()).then(() => this.renderLong(query));
     });

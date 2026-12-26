@@ -83,6 +83,7 @@ import { MemoryPanel } from './memory-panel.js';
 import { PersonaState } from '../core/persona-state.js';
 import { pronounceCommand, howDoYouSay, wordKey } from '../core/pronounce.js';
 import { LessonMemory, asksWhereWeStopped } from '../core/lesson-memory.js';
+import { parseRememberCmd } from '../core/recall.js';
 import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
@@ -791,6 +792,7 @@ const memoryPanel = new MemoryPanel(document.body, {
   getData: () => brain.memory.data, setData: (patch) => brain.memory.set(patch), bridge,
   onOpen: () => { closeCommand(); setInteractive(true); },
   onClose: () => { if (!panelsOpen()) setInteractive(false); },
+  dropLesson: (start) => { const lm = lessonMem(); lm.episodes = lm.episodes.filter((e) => e.start !== start); brain.memory.set({ lessons: lm.toJSON() }); },
 });
 const suggester = new Suggester({ enabled: () => brain.memory.data.suggestions !== false, everyMin: () => brain.memory.data.suggestEvery || 10 });
 const lessonWatch = new LessonWatch();
@@ -1706,8 +1708,10 @@ function hearNow(text, opts = {}) {
   if (!opts.routineStep && !opts.noPress) {
     const m = momentFromWords(t) || lessonWatch.command();
     if (m) setTimeout(() => offerSuggestion(m), m === 'lesson_start' ? 20000 : 4000);
-    rememberCommand(t);
-    bridge.memory?.said?.(t, periodNow()); // 3.14: his own words go into the lesson's episode
+    if (!parseRememberCmd(t)) { // («تذكر إن …», «انسَ إن …» are the memory's own orders: kept, or forgotten, there only)
+      rememberCommand(t);
+      bridge.memory?.said?.(t, periodNow()); // 3.14: his own words go into the lesson's episode
+    }
   }
   // his pronunciation, taught by the teacher: «انطق الطابعة كذا: الطّابِعَة» / «كيف تنطق المعادلة؟»
   const pc = pronounceCommand(t);
@@ -3805,14 +3809,15 @@ $('st-session').addEventListener('change', () => {
   brain.memory.set({ voiceSession: $('st-session').checked });
   if (!$('st-session').checked) endSession('off');
 });
-$('st-forget').addEventListener('click', () => {
+$('st-forget').addEventListener('click', async () => {
   // eslint-disable-next-line no-alert
-  if (window.confirm('أنسى كل اللي تعلمته عنك؟ (الطلاب والجدول والإعدادات تبقى)')) {
+  if (window.confirm('أنسى كل اللي تعلمته عنك؟ (الطلاب والجدول والدرجات والدفتر والكتب والروتينات والكلمات اللي علمتني إياها والإعدادات تبقى)')) {
     brain.memory.forget();
     lessons = null; // the cached lessons must not be written back
-    bridge.mind?.forgetAll?.(); // and the notes the mind keeps
     closeSettings();
-    handle(brain.reply('cancelled'));
+    // memory.json without it is saved first, then main forgets the rest: its notes, the long memory, the log, the older copies
+    const ok = await bridge.saveMemory(brain.memory.data).then(() => bridge.mind?.forgetAll?.()).catch(() => false);
+    showBubble(ok === false ? 'ما قدرت أمسح كل شي. سكّر خلفون وافتحه وجرّب مرة ثانية.' : 'نسيت كل اللي تعلمته عنك 👍 الطلاب والجدول والدرجات والدفتر والإعدادات باقية.', ok === false ? 'sorry' : 'calm', true);
   }
 });
 $('st-quit').addEventListener('click', () => bridge.quit());
