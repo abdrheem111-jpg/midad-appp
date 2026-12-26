@@ -172,7 +172,7 @@ export const TEMPLATES = [
   { id: 'li1', s: 'listening', t: 'أسمعك...', a: 'listen' },
   { id: 'li2', s: 'listening', t: 'قول، أنا كلي آذان.', a: 'listen' },
   { id: 'li3', s: 'listening', t: 'تفضل {name}...', a: 'listen' },
-  { id: 'stt1', s: 'stt_unavailable', t: 'السماعة حقتي مب مركبة بعد. قول «جهّز الاستماع» وأركبها بنفسي، ولين ذاك اكتب لي.', a: 'confused' },
+  { id: 'stt1', s: 'stt_unavailable', t: 'ما عندي أذن أسمعك فيها بعد. ثبّت متصفح Google Chrome (مجاني) وأسمعك على طول، ولين ذاك اكتب لي.', a: 'confused' },
   { id: 'stt2', s: 'stt_unavailable', t: 'آذاني مب جاهزة. من الإعدادات اضغط «جهّز الاستماع»، ولين ذاك اكتب لي.', a: 'think' },
   { id: 'mic1', s: 'mic_error', t: 'ما قدرت أفتح الميكروفون. تأكد إنه مسموح لي في إعدادات الخصوصية بالجهاز.', a: 'confused' },
   { id: 'mic2', s: 'mic_error', t: 'الميكروفون مب راضي يشتغل معي! شيك عليه في إعدادات الجهاز، ولين ذاك اكتب لي.', h: 1, a: 'confused' },

@@ -3231,17 +3231,39 @@ async function saveCloud(patch) {
   applyCloud();
   renderCloud();
   $('cl-result').textContent = r?.ok ? 'انحفظ.' : (CLOUD_ERRORS[r?.error] || `ما انحفظ: ${r?.error}`);
-  // Fast hearing is ready: «يا خلفون» without a button, once (the person can still turn it off).
-  if (r?.ok && cloudHearsNow() && !brain.memory.data.listenAutoDone) {
-    brain.memory.set({ listenAutoDone: true });
-    brain.updateSettings({ alwaysListen: true });
-    updateWake();
-    $('st-listen').checked = true;
-  }
+  // (listening for «يا خلفون» is never switched on by itself: he is asked, offerListening)
   // 5.6: a Gemini key is a mind too: the smart mind switches on by itself (he can switch it off)
   if (r?.ok && patch?.geminiKey && cloudInfo?.gemini && brain?.memory.data.mind !== 'claude') await setMindSetting({ mind: 'claude' }).catch(() => {});
   else if (r?.ok) { await mind?.refresh?.().catch(() => {}); renderMind(); }
   return r?.ok;
+}
+
+/**
+ * «يا خلفون» without a button is off until he says yes. Once an ear that needs nothing from him is there he is asked,
+ * one time, at a quiet moment, and told what leaves the room. Without any ear he is told once what is missing.
+ */
+let noEarSince = 0;
+function offerListening() {
+  const d = brain.memory.data;
+  noEarSince = !hearInfo.now && hearInfo.list?.length ? noEarSince || Date.now() : 0;
+  const calm = d.onboarded && !panelsOpen() && !recorder.active && !haltedUi && !inSession() && !voiceOut.speaking && !gate.busy && !mind?.busy && !mind?.question
+    && !brain.dictation && !game && !stepsDeck.active && !liveExplain.open && $('bubble-choices').hidden && performance.now() > bubbleUntil;
+  if (!calm) return;
+  if (noEarSince && Date.now() - noEarSince > 60000 && !d.noEarTold) {
+    brain.memory.set({ noEarTold: true });
+    showBubble('ما عندي أذن أسمعك فيها الحين. أحتاج إنترنت ومتصفح Google Chrome على الجهاز (مجاني، من google.com/chrome).', 'calm', true);
+    return;
+  }
+  if (d.alwaysListen || d.listenAutoDone || !cloudHearsNow()) return;
+  brain.memory.set({ listenAutoDone: true }); // asked, whatever he answers
+  showBubble(`تبغاني أسمعك لما تنادي «يا خلفون» بدون زر؟ عشان أعرف إنك تناديني، أول كلمات كل جملة قريبة من المايك تروح لخدمة ${hearInfo.now === 'azure' ? 'Microsoft' : 'Google'}.`, 'thinking', true);
+  showChoices(['نعم', 'لا'], (label) => {
+    if (label !== 'نعم') { showBubble('تمام. إذا بغيته بعدين: الإعدادات، «استمع لندائي».', 'calm'); return; }
+    brain.updateSettings({ alwaysListen: true });
+    updateWake();
+    $('st-listen').checked = true;
+    showBubble('تمام، نادني «يا خلفون» وقول أمرك. تقدر تطفيه من الإعدادات.', 'happy');
+  });
 }
 
 function openSettings(focus = null) {
@@ -3992,7 +4014,7 @@ async function start() {
       case 'tool-event': handle(brain.event('tool_event', { tool: ev.tool, what: ev.what, count: ev.count })); break;
       case 'setup-progress': showSetupProgress(ev); break;
       case 'voice-ready':
-        voiceAvailable = !!ev.available;
+        voiceAvailable = !!ev.available || cloudHearsNow(); // (the pack for the PC's own hearing failed: Chrome still hears)
         $('st-listen').disabled = !voiceAvailable;
         updateWake();
         break;
@@ -4047,6 +4069,7 @@ async function start() {
   const runRoutines = () => { if (brain.memory.data.onboarded) for (const action of brain.dueRoutines()) runAction(action); };
   setTimeout(runRoutines, 8000);
   setInterval(runRoutines, 10 * 60 * 1000);
+  setInterval(offerListening, 5000);
   // Dress for today's occasion, and check again every hour.
   let dressedFor;
   const dressForToday = () => {
