@@ -263,6 +263,13 @@ test('the column or the row he names is never dropped: not the one under the cur
   assert.match(await done('احذف عمود الدرجة واحفظ'), /^PC office\(do=delete_col, by=درجه\)/); // by its name, or not at all
 });
 
+test('ORDERS-15 «رتبهم من الأعلى للأدنى» is a sort, and «نزل ورقة العمل» (bring it down? go down?) is no scroll', async () => {
+  for (const [t, step] of [['رتبهم من الأعلى للأدنى', 'PC office(do=sort, desc=true)'], ['رتب الدرجات من الأعلى للأدنى', 'PC office(do=sort, desc=true)'], ['رتب العمود بي من الأعلى للأدنى', 'PC office(do=sort, col=B, desc=true)'], ['نزل الصفحة شوي', 'PC key(key=page_down)']]) assert.equal((await road().say(t, NAMED)).join(' > '), step, t);
+  for (const t of ['نزل ورقة العمل من الموقع هذا واطبع منها نسخة', 'نزل ورقة العمل من الموقع هذا', 'نزل ورقة العمل واطبعها']) assert.doesNotMatch((await road().say(t, NAMED)).join(' > '), /scroll|key=print/, t);
+  // «العمود ب»: which one is never dropped (it summed and sorted the one he stood in)
+  for (const t of ['اجمع العمود ب', 'رتب العمود ب تنازلي', 'رتب عمود ب من الأعلى للأدنى', 'احذف العمود ب']) assert.doesNotMatch((await road().say(t, NAMED)).join(' > '), /office/, t);
+});
+
 test('a column by its letter, by a number, or the one he stands in, is done at once', async () => {
   const same = { 'خوز العمود سي': 'PC office(do=delete_col, col=C)', 'خوز هالعمود': 'PC office(do=delete_col)', 'خوز صف خمسة': 'PC office(do=delete_row, n=5)', 'اجمع العمود دي': 'PC office(do=sum, col=D)', 'اجمع العمود يعطيك العافية': 'PC office(do=sum)', 'متوسط العمود دي': 'PC office(do=average, col=D)', 'رتب العمود بي من الكبير للصغير': 'PC office(do=sort, col=B, desc=true)', 'رتب حسب الدرجة': 'PC office(do=sort, by=درجه)', 'ضيف صف جديد': 'PC office(do=insert_row)' };
   for (const [t, want] of Object.entries(same)) assert.equal(await done(t), want, t);

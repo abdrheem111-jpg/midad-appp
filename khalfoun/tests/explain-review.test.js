@@ -172,6 +172,20 @@ test('EXPLAIN-10: when it is over, «كمل» is Claude\'s again, and marks alon
   k.hear('التالي', { typed: true }); await run(500); assert.deepEqual(p.asked(), ['التالي']); LAYER.clear();
 });
 
+// ---------------------------------------------------------------- EXPLAIN-12: seen on the Windows machine, 27 December
+test('EXPLAIN-12: «سكر الشرح» closes his card, also while a suggestion chip lights up something on the page', async () => {
+  const state = buildScreenState({ ocr: TEXTBOOK_OCR, figures: [TEXTBOOK_FIGURE] }); state.items.forEach((i) => { i.ob = { ...i.box }; });
+  const chipUp = () => { k.screenUi.intent.state = state; const target = state.items.find((i) => i.id === 'q3'); assert.ok(k.screenUi.chip.show({ target, options: [{ id: 'explain', label: 'أشرحه' }], say: '' })); };
+  for (const w of ['سكر الشرح', 'يا خلفون سكر الشرح']) {
+    await water(); await until(at(1, 'play', true)); chipUp(); assert.equal(LAYER.open, true, 'the thing glows');
+    k.hear(w, { typed: true }); await run(500); assert.equal(L.open, false, w); assert.equal(LAYER.open, false);
+  }
+  await water(); await until(at(1, 'play', true)); chipUp(); p.take();
+  k.hear('عيده', { typed: true }); await run(500); assert.equal(L.open, true); assert.ok(p.take().said.length > 0, 'the card says it again'); L.close(); LAYER.clear();
+  // an explanation drawn on the page, no card: the words are for it, as before
+  await page(1000); k.hear('سكر الشرح', { typed: true }); await run(500); assert.equal(LAYER.open, false); assert.deepEqual(p.asked(), []);
+});
+
 // ---------------------------------------------------------------- Claude's own explanation, written while it plays
 // The stage tool is the app's own (main/brain/tools.js); its input reaches the page in pieces, as Claude writes it.
 let sent = null; const tools = [];

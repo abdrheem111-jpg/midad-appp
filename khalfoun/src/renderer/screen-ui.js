@@ -181,8 +181,9 @@ export function createScreenUi(d) {
         hintOff();
         if (o) { d.hideChoices(); p.go({ item: o, via: ['selection'], score: 1, candidates: [], ask: null }); return true; }
       }
-      if (layer.open && /^(يا خلفون )?(امسح الشرح|شيل الشرح|سكر الشرح|خلاص الشرح)$/.test(nt)) { layer.clear(); return true; }
-      if (layer.open && /^(يا خلفون )?(عيد الشرح|عيده)$/.test(nt)) { layer.replay(); return true; }
+      // (with his card open the words are the card's: what glows on the page may only be what a suggestion is about)
+      if (layer.open && /^(يا خلفون )?(امسح الشرح|شيل الشرح|سكر الشرح|خلاص الشرح)$/.test(nt)) { layer.clear(); if (!d.card?.()) return true; }
+      if (layer.open && !d.card?.() && /^(يا خلفون )?(عيد الشرح|عيده)$/.test(nt)) { layer.replay(); return true; }
       // while he explains on the page: «كمل / رجع / عيد / لحظة» («وقف / خلاص» stop his other work too: the page does that)
       if (layer.running && !d.card?.() && !d.dictating?.() && !isStopWords(nt)) {
         const op = liveControl(nt);

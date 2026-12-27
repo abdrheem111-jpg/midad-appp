@@ -42,7 +42,7 @@ test('BOOKS-17: a phone or a school number keeps its zeros in Excel, and the dat
 });
 
 test('BOOKS-17: a book with a password or a damaged one is said in Arabic', () => {
-  const panel = readFileSync(new URL('../src/renderer/memory-panel.js', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/renderer/memory-panel.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const f = new Function('e', `${/const PDF_ERR = [\s\S]*?;\n/.exec(panel)[0]} return PDF_ERR(e);`);
   assert.match(f('No password given'), /كلمة سر/); assert.match(f('Invalid PDF structure.'), /خربان/); assert.equal(f('no_text'), null);
 });

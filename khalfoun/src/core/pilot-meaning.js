@@ -593,6 +593,7 @@ export function meaningOf(words, o) {
     const b = t[i].w.replace(/^و?(?:ال|لل|بال|هال)/, '');
     if (ORD[b]) { t[i].ord = ORD[b]; t[i].c = [...new Set([...t[i].c, 'ORD'])]; }
     if ((LETTER[b] || /^[a-h]$/.test(b)) && /^(?:ال)?(?:عمود|كولوم|خليه)$/.test(t[i - 1]?.w || '')) { t[i].letter = LETTER[b] || b.toUpperCase(); t[i].c = ['LETTER']; }
+    if (t[i].w === 'ب' && /^(?:ال)?(?:عمود|كولوم)$/.test(t[i - 1]?.w || '')) t[i].small = false; // «العمود ب»: which one, not the little word
     if (t[i].num === 100) t[i].c.push('PCT100');
     if (/^(?:ب|في)?(?:ال)?(?:ميه|مئه)$/.test(t[i].w) && t[i - 1]?.num !== undefined) { t[i].c = []; t[i].small = true; delete t[i].num; }
   }
@@ -614,9 +615,10 @@ export function meaningOf(words, o) {
   // «كبرها»: what was just worked on
   let byIt = false; // only «ها» says what
   if (its && o.prev && !t.some((x) => x.place || x.c.some((c) => c in THINGS && c !== 'SCREEN' && c !== 'TEXT'))) { const c = itsThing(o.prev); if (c) byIt = true; if (c) t = [...t, { w: '(ها)', at: 99, c: [c], strong: false }]; }
-  let best = null; let second = null;
+  let best = null; let second = null; let held = -1;
   for (const [kind, all, may, f] of FRAMES) {
     const got = fit(t, all, may, o.exact, kind); if (!got) continue;
+    if (got.held) { held = Math.max(held, got.score); continue; }
     if (t.some((x, i) => x.aside && x.c.some((c) => ITS_OWN.has(c) && !all.some((a) => a.split('|').includes(c)) && !may.split(' ').includes(c)) && !x.place)) continue; // «السماعة ما تتشبك أظن البلوتوث مبند شغله»
     const m = view(t, said, got.used); m.prev = o.prev || null; m.it = its; m.perched = Boolean(o.perched);
     let steps = null; try { steps = f(m); } catch { steps = null; }
@@ -629,6 +631,7 @@ export function meaningOf(words, o) {
   // «امسحها», «شيله», «اللي بعده» after a step are said to a pupil at the board just the same: a slide is never deleted on
   // «ها» alone, and without his name nothing is closed, put away or wiped on it
   if (byIt && best.steps.some((x) => (x.op === 'office' && /^delete/.test(x.do)) || (o.exact && ((x.op === 'window' && /^(?:close|minimize)$/.test(x.do) && !/صغر/.test(said)) || x.op === 'close' || (x.op === 'key' && /^(?:close_tab|backspace)$/.test(x.key)))))) return null;
+  if (held > best.score - 0.01) return null; // «نزل ورقة العمل» may be a file to bring down: it is no scroll just because the other reading is not done here
   if (second && Math.abs(second.score - best.score) < 0.01 && JSON.stringify(second.steps) !== JSON.stringify(best.steps)) return null; // two meanings fit: not guessed
   return best;
 }
@@ -663,7 +666,7 @@ function away(a, b) {
 export const numberIn = (w) => numberAt(w, 0);
 export const _debug = { read, putAside, settled };
 /** What may stand beside an order that saves, closes, deletes, counts or sorts and changes nothing of it. */
-const BESIDE = /^(?:زر|زرار|لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع|كم|حسب|(?:ال|لل)(?:اعلي|اقل|اكبر|اصغر)|تصاعدي|تنازلي)$/;
+const BESIDE = /^(?:زر|زرار|لو|اذا|سمحت|ممكن|تقدر|بليز|الحين|الان|تو|فورا|عاد|يعني|والله|بالله|حبيبي|عزيزي|فديتك|معليش|تكفي|هيا|شكرا|مشكور|تسلم|بسرعه|شوي|رجاء|من|فضلك|يالله|يلا|خلاص|بس|زين|طيب|الله|يعطيك|العافيه|حقي|حقنا|مالي|مالنا|تبع\S*|كله|كلها|كامل|هني|هنا|ارقام|الارقام|درجات|الدرجات|اللي|تحت|مجموع|المجموع|كم|حسب|(?:ال|لل)(?:اعلي|ادني|اقل|اكثر|اكبر|اصغر)|تصاعدي|تنازلي)$/;
 function fit(t, all, may, exact, kind) {
   const minds = kind === 'excel' || /^(?:CLOSE|DELETE|SAVE|SUM|AVERAGE|SORT|PRINT|MERGE|LOCK)/.test(all[0]);
   const used = new Map(); // requirement → the word that filled it
@@ -680,7 +683,7 @@ function fit(t, all, may, exact, kind) {
     taken.add(hit); used.set(need, hit);
   }
   const ok = new Set([...may.split(' '), ...all.flatMap((x) => x.split('|'))]);
-  let score = 0; let odd = 0; let inside = 0; const harsh = t[used.get(all[0])].c.some((c) => /CLOSE|DELETE|LOCK/.test(c)); let lo = Infinity; let hi = -1;
+  let score = 0; let odd = 0; let inside = 0; let held = false; const harsh = t[used.get(all[0])].c.some((c) => /CLOSE|DELETE|LOCK/.test(c)); let lo = Infinity; let hi = -1;
   for (const i of taken) { if (!t[i].aside) { lo = Math.min(lo, i); hi = Math.max(hi, i); } }
   if (hi < 0) return null; // all of it only told
   // a doing is needed that he really ordered, unless the meaning is of how things are («الصوت واطي»)
@@ -700,11 +703,11 @@ function fit(t, all, may, exact, kind) {
     odd += 1;
     if (exact || (/^و/.test(x.w) && !WAW.test(x.w))) return null;
     // «خوز عمود الدرجة», «احفظ في الفلاش»: which one, or where to: not dropped, the quick plan sees the sheet
-    if (minds && (!BESIDE.test(x.w) || (/درجات|مجموع/.test(x.w) && t[i - 1]?.c.some((c) => c === 'COLUMN' || c === 'ROW')))) return null;
+    if (minds && (!BESIDE.test(x.w) || (/درجات|مجموع/.test(x.w) && t[i - 1]?.c.some((c) => c === 'COLUMN' || c === 'ROW')))) held = true;
     if (i > lo && i < hi) { inside += 1; if (inside > 1 || harsh) return null; }
   }
   if (odd > 5) return null;
-  return { score: score - odd * 0.05 + all.length * 0.01, used };
+  return { score: score - odd * 0.05 + all.length * 0.01, used, held };
 }
 const weakOnly = (x, cs) => cs.some((c) => c in DOING) && !x.strong && !x.place;
 

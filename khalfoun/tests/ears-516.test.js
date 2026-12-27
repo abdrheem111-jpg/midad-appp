@@ -367,7 +367,9 @@ test('5.16: what Gemini refuses is left out step by step; a bad key stops it, a 
 test('5.16: a dropped Gemini sentence closes its line, so its words never land in the next one', async () => {
   const g = fakeGoogle((w, m) => { if (m.setup) w.say({ setupComplete: {} }); if (m.realtimeInput?.activityEnd) w.say({ serverContent: { inputTranscription: { text: 'الثانية' }, turnComplete: true } }); });
   const ear = createGeminiEar({ key: () => 'k', WebSocket: g.WebSocket });
-  const a = ear.session({}); a.push(sound(50)); await wait(5); a.cancel();
+  const a = ear.session({}); a.push(sound(50));
+  for (let i = 0; i < 200 && !g.made[0].got.some((m) => m.realtimeInput?.audio); i += 1) await wait(5); // the line is up (Windows' timers are slower)
+  a.cancel();
   assert.equal(g.made[0].shut, true);
   const b = ear.session({}); b.push(sound(50));
   g.made[0].say({ serverContent: { inputTranscription: { text: 'الأولى' } } });

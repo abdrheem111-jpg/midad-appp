@@ -158,7 +158,7 @@ try {
   typeCommand('ابدأ الإملاء');
   step('dictation starts', await until(async () => /heard «ابدأ الإملاء» → dictation_start/.test(await said()), 8000));
   typeCommand('مرحبا فاصلة هذا اختبار');
-  step('a dictated sentence is typed with punctuation', await until(async () => /action type_text \{"text":"مرحبا، هذا اختبار "\} → ok/.test(await said()), 10000));
+  step('a dictated sentence is typed with punctuation', await until(async () => /action type_text \{"text":"\(18 letters\)"\} → ok/.test(await said()), 10000));
   typeCommand('خلاص');
   await until(async () => /heard «خلاص» → dictation_done/.test(await said()), 8000);
   typeCommand('حدد الكل');
