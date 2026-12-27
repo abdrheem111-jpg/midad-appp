@@ -538,7 +538,7 @@ function reminderNote(raw, verbs, repeat = false) {
   const tokens = rest.split(/\s+/).filter(Boolean);
   const words = tokens.filter((w, i) => {
     const n = normalize(w);
-    if (isNum(n)) return false;
+    if (isNum(n) || (n === 'ثنتين' && normalize(tokens[i - 1] || '') === 'الساعه')) return false;
     if (n === 'و' && (isNum(normalize(tokens[i + 1] || '')) || DURATION_WORDS.has(normalize(tokens[i + 1] || '')))) return false;
     return true;
   }).filter((w) => {
@@ -699,7 +699,7 @@ function recognizeText(raw, fuzzy) {
     const repeat = / كل (\S+ )?(دقيقه|دقايق|دقائق|دقيقتين|ساعه|ساعات|ساعتين|ربع|نص|نصف)( |$)/.test(` ${text} `);
     // «ذكرني الساعة خمس العصر»: a clock time rather than «بعد خمس دقايق».
     const clock = !repeat && !/ بعد /.test(` ${text} `) ? parseClock(text) : null;
-    const said = clock ? null : parseMinutes(text);
+    const said = clock || / الساعه \S+ الا /.test(` ${text} `) ? null : parseMinutes(text); // «الساعه ٩ الا كم دقيقه» is not «after a minute»
     const minutes = said ? Math.max(1, Math.round(said)) : null; // reminders are in whole minutes
     return out('reminder', { minutes, clock, note: reminderNote(raw, L.remind, repeat), repeat }, minutes || clock ? 0.92 : 0.6);
   }

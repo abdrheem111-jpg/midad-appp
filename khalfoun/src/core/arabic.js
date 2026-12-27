@@ -161,6 +161,41 @@ export function parseMinutes(text) {
 }
 
 /**
+ * The minutes said right after the hour: «وعشر», «وخمس وعشرين دقيقه», «ونص الا خمس», «الا ربع».
+ * @returns {{minutes: number, found: boolean}|null} null: something was said there that cannot be read for sure
+ */
+function minutesAfter(tokens, i) {
+  if (/^(الصبح|الصباح|صباحا|الفجر|الظهر|العصر|المغرب|المسا|المساء|مساء|الليل|بالليل|ص|م)$/.test(tokens[i] || '')) i += 1;
+  let minutes = 0;
+  let found = false;
+  for (;;) {
+    const w = tokens[i] || '';
+    const less = w === 'الا';
+    if (!less && !w.startsWith('و')) break;
+    let at = less || w === 'و' ? i + 1 : i;
+    const part = at === i ? w.slice(1) : tokens[at] || '';
+    at += 1;
+    let n = { نص: 30, نصف: 30, النص: 30, ربع: 15, ثلث: 20, دقيقه: 1, دقيقتين: 2 }[part] ?? null;
+    if (n === null) {
+      n = parseNumberToken(part);
+      if (n === null || n > 59) { if (less) return null; break; } // «وافتح …», «والاجتماع»: another part of the sentence
+      if (n < 10 && /^عشره?$/.test(tokens[at] || '')) { n += 10; at += 1; } else if (n < 10 && (tokens[at] || '').startsWith('و')) {
+        const apart = tokens[at] === 'و';
+        const tens = parseNumberToken(apart ? tokens[at + 1] : tokens[at].slice(1));
+        if (tens !== null && tens >= 20 && tens < 60 && tens % 10 === 0) { n += tens; at += apart ? 2 : 1; }
+      }
+      if (/^(دقيقه|دقايق|دقائق)$/.test(tokens[at] || '')) at += 1;
+      else if (/^(?:اثنين|ثنين)$/.test(part)) break; // «الساعه ٨ واثنين»: Monday
+      else if (n <= 12 && n !== 5 && n !== 10) return null; // «الساعه ٧ و٨»: two hours, or eight minutes?
+    }
+    minutes += less ? -n : n;
+    found = true;
+    i = at;
+  }
+  return minutes < 60 && minutes > -60 ? { minutes, found } : null;
+}
+
+/**
  * Reads a clock time from free text: «الساعه 5», «الساعه خمس ونص العصر»,
  * «بكره الساعه ٧ الصبح», «الساعه 4:30», «الساعه سبعه الا ربع».
  * Returns {hour (0-23 or 1-12 when no period), minute, period, dayOffset} or null.
@@ -171,23 +206,32 @@ export function parseClock(text) {
   const dayOffset = / بعد (بكره|باكر|بكرا) /.test(t) ? 2 : / (بكره|باكر|بكرا|غدا|بكرة) /.test(t) ? 1 : 0;
   let hour = null;
   let minute = 0;
+  let spoken = false; // the minutes were read right after the hour
   const colon = /(?:^|\s)(\d{1,2})\s+(\d{2})(?:\s|$)/.exec(String(text).replace(/[٠-٩]/g, (d) => String(ARABIC_INDIC.indexOf(d))).replace(/[:.]/g, ' '));
   const tokens = t.trim().split(' ');
   const at = tokens.findIndex((w) => w === 'الساعه' || w === 'ساعه' || w === 'الساعة');
   if (at >= 0) {
     hour = parseNumberToken(tokens[at + 1]);
     if (hour === null && tokens[at + 1] === 'وحده') hour = 1;
+    if (hour === null && tokens[at + 1] === 'ثنتين') hour = 2;
     if (hour === null) {
       const two = `${tokens[at + 1] || ''} ${tokens[at + 2] || ''}`;
       const m = /^(\d+) (\d+)$/.exec(two);
       if (m) { hour = Number(m[1]); minute = Number(m[2]); }
     } else if (/^\d{2}$/.test(tokens[at + 2] || '') && Number(tokens[at + 2]) < 60) {
       minute = Number(tokens[at + 2]);
+    } else {
+      const said = minutesAfter(tokens, at + 2);
+      if (!said) return null; // «٩ إلا شوي», «٧ و٨»: asked, never guessed
+      if (hour <= 23 && said.minutes < 0) { hour = hour === 1 ? 12 : (hour + 23) % 24; said.minutes += 60; }
+      minute = said.minutes;
+      spoken = said.found;
     }
   }
   if (hour === null && colon && / (الساعه|ساعه) /.test(t)) { hour = Number(colon[1]); minute = Number(colon[2]); }
   if (hour === null || hour > 23 || minute > 59) return null;
-  if (/ (و نص|ونص|والنص|و نصف|ونصف) /.test(t)) minute = 30;
+  if (spoken) { /* «٧ وعشر», «٨ ونص إلا خمس» */ }
+  else if (/ (و نص|ونص|والنص|و نصف|ونصف) /.test(t)) minute = 30;
   else if (/ (و ربع|وربع) /.test(t)) minute = 15;
   else if (/ (و ثلث|وثلث) /.test(t)) minute = 20;
   else if (/ الا ربع /.test(t)) { hour = (hour + 23) % 24; minute = 45; }
@@ -198,7 +242,7 @@ export function parseClock(text) {
   else if (/ (العصر|عصر|المغرب|مغرب|المسا|المساء|مساء|مسا|م|العشا|العشاء) /.test(t)) period = 'pm';
   else if (/ (الليل|بالليل|ليل) /.test(t)) period = 'night';
   // «يوم الثلاثاء»: the next such weekday
-  const WD = { الاحد: 0, الاثنين: 1, الاتنين: 1, الثلاثاء: 2, الثلاثا: 2, الاربعاء: 3, الاربعا: 3, الخميس: 4, الجمعه: 5, السبت: 6 };
+  const WD = { الاحد: 0, الاثنين: 1, الاتنين: 1, الثلاثاء: 2, الثلاثا: 2, الاربعاء: 3, الاربعا: 3, الثلوث: 2, الربوع: 3, الخميس: 4, الجمعه: 5, السبت: 6 };
   const wdWord = t.trim().split(' ').find((w) => w in WD);
   const weekday = wdWord !== undefined ? WD[wdWord] : null;
   return weekday === null ? { hour, minute, period, dayOffset } : { hour, minute, period, dayOffset, weekday };
@@ -218,7 +262,7 @@ export function clockToTime(c, now) {
     let h = c.hour;
     if (h <= 12) {
       if (c.period === 'am') h = h === 12 ? 0 : h;
-      else if (c.period === 'pm' || c.period === 'noon') h = h === 12 ? 12 : h + 12;
+      else if (c.period === 'pm' || c.period === 'noon') h = h === 12 || (h > 9 && c.period === 'noon') ? h : h + 12; // «١٢ إلا ربع الظهر» is 11:45
       else if (c.period === 'night') h = h === 12 ? 0 : h <= 4 ? h : h + 12;
       else h = h >= 7 && h <= 11 ? h : h === 12 ? 12 : h + 12;
     }

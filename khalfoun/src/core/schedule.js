@@ -8,6 +8,7 @@ import { normalize, parseClock, parseNumberToken, toArabicDigits } from './arabi
 export const WEEKDAYS = new Map([
   ['الاحد', 0], ['احد', 0], ['الاثنين', 1], ['اثنين', 1], ['الاتنين', 1], ['الثلاثاء', 2], ['الثلاثا', 2], ['ثلاثاء', 2],
   ['الاربعاء', 3], ['الاربعا', 3], ['اربعاء', 3], ['الخميس', 4], ['خميس', 4], ['الجمعه', 5], ['جمعه', 5], ['السبت', 6], ['سبت', 6],
+  ['الثلوث', 2], ['ثلوث', 2], ['الربوع', 3], ['ربوع', 3],
 ]);
 export const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const SCHOOL_DAYS = [0, 1, 2, 3, 4]; // Sunday to Thursday in Oman
@@ -17,9 +18,13 @@ export function parseDays(text) {
   const t = ` ${normalize(text)} `;
   if (/ (كل يوم|يوميا|كل الايام|ايام الدوام|ايام المدرسه) /.test(t)) return [...SCHOOL_DAYS];
   const days = [];
+  let before = ''; // the word before: «الساعه اثنين» is two o'clock, and «واحد» is «and Sunday» only after another day
+  let afterDay = false;
   for (const w of t.trim().split(' ')) {
-    const d = WEEKDAYS.get(w.replace(/^و(?=ال)/, ''));
+    const d = before === 'الساعه' ? undefined : WEEKDAYS.get(w) ?? (w !== 'واحد' || afterDay ? WEEKDAYS.get(w.replace(/^و/, '')) : undefined);
     if (d !== undefined && !days.includes(d)) days.push(d);
+    before = w;
+    afterDay = d !== undefined;
   }
   return days;
 }
@@ -28,7 +33,7 @@ export function parseDays(text) {
 export function schoolHour(clock) {
   let h = clock.hour;
   if (clock.period === 'am') h = h === 12 ? 0 : h;
-  else if (clock.period === 'pm' || clock.period === 'noon') h = h < 12 ? h + 12 : h;
+  else if (clock.period === 'pm' || clock.period === 'noon') h = h < 12 && !(h > 9 && clock.period === 'noon') ? h + 12 : h; // «١٢ إلا ربع الظهر» is 11:45
   else if (h >= 1 && h <= 5) h += 12;
   return h;
 }
