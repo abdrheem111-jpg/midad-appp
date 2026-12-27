@@ -41,7 +41,7 @@ console.log(lines.map((l) => `     ${l.slice(0, 260)}`).join('\n'));
 const where = (re) => lines.findIndex((l) => re.test(l));
 say(where(/hearing with chrome/) >= 0, 'he hears with Chrome, and says so in his log');
 say(where(/voice session started/) > where(/chrome ear ready/) && where(/voice session started/) >= 0, 'his name wakes him');
-const hour = where(/voice \(live, chrome.*الساع/); const calc = where(/voice \(live, chrome.*الحاسب/); const timer = where(/voice \(live, chrome.*المؤقت/);
+const hour = where(/voice \(live, chrome.*الساع/); const calc = where(/voice \(live, chrome.*الحاسب/); const timer = where(/voice \(live, chrome.*مؤقت/);
 say(hour >= 0 && calc > hour && timer > calc, 'the three sentences came live, in the order they were said');
 say(where(/action open_app .*calculator.*ok/) >= 0, 'the order after his name is done: the calculator opened');
 say(where(/heard .*(?:timer|مؤقت).*(?:timer|start_timer)/) >= 0 || where(/action .*timer/) >= 0 || !lines.some((l) => /action open_installed .*المؤقت/.test(l)), 'the timer is not taken for a program');

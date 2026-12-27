@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { road, done, acts, cut, NAMED, SESSION } from './orders-road.mjs';
 import { parseOrder } from '../src/core/pilot.js';
+import { recognize } from '../src/core/intents.js';
 import { planStep, worthAPlan } from '../src/core/quick-plan.js';
 import { learnFrom, learnMeant } from '../src/core/learned-orders.js';
 import { Memory, defaultMemory } from '../src/core/memory.js';
@@ -261,6 +262,14 @@ test('the column or the row he names is never dropped: not the one under the cur
   assert.deepEqual(await bad({ first: 'افتح الإكسل' }), []);
   assert.deepEqual(await bad({ first: 'افتح الإكسل', opts: SESSION }), []);
   assert.match(await done('احذف عمود الدرجة واحفظ'), /^PC office\(do=delete_col, by=درجه\)/); // by its name, or not at all
+});
+
+test('CLASS-16 «شغل لي مؤقت خمس دقايق» is the timer, not a program or a button of that name', async () => {
+  // (seen 27 December: Chrome wrote «شغل المؤقت» as «شغلي مؤقت», and nothing happened)
+  for (const [t, m] of [['شغل لي مؤقت خمس دقائق', 5], ['شغلي مؤقت خمس دقائق', 5], ['حط لي مؤقت ٥ دقايق', 5], ['حطلي مؤقت خمس دقايق', 5], ['سو لنا المؤقت دقيقتين', 2], ['ممكن تشغل لي مؤقت ٣ دقايق', 3], ['شغل المؤقت خمس دقايق', 5]]) {
+    const r = recognize(t); assert.deepEqual([r.intent, r.slots.minutes], ['timer', m], t); assert.match((await road().say(t, NAMED)).join(' > '), /^BRAIN timer_started/, t);
+  }
+  for (const t of ['خل المؤقت', 'وقف المؤقت', 'شغل لي اليوتيوب', 'شغلي وايد اليوم']) assert.notEqual(recognize(t).intent, 'timer', t);
 });
 
 test('ORDERS-15 «رتبهم من الأعلى للأدنى» is a sort, and «نزل ورقة العمل» (bring it down? go down?) is no scroll', async () => {
