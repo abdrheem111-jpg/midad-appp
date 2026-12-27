@@ -179,6 +179,20 @@ test('CLASS-5: «نعم» to his offer opens the new file at once; a «صح» to
   assert.equal(await opened(() => says('لا')), 0); claude(false); p.take();
 });
 
+test('CLASS-10: a whisper from the phone is not read aloud, and its answer goes to the phone', async () => {
+  p.k.voiceOut.setEnabled(true); const sent = []; const add = p.b.inbox?.add; p.b.inbox = { ...(p.b.inbox || {}), add: async (it) => { sent.push(it); return { id: 'x' }; } };
+  set({ attendance: { days: { '2026-01-01': { absent: ['أحمد'], late: [] } } } });
+  for (const on of [false, true]) {
+    claude(on);
+    for (const t of ['كم الساعة', ...(on ? [] : ['كم مرة غاب أحمد'])]) {
+      p.b._emit({ type: 'phone-whisper', text: t }); await run(3000);
+      const r = p.take(); assert.deepEqual(r.said, [], t); assert.deepEqual(r.shown, [], `${t}: not on the class screen`);
+    }
+  }
+  assert.equal(sent.length, 3); assert.match(sent[1].body, /أحمد/);
+  if (add) p.b.inbox.add = add; claude(false); p.k.voiceOut.setEnabled(false);
+});
+
 test('CLASS-14: dictation ends with the words people use; the phone\'s buttons do their work; it is not left on in silence', async () => {
   const start = async () => { claude(false); if (!p.k.brain.dictation) { await says('ابدأ الإملاء'); assert.ok(p.k.brain.dictation); } p.take(); };
   for (const s of ['خلاص', 'سكر الإملاء', 'انتهى الإملاء', 'وقف الكتابة', 'خلاص الكتابة', 'طفي الإملاء', 'طيب خلاص', 'خلاص شكرا', 'خلاص وقف', 'يا خلفون وقف الإملاء', 'يلا خلصنا', 'بس يا خلفون', 'شكرا خلاص']) {

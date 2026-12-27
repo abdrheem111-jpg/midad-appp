@@ -1639,6 +1639,7 @@ function stopTimer() {
   els.timer.classList.remove('ending');
 }
 
+const whispered = new Set(); // orders that came as a «همسة»: nothing of them is said aloud
 let ownOpenAt = 0; // when Khalfoun himself last opened something (no remark about that window)
 
 /** 5.3: an action on the PC is a job: it waits for the job before it, and a stopped one is not done. */
@@ -1659,7 +1660,8 @@ async function doAction(action, id) {
   }
   // stopped while it ran (it could not be pulled back): what it says now is not said
   if (gate.epoch !== ep) { bridge.note?.(`job ${id}: ${action.type} ended after it was stopped (its reply is dropped)`); return; }
-  handle(brain.actionResult(action.id, result));
+  const reply = brain.actionResult(action.id, result);
+  handle(whispered.delete(action.id) ? onlyShown(reply) : reply);
   nextInQueue();
 }
 
@@ -1728,7 +1730,7 @@ function hearNow(text, opts = {}) {
   // While dictating, his words are the dictation's: typed as they are («خلاص», «امسح آخر جملة» and
   // «الغ الإملاء» are handled there). No other feature or Claude may take a sentence meant for the page
   // («تراجع», a sum, «اشرح…», a sign word…).
-  if (brain.dictation && !opts.routineStep) { localHear(t, opts); return; }
+  if (brain.dictation && !opts.routineStep && !opts.silent) { localHear(t, opts); return; }
   // 5.3 the turn gate: «وقف / خلاص / بس» stop every job at once; the same words twice are done once
   const g = gate.heard(t, { internal: Boolean(opts.local || opts.dictDone || opts.routineStep || opts.noPress), repeat: Boolean(opts.typed) || Boolean(pilotUi?.again(t)) });
   if (g.act === 'drop') { cameOfIt = 'nothing'; bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
@@ -1812,11 +1814,11 @@ function hearNow(text, opts = {}) {
   if (asksWhereWeStopped(nt)) {
     const w = withLastAnswer(lessonMem().whereWeStopped(periodNow()), lessonBoard?.results.lastFor(periodNow()));
     showBubble(w || 'هذي أول حصة أتذكرها معك. من اليوم أتذكر وين نوقف 👍', 'calm', true);
-    if (w && voiceOut.enabled) voiceOut.speak(w);
+    if (w && voiceOut.enabled && !opts.silent) voiceOut.speak(w);
     return;
   }
   // 3.14: «تذكر إن …» / «انسَ إن …» / «وش قلت لك عن العاشر الأسبوع الماضي؟» (core/recall.js)
-  if (memoryVoice(t, { memory: bridge.memory, claudeOn: claudeOnly, show: (x, mood) => showBubble(x, mood, true), speak: (x) => { if (voiceOut.enabled) voiceOut.speak(x); } })) return;
+  if (memoryVoice(t, { memory: bridge.memory, claudeOn: claudeOnly, show: (x, mood) => showBubble(x, mood, true), speak: (x) => { if (voiceOut.enabled && !opts.silent) voiceOut.speak(x); } })) return;
   // the library by voice: «حط إشارة ممتاز»، «هدوء»، «انتبهوا»، «خلص الوقت»، «عد للثلاثه»، «طبله»، «سو حركة الصقر»
   {
     const sg = /^(?:يا خلفون )?(?:حط|اعرض|طلع|سو|ابي) (?:لي )?(?:اشاره|ختم|علامه|لوحه) (.{2,30})$/.exec(nt);
@@ -2036,6 +2038,15 @@ function hearNow(text, opts = {}) {
   localHear(t, opts);
 }
 
+/** «همسة» from the phone: never aloud, and his answer goes back to the phone (the bubble is on the class screen). */
+function whisperBack(t, reply) {
+  if (reply.action) whispered.add(reply.action.id);
+  if (!reply.say || reply.situation === 'not_understood') return onlyShown(reply);
+  const say = reply.say;
+  toInbox({ kind: 'note', title: `✍️ ${t}`, body: say }).catch(() => null).then((id) => { if (!id) showBubble(say, 'calm'); });
+  return { ...reply, say: null, quiet: true };
+}
+
 /** The local brain's turn (core/brain.js): his own rules (the Claude mind takes the rest before this). */
 function localHear(t, opts = {}) {
   // Claude off or out of reach: «لا تسكر الوورد», «سكره لما أخلص» are not done by the older list either; nor, in class without his
@@ -2045,16 +2056,17 @@ function localHear(t, opts = {}) {
     if (!opts.quietIfUnknown) showBubble('تمام، ما سويت شي 👍 إذا تبيها الحين قولها لي مباشرة.', 'calm');
     return;
   }
-  let reply = brain.hear(t);
+  let reply = opts.silent ? brain.order(t) : brain.hear(t);
   // 5.3: said while a job works: his words wait for the job's words (never over them)
   if (gate.busy && reply?.say && !opts.local) reply = politely(reply);
   bridge.note?.(`heard «${t}» → ${reply?.situation || 'nothing'}${reply?.action ? ` (action ${reply.action.type})` : ''}${reply?.awaitingConfirm ? ' (asks to confirm)' : ''}`);
+  if (opts.silent && reply) reply = whisperBack(t, reply);
   if (opts.quietIfUnknown && !reply?.action && (reply?.situation === 'not_understood' || !orderToHim(t))) cameOfIt = 'nothing'; else followUntil = Date.now() + 9000;
   if (opts.quietIfUnknown && reply?.situation === 'not_understood') return;
   // Claude could not take it, and it is not one of his own: said as it is (not «ما وصلتني»), unless Claude's own line about it has just come
   if (reply?.situation === 'not_understood' && opts.local && mind?.on) {
     if (Date.now() - Math.max(mind.limitSaidAt || 0, mind.slowSaidAt || 0) < 6000) return;
-    reply = { say: 'هذي أحتاج لها Claude، وما يرد علي الحين. جرّبها بعد شوي.', situation: 'mind_away', emotion: { emotion: 'sorry', intensity: 1 } };
+    reply = { say: 'هذي أحتاج لها Claude، وما يرد علي الحين. جرّبها بعد شوي.', situation: 'mind_away', emotion: { emotion: 'sorry', intensity: 1 }, quiet: Boolean(opts.silent) };
   }
   handle(reply);
 }
