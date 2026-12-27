@@ -46,6 +46,7 @@ const WHY = {
   many_files: 'فيه أكثر من ملف قريب من هالاسم', no_folder: 'ما لقيت هالمجلد.', no_stick: 'ما أشوف فلاش موصول.', not_his: 'هالملف برا مجلداتك، فما ألمسه.', bad_folder: 'ما ينفع أحط المجلد داخل نفسه.',
   timeout: 'تأخر البرنامج وما رد. شوفه قبل لا تعيدها، ممكن يسويها بعد شوي.', half_done: 'كتبت جزء منها وبعدين توقف البرنامج. شوف الملف.',
   file_busy: 'الملف مفتوح في برنامج. سكره وقولها لي مرة ثانية.', no_space: 'ما فيه مساحة تكفي.',
+  other_drive: 'هالمجلد في قرص ثاني، فما أنقل له. قول «انسخ» بدل «انقل»، والأصلي يبقى مكانه.',
 };
 /** Steps that close something: in «اسأل قبل» mode he is asked first (by the mind, as before). */
 const asks = (s) => s.op === 'close' || (s.op === 'window' && s.do === 'close') || (s.op === 'key' && s.key === 'close_tab') || (s.op === 'combo' && keysNeedConsent(s.keys));

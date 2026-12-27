@@ -29,3 +29,14 @@ export function isShellWindow(w) {
   if (RUN_TITLE.test(title)) return true;
   return /administrator:|windows powershell|command prompt|موجه الأوامر|موجه الاوامر/i.test(title);
 }
+
+/**
+ * HANDS-14: the address bar of a folder window runs what is written in it, as «Run» does. True for words that start
+ * a program there (not a folder, a file's new name or a plain search).
+ */
+const RUNS = /^(?:cmd|power\s?shell|pwsh|wt|wsl|bash|mshta|wscript|cscript|regedit|reg|rundll32|regsvr32|msiexec|certutil|bitsadmin|schtasks|wmic|curl|start|net|sc|python\w*|pyw?|node)(?:\.exe)?(?=$|["'\s/])/i;
+export function startsProgram(text) {
+  const t = String(text || '').trim().replace(/^["']+/, '');
+  return RUNS.test(t) || BLOCKED_PROGRAM.test(t.split(/\s/)[0]) || /^(?:\\\\|shell:)/i.test(t) || /\.(?:exe|bat|cmd|ps1|vbs|vbe|jse|wsf|hta|msi|msc|scr|lnk|cpl)["']?(?:\s|$)/i.test(t);
+}
+export const isFolderWindow = (w) => /^explorer(?:\.exe)?$/i.test(String(w?.process || '').trim());

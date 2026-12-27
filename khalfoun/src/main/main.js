@@ -851,7 +851,7 @@ function foregroundInfo(request = 'fg') {
   }
   const helper = fgHelper;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { const k = helper.waiting.indexOf(done); if (k >= 0) helper.waiting.splice(k, 1); resolve(null); }, 2500);
+    const timer = setTimeout(() => { const k = helper.waiting.indexOf(done); if (k >= 0) helper.waiting[k] = () => {}; resolve(null); }, 2500); // (its place stays: the late answer is not the next one's)
     function done(info) { clearTimeout(timer); resolve(info); }
     helper.waiting.push(done);
     try { helper.child.stdin.write(`${/^acth? \d+$/.test(request) ? request : 'fg'}\n`); } catch { done(null); }

@@ -4,14 +4,14 @@
 
 import { ACTION_RISK, decide, colorOf, undoFor } from '../../core/permissions.js';
 import { APPS } from '../../core/intents.js';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { OFFICE_APPS, KINDS, SHAPES, cleanPlan } from '../../core/office-plan.js';
 import { hexOf } from '../../core/colours.js';
 import { join } from 'node:path';
-import { organizeFolder, undoMoves } from './organize.js';
+import { freeName, organizeFolder, undoMoves } from './organize.js';
 import { KEY_IDS } from '../../core/keys.js';
 import { findFiles, fileDo, insideRoots, OPENABLE } from './files.js';
-import { BLOCKED_PROGRAM, blockedKeys, isShellWindow } from '../../core/shell-guard.js';
+import { BLOCKED_PROGRAM, blockedKeys, isShellWindow, isFolderWindow, startsProgram } from '../../core/shell-guard.js';
 import { extname, isAbsolute } from 'node:path';
 import { targetRisk, targetQuestion } from '../../core/target-risk.js';
 import { parseUiLines } from '../../core/ui-resolve.js';
@@ -191,7 +191,7 @@ export function createExecutor(deps) {
     // keys and typing never go into a command line, the Run box or the Start search
     if ((['type_text', 'key_combo', 'press_key'].includes(action.type) || (action.type === 'ui_do' && action.params?.op === 'set')) && deps.activeWindow) {
       const w = await deps.activeWindow().catch(() => null);
-      if (w?.ok && isShellWindow(w.data)) return { ok: false, error: 'blocked_window' };
+      if (w?.ok && (isShellWindow(w.data) || (isFolderWindow(w.data) && startsProgram(action.params?.text)))) return { ok: false, error: 'blocked_window' };
     }
     // yellow: shown for three seconds, the teacher can cancel
     if (deps.softConfirm && deps.getSettings().yellowCountdown === true && colorOf(action, deps.getSettings()) === 'yellow') {
@@ -315,7 +315,8 @@ export function createExecutor(deps) {
           if (!deps.documentsDir) return { ok: false, error: 'unsupported' };
           const dir = join(deps.documentsDir, 'خلفون');
           await mkdir(dir, { recursive: true });
-          const file = join(dir, `${p.name.trim()}.csv`);
+          let file = join(dir, `${p.name.trim()}.csv`); // the same list again: the same file; anything else beside it, never over it
+          if (await readFile(file, 'utf8').catch(() => p.csv) !== p.csv) file = await freeName(dir, `${p.name.trim()}.csv`);
           await writeFile(file, p.csv, 'utf8');
           const err = deps.openSaved === false ? 'skipped' : await platform.openPath(file);
           return { ok: true, data: { file, opened: !err } };
