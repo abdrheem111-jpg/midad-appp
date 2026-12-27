@@ -8,6 +8,7 @@
 import { tokens, Bm25, cosine, rrf } from './memory-text.js';
 import { cardText } from './lesson-card.js';
 import { ordinalNumber } from './book-structure.js';
+import { fixLamAlef } from './book-text.js';
 import { gradeIn } from './curriculum-om.js';
 import { parseNumberToken } from './arabic.js';
 
@@ -144,13 +145,14 @@ export class BookLibrary {
       return shelf.flatMap((b) => { const s = b.sections.filter((x) => x.pageFrom <= at.page && x.pageTo >= at.page).pop(); return s ? [{ book: b, section: s }] : []; });
     }
     if (at) return lessons.filter(({ section: s }) => s.code === `${at.unit}-${at.num}` || (!s.code.includes('-') && s.num === at.num && s.unit?.num === at.unit));
-    const words = new Set(tokens(text));
+    // (a book added before 5.12 may hold «المعادالت»: both sides are read the same way)
+    const words = new Set(tokens(fixLamAlef(text)));
     const after = /(?:^|\s)(?:ال|لل|ل|ب)?درس\s+(.+)$/.exec(plain(text))?.[1];
-    const name = [...new Set(tokens(after || text))].filter((w) => !ABOUT.has(w));
+    const name = [...new Set(tokens(fixLamAlef(after || text)))].filter((w) => !ABOUT.has(w));
     let best = 0;
     let out = [];
     for (const l of lessons) {
-      const title = [...new Set(tokens(l.section.title))];
+      const title = [...new Set(tokens(fixLamAlef(l.section.title)))];
       const hit = title.filter((w) => words.has(w)).length;
       const all = title.length > 0 && hit === title.length;
       if (!all && !(name.length && name.every((w) => title.includes(w)))) continue;

@@ -19,7 +19,7 @@ export function memoryVoice(text, d) {
     mem.remember(cmd.text).then((r) => {
       if (!r) { d.show('ما قدرت أحفظها.', 'sorry'); return; }
       const say = r.op === 'update' ? `حدّثتها 👍 (كانت: ${r.closed?.text || ''})` : r.op === 'noop' ? 'حافظها من قبل 👍' : 'حفظتها في ذاكرتي 👍';
-      d.show(say, 'happy'); d.speak?.(r.op === 'update' ? 'حدّثتها' : 'حفظتها');
+      d.show(say, 'happy'); d.speak?.(r.op === 'update' ? 'حدّثتها' : r.op === 'noop' ? 'حافظها من قبل' : 'حفظتها');
     }).catch(() => d.show('ما قدرت أحفظها.', 'sorry'));
     return true;
   }

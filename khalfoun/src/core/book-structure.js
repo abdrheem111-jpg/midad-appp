@@ -73,6 +73,15 @@ export function isContentsPage(lines) {
 
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
 
+/** A line without the page number beside it. */
+const edgeText = (t) => String(t || '').replace(/^\s*[0-9٠-٩]{1,3}\s+|\s+[0-9٠-٩]{1,3}\s*$/g, '').trim();
+/** Lines that come at the top or the bottom of three pages or more: the book's name, the unit's, the lesson's. */
+function runningTitles(pages) {
+  const seen = new Map();
+  for (const p of pages) for (const t of new Set([...p.lines.slice(0, 2), ...p.lines.slice(-2)].map((l) => edgeText(l.text)))) if (t.length > 5) seen.set(t, (seen.get(t) || 0) + 1);
+  return new Set([...seen].filter(([, n]) => n >= 3).map(([t]) => t));
+}
+
 /**
  * Pages → the book's sections (one per lesson; text before the first lesson of a unit is the unit's
  * own section; text before anything is «مقدمة»). Each section keeps its paragraphs with their page.
@@ -92,10 +101,27 @@ export function structureBook(pages) {
   };
   const used = new Set();
   const uniqueId = (id) => { let k = id; let i = 2; while (used.has(k)) { k = `${id}~${i}`; i += 1; } used.add(k); return k; };
+  const running = runningTitles(pages);
+  // the unit's or the lesson's name written again on its next pages is not a new one
+  const again = (h, line) => {
+    const same = (x, num) => x && num === h.num && (h.num != null || x.title === h.title) && (h.kind === 'unit' || x.code === h.code);
+    const open = h.kind === 'unit' ? unit : cur?.kind === 'lesson' ? cur : null;
+    const u = h.code.includes('-') ? Number(h.code.split('-')[0]) : unit?.num;
+    if (same(open, open?.num) && (h.kind === 'unit' || !cur.unit || cur.unit.num === u)) {
+      const title = h.title.replace(/\s+[0-9٠-٩]{1,3}$/, '');
+      if (!open.title && title) { open.title = title; if (cur.kind === h.kind) cur.title = title; delete cur.titlePending; if (h.kind === 'unit' && cur.unit) cur.unit.title = title; }
+      return true;
+    }
+    // a small line at the edge of the pages that names an earlier one (a footer that was not changed)
+    return (running.has(edgeText(line.text)) || (line.h && bodyH && line.h < bodyH * 0.95)) && (h.kind === 'unit' ? units : sections.filter((x) => x.kind === 'lesson' && (!x.unit || x.unit.num === u))).some((x) => same(x, x.num));
+  };
   for (const p of pages) {
     if (isContentsPage(p.lines)) continue;
-    for (const line of p.lines) {
+    for (const [i, line] of p.lines.entries()) {
       const h = headingOf(line.text, { h: line.h, bodyH });
+      if (h && again(h, line)) continue;
+      // «١٣ الوحدة الثانية» at the edge of a page: its number and the running title
+      if (!h && (running.has(edgeText(line.text)) || (/^\s*[0-9٠-٩]{1,3}\s/.test(line.text) && (i < 2 || i > p.lines.length - 3) && headingOf(edgeText(line.text))))) continue;
       if (h?.kind === 'unit') {
         unit = { num: h.num, title: h.title, lessons: [] };
         units.push(unit);

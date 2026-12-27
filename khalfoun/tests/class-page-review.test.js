@@ -101,3 +101,164 @@ test('CLASS-11: «وقف» with only the timer running stops it; beside somethin
   assert.equal(timerOn(), false, 'the phone\'s ✋ button');
   p.take();
 });
+
+/** His own idle talk is on, as in the app (the room's harness turns it off). */
+const alive = () => { delete p.k.brain.tick; delete p.k.brain.chatter; p.k.brain.rng = () => 0.1; };
+const quietNow = () => { p.k.brain.tick = () => null; p.k.brain.chatter = () => null; };
+const minutes = async (n) => { for (let i = 0; i < n * 6; i += 1) await run(10000); };
+/** What he said by himself: every bubble and every word aloud, but for the clock's own business. */
+const byHimself = () => { const t = p.take(); return [...t.shown, ...t.said]; };
+const hour = () => { const d = new Date(p.clock.now); return { days: [d.getDay()], hour: d.getHours(), minute: d.getMinutes() }; };
+
+test('CLASS-4: in a lesson he does not chat by himself: serious mode, after «خلاص», a contest, a lesson on the timetable, the red key', async () => {
+  set({ humor: 2, schedule: [] }); alive();
+  await session(); p.k.voiceOut.setEnabled(true);
+  await p.says('وضع جاد'); await p.room(1500); await p.says('خلاص'); await p.room(4000); p.take();
+  await minutes(14);
+  assert.deepEqual(byHimself(), [], 'serious mode');
+  await says('رجع المزح'); p.take();
+  await minutes(12);
+  assert.deepEqual(byHimself(), [], 'he used him in class a little while ago');
+  await minutes(40); p.take();
+  p.k.gameShow.show({ title: 'م', teams: 2, seconds: 600, questions: [{ q: '٢+٢', choices: ['٣', '٤'], answer: 1 }] }); p.take();
+  await minutes(9);
+  assert.deepEqual(byHimself(), [], 'a contest'); p.k.gameShow.close(true);
+  set({ schedule: [{ id: 'z', ...hour(), subject: 'رياضيات', command: null, notified: new Date(p.clock.now).toDateString() }] });
+  await minutes(12);
+  assert.deepEqual(byHimself(), [], 'a lesson by his timetable');
+  set({ schedule: [] });
+  p.b._emit({ type: 'emergency', on: true }); await run(500); p.take(); await minutes(12);
+  assert.deepEqual(byHimself(), [], 'stopped by the red key');
+  p.b._emit({ type: 'emergency', on: false }); await run(500); p.take();
+  // alone at his desk he still chats, in a bubble, not aloud (he had fallen asleep by now)
+  await says('هلا'); await minutes(12); const t = p.take();
+  assert.ok(t.shown.length > 0); assert.deepEqual(t.said, []);
+  quietNow(); set({ humor: 1 });
+});
+
+test('CLASS-4: no remark on the windows opened in class, nor on the one he opened himself', async () => {
+  const W = (id, t) => ({ id, x: 100, y: 100, w: 800, h: 500, t }); let list = [W(1, 'سطح')];
+  const opens = async (t) => { list = [...list, W(list.length + 1, t)]; p.k.noticeWindows(list); await run(1500); return byHimself(); };
+  p.k.noticeWindows(list); await minutes(1); await session(); p.k.voiceOut.setEnabled(true);
+  for (const t of ['كشف درجات العاشر.xlsx - Excel', 'فيلم الدرس - YouTube - Google Chrome']) { assert.deepEqual(await opens(t), [], t); await run(40000); p.take(); }
+  p.k.endSession('test'); await minutes(50); p.take();
+  await says('افتح الوورد'); await run(1500); p.take();
+  assert.deepEqual(await opens('مستند١ - Word'), [], 'he opened it himself');
+  await minutes(3); p.take(); p.k.desktop.lastAny = -Infinity;
+  p.k.noticeWindows(list = [...list, W(90, 'الكتاب.pdf - Adobe Acrobat')]); await run(1500);
+  const t = p.take(); assert.equal(t.shown.length, 1); assert.deepEqual(t.said, [], 'a remark is shown, never said');
+});
+
+test('CLASS-3: the reminder before a lesson comes while he is being used too, and opens what it was told to', async () => {
+  alive(); await session();
+  const at = new Date(p.clock.now + 5 * 60000);
+  set({ schedule: [{ id: 'soon', days: [at.getDay()], hour: at.getHours(), minute: at.getMinutes(), subject: 'رياضيات تاسع', command: 'افتح الحاسبة', notified: null }] });
+  const a = p.b._actions.length; let shown = '';
+  for (let i = 0; i < 6; i += 1) { await p.says('الساعة كم'); await run(20000); shown += p.take().shown.join(' | '); }
+  assert.match(shown, /رياضيات تاسع/);
+  assert.ok(p.b._actions.slice(a).some((x) => x.params?.app === 'calculator'), JSON.stringify(p.b._actions.slice(a)));
+  set({ schedule: [] }); p.take();
+  // a dictation left on ends by itself in a session too
+  await p.says('ابدأ الإملاء'); await run(1500); assert.ok(p.k.brain.dictation); p.k.startSession(); await minutes(4); p.k.startSession(); await minutes(4); p.k.startSession(); await minutes(3);
+  assert.equal(p.k.brain.dictation, null); quietNow(); p.take();
+});
+
+test('CLASS-5: «نعم» to his offer opens the new file at once; a «صح» to a pupil later does not', async () => {
+  const opened = async (fn) => { const a = p.b._actions.length; await fn(); return p.b._actions.slice(a).filter((x) => x.type === 'open_download').length; };
+  const comes = async (name) => { p.b._emit({ type: 'download', name, kind: 'pdf' }); await run(800); return p.take(); };
+  for (const on of [true, false]) {
+    claude(on); p.k.brain.pending = null;
+    await comes('ورقة عمل.pdf');
+    assert.equal(await opened(async () => { const r = await says('نعم'); assert.deepEqual(r.asked, []); }), 1, `Claude ${on ? 'on' : 'off'}`);
+    await comes('ورقة عمل ٢.pdf'); await minutes(3); p.take();
+    for (const w of ['صح', 'زين', 'نعم']) assert.equal(await opened(() => says(w)), 0, `«${w}» minutes later`);
+  }
+  // the marks' file is offered without its name on the projector
+  const t = await comes('كشف درجات العاشر ٣.pdf');
+  assert.doesNotMatch([...t.shown, ...t.said].join(' '), /درجات/);
+  assert.equal(await opened(() => says('لا')), 0); claude(false); p.take();
+});
+
+test('CLASS-9: what he teaches with «لما أقول …» is learned, not done; and it is forgotten when he says so', async () => {
+  for (const on of [true, false]) {
+    claude(on); set({ aliases: {}, dictionary: {} });
+    const a = p.b._actions.length;
+    await says('لما أقول بداية الحصة: افتح الحاسبة وبعدين شغل مؤقت ٤٠ دقيقة', 2500);
+    assert.equal(p.b._actions.length, a, 'nothing was done now'); assert.equal(timerOn(), false);
+    assert.equal(Object.keys(p.k.brain.memory.data.aliases).length, 1);
+    const r = await says('بداية الحصة', 6000);
+    assert.deepEqual(r.asked, []); assert.equal(timerOn(), true, `Claude ${on ? 'on' : 'off'}`);
+    p.k.hear('وقف المؤقت', { typed: true }); await run(300);
+    await says('لما أقول صباحو يعني افتح المتصفح'); 
+    const f = await says('انس كلمة صباحو');
+    assert.deepEqual(f.asked, []);
+    assert.ok(!JSON.stringify([p.k.brain.memory.data.aliases, p.k.brain.memory.data.dictionary]).includes('صباحو'), f.shown.join(' '));
+  }
+  claude(false); set({ aliases: {}, dictionary: {} }); p.take();
+});
+
+test('CLASS-10: a whisper from the phone is not read aloud, and its answer goes to the phone', async () => {
+  p.k.voiceOut.setEnabled(true); const sent = []; const add = p.b.inbox?.add; p.b.inbox = { ...(p.b.inbox || {}), add: async (it) => { sent.push(it); return { id: 'x' }; } };
+  set({ attendance: { days: { '2026-01-01': { absent: ['أحمد'], late: [] } } } });
+  for (const on of [false, true]) {
+    claude(on);
+    for (const t of ['كم الساعة', ...(on ? [] : ['كم مرة غاب أحمد'])]) {
+      p.b._emit({ type: 'phone-whisper', text: t }); await run(3000);
+      const r = p.take(); assert.deepEqual(r.said, [], t); assert.deepEqual(r.shown, [], `${t}: not on the class screen`);
+    }
+  }
+  assert.equal(sent.length, 3); assert.match(sent[1].body, /أحمد/);
+  if (add) p.b.inbox.add = add; claude(false); p.k.voiceOut.setEnabled(false);
+});
+
+test('CLASS-14: dictation ends with the words people use; the phone\'s buttons do their work; it is not left on in silence', async () => {
+  const start = async () => { claude(false); if (!p.k.brain.dictation) { await says('ابدأ الإملاء'); assert.ok(p.k.brain.dictation); } p.take(); };
+  for (const s of ['خلاص', 'سكر الإملاء', 'انتهى الإملاء', 'وقف الكتابة', 'خلاص الكتابة', 'طفي الإملاء', 'طيب خلاص', 'خلاص شكرا', 'خلاص وقف', 'يا خلفون وقف الإملاء', 'يلا خلصنا', 'بس يا خلفون', 'شكرا خلاص']) {
+    await start(); const a = p.b._actions.length; await says(s);
+    assert.equal(p.k.brain.dictation, null, s); assert.equal(p.b._actions.length, a, `«${s}» was typed`);
+  }
+  // sentences of the lesson are still typed
+  await start(); for (const s of ['وقف القطار في المحطة', 'خلاص الطالب من الواجب', 'انتهى الدرس الأول']) { const a = p.b._actions.length; await says(s); assert.equal(p.b._actions.slice(a).at(-1)?.type, 'type_text', s); }
+  // the phone's buttons are not dictated
+  const a = p.b._actions.length; p.b._emit({ type: 'phone-cmd', name: 'timer_1' }); await run(500); assert.equal(timerOn(), true);
+  p.b._emit({ type: 'phone-cmd', name: 'random_student' }); await run(500); assert.ok(p.k.recentSituations.some((x) => x === 'pick_result' || x === 'pick_new_round'));
+  assert.equal(p.b._actions.length, a); assert.ok(p.k.brain.dictation, 'and the dictation goes on');
+  await says('خلاص'); p.k.hear('وقف المؤقت', { typed: true }); await run(300); p.take();
+  // the session does not say «وقفت السماع» while he goes on writing
+  await session(); await p.says('ابدأ الإملاء'); await p.room(1500); p.take();
+  for (let i = 0; i < 9; i += 1) { await run(50000); await p.says('السطر التالي'); assert.ok(p.k.brain.dictation); }
+  assert.ok(!p.take().shown.some((x) => /سماع/.test(x))); await p.says('خلاص'); await p.room(1000); assert.equal(p.k.brain.dictation, null); p.take();
+});
+
+test('CLASS-15 BOOKS-17: the contest\'s end: a tie, nobody right, and one more press', async () => {
+  const g = p.k.gameShow; p.k.voiceOut.setEnabled(true); const Q = [{ q: '٢+٢', choices: ['٣', '٤'], answer: 1 }];
+  const play = async (fn) => { g.show({ title: 'م', teams: 2, seconds: 20, questions: Q }); g.start(); fn(); await run(25000); await p.room(12000); p.take(); g.next(); await run(300); const t = p.take(); return [...t.said, ...t.shown].join(' '); };
+  const none = await play(() => {});
+  assert.doesNotMatch(none, /الفايز|مبروك/); assert.match(none, /ما فيه فايز/);
+  assert.equal(g.view, 'podium'); g.key('Enter'); await run(300); assert.equal(g.view, 'podium', 'one more press keeps the result'); g.close(true);
+  const tie = await play(() => { g.answer(1, 1); g.answer(2, 1); });
+  const [x, y] = g.g.leaderboard(); assert.ok(x.score === y.score && tie.includes(x.name) && tie.includes(y.name), tie); g.close(true);
+  p.k.voiceOut.setEnabled(false); p.take();
+});
+
+test('CLASS-15: a routine is recorded from orders only, and not after the session; «رجّع المؤثرات»; no «أبشر» to a sad word', async () => {
+  claude(true); await p.room(500); p.k.voiceOut.setEnabled(false); p.k.startSession(); p.take(); set({ voiceRoutines: {} });
+  for (const s of ['سجل روتين بداية الدرس', 'مؤقت خمس دقايق', 'محمد اقعد مكانك', 'لا مو كذا', 'وقف المؤقت', 'مين يعرف الجواب', 'اختار طالب', 'خلاص الروتين']) await says(s, 2500, { session: true, quietIfUnknown: true });
+  assert.deepEqual(Object.values(p.k.brain.memory.data.voiceRoutines)[0]?.steps, ['مؤقت خمس دقايق', 'وقف المؤقت', 'اختار طالب']);
+  p.k.startSession(); await says('سجل روتين ثاني'); p.k.endSession('words'); await run(300); await says('مؤقت دقيقة'); await says('خلاص الروتين');
+  assert.equal(Object.keys(p.k.brain.memory.data.voiceRoutines).length, 1, 'closed with the session');
+  p.k.hear('وقف المؤقت', { typed: true }); await run(300);
+  set({ fxEnabled: false }); const r = await says('رجّع المؤثرات'); assert.deepEqual(r.asked, []); assert.equal(p.k.brain.memory.data.fxEnabled, true);
+  p.take(); const sad = await says('يا خلفون توفى أبوي', 300); assert.ok(!sad.shown.some((x) => /أبشر|عيوني/.test(x)), sad.shown.join(' '));
+  claude(false); p.take();
+});
+
+test('CLASS-15: a routine he left open is kept when his listening ends, and he says so; a sad word gets no joke', async () => {
+  claude(false); p.k.voiceOut.setEnabled(false); p.k.startSession(); p.take(); set({ voiceRoutines: {} });
+  for (const s of ['سجل روتين نهاية الدرس', 'مؤقت دقيقة', 'وقف المؤقت']) await says(s, 1500, { session: true, quietIfUnknown: true });
+  p.k.endSession('words'); await run(500);
+  assert.match(p.take().shown.join(' '), /حفظت روتين «نهاية الدرس»/);
+  assert.deepEqual(Object.values(p.k.brain.memory.data.voiceRoutines)[0].steps, ['مؤقت دقيقة', 'وقف المؤقت']);
+  set({ voiceRoutines: {} });
+  for (let i = 0; i < 4; i += 1) { const r = await says('أنا زعلان جدتي ماتت'); assert.ok(r.shown.length && !r.shown.some((x) => /نكتة|تضحك|بكرة أحلى/.test(x)), r.shown.join(' ')); }
+});

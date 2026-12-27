@@ -12,7 +12,7 @@ import { visiblePlatforms } from './platforms.js';
 import { Recorder } from './recorder.js';
 import { WakeListener, setMicChoice } from './wake-listener.js';
 import { findWakeWord } from '../core/wake.js';
-import { recognize } from '../core/intents.js';
+import { recognize, phraseKey } from '../core/intents.js';
 import { parsePressCommand } from '../core/ui-resolve.js';
 import { decide } from '../core/permissions.js';
 import { toArabicDigits } from '../core/arabic.js';
@@ -371,7 +371,7 @@ function handle(reply) {
   if (reply.behavior === 'bubble:off' && !voiceOut.enabled) reply = { ...reply, say: BUBBLE_SILENT_LINE, long: true };
   if (reply.say) {
     showBubble(reply.say, reply.emotion?.emotion, reply.long);
-    if (voiceOut.enabled && !recorder.active) voiceOut.speak(reply.say, { priority: reply.polite ? 'polite' : 'normal' });
+    if (voiceOut.enabled && !recorder.active && !reply.quiet) voiceOut.speak(reply.say, { priority: reply.polite ? 'polite' : 'normal' });
   }
   const anim = reply.animation || EMOTION_ANIMATION[reply.emotion?.emotion];
   if (anim && anim !== 'sleep') animator.play(anim);
@@ -642,7 +642,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   perched: () => Boolean(motion.support),
   // (his voice is not known until the sentence ends: with the voice lock on, nothing starts early)
   early: () => pilotOn() && brain.memory.data.pilotEarly !== false && !gate.busy && !mind?.busy && !mind?.question && !brain.dictation && !haltedUi && !recording && !turn?.held && !voicePrintState.lockOn && !voicePrintState.ownerOn,
-  onDone: (kind, opts) => { if (opts.quietIfUnknown) keepListening(); if (kind === 'first') { animator.play('point'); noteLatency(opts.road === 'plan' ? 'plan' : 'pilot', opts); } else if (!opts.road) noteLatency('pilot_all', opts); },
+  onDone: (kind, opts) => { ownOpenAt = Date.now(); if (opts.quietIfUnknown) keepListening(); if (kind === 'first') { animator.play('point'); noteLatency(opts.road === 'plan' ? 'plan' : 'pilot', opts); } else if (!opts.road) noteLatency('pilot_all', opts); },
 }) : null;
 // 5.18 «اختبر سرعتك»: a minute, on his own computer (speed-test.js)
 let mindActs = null; let measuring = false;
@@ -852,7 +852,15 @@ async function offerSuggestion(moment) {
   setTimeout(() => { suggestIcon?.remove(); suggestIcon = null; }, 4 * 60000); // goes by itself
 }
 // routines he records by voice (`voiceRoutines`, by name; the brain's own `routines` are the daily habits)
-let recording = null; // { name, steps }
+let recording = null; // { name, steps, at }
+/** The recording ends without «خلاص الروتين» (his listening ended, five quiet minutes): what he gave is kept, and he says so. */
+function closeRecording() {
+  const r = recording; recording = null;
+  if (!r?.steps.length) return '';
+  saveRoutine(r.name, r.steps);
+  return `حفظت روتين «${r.name}» (${r.steps.length.toLocaleString('ar-EG')} خطوات).`;
+}
+setInterval(() => { if (recording && !inSession() && Date.now() - recording.at > 5 * 60000) { const line = closeRecording(); if (line) showBubble(line, 'calm', true); } }, 5000);
 function saveRoutine(name, steps) {
   const key = normalize(name);
   brain.memory.set({ voiceRoutines: { ...(brain.memory.data.voiceRoutines || {}), [key]: { name, steps: steps.slice(0, 12), at: Date.now() } } });
@@ -1285,7 +1293,7 @@ function onPhoneCommand(name) {
     case 'live_back': livePick.zoomOut(); break;
     case 'live_stop': livePick.close(); break;
     case 'fx': setFx(brain.memory.data.fxEnabled === false); break;
-    case 'hide': handle(brain.hear('اختفي')); break;
+    case 'hide': handle(brain.order('اختفي')); break;
     case 'cancel': safety.cancel(); break;
     case 'step_next': if (!stepsDeck.next()) showBubble('ما فيه خطوات الحين. قول لخلفون «حل المسألة خطوة خطوة».', 'calm'); break;
     case 'step_back': stepsDeck.back(); break;
@@ -1293,10 +1301,10 @@ function onPhoneCommand(name) {
     case 'board_layout': { const order = ['free', 'split', 'three', 'focus', 'full']; const i = order.indexOf(lessonBoard?.state.layout); lessonBoard?.voice({ op: 'layout', layout: order[(i + 1) % order.length] }); break; }
     case 'mute': setMuted(!phoneMuted); break;
     case 'bubble': setBubbleHidden(!bubbleHidden, { via: 'phone' }); break;
-    case 'random_student': handle(brain.hear('اختار طالب عشوائي')); break;
-    case 'timer_1': handle(brain.hear('مؤقت دقيقة')); break;
-    case 'timer_3': handle(brain.hear('مؤقت ٣ دقايق')); break;
-    case 'timer_5': handle(brain.hear('مؤقت ٥ دقايق')); break;
+    case 'random_student': handle(brain.order('اختار طالب عشوائي')); break;
+    case 'timer_1': handle(brain.order('مؤقت دقيقة')); break;
+    case 'timer_3': handle(brain.order('مؤقت ٣ دقايق')); break;
+    case 'timer_5': handle(brain.order('مؤقت ٥ دقايق')); break;
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
     case 'clear': ink.clear(); screenFx.clear(); screenUi.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
@@ -1480,15 +1488,24 @@ function showHeard(text, secs) {
 
 const desktop = new DesktopWatcher();
 let lastNoticed = null;
+let lastClassAt = -Infinity; // when a voice session was last on
+let lastVoiceAt = -Infinity; // when a voice was last heard in the room
+
+/** He talks by himself only at a quiet desk: never in a lesson (a session, the 45 minutes after it, the timetable), a contest, serious mode, over a card or a voice, or stopped by the red key. */
+const mayChat = () => !haltedUi && !inSession() && Date.now() - lastClassAt > 45 * 60000 && Date.now() - lastVoiceAt > 60000 && !seriousNow() && !periodNow()
+  && !panelsOpen() && !recorder.active && !voiceOut.speaking && !gate.busy && !mind?.busy && !(mind && Date.now() - (mind.lastAct || 0) < 60000)
+  && ![liveExplain, stepsDeck, docView, graphPanel, solidView, planeView, bookPlane, bodyMath, questionBoard].some((c) => c?.open || c?.active);
+/** A remark of his own is shown, never said aloud. */
+const onlyShown = (reply) => (reply ? { ...reply, quiet: true } : reply);
 
 /** New and closed windows become remarks (with cool-downs, never while busy). */
 function noticeWindows(list) {
   const events = desktop.update(list, Date.now());
   for (const ev of events) {
-    if (panelsOpen() || recorder.active || game) continue;
+    if (game || !mayChat()) continue;
     if (ev.type === 'opened' && Date.now() - ownOpenAt < 8000) continue;
     lastNoticed = ev;
-    handle(brain.event(ev.type === 'opened' ? 'window_opened' : 'window_closed', { kind: ev.kind, title: ev.title }));
+    handle(onlyShown(brain.event(ev.type === 'opened' ? 'window_opened' : 'window_closed', { kind: ev.kind, title: ev.title })));
   }
 }
 
@@ -1630,6 +1647,7 @@ function stopTimer() {
   els.timer.classList.remove('ending');
 }
 
+const whispered = new Set(); // orders that came as a «همسة»: nothing of them is said aloud
 let ownOpenAt = 0; // when Khalfoun himself last opened something (no remark about that window)
 
 /** 5.3: an action on the PC is a job: it waits for the job before it, and a stopped one is not done. */
@@ -1650,7 +1668,8 @@ async function doAction(action, id) {
   }
   // stopped while it ran (it could not be pulled back): what it says now is not said
   if (gate.epoch !== ep) { bridge.note?.(`job ${id}: ${action.type} ended after it was stopped (its reply is dropped)`); return; }
-  handle(brain.actionResult(action.id, result));
+  const reply = brain.actionResult(action.id, result);
+  handle(whispered.delete(action.id) ? onlyShown(reply) : reply);
   nextInQueue();
 }
 
@@ -1719,7 +1738,7 @@ function hearNow(text, opts = {}) {
   // While dictating, his words are the dictation's: typed as they are («خلاص», «امسح آخر جملة» and
   // «الغ الإملاء» are handled there). No other feature or Claude may take a sentence meant for the page
   // («تراجع», a sum, «اشرح…», a sign word…).
-  if (brain.dictation && !opts.routineStep) { localHear(t, opts); return; }
+  if (brain.dictation && !opts.routineStep && !opts.silent) { localHear(t, opts); return; }
   // 5.3 the turn gate: «وقف / خلاص / بس» stop every job at once; the same words twice are done once
   const g = gate.heard(t, { internal: Boolean(opts.local || opts.dictDone || opts.routineStep || opts.noPress), repeat: Boolean(opts.typed) || Boolean(pilotUi?.again(t)) });
   if (g.act === 'drop') { cameOfIt = 'nothing'; bridge.note?.(`heard «${t}» → dropped (${g.why})`); return; }
@@ -1735,8 +1754,12 @@ function hearNow(text, opts = {}) {
   // only the timer is running: «وقف» is for it
   if (g.act === 'stop' && timerEnd && !spoke && !panelsOpen() && !liveExplain.open && /^(?:يا خلفون |خلفون )?(?:وقف|وقفه|وقفها|الغي|الغ|كنسل|استوب|وقف كل شي)(?: يا خلفون| خلفون)?$/.test(nt)) { showBubble(timerOnStop(true), 'calm'); return; }
   hearingKey = g.key;
+  // «نعم / لا» to a question of his own just asked («أفتحه لك؟») is its answer, with Claude on too
+  if (!mind?.question && brain.asking() && /^(?:yes|no)$/.test(recognize(t)?.intent || '')) { localHear(t, opts); return; }
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
+  // «لما أقول بداية الحصة: افتح العرض وبعدين …» is taught, not done now; «انس كلمة صباحو» is about the word itself
+  if (!dc && /^(?:teach|forget_phrase)$/.test(recognize(t)?.intent || '')) { localHear(t, opts); return; }
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
   const dict = brain.memory.data.dictionary;
   if (dict && Object.keys(dict).length && !opts.dictDone) {
@@ -1745,7 +1768,7 @@ function hearNow(text, opts = {}) {
   }
   // routines: «سجل روتين ابدأ الحصة» … «خلاص الروتين», then «ابدأ الحصة»
   const rc = routineCommand(t, brain.memory.data.voiceRoutines || {});
-  if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [] }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
+  if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [], at: Date.now() }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
   if (rc?.op === 'end') {
     if (!recording?.steps.length) { recording = null; showBubble('ما سجلت خطوات.', 'calm'); return; }
     saveRoutine(recording.name, recording.steps);
@@ -1758,8 +1781,11 @@ function hearNow(text, opts = {}) {
     return;
   }
   if (rc?.op === 'list') { const r = Object.values(brain.memory.data.voiceRoutines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
+  if (/^(?:رجع|رجعي|شغل|شغلي) (?:ال)?موثرات$/.test(nt.replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').trim())) { setFx(true); return; } // the words he tells him to say when they are off
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
-  if (recording && !opts.routineStep && !opts.part) recording.steps.push(t);
+  // said without his name, only an order is a step: not the talk to the pupils, nor «لا مو كذا»
+  if (recording && !opts.routineStep && !opts.part && g.act !== 'stop' && !toSomeoneElse(t) && (!opts.session || opts.typed || (orderToHim(t) && isOrderBefore(t)))) { recording.steps.push(t); recording.at = Date.now(); }
+  if ((brain.memory.data.aliases || {})[phraseKey(t)]) { localHear(t, opts); return; } // a phrase he taught: his own steps, with Claude on too
   // 5.14: words for his open card stay with it, alone or beside an order («سكر الشرح وافتح الوورد», «سكرها»)
   noteCards();
   if (cardsWere.length && !opts.local && !opts.noPress) {
@@ -1801,11 +1827,11 @@ function hearNow(text, opts = {}) {
   if (asksWhereWeStopped(nt)) {
     const w = withLastAnswer(lessonMem().whereWeStopped(periodNow()), lessonBoard?.results.lastFor(periodNow()));
     showBubble(w || 'هذي أول حصة أتذكرها معك. من اليوم أتذكر وين نوقف 👍', 'calm', true);
-    if (w && voiceOut.enabled) voiceOut.speak(w);
+    if (w && voiceOut.enabled && !opts.silent) voiceOut.speak(w);
     return;
   }
   // 3.14: «تذكر إن …» / «انسَ إن …» / «وش قلت لك عن العاشر الأسبوع الماضي؟» (core/recall.js)
-  if (memoryVoice(t, { memory: bridge.memory, claudeOn: claudeOnly, show: (x, mood) => showBubble(x, mood, true), speak: (x) => { if (voiceOut.enabled) voiceOut.speak(x); } })) return;
+  if (memoryVoice(t, { memory: bridge.memory, claudeOn: claudeOnly, show: (x, mood) => showBubble(x, mood, true), speak: (x) => { if (voiceOut.enabled && !opts.silent) voiceOut.speak(x); } })) return;
   // the library by voice: «حط إشارة ممتاز»، «هدوء»، «انتبهوا»، «خلص الوقت»، «عد للثلاثه»، «طبله»، «سو حركة الصقر»
   {
     const sg = /^(?:يا خلفون )?(?:حط|اعرض|طلع|سو|ابي) (?:لي )?(?:اشاره|ختم|علامه|لوحه) (.{2,30})$/.exec(nt);
@@ -2025,6 +2051,15 @@ function hearNow(text, opts = {}) {
   localHear(t, opts);
 }
 
+/** «همسة» from the phone: never aloud, and his answer goes back to the phone (the bubble is on the class screen). */
+function whisperBack(t, reply) {
+  if (reply.action) whispered.add(reply.action.id);
+  if (!reply.say || reply.situation === 'not_understood') return onlyShown(reply);
+  const say = reply.say;
+  toInbox({ kind: 'note', title: `✍️ ${t}`, body: say }).catch(() => null).then((id) => { if (!id) showBubble(say, 'calm'); });
+  return { ...reply, say: null, quiet: true };
+}
+
 /** The local brain's turn (core/brain.js): his own rules (the Claude mind takes the rest before this). */
 function localHear(t, opts = {}) {
   // Claude off or out of reach: «لا تسكر الوورد», «سكره لما أخلص» are not done by the older list either; nor, in class without his
@@ -2034,16 +2069,17 @@ function localHear(t, opts = {}) {
     if (!opts.quietIfUnknown) showBubble('تمام، ما سويت شي 👍 إذا تبيها الحين قولها لي مباشرة.', 'calm');
     return;
   }
-  let reply = brain.hear(t);
+  let reply = opts.silent ? brain.order(t) : brain.hear(t);
   // 5.3: said while a job works: his words wait for the job's words (never over them)
   if (gate.busy && reply?.say && !opts.local) reply = politely(reply);
   bridge.note?.(`heard «${t}» → ${reply?.situation || 'nothing'}${reply?.action ? ` (action ${reply.action.type})` : ''}${reply?.awaitingConfirm ? ' (asks to confirm)' : ''}`);
+  if (opts.silent && reply) reply = whisperBack(t, reply);
   if (opts.quietIfUnknown && !reply?.action && (reply?.situation === 'not_understood' || !orderToHim(t))) cameOfIt = 'nothing'; else followUntil = Date.now() + 9000;
   if (opts.quietIfUnknown && reply?.situation === 'not_understood') return;
   // Claude could not take it, and it is not one of his own: said as it is (not «ما وصلتني»), unless Claude's own line about it has just come
   if (reply?.situation === 'not_understood' && opts.local && mind?.on) {
     if (Date.now() - Math.max(mind.limitSaidAt || 0, mind.slowSaidAt || 0) < 6000) return;
-    reply = { say: 'هذي أحتاج لها Claude، وما يرد علي الحين. جرّبها بعد شوي.', situation: 'mind_away', emotion: { emotion: 'sorry', intensity: 1 } };
+    reply = { say: 'هذي أحتاج لها Claude، وما يرد علي الحين. جرّبها بعد شوي.', situation: 'mind_away', emotion: { emotion: 'sorry', intensity: 1 }, quiet: Boolean(opts.silent) };
   }
   handle(reply);
 }
@@ -2726,7 +2762,7 @@ const wake = new WakeListener({
   },
   onFrame: (prob, level, floor) => { turn?.onFrame(prob, level, floor); listenerBody(prob); },
   onSpeechStart: (pre) => {
-    turn?.speechStarted();
+    turn?.speechStarted(); lastVoiceAt = Date.now();
     // 5.15 «عين حية»: in a session the window is read and the picture taken while he talks, not after.
     // Outside it he talks to his class: nothing until his own ear hears «يا خلفون» (onEarAudio)
     if (inSession() && !haltedUi && !voiceOut.speaking) bridge.eye?.soon?.(Boolean(mind?.on));
@@ -2882,14 +2918,15 @@ function startSession() {
 
 function endSession(why) {
   if (!sessionUntil) return;
-  sessionUntil = 0;
+  sessionUntil = 0; lastClassAt = Date.now();
+  const kept = closeRecording();
   if (why === 'words') followUntil = 0; // «خلاص» means done: no follow-up listening either
   els.stage.classList.remove('session');
   els.ear.classList.remove('session');
   $('session-chip').hidden = true;
   bridge.note?.(`voice session ended (${why})`);
-  if (why === 'timeout') { const r = brain.event('session_timeout'); if (r?.say) showBubble(r.say, 'calm'); } // (shown only: the teacher may be explaining)
-  else if (why === 'words') { const r = brain.event('session_end'); const w = timerOnStop(false); handle(r && w ? { ...r, say: `${r.say} ${w}` } : r); }
+  if (why === 'timeout') { const r = brain.event('session_timeout'); if (r?.say) showBubble([r.say, kept].filter(Boolean).join(' '), 'calm'); } // (shown only: the teacher may be explaining)
+  else if (why === 'words') { const r = brain.event('session_end'); const w = [timerOnStop(false), kept].filter(Boolean).join(' '); handle(r && w ? { ...r, say: `${r.say} ${w}` } : r); }
 }
 
 function showSessionChip() {
@@ -2898,7 +2935,7 @@ function showSessionChip() {
   chip.hidden = false;
 }
 
-setInterval(() => { if (sessionUntil && !inSession()) endSession('timeout'); }, 1000);
+setInterval(() => { if (!sessionUntil || inSession()) return; if (brain?.dictation) sessionUntil = Date.now() + 60000; else endSession('timeout'); }, 1000); // (he is writing: the dictation has its own end)
 
 // Sentences heard while the previous one is still being read wait their turn, in the order he said them.
 const wakeQueue = [];
@@ -3216,7 +3253,7 @@ document.addEventListener('keydown', (e) => {
   // 3.28: while the game show is up, its keys (team number then a/b/c/d, Enter, Space) are the game's
   if (gameShow.open && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement) && gameShow.key(e.key)) { e.preventDefault(); return; }
   if (e.key === 'Escape') {
-    if (ink.pen) handle(brain.hear('وقف القلم'));
+    if (ink.pen) handle(brain.order('وقف القلم'));
     else if (cameraPanel.open) cameraPanel.close();
     else if (voiceTest.open) voiceTest.close();
     else if (earTrainer.open) earTrainer.close();
@@ -3902,7 +3939,7 @@ $('st-forget').addEventListener('click', async () => {
 $('st-quit').addEventListener('click', () => bridge.quit());
 $('ct-voicetest').addEventListener('click', () => openVoiceTest());
 $('ct-guide').addEventListener('click', () => openGuide());
-$('ct-reading').addEventListener('click', () => { closeSettings(); handle(brain.hear('افتح اختبار القراءة')); });
+$('ct-reading').addEventListener('click', () => { closeSettings(); handle(brain.order('افتح اختبار القراءة')); });
 $('ct-stars-reset').addEventListener('click', () => {
   // eslint-disable-next-line no-alert
   if (window.confirm('أصفّر نجوم الصف؟')) { brain.memory.set({ classStars: 0 }); renderClassTools(); }
@@ -4081,7 +4118,7 @@ async function start() {
     humorCap: () => roomHumorCap,
     lessonText: () => [lessonMem().forClaude(periodNow()), lessonBoard?.results.forClaude()].filter(Boolean).join(' | '),
     onTool: (name, input) => {
-      mind.lastAct = Date.now(); mindAnswered();
+      mind.lastAct = Date.now(); ownOpenAt = Date.now(); mindAnswered();
       // what Claude did in the lesson is remembered too
       if (name === 'math' && input?.expr) remember('topic', `${{ solve: 'حل', factor: 'تحليل', simplify: 'تبسيط', inequality: 'متباينة', system: 'نظام', derivative: 'اشتقاق', integral: 'تكامل', check: 'تحقق', evaluate: 'حساب' }[input.task] || 'حل'} ${input.expr}`);
       else if (name === 'graph' && input?.functions?.length) remember('topic', `رسم ${input.functions.map((f) => f.expr).join(' و ')}`);
@@ -4106,7 +4143,7 @@ async function start() {
       case 'open-command': openCommand(); break;
       case 'ptt': listen(); break;
       case 'open-settings': openSettings(); break;
-      case 'come': handle(brain.hear('تعال')); break;
+      case 'come': handle(brain.order('تعال')); break;
       case 'mind': mind?.onEvent(ev.data); break;
       case 'mind_ui': mind?.onUi(ev.data); break;
       case 'windows': lastWindows = Array.isArray(ev.list) ? ev.list : []; applyWindows(); noticeWindows(lastWindows); break;
@@ -4143,7 +4180,7 @@ async function start() {
       case 'stt-partial': if (ev.text) onLiveWords(String(ev.text)); break;
       case 'hear': onHearing(ev); break; // 5.16: which ear he hears with now
       case 'hands-at': safety.clearOf(ev.x, ev.y); break;
-      case 'plan-step': quickDoor.step(ev); break;
+      case 'plan-step': ownOpenAt = Date.now(); quickDoor.step(ev); break;
       case 'mind-acts': mindActs?.(ev.ms); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
@@ -4168,10 +4205,8 @@ async function start() {
   });
 
   setInterval(() => {
-    // No idle chatter while the Claude mind works, or just after it answered.
-    if (mind && (mind.busy || Date.now() - (mind.lastAct || 0) < 60000)) return;
-    if (inSession()) return; // he is teaching with Khalfoun listening: no chatter
-    handle(brain.tick());
+    if (!mind?.busy && !gate.busy) handle(politely(brain.duties())); // the class that is near, a dictation left on: in a session too
+    if (mayChat()) handle(onlyShown(brain.chatter()));
   }, 4000);
   // Habits the person agreed to («كل يوم افتح لي...»), checked now and every ten minutes.
   const runRoutines = () => { if (brain.memory.data.onboarded) for (const action of brain.dueRoutines()) runAction(action); };

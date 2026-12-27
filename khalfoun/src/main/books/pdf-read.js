@@ -7,7 +7,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assembleLines, fixPageLines, pageNeedsOcr } from '../../core/book-text.js';
+import { assembleLines, fixPageLines, pageNeedsOcr, repairPages } from '../../core/book-text.js';
 
 let pdfjs = null;
 async function lib() {
@@ -65,7 +65,7 @@ export async function readPdf(bytes, o = {}) {
     if (tmp) await rm(tmp, { recursive: true, force: true }).catch(() => {});
     await doc.destroy().catch(() => {});
   }
-  return { pages, total, info: { title: typeof info.Title === 'string' ? info.Title : '' } };
+  return { pages: repairPages(pages), total, info: { title: typeof info.Title === 'string' ? info.Title : '' } };
 }
 
 /** One page as a PNG picture (for the eyes). */

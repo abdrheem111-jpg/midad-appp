@@ -266,14 +266,15 @@ export class MindClient {
     // like a person: an answer at once («أبشر»، «لحظة…»), and a spoken word if the thinking takes a while
     // 3.32: the reaction fits what he asked («خلنا نحسبها سوا…» for a sum, «أبشر» for a command)
     const react = quickReaction(text, { last: this.lastReact });
-    this.lastReact = react.line;
-    if (!opts.silent && !opts.session) this.d.showBubble(react.line, 'focused'); // (heard without his name: it may be for the pupils, so nothing until Claude knows)
+    this.lastReact = react.line || this.lastReact;
+    if (react.line && !opts.silent && !opts.session) this.d.showBubble(react.line, 'focused'); // (heard without his name: it may be for the pupils, so nothing until Claude knows)
     this.d.note?.(`times: reaction (${react.kind}) ${Date.now() - (opts.t0 || this.askedAt)} ms after speech ended`);
     // 3.13: no first sentence ~700 ms after the teacher stopped talking: a short waiting phrase
     // (in his own voice when the library has it; never twice the same in a row)
     const thinking = setTimeout(() => {
       const v = this.d.voiceOut;
       if (turn !== this.turnId || this.hushed === turn || !this.busy || this.spoken || opts.silent || opts.session || opts.via === 'typed' || !v?.enabled || v.speaking) return;
+      if (react.kind === 'grief') return;
       // 4.6: the spoken reaction fits what he asked («خلنا نحسبها سوا»), a general one otherwise
       const p = spokenReaction(react.kind, this.lastWait);
       if (!p) return;

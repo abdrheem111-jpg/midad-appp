@@ -206,7 +206,11 @@ export function composePrompt(req) {
 
 // ------------------------------------------------------------------ checking the answer
 
-const clean = (s, max = 400) => String(s ?? '').replace(/\*\*|__|`+/g, '').replace(/^#+\s*/gm, '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/\s+\n/g, '\n').trim().slice(0, max);
+/** Markdown's marks round words go («**مهم**»); a blank to fill («____») and a power («2**3») stay. */
+const unmark = (s) => s.replace(/`+/g, '')
+  .replace(/(?<![0-9٠-٩A-Za-z)\]*])\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*(?![0-9٠-٩*])/g, '$1').replace(/(?<![0-9٠-٩A-Za-zء-ي)\]*])\*\*(?!\*)|(?<!\*)\*\*(?![0-9٠-٩A-Za-zء-ي(*])/g, '')
+  .replace(/(?<!_)__([^\s_](?:[^_\n]*[^\s_])?)__(?!_)/g, '$1');
+const clean = (s, max = 400) => unmark(String(s ?? '')).replace(/^#+\s*/gm, '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/\s+\n/g, '\n').trim().slice(0, max);
 const list = (a, max, len) => (Array.isArray(a) ? a : []).map((x) => clean(x, len)).filter(Boolean).slice(0, max);
 
 /** Pulls the first JSON object out of a model's answer. */
@@ -254,8 +258,8 @@ export function cleanPlan(kind, raw) {
     return slides.length ? { kind, title: title || slides[0].title, subtitle: clean(j.subtitle, 120), slides } : null;
   }
   if (kind === 'table') {
-    const columns = list(j.columns, 8, 60);
-    if (!columns.length) return null;
+    const columns = (Array.isArray(j.columns) ? j.columns : []).slice(0, 8).map((c) => clean(c, 60)); // (an empty heading keeps its place: a timetable's first)
+    if (!columns.some(Boolean)) return null;
     const rows = (Array.isArray(j.rows) ? j.rows : []).slice(0, 60).map((r) => (Array.isArray(r) ? r : [r]).slice(0, columns.length).map((c) => (typeof c === 'number' && Number.isFinite(c) ? c : clean(c, 120))));
     return rows.length ? { kind, title, columns, rows: rows.map((r) => [...r, ...Array(columns.length - r.length).fill('')]) } : null;
   }

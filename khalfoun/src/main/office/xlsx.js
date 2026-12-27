@@ -11,6 +11,7 @@ const col = (i) => { let s = ''; let n = i + 1; while (n) { const m = (n - 1) % 
 export function asNumber(v) {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   const t = String(v ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.');
+  if (/^0\d|^\d{12,}$/.test(t)) return null; // a phone, a school or an identity number: its zeros and digits stay
   return /^-?\d+(?:\.\d+)?$/.test(t) ? Number(t) : null;
 }
 

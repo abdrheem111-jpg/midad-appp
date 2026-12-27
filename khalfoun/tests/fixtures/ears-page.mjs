@@ -80,7 +80,7 @@ export async function openPage(o = {}) {
   k.wake.useExternal(true);
   k.wake.setVoiceModel({ prob: async (f) => (wordOf(f[1]) ? 0.95 : 0.02), reset() {} });
   k.turn.ready = true;
-  k.brain.tick = () => null; // (his own idle talk is not what these tests are about)
+  k.brain.tick = () => null; k.brain.chatter = () => null; // (his own idle talk is not what these tests are about)
   if (o.chrome !== false) b._emit({ type: 'hear', on: true, now: 'chrome', free: true, list: [{ name: 'chrome', usable: true, ready: true }] });
   const bub = document.getElementById('bubble'); const set = bub.setAttribute.bind(bub);
   bub.setAttribute = (a, v) => { if (a === 'aria-label') p.shown.push(v); set(a, v); };

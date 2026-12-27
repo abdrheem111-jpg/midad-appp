@@ -122,6 +122,7 @@ export class GameShowBoard {
 
   next() {
     const g = this.g; if (!g) return false;
+    if (this.view === 'podium' || this.view === 'summary') return true; // the result stays until it is closed
     if (g.phase === 'ready') return this.start();
     if (g.phase === 'open' || g.phase === 'locked') { if (g.phase === 'open') this.lock(); else this.reveal(); return true; }
     if (g.phase === 'revealed' && this.view === 'reveal' && g.mode === 'teams' && g.number % 2 === 0 && g.number < g.total && this.boardFor !== g.number) { this.boardFor = g.number; this.board(); return true; }
@@ -134,8 +135,9 @@ export class GameShowBoard {
   board() {
     if (!this.g || this.g.mode !== 'teams') return false;
     this.view = 'board'; this.render();
-    const top = this.g.leaderboard()[0];
-    if (top?.score) this.d.say?.(`${top.name} متقدم بـ ${ar(top.score)} نقطة!`);
+    const top = this.g.leaderboard()[0]; const tied = this.g.leaderboard().filter((t) => t.score === top?.score);
+    if (top?.score && tied.length > 1) this.d.say?.(`تعادل بين ${tied.map((t) => t.name).join(' و')}، كل واحد ${ar(top.score)} نقطة!`);
+    else if (top?.score) this.d.say?.(`${top.name} متقدم بـ ${ar(top.score)} نقطة!`);
     return true;
   }
 
@@ -145,10 +147,13 @@ export class GameShowBoard {
     this.lastResults = g.results();
     this.render();
     if (g.mode === 'teams') {
-      const [w] = g.leaderboard();
-      this.d.celebrate?.();
-      this.d.react?.({ emotion: 'excited', gesture: 'celebrate', line: '' });
-      this.d.say?.(`والفايز… ${w.name} ${w.icon} بـ ${ar(w.score)} نقطة! مبروك عليكم 🏆`);
+      const [w] = g.leaderboard(); const tied = g.leaderboard().filter((t) => t.score === w.score);
+      if (!w.score) this.d.say?.('خلصت المسابقة! ما فيه فايز هالمرة، والجاية أحلى 👏');
+      else {
+        this.d.celebrate?.();
+        this.d.react?.({ emotion: 'excited', gesture: 'celebrate', line: '' });
+        this.d.say?.(tied.length > 1 ? `تعادل! ${tied.map((t) => `${t.name} ${t.icon}`).join(' و')} بـ ${ar(w.score)} نقطة. مبروك عليكم كلكم 🏆` : `والفايز… ${w.name} ${w.icon} بـ ${ar(w.score)} نقطة! مبروك عليكم 🏆`);
+      }
     } else {
       const avg = this.lastResults.average;
       this.d.say?.(avg === null ? 'خلصت المسابقة 👏' : `خلصت المسابقة! معدل الصح ${ar(avg)}٪ 👏`);
@@ -286,7 +291,7 @@ export class GameShowBoard {
       [1, 0, 2].forEach((k) => {
         const t = list[k]; if (!t) return;
         const col = el('div', `gs-step s${k + 1}`); col.style.setProperty('--c', TEAM_COLORS[t.team - 1]);
-        col.append(el('span', 'gs-medal', ['🥇', '🥈', '🥉'][k]), el('b', '', `${t.icon} ${t.name}`), el('small', '', `${ar(t.score)} نقطة`));
+        col.append(el('span', 'gs-medal', t.score ? ['🥇', '🥈', '🥉'][list.filter((x) => x.score > t.score).length] : ''), el('b', '', `${t.icon} ${t.name}`), el('small', '', `${ar(t.score)} نقطة`));
         stand.append(col);
       });
       box.append(stand);

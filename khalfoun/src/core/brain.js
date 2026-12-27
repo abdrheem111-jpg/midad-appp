@@ -20,6 +20,7 @@ import { routeClassroom, riddleTurn, classroomEvent, giveStars, awayToday, joinN
 import { routeOffice, composeTopicTurn, composed as composedReply, officeResult } from './brain-office.js';
 import { classesOn, nextClass, dueClasses, classTime, currentClass, DAY_NAMES } from './schedule.js';
 import { classOf } from './lesson-memory.js';
+import { isGrief } from './quick-react.js';
 
 const FEELING_LABEL = { tired: 'تعبان', sad: 'متضايق', sick: 'مريض', stressed: 'مضغوط' };
 const HOUR = 60 * 60 * 1000;
@@ -126,7 +127,7 @@ export class Brain {
     // the last sentence he did not understand (to learn the person's own words),
     // and commands still waiting from a sentence that held several.
     this.context = { lastOpen: null, lastCommand: null, lastUnknown: null, lastText: null, lastAnswer: null };
-    this.queue = [];
+    this.queue = []; this.dueOrder = null; // dueOrder: what the coming lesson opens
     this.dictation = null; // {target: 'window'|'pdf', lines, page, position, lastAt}
     this.chatAvailable = false; // set by the shell when a local model is ready (summaries, questions...)
     this.visionAvailable = false; // a local model that understands images is ready
@@ -214,6 +215,7 @@ export class Brain {
     const now = this.clock();
     this.memory.touch(now);
     this.learnFromReaction(raw, now);
+    this.asking(); // (an old question is let go)
     // A sentence with several commands runs them one after another; a taught phrase may
     // stand for several («لما أقول بداية الحصة: افتح العرض وبعدين شغل مؤقت ٤٠ دقيقة»).
     if (!this.pending && !this.quiz && !this.dictation && !this.riddle && !this.composeWaiting) {
@@ -224,8 +226,17 @@ export class Brain {
         return this.withMore(this.hearOne(parts[0], now));
       }
     }
-    this.queue = [];
+    this.queue = this.queue.filter((x) => x === this.dueOrder); // (the coming lesson's own order is not lost because he said something)
     return this.hearOne(raw, now);
+  }
+
+  /** An order that is not his spoken words (a button on the phone, the coming lesson's own): done while he dictates too, never written. */
+  order(raw, hear = (x) => this.hear(x)) {
+    const d = this.dictation;
+    this.dictation = null;
+    const reply = hear(raw);
+    this.dictation ||= d;
+    return reply;
   }
 
   /** The next command from a sentence that held several (the shell calls this after a short pause). */
@@ -237,6 +248,7 @@ export class Brain {
   continueQueue() {
     const next = this.queue.shift();
     if (!next) return null;
+    if (next === this.dueOrder) { this.dueOrder = null; return this.withMore(this.order(next, (x) => this.hearOne(x, this.clock()))); }
     return this.withMore(this.hearOne(next, this.clock()));
   }
 
@@ -246,7 +258,16 @@ export class Brain {
     return this.queue.length ? { ...reply, more: true } : reply;
   }
 
+  /** What waits for his yes or no. A question lives a short while: a «صح» to a pupil minutes later answers nothing. */
+  get pending() { return this.waiting; }
+  set pending(v) { this.waiting = v; this.askedAt = v ? this.clock() : 0; }
+  asking() {
+    if (this.waiting && this.clock() - this.askedAt > (this.waiting.action || this.waiting.kind === 'dictate' ? 60000 : 30000)) this.waiting = null;
+    return this.waiting;
+  }
+
   hearOne(raw, now) {
+    this.asking();
     if (this.dictation && !this.pending) return this.dictate(raw, now);
     // Phrases the person taught («لما أقول صباحو يعني افتح المتصفح»).
     const taught = (this.memory.data.aliases || {})[phraseKey(raw)];
@@ -327,7 +348,7 @@ export class Brain {
     const d = this.dictation;
     d.lastAt = now;
     const n = phraseKey(raw);
-    if (DICTATION_END.has(n)) return this.finishDictation(now);
+    if (dictationOver(raw)) return this.finishDictation(now);
     if (DICTATION_CANCEL.has(n)) {
       this.dictation = null;
       this.emotions.feel('focus_mode', now);
@@ -585,6 +606,8 @@ export class Brain {
         const file = String(data.name || '');
         if (!canOpen(file)) return null; // a program, a script or an archive: not offered (it would not be opened)
         this.pending = { kind: 'suggest', raw: file, intent: { intent: 'open_download', slots: { name: file }, confidence: 0.9, text: file } };
+        // the pupils' marks or names: no name of the file on the projector or aloud
+        if (/درجات|علامات|كشف|نتيج|نتائج|سري(?!ع)|راتب|رواتب|marks|grades|results/i.test(normalize(file))) return this.reply('dl_private', { awaitingConfirm: true });
         return this.reply(data.kind === 'pdf' ? 'dl_pdf' : 'dl_file', { vars: { file: file.length > 40 ? `${file.slice(0, 37)}…` : file }, awaitingConfirm: true });
       }
       case 'resume':
@@ -699,7 +722,10 @@ export class Brain {
   }
 
   /** Called every few seconds by the shell; may return an idle remark. */
-  tick() {
+  tick() { return this.duties() || this.chatter(); }
+
+  /** What he must say in a lesson too: the class that is near, a dictation left on. */
+  duties() {
     const now = this.clock();
     const due = dueClasses(this.memory.data.schedule, now, 5);
     if (due.length) {
@@ -710,12 +736,18 @@ export class Brain {
       this.emotions.feel('greet', now);
       const rep = this.reply(minutes ? 'class_soon' : 'class_now', { vars: { subject: c.subject, duration: durationPhrase(Math.max(1, minutes)) }, behavior: 'come' });
       // Run the class's command (e.g. open the slides) right after, through the usual permission check.
-      if (c.command && !this.pending) { this.queue = [c.command]; return { ...rep, more: true }; }
+      if (c.command && !this.pending) { this.queue = [...this.queue, c.command]; this.dueOrder = c.command; return { ...rep, more: true }; }
       return rep;
     }
     if (this.dictation && now - this.dictation.lastAt > 10 * 60000) {
       if (this.dictation.target === 'window') { this.dictation = null; return this.reply('dictation_timeout', { behavior: 'dictation_off' }); }
     }
+    return null;
+  }
+
+  /** His own idle talk (the page asks only when nobody is being taught: mayChat). */
+  chatter() {
+    const now = this.clock();
     const before = this.emotions.current.emotion;
     const snap = this.emotions.tick(now);
     if (this.focus || snap.asleep) {
@@ -801,7 +833,7 @@ export class Brain {
         this.memory.set({ bubbleOff: !s.on });
         this.emotions.feel(s.on ? 'happy' : 'focus_mode', now);
         return this.reply(s.on ? 'bubble_on' : 'bubble_off', { behavior: s.on ? 'bubble:on' : 'bubble:off' });
-      case 'feeling': return this.feeling(s.kind, now);
+      case 'feeling': return this.feeling(s.kind, now, raw);
       case 'costume':
         this.emotions.feel(s.name ? 'joke' : 'focus_mode', now);
         return this.reply(s.name ? `costume_${s.name}` : 'costume_off', { costume: s.name });
@@ -1034,9 +1066,11 @@ export class Brain {
       case 'forget_phrase': {
         const aliases = { ...(this.memory.data.aliases || {}) };
         const key = phraseKey(s.phrase);
-        if (!(key in aliases)) { this.emotions.feel('confused', now); return this.reply('forget_none', { vars: { phrase: s.phrase } }); }
+        // «لما أقول الشنطة أقصد الملف» is kept in the dictionary
+        const words = Object.entries(this.memory.data.dictionary || {}); const dictionary = Object.fromEntries(words.filter(([w]) => phraseKey(w) !== key));
+        if (!(key in aliases) && Object.keys(dictionary).length === words.length) { this.emotions.feel('confused', now); return this.reply('forget_none', { vars: { phrase: s.phrase } }); }
         delete aliases[key];
-        this.memory.set({ aliases });
+        this.memory.set({ aliases, dictionary });
         this.emotions.feel('focus_mode', now);
         return this.reply('forget_done', { vars: { phrase: s.phrase } });
       }
@@ -1316,7 +1350,8 @@ export class Brain {
 
   // ------------------------------------------------------------ feelings
 
-  feeling(kind, now) {
+  feeling(kind, now, raw = '') {
+    if (kind === 'sad' && isGrief(raw)) { this.emotions.feel('care', now); return this.reply('feel_grief', { event: null }); } // (no joke, and not asked about the next day)
     this.memory.set({ lastFeeling: { kind, at: now } });
     const caring = ['tired', 'sad', 'sick', 'stressed', 'sleepy'];
     if (caring.includes(kind)) this.emotions.feel('care', now);
@@ -1506,7 +1541,17 @@ export class Brain {
 const TOOL_NAMES = { board: 'السبورة', notebook: 'الدفتر', reading: 'اختبار القراءة' };
 const LOOK_LABEL = { describe: 'الشاشة', explain: 'شرح اللي في الشاشة', solve: 'حل التمرين', questions: 'الأسئلة', summarize: 'التلخيص' };
 const TASK_LABEL = { summarize: 'التلخيص', explain: 'الشرح', questions: 'الأسئلة', solve: 'حل المسألة' };
-const DICTATION_END = new Set(['خلاص', 'خلصت', 'انتهيت', 'تم', 'بس خلاص', 'خلاص بس', 'وقف الاملاء', 'خلاص الاملاء', 'انهي الاملاء', 'وقف', 'بس', 'خلصنا', 'كفايه'].map(normalize));
+const DICTATION_END = /^(?:(?:خلاص|خلصت|خلصنا|انتهيت|انتهينا|تم|بس|كفايه|يكفي|وقف|اوقف)(?: (?:ال)?(?:املاء|كتابه))?|(?:سكر|قفل|طفي|اطفي|انهي|انتهي|انتهت|خلصت?) (?:ال)?(?:املاء|كتابه))$/;
+/** «طيب خلاص», «خلاص وقف», «سكر الإملاء», «خلاص شكرا»: he ends the dictation (a sentence of the lesson that begins so is still written). */
+function dictationOver(raw) {
+  const w = normalize(raw).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').trim().split(/ +/);
+  const polite = (x) => /^(?:طيب|يلا|زين|اوكي|شكرا|مشكور|تسلم|الحين)$/.test(x);
+  while (w.length && polite(w[0])) w.shift();
+  while (w.length && polite(w.at(-1))) w.pop();
+  // one or two such words after one another: «خلاص وقف الإملاء»
+  for (let i = 1; i <= w.length; i += 1) if (DICTATION_END.test(w.slice(0, i).join(' ')) && (i === w.length || DICTATION_END.test(w.slice(i).join(' ')))) return true;
+  return false;
+}
 const DICTATION_CANCEL = new Set(['الغ الاملاء', 'الغي الاملاء', 'كنسل الاملاء', 'لا تكتب شي', 'انس اللي قلته'].map(normalize));
 const DICTATION_UNDO = new Set(['تراجع', 'امسح اخر جمله', 'امسح الجمله', 'امسح اللي قلته', 'امسح الجمله الاخيره', 'شيل اخر جمله', 'امسحها', 'غلط امسحها'].map(normalize));
 const PUNCT = [
