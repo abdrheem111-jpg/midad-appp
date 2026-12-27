@@ -138,7 +138,7 @@ test('HANDS-12: his picture or table is on the clipboard again after Khalfoun ty
 
 test('HANDS-12: what he copies himself while Khalfoun pastes stays on his clipboard', async () => {
   let clip = 'كلامه القديم'; const cb = { readText: () => clip, writeText: (t) => { clip = t; } };
-  const p = createPlatform({ platform: 'win32', shell: {}, paths: {}, clipboard: cb, wait: async () => {}, run: async () => ({ ok: true, stdout: '' }) });
+  const p = createPlatform({ platform: 'win32', shell: {}, paths: {}, clipboard: cb, wait: (ms) => (ms < 400 ? Promise.resolve() : new Promise((y) => { setTimeout(y, 20); })), run: async () => ({ ok: true, stdout: '' }) });
   const r = await p.pasteHere('مرحبا', async () => ({ ok: true }), { quick: true }); assert.equal(clip, 'مرحبا');
   clip = 'نسخه الحين'; await r.data.restored; assert.equal(clip, 'نسخه الحين');
   await p.pasteHere('مرحبا', async () => ({ ok: true })); assert.equal(clip, 'نسخه الحين', 'and otherwise it comes back');
