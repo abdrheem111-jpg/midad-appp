@@ -12,6 +12,9 @@ import { parseQuizCommand } from '../src/core/quiz-show.js';
 import { allLessons, lessonScene } from '../src/core/maths-lessons.js';
 import { buildScene, linearSteps } from '../src/core/live-scenes.js';
 import { equationSteps } from '../src/core/alive/solve.js';
+import { geometryFigure } from '../src/core/geometry.js';
+import { cleanSketch } from '../src/core/math-sketch.js';
+import { InkLayer } from '../src/renderer/ink.js';
 import { LiveExplain } from '../src/renderer/live-explain.js';
 
 const engine = mathsEngine();
@@ -279,4 +282,28 @@ test('review MATHS-10: the offline steps write a fraction in a division with its
 test('review MATHS (small): without the engine «(س + ٩)/٣ = ١» is not opened as س + ٩/٣ = ١ (it said −٢, the answer is −٦)', () => {
   for (const t of ['(س+٩)/٣=١', '٢(س+٣)/٤=٥', '(x+3)^2=9']) assert.equal(equationSteps(t).ok, false, t);
   assert.equal(equationSteps('٤(س+٢)=٢٠').value, 3);
+});
+
+// ------------------------------------------------------------------ MATHS-6 the angle arcs of a triangle
+
+test('review MATHS-6: each angle of a drawn triangle is marked inside it, and its arc opens as much as its number says', () => {
+  const degrees = (v) => (v * 180) / Math.PI;
+  for (const given of [{ a: 6, b: 6, c: 6 }, { a: 5, b: 7, C: 60 }, { A: 50, B: 60, a: 10 }, { a: 5, b: 4, c: 8 }, { a: 3, b: 4, c: 5 }, { a: 4, b: 5, c: 3 }, { a: 5, b: 3, c: 4 }, { a: 9, b: 4, c: 6 }, { A: 20, B: 130, c: 7 }, { A: 25, B: 25, c: 7 }]) {
+    const f = geometryFigure({ shape: 'triangle', given }, { x: 0, y: 0, w: 900, h: 900 }); assert.ok(f.ok, JSON.stringify(given));
+    const arcs = []; const words = [];
+    const ctx = new Proxy({ measureText: (t) => ({ width: t.length * 10 }), arc: (x, y, r, a, b, ccw) => arcs.push({ x, y, a, b, ccw: Boolean(ccw) }), fillText: (t, x, y) => words.push({ t, x, y }) }, { get: (o, p) => (p in o ? o[p] : () => {}), set: () => true });
+    InkLayer.prototype.drawSketch.call({ ctx }, { shapes: cleanSketch(f.items, { pt: (x, y) => ({ x, y }), len: (v) => v, digits: 'latin' }), reveal: 1, color: '#000000' });
+    const corners = f.items[0].points; const why = JSON.stringify(given);
+    const inside = (x, y) => { const s = (a, b) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]); const d = [s(corners[0], corners[1]), s(corners[1], corners[2]), s(corners[2], corners[0])]; return d.every((v) => v >= 0) || d.every((v) => v <= 0); };
+    const marked = f.items.filter((i) => i.type === 'angle' && !i.right);
+    assert.equal(arcs.length, marked.length, why);
+    marked.forEach((item, i) => {
+      const { x, y, a, b, ccw } = arcs[i]; assert.deepEqual([x, y], [item.x, item.y], why);
+      let sweep = ccw ? a - b : b - a; sweep = ((sweep % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      assert.ok(Math.abs(degrees(sweep) - parseFloat(item.label)) < 1.5, `${why} ${item.label}: the arc opens ${degrees(sweep)}°`);
+      const m = ccw ? a - sweep / 2 : a + sweep / 2; assert.ok(inside(x + Math.cos(m) * 8, y + Math.sin(m) * 8), `${why} ${item.label}: marked outside`);
+      const w = words.filter((q) => q.t.endsWith('°'))[i]; const toward = Math.atan2(w.y - y, w.x - x); // its number stands on the arc's middle line
+      assert.ok(Math.abs(Math.cos(toward - m) - 1) < 0.05, `${why} ${item.label}: the number is on the other side`);
+    });
+  }
 });
