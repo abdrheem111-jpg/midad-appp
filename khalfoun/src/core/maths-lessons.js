@@ -136,7 +136,7 @@ add({
 // ---------- grade 2
 add({
   id: 'g2-place', grade: 2, unit: 'الأعداد حتى ١٠٠٠', name: 'القيمة المنزلية (المئات)', aliases: ['القيمه المنزليه', 'المئات', 'منازل العدد'],
-  params: () => spread(range(101, 999).filter((n) => n % 10 && Math.floor(n / 10) % 10), 24).map((n) => ({ n })),
+  params: () => spread(range(101, 999).filter((n) => n % 10 && Math.floor(n / 10) % 10 && new Set(String(n)).size === 3), 24).map((n) => ({ n })),
   build: ({ n }) => {
     const h = Math.floor(n / 100); const t = Math.floor(n / 10) % 10; const u = n % 10;
     return {

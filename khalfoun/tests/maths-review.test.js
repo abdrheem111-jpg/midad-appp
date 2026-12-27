@@ -9,6 +9,9 @@ import { parseDisplay, mathPlain } from '../src/core/math-layout.js';
 import { calculate } from '../src/core/calc.js';
 import { parseArabicNumber, Quiz } from '../src/core/quiz.js';
 import { parseQuizCommand } from '../src/core/quiz-show.js';
+import { allLessons, lessonScene } from '../src/core/maths-lessons.js';
+import { buildScene } from '../src/core/live-scenes.js';
+import { LiveExplain } from '../src/renderer/live-explain.js';
 
 const engine = mathsEngine();
 test.after(() => engine.close());
@@ -175,4 +178,57 @@ test('review MATHS-5: a pupil who says the right answer in words is right, and �
     for (let i = 0; i < 200; i += 1) { quiz.level = level; const q = quiz.next(); assert.equal(quiz.answer(parseArabicNumber(inWords(q.answer))).correct, true, `${q.text} «${inWords(q.answer)}»`); }
   }
   assert.equal(parseQuizCommand('ب واحد', { open: true })?.n, 1); assert.equal(parseQuizCommand('ب واحد وعشرين', { open: true })?.n, 21);
+});
+
+// ------------------------------------------------------------------ MATHS-2, 8, 9 lessons and live scenes
+
+const LESSONS = allLessons();
+test('review MATHS-2: «قيمة الرقم …» asks about a digit that is in the number once, so one choice is right', () => {
+  const place = LESSONS.filter((l) => l.topic === 'g2-place');
+  assert.equal(place.length, 24);
+  for (const l of place) {
+    const [, digit, n] = /الرقم (\d) في العدد (\d+)/.exec(l.check.q);
+    assert.equal([...n].filter((d) => d === digit).length, 1, l.check.q);
+    const worth = [...n].map((d, i) => Number(d) * 10 ** (n.length - 1 - i)).filter((v, i) => n[i] === digit);
+    assert.deepEqual(l.check.choices.filter((c) => worth.includes(Number(c))), [l.check.choices[l.check.answer]], l.check.q);
+  }
+});
+
+const latin = (s) => s.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.');
+const nums = (s) => [...latin(s).matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+/** Everything a scene writes on its card, beat by beat (the app's own painter on a canvas that only listens). */
+function written(scene) {
+  const out = scene.beats.map(() => []);
+  let to = null;
+  const ctx = new Proxy({}, { get: (t, p) => (p in t ? t[p] : p === 'measureText' ? (s) => ({ width: String(s).length * 10 }) : (...a) => { if (p === 'fillText') to.push(String(a[0])); }), set: (t, p, v) => { t[p] = v; return true; } });
+  const me = Object.create(LiveExplain.prototype);
+  Object.assign(me, { cw: 900, ch: 470, k: 1, t: 1, digits: () => 'arabic', boxes: new Map(), scene, maths: () => ({ w: 10 }), confetti: () => {} });
+  scene.beats.forEach((b, i) => { me.i = i; to = out[i]; me[me.painterOf(scene.kind)](ctx, 1); });
+  return out;
+}
+test('review MATHS-8: the rounding lift never contradicts itself: what he says and what is drawn are the numbers themselves', () => {
+  let n = 0;
+  for (const to of [0.01, 0.1, 1, 10, 100]) for (let i = 0; i < 200; i += 1) {
+    const value = Math.round((Math.sin(i * 7.7 + to) + 1.5) * 20000) / 1000 * (to >= 10 ? 10 : 1);
+    const s = buildScene('rounding', { value, to }, {}); if (!s.ok) continue; n += 1;
+    const [a, lo, hi] = nums(s.beats[0].say); const [mid] = nums(s.beats[1].say); const said = s.beats[2].say; const why = `${value} to ${to}: ${s.beats.map((b) => b.say).join(' / ')}`;
+    assert.ok(Math.abs(a - value) < 1e-9 && a > lo && a < hi && mid > lo && mid < hi, why);
+    if (/بالضبط/.test(said)) assert.equal(a, mid, why); else assert.equal(/فوق/.test(said), a > mid, why);
+    assert.equal(nums(said).at(-1), a >= mid ? hi : lo, why);
+    assert.equal(nums(s.beats.at(-1).say.replace(/لأقرب جزء من \S+/, '')).at(-1), a >= mid ? hi : lo, why);
+    if (i > 25) continue;
+    const drawn = written(s);
+    assert.deepEqual([...new Set(drawn[1].flatMap(nums))].sort((x, y) => x - y), [...new Set([lo, mid, a, hi])].sort((x, y) => x - y), `${why}: drawn ${drawn[1]}`);
+  }
+  assert.ok(n > 500);
+  assert.match(buildScene('rounding', { value: 3.146, to: 0.01 }).beats[2].say, /٣٫١٤٦ فوق النص، فيروح فوق للـ٣٫١٥/);
+});
+
+test('review MATHS-9: a parabola that opens downwards is a hill with a highest point', () => {
+  const say = (data) => { const b = buildScene('graph', { mode: 'quad', ...data }, {}).beats.find((x) => x.op === 'draw'); return `${b.say} ${b.ask}`; };
+  assert.match(say({ a: 1, b: 2, c: 0 }), /الوادي.*أوطى نقطة/);
+  assert.match(say({ a: -1, b: 2, c: 0 }), /الجبل.*أعلى نقطة/); assert.doesNotMatch(say({ a: -1, b: 2, c: 0 }), /وادي|أوطى/);
+  const down = LESSONS.filter((l) => l.scene.data.mode === 'quad' && l.scene.data.a < 0);
+  assert.ok(down.length >= 5);
+  for (const l of down) assert.doesNotMatch(lessonScene(l, buildScene, {}).beats.map((b) => `${b.say} ${b.ask || ''}`).join(' '), /وادي|أوطى/, l.id);
 });

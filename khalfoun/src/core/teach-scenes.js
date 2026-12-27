@@ -69,10 +69,10 @@ function roundingScene(data, o) {
   if (!STEPS.includes(to)) return fail('التقريب: لأقرب ١٠٠٠ أو ١٠٠ أو ١٠ أو ١ أو ٠٫١ أو ٠٫٠١.');
   if (!Number.isFinite(value) || value < 0 || value > 1e6) return fail('العدد من ٠ إلى مليون.');
   const lower = fix(Math.floor(fix(value / to)) * to); const upper = fix(lower + to);
-  if (fix(value) === lower) return fail(`${numWord(value, o)} أصلاً مقرّب ${TO_AR[to]}.`);
+  if (fix(value) === lower) return fail(`${numWord(value, o, 6)} أصلاً مقرّب ${TO_AR[to]}.`);
   const mid = fix((lower + upper) / 2);
   const up = fix(value) >= mid; const target = up ? upper : lower;
-  const N = (v) => numWord(v, o);
+  const N = (v) => numWord(v, o, 6); // the number itself: cut to two decimals, 3.146 would stand on its own floor
   const { beats, push } = beatsFrom({ value, to, lower, upper, mid, target, at: value, half: 0, done: 0 });
   push({ op: 'show', ms: 2000, anim: 'present', say: `${N(value)} واقف بين الدور ${N(lower)} والدور ${N(upper)} 🛗` });
   push({ op: 'half', ms: 2200, anim: 'teacher_point', ask: 'المصعد بيطلع ولا ينزل؟ 🤔', say: `النص بينهم ${N(mid)}` }, { half: 1 });
