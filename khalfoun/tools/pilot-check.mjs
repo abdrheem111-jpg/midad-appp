@@ -86,7 +86,7 @@ await check('«افتح المفكرة واكتب مرحبا يا صف»: opened
   kill('notepad.exe'); await sleep(400);
   const f = await fly('افتح المفكرة واكتب مرحبا يا صف');
   const how = lines.filter((l) => /ready/.test(l)).join('; ');
-  await sleep(600);
+  await sleep(1300); // (his own clipboard is back 0.9 s after the paste: reading Notepad through it comes after that)
   const got = await textOf();
   assert(got.includes('مرحبا يا صف'), `Notepad holds ${JSON.stringify(got)}`);
   // the same two steps with the waits 5.10 had after each (tools.js: 1200 ms after opening a program)
@@ -159,7 +159,7 @@ await check('«افتح ملف …»: his own file by name, and the words go int
   const p2 = createPilot({ run, hands: call, ownPids: () => [process.pid], log: (...x) => lines.push(x.join(' ')) });
   const a = await p2.step({ op: 'file', query: 'lesson plan' }); const b = await p2.step({ op: 'type', text: 'مرحبا' });
   assert(a.ok && b.ok, `${JSON.stringify([a, b])}\n     ${lines.join('\n     ')}`);
-  await sleep(700); const got = await textOf(); assert(got.includes('مرحبا') && got.includes('start'), JSON.stringify(got));
+  await sleep(1300); const got = await textOf(); assert(got.includes('مرحبا') && got.includes('start'), JSON.stringify(got));
   kill('notepad.exe');
   return `open ${a.ms} · type ${b.ms} ms`;
 });
@@ -180,7 +180,7 @@ await check('starting while he talks: the whole page side on real Windows, words
     page.take(said, { typed: true });
     const ok = await Promise.race([over, sleep(20000).then(() => null)]);
     assert(ok === true, `early ${early}: ${ok === null ? 'not finished' : 'went to the mind'}; ${shown.join(' | ')}\n     ${lines.slice(-6).join('\n     ')}`);
-    const ms = Date.now() - end; await sleep(500);
+    const ms = Date.now() - end; await sleep(1300);
     const got = await textOf();
     assert(got.includes('صباح الخير يا طلاب') && got.split('صباح').length === 2, `Notepad holds ${JSON.stringify(got)}`);
     return { ms, speech: end - t0 };

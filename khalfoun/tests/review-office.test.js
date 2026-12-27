@@ -136,6 +136,14 @@ test('HANDS-12: his picture or table is on the clipboard again after Khalfoun ty
   }
 });
 
+test('HANDS-12: what he copies himself while Khalfoun pastes stays on his clipboard', async () => {
+  let clip = 'كلامه القديم'; const cb = { readText: () => clip, writeText: (t) => { clip = t; } };
+  const p = createPlatform({ platform: 'win32', shell: {}, paths: {}, clipboard: cb, wait: async () => {}, run: async () => ({ ok: true, stdout: '' }) });
+  const r = await p.pasteHere('مرحبا', async () => ({ ok: true }), { quick: true }); assert.equal(clip, 'مرحبا');
+  clip = 'نسخه الحين'; await r.data.restored; assert.equal(clip, 'نسخه الحين');
+  await p.pasteHere('مرحبا', async () => ({ ok: true })); assert.equal(clip, 'نسخه الحين', 'and otherwise it comes back');
+});
+
 test('HANDS-8: a file picked in two tabs of one folder window is asked about, never guessed', async () => {
   const dir = await folder(); await mkdir(join(dir, 'a')); await writeFile(join(dir, 'a', 'x.docx'), 'x');
   const r = await fileDo({ do: 'rename', this: true, name: 'خطة' }, { roots: [dir], folderPath: () => null, hands: async () => ({ ok: false, error: 'many_tabs' }) });

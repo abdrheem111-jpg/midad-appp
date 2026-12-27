@@ -125,7 +125,7 @@ test('EARS-15: the button pressed twice while the voice model is still being mad
   const code = /^(?:let micOpening[^\n]*\n)?async function listen\(\) \{\n[\s\S]*?\n\}\n/m.exec(src)[0];
   slowBrowser({ gum: 20, mod: 1 });
   const cl = { add() {}, remove() {} }; const events = []; const recorder = new Recorder(); let made = 0;
-  const env = { recorder, mind: { hush() {} }, voiceOut: { stop() {} }, voiceAvailable: true, els: { command: { hidden: false }, mic: { classList: cl }, micLevel: { style: { setProperty() {} } } }, openCommand() {}, handle: (e) => events.push(e), brain: { event: (n) => n }, phoneLive: () => false,
+  const env = { recorder, mind: { hush() {} }, cardTalkedOver() {}, cardHeardOut() {}, voiceOut: { stop() {} }, voiceAvailable: true, els: { command: { hidden: false }, mic: { classList: cl }, micLevel: { style: { setProperty() {} } } }, openCommand() {}, handle: (e) => events.push(e), brain: { event: (n) => n }, phoneLive: () => false,
     wake: { active: false }, buttonVad: async () => { made += 1; await wait(50); return null; }, cloudHearsNow: () => false, liveEar: { now: null, drop() {}, begin() {} }, sounds: { cue() {} }, bridge: {}, useCommandWav: async () => {}, console: { warn() {} } };
   const listen = new Function(...Object.keys(env), `${code}; return listen;`)(...Object.values(env));
   listen(); await wait(10); listen(); await wait(120);

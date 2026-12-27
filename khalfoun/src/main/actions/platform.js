@@ -407,7 +407,9 @@ export function createPlatform(deps) {
     if (text) { const html = cb.readHTML?.(); if (html) kept.html = html; const rtf = cb.readRTF?.(); if (rtf) kept.rtf = rtf; }
     else { const image = cb.readImage?.(); if (image && !image.isEmpty?.()) kept.image = image; }
     const files = !text && !kept.image && (cb.availableFormats?.() || []).some((f) => /uri-list|file/i.test(f));
-    return () => {
+    const flat = (t) => String(t ?? '').replace(/\r\n/g, '\n');
+    return (mine) => {
+      if (mine !== undefined && flat(cb.readText()) !== flat(mine)) return; // he copied something himself meanwhile: that is his clipboard now
       if (files) deps.clipboardLost?.();
       if (cb.write && (kept.html || kept.rtf || kept.image)) cb.write(kept); else cb.writeText(text);
     };
@@ -426,7 +428,7 @@ export function createPlatform(deps) {
     else if (platform === 'darwin') r = await run('osascript', ['-e', 'tell application "System Events" to keystroke "v" using command down']);
     else r = await run('xdotool', ['key', '--clearmodifiers', 'ctrl+v']);
     await wait(500);
-    giveBack();
+    giveBack(text);
     return r.ok ? { ok: true } : { ok: false, error: 'paste_failed' };
   }
 
@@ -444,7 +446,7 @@ export function createPlatform(deps) {
     const r = await press();
     // the program reads the clipboard a moment later: his own text goes back after that. 5.13 quick:
     // the pilot goes on to the next step meanwhile (it waits for `restored` before using the clipboard)
-    const restored = wait(o.quick ? 900 : 450).then(giveBack); // (Word on a slow PC takes its time)
+    const restored = wait(o.quick ? 900 : 450).then(() => giveBack(text)); // (Word on a slow PC takes its time)
     if (!o.quick) await restored;
     return r?.ok ? { ok: true, ...(o.quick ? { data: { restored } } : {}) } : { ok: false, error: r?.error || 'paste_failed' };
   }
