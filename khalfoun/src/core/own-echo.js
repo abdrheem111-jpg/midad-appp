@@ -49,9 +49,16 @@ export function withoutOwnWords(heard, said) {
 }
 
 const SURELY_SPOKE_MS = 1100;
+const LONG_FOR_A_WORD_MS = 1800; // (one word, his name aside, takes about half a second)
 /**
  * The teacher stopped him by speaking over him and went on, and what came live is nothing but his own last
  * word: the live hearing hung on to his voice and missed the order. The whole sound is read once more, fresh.
+ * So it is when a long sentence came as one word («يا خلفون شغل»): the rest of it was lost.
  * @param {{barged?: boolean, left: string, voicedMs?: number}} o  left: what is left without his own words
  */
-export const missedOverHim = ({ barged, left, voicedMs = 0 }) => Boolean(barged) && !String(left || '').trim() && voicedMs >= SURELY_SPOKE_MS;
+export function missedOverHim({ barged, left, voicedMs = 0 }) {
+  if (!barged || voicedMs < SURELY_SPOKE_MS) return false;
+  const w = wordsOf(left); if (!w.length) return true;
+  const order = w.filter((x) => !/^(?:يا|(?:يا|ي)?خلف[وا]ن)$/.test(x));
+  return voicedMs >= LONG_FOR_A_WORD_MS && order.length === 1 && !HIS_ORDER.test(order[0]);
+}

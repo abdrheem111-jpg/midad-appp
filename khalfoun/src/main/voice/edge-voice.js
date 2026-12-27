@@ -22,7 +22,7 @@ import { edgeVoice } from '../../core/edge-voices.js';
 
 const PAGE_DIR = fileURLToPath(new URL('../../edge/', import.meta.url));
 const FILES = { 'voice.html': 'text/html; charset=utf-8', 'voice.js': 'text/javascript; charset=utf-8' };
-const READY_MS = 15000; // a cold Edge on a slow laptop
+export const READY_MS = 30000; // a cold Edge on a slow laptop (15 s closed it twice before it could answer; the voice on this PC talks meanwhile)
 const START_MS = 3000; // a piece that has not started by then is given to another voice (usual: 0.3 to 0.5 s; Edge's own «no internet» can take 9 s)
 const QUIET_MS = 4000; // no word for this long after a word: it hangs, and the rest of the sentence goes to the voice on this PC
 const CUT_QUIET_MS = 2000; // the same once the internet is known to be gone

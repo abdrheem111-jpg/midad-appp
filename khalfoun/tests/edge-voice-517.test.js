@@ -8,6 +8,7 @@ import { createEdgeVoice, edgeArgs, findEdge } from '../src/main/voice/edge-voic
 import { EDGE_VOICES, edgeRate, edgeVoice } from '../src/core/edge-voices.js';
 import { DEFAULT_VOICE, SETTINGS_VOICE_PROVIDERS } from '../src/core/settings-trim.js';
 import { withoutOwnWords, missedOverHim } from '../src/core/own-echo.js';
+import { READY_MS } from '../src/main/voice/edge-voice.js';
 import { BargeIn } from '../src/core/turn-taking.js';
 import { createVoiceRouter } from '../src/main/voice/providers.js';
 import { EdgeSynth } from '../src/renderer/edge-synth.js';
@@ -287,4 +288,16 @@ test('5.18: he spoke over him and only Khalfoun\u2019s own word came live: the s
   assert.equal(missedOverHim({ barged: true, left, voicedMs: 600 }), false); // only the end of his own echo
   assert.equal(missedOverHim({ barged: false, left, voicedMs: 2144 }), false); // nobody interrupted: it was only him
   assert.equal(missedOverHim({ barged: true, left: 'شغل المؤقت', voicedMs: 2144 }), false);
+});
+
+test('review EARS-16: an order over his voice that came live as «يا خلفون شغل» is read once more, not asked about', () => { // (three times on 27 December, each a whole order of 2.2 s)
+  for (const left of ['يا خلفون شغل', 'شغل', 'خلفون افتح']) assert.equal(missedOverHim({ barged: true, left, voicedMs: 2176 }), true, left);
+  for (const left of ['خلاص', 'يا خلفون وقف', 'يا خلفون شغل المؤقت', 'سكر الوورد']) assert.equal(missedOverHim({ barged: true, left, voicedMs: 2176 }), false, left);
+  assert.equal(missedOverHim({ barged: true, left: 'يا خلفون كمل', voicedMs: 900 }), false); // short sound, short words: all of it came
+  assert.equal(missedOverHim({ barged: false, left: 'يا خلفون شغل', voicedMs: 2176 }), false);
+});
+
+test('review VOICE-14: a cold Edge on a slow PC is given half a minute before it is closed and started again', () => {
+  // (seen twice: closed at 15 s, twice over, so عبدالله came only after 61 s; the third start took 7 s)
+  assert.ok(READY_MS >= 30000, `${READY_MS}`);
 });
