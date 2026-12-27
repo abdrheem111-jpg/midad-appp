@@ -12,7 +12,7 @@ import { yesNo } from '../src/renderer/mind-ui.js';
 import { signFromWords, SIGNS } from '../src/renderer/signs.js';
 import { defaultMemory } from '../src/core/memory.js';
 
-const page = fs.readFileSync(new URL('../src/renderer/overlay.js', import.meta.url), 'utf8');
+const page = fs.readFileSync(new URL('../src/renderer/overlay.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 /** The text of a function of the page, from `function name(` to its closing brace at the start of a line. */
 export function cut(name) {
   const a = page.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'));
