@@ -20,3 +20,13 @@ test('BOOKS-7: in a right-to-left paragraph «right» is the end of the line (th
   }
   assert.match(await part(plans[0], 'document'), /<w:jc w:val="center"\/>/); // the title stays in the middle
 });
+
+test('BOOKS-8: the blank of a question, a power and an empty first heading stay', async () => {
+  const w = cleanPlan('worksheet', { title: '**ورقة عمل**', questions: [{ q: 'أكمل الفراغ: ٥ + ____ = ٩', answer: '٤' }, { q: 'اكتب 2**3 على شكل ضرب، و`س` = __', answer: '٨' }, { q: 'ما **ناتج** ٣ × ٤؟ و__مهم__ جداً ____', answer: '١٢' }] });
+  const q = w.blocks.find((b) => b.type === 'questions').items.map((x) => x.q);
+  assert.deepEqual(q, ['أكمل الفراغ: ٥ + ____ = ٩', 'اكتب 2**3 على شكل ضرب، وس = __', 'ما ناتج ٣ × ٤؟ ومهم جداً ____']);
+  assert.equal(w.title, 'ورقة عمل');
+  const t = cleanPlan('table', { title: 'جدول', columns: ['', 'الأحد', 'الاثنين', 'الثلاثاء'], rows: [['الحصة ١', 'سابع أ', 'تاسع ب', 'سابع ج']] });
+  assert.deepEqual([t.columns, t.rows], [['', 'الأحد', 'الاثنين', 'الثلاثاء'], [['الحصة ١', 'سابع أ', 'تاسع ب', 'سابع ج']]]);
+  assert.equal(cleanPlan('table', { title: 'ج', columns: ['', ''], rows: [['١']] }), null);
+});
