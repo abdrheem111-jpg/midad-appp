@@ -508,28 +508,46 @@ def solve_system(text):
         raise ValueError('أحتاج مجهولين')
     a, b = syms
     steps = [step(f'{F(E1[0])} = {F(E1[1])}  ،  {F(E2[0])} = {F(E2[1])}', 'النظام')]
-    exp_b = solve(e1, b)
-    if exp_b:
-        steps.append(step(f'{F(b)} = {F(exp_b[0])}', f'من المعادلة الأولى نكتب {F(b)} بدلالة {F(a)}'))
-        sub = Eq(E2[0].subs(b, exp_b[0]), E2[1].subs(b, exp_b[0]))
-        if sub in (S.true, S.false) or isinstance(sub, bool):
+    # the letter that one of the equations gives plainly (with a number in front of it): never one branch of ±√
+    d1, d2 = expand(E1[0] - E1[1]), expand(E2[0] - E2[1])
+    plain = [(d, o, v) for d, o in ((d1, E2), (d2, E1)) for v in (b, a) if d.is_polynomial(v) and d.has(v) and diff(d, v).is_number]
+    linear = all(d.is_polynomial(a, b) and Poly(d, a, b).total_degree() == 1 for d in (d1, d2))
+    if plain:
+        d, other, v = plain[0]
+        w = a if v == b else b
+        val = solve(d, v)[0]
+        of = f'نكتب {F(v)} بدلالة {F(w)}' if val.has(w) else f'نعرف {F(v)}'
+        steps.append(step(f'{F(v)} = {F(val)}', f'من المعادلة {"الأولى" if d is d1 else "الثانية"} {of}'))
+        l, r = expand(other[0].subs(v, val)), expand(other[1].subs(v, val))
+        if not (l - r).free_symbols:
             # the unknown cancelled out: the same line twice, or two parallel lines
-            if sub == S.true or sub is True:
+            if simplify(l - r) == 0:
+                if not linear:
+                    raise ValueError('حلولها خط كامل، مو نقاط')
                 steps.append(step('المعادلتان نفس المستقيم', 'لما نعوّض يختفي المجهول ويطلع كلام صحيح دايماً'))
                 return {'answer': 'عدد لا نهائي من الحلول', 'steps': steps}
-            steps.append(step('ما له حل', 'لما نعوّض يختفي المجهول ويطلع كلام خطأ: المستقيمان متوازيان'))
+            steps.append(step('ما له حل', 'لما نعوّض يختفي المجهول ويطلع كلام خطأ' + (': المستقيمان متوازيان' if linear else '')))
             return {'answer': 'ما له حل', 'steps': steps}
-        steps.append(step(f'{F(expand(sub.lhs))} = {F(expand(sub.rhs))}', 'نعوّض في المعادلة الثانية'))
-    sol = solve([e1, e2], [a, b], dict=True)
-    if not sol:
-        steps.append(step('ما له حل', 'المستقيمان متوازيان'))
+        steps.append(step(f'{F(l)} = {F(r)}', f'نعوّض في المعادلة {"الثانية" if d is d1 else "الأولى"}'))
+    sols = [s for s in solve([e1, e2], [a, b], dict=True)]
+    if any(set(s) != {a, b} or any(v.free_symbols for v in s.values()) for s in sols):
+        raise ValueError('حلولها مو نقاط محددة')
+    sols = [s for s in sols if all(abs(v.evalf(30).as_real_imag()[1]) < 1e-15 for v in s.values())]
+    if not sols:
+        steps.append(step('ما له حل', 'ما فيه أعداد حقيقية تحقق المعادلتين مع بعض'))
         return {'answer': 'ما له حل', 'steps': steps}
-    s = sol[0]
-    if a in s:
-        steps.append(step(f'{F(a)} = {num_answer(s[a])}', 'نحل المعادلة'))
-    if b in s:
-        steps.append(step(f'{F(b)} = {num_answer(s[b])}', f'نعوّض قيمة {F(a)}'))
-    ans = '، '.join(f'{F(k)} = {num_answer(v)}' for k, v in sorted(s.items(), key=lambda kv: kv[0].name))
+    if any(simplify(d.subs(s)) != 0 for s in sols for d in (d1, d2)):
+        raise ValueError('ما قدرت أتأكد من الحل')
+    sols.sort(key=lambda s: (float(s[a]), float(s[b])))
+    ans = ' أو '.join('، '.join(equals(k, s[k]) for k in (a, b)) for s in sols)
+    if len(sols) == 1:
+        first, second = (b, a) if plain and v == a else (a, b)  # the one the last line gives comes first
+        steps.append(step(equals(first, sols[0][first]), 'نحل المعادلة'))
+        steps.append(step(equals(second, sols[0][second]), f'نعوّض قيمة {F(first)}'))
+    else:
+        if plain:
+            steps.append(step(' أو '.join(dict.fromkeys(equals(w, s[w]) for s in sorted(sols, key=lambda s: float(s[w])))), 'نحل المعادلة'))
+        steps.append(step(ans, f'نعوّض كل قيمة ونلقى {F(v)}' if plain else 'نحل المعادلتين مع بعض'))
     return {'answer': ans, 'steps': steps}
 
 

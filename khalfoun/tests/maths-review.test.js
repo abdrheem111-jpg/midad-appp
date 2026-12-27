@@ -126,3 +126,18 @@ test('review MATHS-16 (new): the real roots of a cubic are all found («ما ل�
   assert.equal((await ask('س³ − ٦س² + ١١س − ٦ = ٠', 'solve')).answer, 'x = 1 أو x = 2 أو x = 3');
   assert.equal((await ask('س⁴ + ١ = ٠', 'solve')).answer, 'ما لها حل حقيقي');
 });
+
+// ------------------------------------------------------------------ MATHS-4 a system with more than one solution
+
+test('review MATHS-4: every real solution of a system is told, and no line on the board is false for one of them', opts, async () => {
+  for (const [said, answer] of [
+    ['ص = س²، ص = س + ٢', 'x = -1، y = 1 أو x = 2، y = 4'], ['س² + ص² = ٢٥، س + ص = ٧', 'x = 3، y = 4 أو x = 4، y = 3'], ['س ص = ٦، س + ص = ٥', 'x = 2، y = 3 أو x = 3، y = 2'],
+    ['س + ص = ٧، س² + ص² = ٢٥', 'x = 3، y = 4 أو x = 4، y = 3'], ['س² + ص² = ١، ص = ٥', 'ما له حل'], ['س² + ص² = ٢، س + ص = ٢', 'x = 1، y = 1'],
+    ['س² + ص² = ٢٥، س² − ص² = ٧', 'x = -4، y = -3 أو x = -4، y = 3 أو x = 4، y = -3 أو x = 4، y = 3'], ['س² + ص = ٤، ص = ٤', 'x = 0، y = 4'],
+    // as before
+    ['س + ص = ٥، س − ص = ١', 'x = 3، y = 2'], ['س = ٣، س + ص = ٥', 'x = 3، y = 2'], ['٢س = ٦، ٣ص = ٩', 'x = 3، y = 3'], ['س + ص = ٣، س + ص = ٥', 'ما له حل'], ['٢س + ٣ص = ٦، ٤س + ٦ص = ١٢', 'عدد لا نهائي من الحلول'],
+  ]) { const r = await ask(said, 'solve'); assert.equal(r.answer, answer, `${said}: ${r.error} ${r.detail}`); for (const l of lines(r)) assert.doesNotMatch(l, /√\(/, `${said}: ${l}`); }
+  const local = await ask('حل س²+ص²=25, س+ص=7');
+  assert.deepEqual(lines(local), ['x^2 + y^2 = 25  ،  x + y = 7', 'y = 7 - x', '2x^2 - 14x + 49 = 25', 'x = 3 أو x = 4', 'x = 3، y = 4 أو x = 4، y = 3']);
+  for (const t of ['س² = ص²، س = ص', 'س ص = ٠، س = ٠']) assert.equal((await ask(t, 'solve')).ok, false, `${t}: a whole line of solutions is Claude's`);
+});
