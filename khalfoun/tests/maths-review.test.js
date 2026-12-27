@@ -377,3 +377,19 @@ test('review MATHS-12: «الجذور» are only where the curve meets the axis:
     assert.deepEqual(at(`${k}(x - ${r[0]})(x - ${r[1]})`.replace(/- -/g, '+ '), -6, 6.1), r.map((v) => Math.round(v * 1000) / 1000 + 0), String(r));
   }
 });
+
+// ------------------------------------------------------------------ MATHS-11 «بسّط»
+
+test('review MATHS-11: simplifying starts from the problem as it was written, and says every number the letters may not be', opts, async () => {
+  for (const [t, answer, ...line] of [
+    ['(٢س + ٤)/(س + ٢)', '2 ، x ≠ -2', '(2x + 4)/(x + 2)', '(2(x + 2)) / (x + 2)', '2', 'x ≠ -2'], ['س²/س', 'x ، x ≠ 0', 'x^2/x', 'x', 'x ≠ 0'], ['٤س²ص/(٦س ص²)', '2x/(3y) ، x ≠ 0، y ≠ 0', '4x^2y/(6xy^2)', '(2x) / (3y)', 'x ≠ 0، y ≠ 0'],
+    ['٣(س + ٢) − ٢س', 'x + 6', '3(x + 2) - 2x', 'x + 6'], ['√٥٠', '5√(2)', '√(50)', '5√(2)'], ['(س² − ١)/(س + ١)', 'x - 1 ، x ≠ -1', '(x^2 - 1)/(x + 1)', '((x - 1)(x + 1)) / (x + 1)', 'x - 1', 'x ≠ -1'],
+    ['س/س', '1 ، x ≠ 0', 'x/x', '1', 'x ≠ 0'], ['١٢/١٨', '2/3', '12/18', '2/3'], ['١/س + ١/(س+١)', '(2x + 1)/(x^2 + x) ، x ≠ -1، x ≠ 0', '1/x + 1/(x + 1)', '(2x + 1) / (x(x + 1))', 'x ≠ -1، x ≠ 0'], ['(١/س)/(١/س²)', 'x ، x ≠ 0', '(1/x)/(1/x^2)', 'x', 'x ≠ 0'],
+  ]) {
+    const r = await ask(t, 'simplify'); assert.equal(r.answer, answer, `${t}: ${r.error} ${r.detail}`);
+    if (t !== '√٥٠') assert.deepEqual(lines(r), line, t); else assert.equal(shown(r.steps[0].expr), '√50');
+    for (const s of r.steps) assert.ok(parseDisplay(s.expr).ok, s.expr);
+  }
+  assert.equal((await ask('٢/(س² + ١)', 'simplify')).answer, '2/(x^2 + 1)', 'nothing to say where the denominator is never zero');
+  assert.equal((await ask('٢³٢⁴', 'evaluate')).ok && shown((await ask('٢³٢⁴', 'evaluate')).steps[0].expr).includes('32'), false, 'not 2^32^4');
+});

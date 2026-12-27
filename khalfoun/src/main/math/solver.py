@@ -65,7 +65,7 @@ def D(s):
     t = re.sub(r'\s+', '', t).replace('**', '^')
     t = re.sub(r'(?<=[\w)])([-+])', r' \1 ', t)  # binary + and − get spaces; a leading minus stays
     t = re.sub(r'(\d)\*(?=[a-z(])', r'\1', t).replace('*', '×')
-    t = re.sub(r'\^\((\d+)\)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
+    t = re.sub(r'\^\((\d+)\)(?!\d)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
     return t.replace('~', ' ')
 
 
@@ -531,28 +531,57 @@ def factor_expr(text):
     return {'answer': F(f), 'steps': steps}
 
 
+def conditions(text):
+    """What the letters may not be: every denominator of the problem as it was written, also one that cancels at once (x²/x: x ≠ 0)."""
+    out = []
+    for q in preorder_traversal(P(text, evaluate=False)):
+        if not (isinstance(q, Pow) and q.exp.is_number and q.exp.doit().is_negative and q.base.free_symbols):
+            continue
+        under = q.base.doit()
+        if under == 0:
+            raise ValueError('المقام صفر')
+        for f in Mul.make_args(factor(numer(together(under)))):
+            f = f.base if isinstance(f, Pow) and f.exp.is_number and f.exp.is_positive else f
+            if not f.free_symbols:
+                continue
+            v = min(f.free_symbols, key=lambda c: c.name)
+            if f.has(sin, cos, tan) or not f.is_polynomial(v):
+                out.append((v.name, 0, f'{F(f)} ≠ 0'))
+                continue
+            for r in solve(f, v):
+                if r.free_symbols or abs(r.evalf(30).as_real_imag()[1]) < 1e-15:
+                    out.append((v.name, 0 if r.free_symbols else float(r.evalf(30).as_real_imag()[0]), f'{F(v)} ≠ {num_answer(r)}'))
+    return '، '.join(dict.fromkeys(t for _, _, t in sorted(out)))
+
+
+def quotient(n, d):
+    """«n / d» on one line for the page to stack: what is not one number or letter in its brackets, so all of it goes over the bar."""
+    return F(n) if d == 1 else ' / '.join(F(v) if v.is_Integer and v >= 0 or v.is_Symbol else f'({F(v)})' for v in (n, d))
+
+
 def simplify_expr(text):
     e = P(text)
-    num, den = fraction(together(e))
-    steps = [step(F(e), 'الكسر')]
-    if den == 1:
-        s = simplify(e)
-        steps.append(step(F(s), 'نبسّط'))
-        return {'answer': F(s), 'steps': steps}
-    fn, fd = factor(num), factor(den)
-    steps.append(step(f'({F(fn)}) / ({F(fd)})', 'نحلّل البسط والمقام'))
-    syms = sorted(den.free_symbols, key=lambda s: s.name)
-    cond = ''
-    if syms:
-        bad = solve(den, syms[0])
-        if bad:
-            cond = '، '.join(f'{F(syms[0])} ≠ {num_answer(b)}' for b in bad)
-    c = cancel(e)
-    cn, cd = fraction(c)
-    steps.append(step(F(factor(cn)) if cd == 1 else f'({F(factor(cn))}) / ({F(factor(cd))})', 'نختصر العامل المشترك'))
+    steps = [step(D(text), 'العبارة')]
+    cond = conditions(text)
+    # the fraction as it was written (SymPy has already cancelled it in e)
+    u = P(text, evaluate=False)
+    num, den = (S(nsimplify(v.doit(), rational=True) if v.has(Float) else v.doit()) for v in fraction(u)) if isinstance(u, Mul) else (e, S.One)
+    written = bool(den.free_symbols) and simplify(num / den - e) == 0
+    if not written:
+        num, den = fraction(together(e))
+    if not den.free_symbols:
+        ans = F(simplify(e)) if den == 1 else F(cancel(e))
+        steps.append(step(ans, 'نبسّط'))
+    else:
+        fn, fd = factor(num), factor(den)
+        if not written or (F(fn), F(fd)) != (F(num), F(den)):
+            steps.append(step(quotient(fn, fd), 'نحلّل البسط والمقام' if written else 'نجمعها في كسر واحد'))
+        cn, cd = fraction(cancel(e))
+        ans = F(cancel(e))
+        steps.append(step(quotient(factor(cn), factor(cd)), 'نختصر العامل المشترك' if simplify(den / cd).free_symbols or simplify(den / cd) != 1 else 'ما فيه عامل مشترك نختصره'))
     if cond:
         steps.append(step(cond, 'بشرط: المقام الأصلي ما يساوي صفر'))
-    return {'answer': F(c) + (f' ، {cond}' if cond else ''), 'steps': steps}
+    return {'answer': ans + (f' ، {cond}' if cond else ''), 'steps': steps}
 
 
 def solve_system(text):
