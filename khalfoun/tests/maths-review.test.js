@@ -7,6 +7,8 @@ import { mathCommand } from '../src/core/spoken-math.js';
 import { toEngine } from '../src/core/math-input.js';
 import { parseDisplay, mathPlain } from '../src/core/math-layout.js';
 import { calculate } from '../src/core/calc.js';
+import { parseArabicNumber, Quiz } from '../src/core/quiz.js';
+import { parseQuizCommand } from '../src/core/quiz-show.js';
 
 const engine = mathsEngine();
 test.after(() => engine.close());
@@ -140,4 +142,37 @@ test('review MATHS-4: every real solution of a system is told, and no line on th
   const local = await ask('حل س²+ص²=25, س+ص=7');
   assert.deepEqual(lines(local), ['x^2 + y^2 = 25  ،  x + y = 7', 'y = 7 - x', '2x^2 - 14x + 49 = 25', 'x = 3 أو x = 4', 'x = 3، y = 4 أو x = 4، y = 3']);
   for (const t of ['س² = ص²، س = ص', 'س ص = ٠، س = ٠']) assert.equal((await ask(t, 'solve')).ok, false, `${t}: a whole line of solutions is Claude's`);
+});
+
+// ------------------------------------------------------------------ MATHS-5 his own arithmetic when Claude is off: «واحد» was heard as zero
+
+const ONES = ['صفر', 'واحد', 'اثنين', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة', 'عشرة', 'احدعش', 'اثنعش', 'ثلطعش', 'أربعطعش', 'خمسطعش', 'ستطعش', 'سبعطعش', 'ثمنطعش', 'تسعطعش'];
+const TENS = ['', '', 'عشرين', 'ثلاثين', 'أربعين', 'خمسين', 'ستين', 'سبعين', 'ثمانين', 'تسعين'];
+const HUNDREDS = ['', 'مية', 'ميتين', 'ثلاثمية', 'أربعمية', 'خمسمية', 'ستمية', 'سبعمية', 'ثمانمية', 'تسعمية'];
+const inWords = (n) => {
+  if (n < 20) return ONES[n];
+  if (n < 100) return n % 10 ? `${ONES[n % 10]} و${TENS[Math.floor(n / 10)]}` : TENS[n / 10];
+  if (n < 1000) return HUNDREDS[Math.floor(n / 100)] + (n % 100 ? ` و${inWords(n % 100)}` : '');
+  const k = Math.floor(n / 1000);
+  return (k === 1 ? 'ألف' : k === 2 ? 'ألفين' : k <= 10 ? `${inWords(k)} آلاف` : `${inWords(k)} ألف`) + (n % 1000 ? ` و${inWords(n % 1000)}` : '');
+};
+test('review MATHS-5: every number said in words is the number («واحد وعشرين» is 21, not 20)', () => {
+  for (let n = 0; n <= 3000; n += 1) assert.equal(parseArabicNumber(inWords(n)), n, inWords(n));
+  for (const n of [5000, 10000, 11000, 21021, 25000, 100000, 365421]) assert.equal(parseArabicNumber(inWords(n)), n, inWords(n));
+  for (const [w, n] of [['الجواب واحد', 1], ['الواحد', 1], ['وحدة', 1], ['واحدة', 1], ['واحد وعشرين يا أستاذ', 21], ['ناقص واحد', -1], ['ثلاثة عشر', 13], ['حداشر', 11], ['ثلاث مية', 300], ['والله ما أدري', null], ['ولد', null]]) assert.equal(parseArabicNumber(w), n, w);
+});
+
+test('review MATHS-5: «كم …» counts right with واحد, ألف and ثلاثمية, and never takes a word it can\'t read for zero', () => {
+  for (const [said, n] of [['كم واحد زائد واحد', 2], ['كم تسعة وتسعين زائد واحد', 100], ['كم خمسة ناقص واحد', 4], ['كم واحد وعشرين ضرب ثلاثة', 63], ['كم ألف ناقص ميتين', 800], ['كم ألف ناقص ميتين وخمسين', 750], ['كم ألفين زائد ثلاثة', 2003], ['كم ثلاثمية في اثنين', 600], ['كم أربعمية على أربعة', 100], ['كم ثلاثة آلاف زائد واحد', 3001], ['كم واحد ونص زائد واحد', 2.5], ['كم نص زائد ربع', 0.75], ['كم صفر زائد خمسة', 5], ['كم ثلاثة وربع ضرب أربعة', 13]]) {
+    const r = calculate(said); assert.ok(r?.ok, said); assert.equal(r.value, n, `${said}: ${r.expr}`);
+  }
+  for (let a = 1; a <= 120; a += 1) assert.equal(calculate(`كم ${inWords(a)} زائد ${inWords(121 - a)}`)?.value, 121, inWords(a));
+});
+
+test('review MATHS-5: a pupil who says the right answer in words is right, and «ب واحد» counts one hand', () => {
+  for (let level = 1; level <= 5; level += 1) {
+    const quiz = new Quiz({ level });
+    for (let i = 0; i < 200; i += 1) { quiz.level = level; const q = quiz.next(); assert.equal(quiz.answer(parseArabicNumber(inWords(q.answer))).correct, true, `${q.text} «${inWords(q.answer)}»`); }
+  }
+  assert.equal(parseQuizCommand('ب واحد', { open: true })?.n, 1); assert.equal(parseQuizCommand('ب واحد وعشرين', { open: true })?.n, 21);
 });
