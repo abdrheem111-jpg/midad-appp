@@ -126,7 +126,7 @@ export class Brain {
     // the last sentence he did not understand (to learn the person's own words),
     // and commands still waiting from a sentence that held several.
     this.context = { lastOpen: null, lastCommand: null, lastUnknown: null, lastText: null, lastAnswer: null };
-    this.queue = [];
+    this.queue = []; this.dueOrder = null; // dueOrder: what the coming lesson opens
     this.dictation = null; // {target: 'window'|'pdf', lines, page, position, lastAt}
     this.chatAvailable = false; // set by the shell when a local model is ready (summaries, questions...)
     this.visionAvailable = false; // a local model that understands images is ready
@@ -224,7 +224,7 @@ export class Brain {
         return this.withMore(this.hearOne(parts[0], now));
       }
     }
-    this.queue = [];
+    this.queue = this.queue.filter((x) => x === this.dueOrder); // (the coming lesson's own order is not lost because he said something)
     return this.hearOne(raw, now);
   }
 
@@ -237,6 +237,7 @@ export class Brain {
   continueQueue() {
     const next = this.queue.shift();
     if (!next) return null;
+    if (next === this.dueOrder) this.dueOrder = null;
     return this.withMore(this.hearOne(next, this.clock()));
   }
 
@@ -713,7 +714,7 @@ export class Brain {
       this.emotions.feel('greet', now);
       const rep = this.reply(minutes ? 'class_soon' : 'class_now', { vars: { subject: c.subject, duration: durationPhrase(Math.max(1, minutes)) }, behavior: 'come' });
       // Run the class's command (e.g. open the slides) right after, through the usual permission check.
-      if (c.command && !this.pending) { this.queue = [c.command]; return { ...rep, more: true }; }
+      if (c.command && !this.pending) { this.queue = [...this.queue, c.command]; this.dueOrder = c.command; return { ...rep, more: true }; }
       return rep;
     }
     if (this.dictation && now - this.dictation.lastAt > 10 * 60000) {

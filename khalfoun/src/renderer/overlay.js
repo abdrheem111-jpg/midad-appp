@@ -4177,7 +4177,7 @@ async function start() {
   });
 
   setInterval(() => {
-    if (!inSession() && !mind?.busy) handle(brain.duties()); // the class that is near, a dictation left on
+    if (!mind?.busy && !gate.busy) handle(politely(brain.duties())); // the class that is near, a dictation left on: in a session too
     if (mayChat()) handle(onlyShown(brain.chatter()));
   }, 4000);
   // Habits the person agreed to («كل يوم افتح لي...»), checked now and every ten minutes.

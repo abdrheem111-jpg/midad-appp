@@ -149,3 +149,17 @@ test('CLASS-4: no remark on the windows opened in class, nor on the one he opene
   const t = p.take(); assert.equal(t.shown.length, 1); assert.deepEqual(t.said, [], 'a remark is shown, never said');
 });
 
+test('CLASS-3: the reminder before a lesson comes while he is being used too, and opens what it was told to', async () => {
+  alive(); await session();
+  const at = new Date(p.clock.now + 5 * 60000);
+  set({ schedule: [{ id: 'soon', days: [at.getDay()], hour: at.getHours(), minute: at.getMinutes(), subject: 'رياضيات تاسع', command: 'افتح الحاسبة', notified: null }] });
+  const a = p.b._actions.length; let shown = '';
+  for (let i = 0; i < 6; i += 1) { await p.says('الساعة كم'); await run(20000); shown += p.take().shown.join(' | '); }
+  assert.match(shown, /رياضيات تاسع/);
+  assert.ok(p.b._actions.slice(a).some((x) => x.params?.app === 'calculator'), JSON.stringify(p.b._actions.slice(a)));
+  set({ schedule: [] }); p.take();
+  // a dictation left on ends by itself in a session too
+  await p.says('ابدأ الإملاء'); await run(1500); assert.ok(p.k.brain.dictation); p.k.startSession(); await minutes(4); p.k.startSession(); await minutes(4); p.k.startSession(); await minutes(3);
+  assert.equal(p.k.brain.dictation, null); quietNow(); p.take();
+});
+
