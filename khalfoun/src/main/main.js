@@ -683,7 +683,7 @@ async function tellVoiceNews(stores) {
   if (!settings.voiceNews || !m?.speak || !win) return; // (he does not talk: said on the day he does)
   settings = { ...settings, voiceNews: false };
   await stores.settings.write(settings).catch(() => {});
-  if (settings.voiceProvider === 'edge') send('notice', { force: true, text: 'تغيّر صوتي 🔊 الحين أتكلم بصوت عبدالله أونلاين: كلامي (ومعه اسم الطالب لو قلته) يروح لمايكروسوفت تنطقه. تبغى صوتي اللي قبل، بدون نت؟ من الإعدادات ← «صوته».' });
+  if (settings.voiceProvider === 'edge') send('notice', { force: true, text: 'تغيّر صوتي 🔊 لما يكون فيه نت أتكلم بصوت عبدالله، وكلامي (ومعه اسم الطالب لو قلته) يروح لمايكروسوفت تنطقه. تبغى صوتي اللي قبل، بدون نت؟ من الإعدادات ← «صوته».' });
 }
 
 function showReminder(r) {
@@ -2017,7 +2017,8 @@ function setupIpc(stores, executor) {
     if (!fromApp(event)) { diag.write('action refused: not from the app page'); return { ok: false, error: 'forbidden' }; }
     const result = await executor.run(action);
     const seen = typeof result?.data?.text === 'string' ? ` text(${result.data.language || ''}): «${result.data.text.replace(/\s+/g, ' ').slice(0, action?.type === 'read_screen' ? 900 : 160)}»` : '';
-    diag.write('action', action?.type, action?.params || {}, '→', result?.ok ? `ok${seen}` : `failed: ${result?.error}`);
+    const did = action?.params || {}; // (what he dictates into his files is his: only its length is written down)
+    diag.write('action', action?.type, typeof did.text === 'string' && ['type_text', 'ui_do'].includes(action.type) ? { ...did, text: `(${did.text.length} letters)` } : did, '→', result?.ok ? `ok${seen}` : `failed: ${result?.error}`);
     return result;
   });
   // 5.4 «اضغط على زر حفظ»: the spoken button found and pressed here, through the executor (no mind)
@@ -2690,7 +2691,7 @@ async function start() {
   process.on('unhandledRejection', (err) => { diag.write('main: unhandled promise failure:', String(err?.stack || err).slice(0, 800)); });
   process.on('uncaughtException', (err) => {
     // a helper or a line that ended while it was being written to, a folder that went: nothing of his is lost, so he stays (SHELL-7)
-    if (['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'ERR_STREAM_WRITE_AFTER_END'].includes(err?.code) || err?.syscall === 'watch') { diag.write('stray stream error:', String(err?.message || err).slice(0, 200)); return; }
+    if (['EPIPE', 'EOF', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'ERR_STREAM_WRITE_AFTER_END'].includes(err?.code) || err?.syscall === 'watch') { diag.write('stray stream error:', String(err?.message || err).slice(0, 200)); return; }
     diag.write('main crashed:', String(err?.stack || err).slice(0, 800));
     if (SMOKE) return;
     const mark = join(userData, 'crash-at.json');

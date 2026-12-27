@@ -89,3 +89,15 @@ test('SHELL-12: after repeated crashes, or when his own window was closed, the d
   for (const road of ['icon', 'tray', 'type', 'talk', 'menu', 'come']) assert.deepEqual(r[road], [true, 0, 1], road);
   assert.equal(r.quit, false);
 });
+
+test('SECURITY-6: what he dictates into his programs is not copied into the log, only how long it was', { skip: NO_WINDOWS }, async () => {
+  const log = await mainApp({ run: async (a) => {
+    await a.invoke('action:run', { id: 1, type: 'type_text', params: { text: 'كلمة سر البوابة كذا وكذا' } });
+    await a.invoke('action:run', { id: 2, type: 'open_url', params: { url: 'https://moe.gov.om' } });
+    await a.sleep(300);
+    return a.log();
+  } });
+  assert.match(log, /action type_text .*24 letters/);
+  assert.doesNotMatch(log, /البوابة/);
+  assert.match(log, /action open_url .*moe\.gov\.om/);
+});
