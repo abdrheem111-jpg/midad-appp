@@ -73,7 +73,7 @@ export const ACTION_RISK = {
 };
 
 /** Sites a child may open in kids mode. */
-export const KIDS_SAFE_HOSTS = ['www.google.com', 'www.youtube.com', 'youtube.com', 'google.com', 'kids.youtube.com', 'www.youtubekids.com'];
+export const KIDS_SAFE_HOSTS = ['www.google.com', 'www.youtube.com', 'youtube.com', 'google.com', 'kids.youtube.com', 'www.youtubekids.com', 'www.geogebra.org'];
 
 /**
  * @param {{type: string, params?: any}} action
@@ -89,10 +89,8 @@ export function decide(action, settings) {
 
   if (settings?.kidsMode) {
     if (risk === 'modify' || risk === 'destructive') return { allowed: false, confirm: false, reason: 'kids_mode' };
-    if (action.type === 'open_url' || action.type === 'search') {
-      const url = action.type === 'open_url' ? action.params?.url : null;
-      if (url && !isKidsSafeUrl(url)) return { allowed: false, confirm: false, reason: 'kids_mode' };
-    }
+    // any page by its address: his ready sites, and what the mind or «افتح موقع …» asks for (a search is a safe one: platform.js)
+    if ((action.type === 'open_url' || action.type === 'open_web') && !isKidsSafeUrl(action.params?.url)) return { allowed: false, confirm: false, reason: 'kids_mode' };
   }
 
   if (level <= LEVELS.ACQUAINT) return { allowed: false, confirm: false, reason: 'level_too_low' };
@@ -130,9 +128,11 @@ export function colorOf(action, settings) {
   return 'green';
 }
 
-/** What «تراجع» can take back for an action that went through, or null. */
-export function undoFor(action) {
+/** What «تراجع» can take back for an action that went through (`res`: what came of it), or null. */
+export function undoFor(action, res) {
   const p = action?.params || {};
+  // Excel empties its undo list when a program changes the sheet, and a new file is no change in an open one: Ctrl+Z takes back nothing there
+  if (/^office_/.test(action?.type || '') && (res?.data?.app === 'excel' || res?.data?.mode === 'file')) return null;
   if (['type_text', 'office_put', 'office_draw', 'office_format', 'office_equation', 'office_circle', 'office_slide'].includes(action?.type)) return { type: 'key_combo', params: { keys: 'ctrl+z' } };
   if (action?.type === 'window_op' && ['minimize', 'maximize'].includes(p.op)) return { type: 'window_op', params: { hwnd: p.hwnd, op: 'restore' } };
   if (action?.type === 'office_do' && !['print', 'pdf'].includes(p.do)) return { type: 'key_combo', params: { keys: 'ctrl+z' } };

@@ -1250,7 +1250,7 @@ const OFFICE_DO = new Set(['table', 'replace', 'sum', 'average', 'sort', 'insert
   'select', 'after', 'move_slide', 'swap_slides', 'hide_slide', 'show_slide', 'no_effects', 'formula', 'color_if']);
 const RANGE = /^[A-Z]{1,2}\d{1,6}(?::[A-Z]{1,2}\d{1,6})?$/;
 /** A formula of the sheet itself: nothing that reaches out of it. */
-const FORMULA = (t) => typeof t === 'string' && t.length <= 200 && /^=[^|\n\r]+$/.test(t) && !/(?:WEBSERVICE|HYPERLINK|CALL|REGISTER|EXEC|FILTERXML|RTD|DDE|IMAGE|IMPORT\w*)\s*\(|\[|https?:|file:/i.test(t);
+export const FORMULA = (t) => typeof t === 'string' && t.length <= 200 && /^=[^|\n\r]+$/.test(t) && !/(?:WEBSERVICE|HYPERLINK|CALL|REGISTER|EXEC|FILTERXML|RTD|DDE|IMAGE|IMPORT\w*)\s*\(|\[|https?:|file:/i.test(t);
 function cleanOffice(s) {
   if (!OFFICE_DO.has(s.do)) return null;
   const o = { op: 'office', do: s.do }; const col = typeof s.col === 'string' && /^[A-Z]{1,2}$/.test(s.col) ? s.col : null;

@@ -8,9 +8,10 @@ const strip = (r) => { if (!r || typeof r !== 'object') return r; const { vec, v
 
 /**
  * @param {{ipcMain: object, fromApp: (event: object) => boolean, db: () => object|null,
- *   model: {status: () => Promise<object>, download: () => Promise<object>}}} o
+ *   model: {status: () => Promise<object>, download: () => Promise<object>}, notes?: (text: string) => Promise<number>}} o
+ *   notes: forgets the same words in what the mind noted about him
  */
-export function registerMemoryIpc({ ipcMain, fromApp, db, model }) {
+export function registerMemoryIpc({ ipcMain, fromApp, db, model, notes = async () => 0 }) {
   const guard = (fn, empty = null) => async (event, ...a) => {
     if (!fromApp(event)) return null;
     const d = db();
@@ -29,7 +30,7 @@ export function registerMemoryIpc({ ipcMain, fromApp, db, model }) {
     const r = d.remember({ text: t, source: 'teacher' });
     return { op: r.op, fact: strip(r.fact), closed: strip(r.closed) };
   }));
-  ipcMain.handle('memory:forget', guard((d, text) => { const t = str(text, 200); return t ? d.forget(t).length : 0; }, 0));
+  ipcMain.handle('memory:forget', guard(async (d, text) => { const t = str(text, 200); return t ? d.forget(t).length + ((await notes(t)) || 0) : 0; }, 0));
   ipcMain.handle('memory:edit', guard((d, id, text) => { const i = str(id, 40); const t = str(text, 600); return Boolean(i && t && t.trim() && d.edit(i, t)); }, false));
   ipcMain.handle('memory:pin', guard((d, id, on) => { const i = str(id, 40); return Boolean(i && d.pin(i, Boolean(on))); }, false));
   ipcMain.handle('memory:delete', guard((d, id) => { const i = str(id, 40); return Boolean(i && d.remove(i)); }, false));

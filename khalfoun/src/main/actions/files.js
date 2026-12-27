@@ -115,7 +115,7 @@ export async function fileDo(p, d) {
   if (p.this) {
     const r = await d.hands('picked', {});
     const list = r?.ok ? String(r.data || '').split('\n').map((x) => x.trim()).filter(Boolean) : [];
-    if (!list.length) return { ok: false, error: r?.error === 'no_explorer' ? 'no_explorer' : 'nothing_picked' };
+    if (!list.length) return { ok: false, error: ['no_explorer', 'many_tabs'].includes(r?.error) ? r.error : 'nothing_picked' };
     if (list.length > 1) return { ok: false, error: 'many_picked' };
     [from] = list;
   } else {

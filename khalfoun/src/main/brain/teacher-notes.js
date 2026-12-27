@@ -10,6 +10,7 @@
 import { dirname, basename } from 'node:path';
 import { JsonStore } from '../storage.js';
 import { normalize } from '../../core/arabic.js';
+import { tokens } from '../../core/memory-text.js';
 
 export const NOTE_KINDS = { word: 'كلماته', like: 'طريقته المفضلة', fix: 'صحّحني فيها', fact: 'عن صفه وشغله' };
 const MAX_NOTES = 150;
@@ -119,7 +120,18 @@ export class TeacherNotes {
     this.data = { notes: [], habits: {} };
     this.nextId = 1;
     await this.save();
+    await this.store.dropBackups();
     return true;
+  }
+
+  /** «انسَ إن …»: the notes that say it (the same rule as the long memory's). @returns {Promise<number>} */
+  async forgetWords(text) {
+    const q = tokens(text);
+    const says = (n) => { const w = new Set(tokens(n.text)); return q.filter((x) => w.has(x)).length >= Math.max(1, Math.ceil(q.length * 0.6)); };
+    const keep = q.length ? this.data.notes.filter((n) => !says(n)) : this.data.notes;
+    const gone = this.data.notes.length - keep.length;
+    if (gone) { this.data.notes = keep; await this.save(); }
+    return gone;
   }
 
   async forgetHabit(said) {

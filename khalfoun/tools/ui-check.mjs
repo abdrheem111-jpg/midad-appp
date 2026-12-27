@@ -1690,7 +1690,7 @@ await check('K3: maths solved on the PC (steps on screen), quiz board, memory sc
   await K(() => window.__khalfoun.hear('مؤقت دقيقة'));
   await K(() => window.__khalfoun.hear('امسح الشاشة'));
   await K(() => window.__khalfoun.hear('خلاص الروتين'));
-  const r = (await K(() => window.__khalfoun.brain.memory.data.routines))['ابدا الحصه'];
+  const r = (await K(() => window.__khalfoun.brain.memory.data.voiceRoutines))['ابدا الحصه'];
   assert(r && r.steps.length === 2, JSON.stringify(r));
   await K(() => { window.__notesK3 = []; const o = window.__khalfoun.bridge.note; window.__khalfoun.bridge.note = (t) => { window.__notesK3.push(t); return o?.(t); }; });
   await K(() => window.__khalfoun.hear('ابدأ الحصة'));

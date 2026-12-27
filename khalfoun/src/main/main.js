@@ -634,6 +634,13 @@ function watchDownloads(dir) {
 
 let reminderScheduler = null;
 
+/** The page keeps a change for a moment before it saves: asked for now, waited for a moment. */
+let pageSaved = null;
+function lastPageSave() {
+  if (!win || win.isDestroyed()) return Promise.resolve();
+  return new Promise((r) => { pageSaved = r; setTimeout(r, 700); send('save-now'); });
+}
+
 function showReminder(r) {
   if (win) win.showInactive();
   send('reminder', { note: r.note });
@@ -1016,6 +1023,7 @@ function setupIpc(stores, executor) {
     geminiEars = null;
     for (const id of Object.keys(KEY_MINDS)) if (patch && patch[`${id}Key`] !== undefined) mind?.brains?.clear(id); // 4.4 a new key: try it at once
     if (patch && patch.geminiKey !== undefined) mind?.brains?.clear('gemini'); // 5.6 the Gemini mind too
+    if (patch && patch.audarKey !== undefined) useAudarKey();
     diag.write('cloud settings', { ...secrets.status(), error: err || undefined });
     send('hear', hearInfo());
     edgeFollows(); // 5.17: the cloud switch, or his Audar key
@@ -1436,6 +1444,7 @@ function setupIpc(stores, executor) {
     // Permission settings live in the main process only.
     delete clean.level; delete clean.kidsMode; delete clean.onboarded;
     await stores.memory.write(clean);
+    pageSaved?.();
     mind?.setNames?.(clean.classroom?.students, clean.hideNames === true);
     if (typeof clean.speak === 'boolean') edgeFollows(clean.speak); // 5.17
     return true;
@@ -1452,7 +1461,7 @@ function setupIpc(stores, executor) {
       return pick.canceled ? null : pick.filePaths[0] || null;
     },
     onProgress: (p) => send('books-progress', p) });
-  registerMemoryIpc({ ipcMain, fromApp, db: () => memoryDb, model: {
+  registerMemoryIpc({ ipcMain, fromApp, db: () => memoryDb, notes: async (text) => (mind?.forgetWords ? mind.forgetWords(text) : 0), model: {
     status: async () => ({ ready: await embedModelReady(memModelDir), loaded: Boolean(memoryDb?.list().status.model), busy: Boolean(memModelJob), mb: EMBED_MODEL.approxMB, license: EMBED_MODEL.license }),
     download: async () => {
       if (memModelJob || setupJob) return { ok: false, error: 'busy' };
@@ -1922,7 +1931,19 @@ function setupIpc(stores, executor) {
   ipcMain.handle('local:remove', async (event) => (fromApp(event) && localMind() ? localMind().remove() : { ok: false }));
   // «شو تعلّم خلفون عني»: the notes and habits, and forgetting one of them.
   ipcMain.handle('mind:learned', async (event) => (fromApp(event) && mind ? mind.learned() : null));
-  ipcMain.handle('mind:forget-all', async (event) => (fromApp(event) && mind?.forgetAll ? mind.forgetAll() : false));
+  // «انسَ كل شي» (the page has saved memory.json without what he learned): the notes, the long memory, the
+  // sentences kept for the voice, the open talk, the log, and the older copies of all of them
+  ipcMain.handle('mind:forget-all', async (event) => {
+    if (!fromApp(event)) return false;
+    await mind?.forgetAll?.();
+    await memoryDb?.clear();
+    phrases.forget(); await phrases.save();
+    mind?.reset?.();
+    await stores.memory.dropBackups();
+    await diag.clear();
+    diag.write('«forget everything»: done');
+    return true;
+  });
   ipcMain.handle('mind:forget', async (event, id) => (fromApp(event) && mind && (typeof id === 'string' || typeof id === 'number') ? mind.forget(String(id).slice(0, 200)) : false));
   // A voice sentence just ended: take the screenshot while its words are recognised.
   const ownPlaces = (list) => (Array.isArray(list) ? list.slice(0, 12).map((r) => ({ x: Number(r?.x), y: Number(r?.y), w: Number(r?.w), h: Number(r?.h) })).filter((r) => Object.values(r).every(Number.isFinite)) : []);
@@ -2120,18 +2141,24 @@ function setupIpc(stores, executor) {
     return { ok: true, text: res.text, saved };
   });
 
-  // The reading-aloud check: the student's recording becomes text, compared on the page.
+  // The reading-aloud check: the student's recording becomes text, compared on the page. It is always a pupil's
+  // voice: in children's mode, or with «يسمعني بالإنترنت» off, it never leaves this PC.
+  const readingOnline = () => {
+    if (secrets.data.use?.hear === false || settings.kidsMode) return [];
+    return [...(secrets.azure ? ['azure'] : []), ...(secrets.geminiKey ? ['gemini'] : [])];
+  };
   ipcMain.handle('rd:transcribe', async (event, wav) => {
     if (!fromReading(event)) return { ok: false, error: 'forbidden' };
     const bytes = wav instanceof Uint8Array ? wav : new Uint8Array(wav || []);
     if (bytes.length < 1000 || bytes.length > 4 * 1024 * 1024) return { ok: false, error: 'bad_audio' };
     const t0 = Date.now();
     let res;
-    if (secrets.azure && secrets.data.use?.hear !== false) {
+    const online = readingOnline();
+    if (online.includes('azure')) {
       res = await transcribeAzure(secrets.azure, bytes, { timeoutMs: 30000 });
       if (res.ok) res.service = 'azure';
     }
-    if ((!res || !res.ok) && secrets.data.gemini) {
+    if ((!res || !res.ok) && online.includes('gemini')) {
       if (!geminiEars) geminiEars = new GeminiAgent({ key: secrets.geminiKey, fetchFn: (url, init) => net.fetch(url, init) });
       res = await geminiEars.transcribe(bytes, { timeoutMs: 45000, reading: true });
       if (res.ok) res.service = 'gemini';
@@ -2146,7 +2173,8 @@ function setupIpc(stores, executor) {
   });
   ipcMain.handle('rd:info', (event) => {
     if (!fromReading(event)) return null;
-    return { cloud: Boolean(secrets.azure || secrets.data.gemini), azure: Boolean(secrets.azure), whisper: whisper.available, kidsMode: !!settings.kidsMode };
+    const online = readingOnline();
+    return { cloud: online.length > 0, azure: online.includes('azure'), whisper: whisper.available, kidsMode: !!settings.kidsMode, held: !online.length && Boolean(secrets.azure || secrets.geminiKey) };
   });
   ipcMain.on('rd:tell', (event, what, data) => {
     if (!fromReading(event)) return;
@@ -2648,6 +2676,7 @@ async function start() {
   const platform = createPlatform({
     shell,
     clipboard,
+    clipboardLost: () => send('notice', { text: 'كنت ناسخ ملف، واستعملت النسخ واللصق عشان أكتب. انسخه مرة ثانية لو تحتاجه.' }),
     capture: captureScreen,
     beforeType: releaseFocus,
     keysHost,
@@ -2929,6 +2958,15 @@ if (!app.requestSingleInstanceLock()) {
     diag.write('could not start:', String(err?.stack || err));
     app.exit(1);
   });
+  // What he told him in the last seconds is on the disk before Khalfoun goes: Electron waits for nothing after this.
+  let saved = false;
+  app.on('before-quit', (e) => {
+    if (saved) return;
+    e.preventDefault();
+    const go = () => { if (!saved) { saved = true; app.quit(); } };
+    setTimeout(go, 1500);
+    lastPageSave().then(() => Promise.all([memoryDb?.flush(), settingsStore?.queue])).then(go, go);
+  });
   app.on('will-quit', () => {
     mathEngine.close();
     globalShortcut.unregisterAll();
@@ -2938,7 +2976,6 @@ if (!app.requestSingleInstanceLock()) {
     keysHost?.close();
     phoneMic?.stop();
     mind?.close();
-    memoryDb?.flush().catch(() => {});
     myVoice?.stop();
     if (watcher) watcher.stop();
     if (reminderScheduler) reminderScheduler.stop();

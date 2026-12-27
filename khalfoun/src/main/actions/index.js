@@ -173,6 +173,8 @@ export function createExecutor(deps) {
     if (deps.checkTargets && (action.type === 'mouse_click' || action.type === 'ui_do')) {
       const target = await targetOf(action);
       if (target?.risk?.kind === 'secure') return { ok: false, error: 'secure' };
+      // his yes was for that button only: another one is under the point by now (a window came up, he went elsewhere)
+      if (action.confirmed === true && action.forLabel && target?.risk?.label !== action.forLabel) return { ok: false, error: 'not_that_button' };
       if (target?.risk && action.confirmed !== true && deps.getSettings().safeClass !== false) {
         return { ok: false, error: 'needs_yes', data: { label: target.risk.label, say: target.risk.say, question: targetQuestion(target.risk) } };
       }
@@ -210,10 +212,12 @@ export function createExecutor(deps) {
     if (watch && res?.ok) deps.verifier.after(action, res, was).catch(() => {});
     if (res?.ok) deps.handsGuard?.done(action, res);
     if (res?.ok) {
-      const u = undoFor(action); const files = ['organize_downloads', 'file_do'].includes(action.type);
+      const u = undoFor(action, res); const files = ['organize_downloads', 'file_do'].includes(action.type);
       // a copy (to the stick too), or a tidying that moved nothing: «تراجع» must not bring back an older move from its journal
       if (files && !(res.data?.moves?.length || res.data?.moved > 0)) lastUndo = { action: null, from: action.type, at: Date.now() };
       else if (u) lastUndo = { action: u, from: action.type, at: Date.now() };
+      else if (u === null && undoFor(action)) lastUndo = { action: null, from: res.data?.mode === 'file' ? 'new_file' : 'excel', at: Date.now() };
+      else if (beyondCtrlZ(action) && lastUndo?.action?.type === 'key_combo') lastUndo = { action: null, from: action.type, at: Date.now() }; // (Ctrl+Z would land in what came after it)
       if (beyondCtrlZ(action)) touchedAt = Date.now();
     }
     try { deps.onDone?.(action, res); } catch { /* the log never gets in the way */ }
@@ -242,8 +246,9 @@ export function createExecutor(deps) {
     if (!u.action) return { ok: false, error: 'nothing', data: { from: u.from } };
     if (u.action.type === 'key_combo') {
       if (!deps.hands) return { ok: false, error: 'unsupported' };
+      const w = await deps.activeWindow?.().catch(() => null);
       const r = await deps.hands.call('keys', { keys: 'ctrl+z' });
-      return r?.ok ? { ok: true, data: { from: u.from } } : { ok: false, error: r?.error || 'failed' };
+      return r?.ok ? { ok: true, data: { from: u.from, keys: true, process: w?.ok ? String(w.data?.process || '') : '' } } : { ok: false, error: r?.error || 'failed' };
     }
     const r = await perform(u.action);
     return r?.ok ? { ok: true, data: { from: u.from } } : r;
@@ -263,14 +268,14 @@ export function createExecutor(deps) {
             const w = await deps.activeWindow().catch(() => null);
             if (w?.ok && /^powerpnt(\.exe)?$/i.test(String(w.data?.process || ''))) {
               const r = await deps.office.slideShow({ action: KEY_SLIDES[p.key] }).catch(() => null);
-              if (r?.ok) return r;
+              if (r?.ok || r?.error === 'timeout') return r; // (PowerPoint is slow, and may still move: the key as well would be two slides)
             }
           }
           return await platform.pressKey(p.key);
         }
         case 'slide': {
           const r = deps.office?.slideShow ? await deps.office.slideShow({ action: p.action, n: p.n }).catch(() => null) : null;
-          if (r?.ok) return r;
+          if (r?.ok || r?.error === 'timeout') return r;
           // PowerPoint not reachable: its keys go to the window in front (a PDF, a show in a browser)
           if (SLIDE_KEYS[p.action]) { const k = await platform.pressKey(SLIDE_KEYS[p.action]); return k?.ok ? { ...k, data: { ...(k.data || {}), by: 'keys' } } : k; }
           return r || { ok: false, error: 'no_office' };
@@ -324,7 +329,7 @@ export function createExecutor(deps) {
           const e = await platform.openPath(stick); return e ? { ok: false, error: 'failed' } : { ok: true };
         }
         case 'open_settings': return platform.openSettings ? await platform.openSettings(p.page) : { ok: false, error: 'unsupported' };
-        case 'search': return await platform.search(p.query.trim(), p.engine);
+        case 'search': return await platform.search(p.query.trim(), p.engine, { safe: deps.getSettings().kidsMode === true });
         case 'volume': return await platform.volume(p.direction);
         case 'screenshot': return await platform.screenshot();
         // The Claude mind clicked where the text goes: paste right there (no window switching).

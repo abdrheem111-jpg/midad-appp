@@ -114,9 +114,12 @@ export async function openMemoryDb(o) {
     return mine.map((s) => s.text);
   }
 
+  let cleared = 0; // a summary asked for before «انسَ كل شي» is not kept after it
   async function makeEpisode(ep) {
+    const round = cleared;
     let summary = null;
     try { summary = cleanSummary(await summarize(ep)); } catch (err) { log('memory: summary by Claude failed', String(err?.message || err).slice(0, 120)); }
+    if (round !== cleared) return null;
     const by = summary ? 'claude' : 'local';
     const made = store.addEpisode({ ...ep, summary: summary || extractiveSummary(ep), summaryBy: by });
     if (made) log('memory: lesson remembered', made.cls || made.period || '-', `(${by})`, `${made.topics.length} topics, ${made.snippets.length} sentences`);
@@ -133,13 +136,14 @@ export async function openMemoryDb(o) {
     const t = now();
     const done = store.meta.summarized && typeof store.meta.summarized === 'object' ? store.meta.summarized : (store.meta.summarized = {});
     const closed = Array.isArray(lessons?.episodes) ? lessons.episodes : [];
+    const known = (start) => store.episodes.some((e) => e.start === start) || (Array.isArray(store.meta.gone) && store.meta.gone.includes(start)); // (gone: he deleted it)
     for (const p of endedClasses(schedule, t, { done })) {
       done[p.key] = true;
       const cls = classOf(p.period);
       const near = (l) => l && Array.isArray(l.topics) && classOf(l.period) === cls && Number(l.start) <= p.end + 5 * 60000 && Number(l.last ?? l.start) >= p.start - 10 * 60000;
       const lesson = [...closed].reverse().find(near) || (near(lessons?.open) ? lessons.open : null);
       const start = lesson ? Number(lesson.start) : p.start;
-      if (store.episodes.some((e) => e.start === start)) continue;
+      if (known(start)) continue;
       const snippets = takeSaid(p.start - 5 * 60000, p.end + 5 * 60000);
       if (!lesson?.topics?.length && !snippets.length) continue;
       const ep = await makeEpisode({ kind: 'lesson', period: p.period, start, end: p.end, topics: lesson?.topics || [], students: lesson?.students || [], stop: lesson?.stop || '', snippets });
@@ -148,7 +152,7 @@ export async function openMemoryDb(o) {
     // lessons the page closed (a long quiet or a new period) that no period took
     for (const l of closed) {
       const start = Number(l?.start);
-      if (!Number.isFinite(start) || !l.topics?.length || store.episodes.some((e) => e.start === start)) continue;
+      if (!Number.isFinite(start) || !l.topics?.length || known(start)) continue;
       const end = Number(l.last ?? start);
       const ep = await makeEpisode({ kind: 'lesson', period: l.period || '', start, end, topics: l.topics, students: l.students || [], stop: l.stop || '', snippets: takeSaid(start - 60000, end + 60000) });
       if (ep) made.push(ep);
@@ -166,8 +170,15 @@ export async function openMemoryDb(o) {
     setEmbedder(e) { embedder = e || null; soon(); },
     setSummarizer(fn) { summarize = fn || (async () => null); },
     /** A new fact; the decision (add/update/noop) is returned. */
-    remember(f) { const r = store.remember(f); if (r.op !== 'ignore') { save(); soon(); } return r; },
+    remember(f) { const r = store.remember(f); if (r.op !== 'ignore') { save(0); soon(); } return r; }, // (at once: he may close him, or the PC, right after)
     forget(query) { const gone = store.forget(query); if (gone.length) save(0); return gone; },
+    /** «انسَ كل شي»: the file, and the copies beside it. */
+    async clear() {
+      cleared += 1;
+      store.clear();
+      save(0); await flush(); await file.dropBackups();
+      return true;
+    },
     async recall({ query = '', from, to, limit = 8, history } = {}) {
       return store.search(query, { from, to, limit, history, vector: await queryVector(query), model: embedder?.name });
     },
@@ -190,6 +201,7 @@ export async function openMemoryDb(o) {
       store.meta.encrypt = Boolean(on);
       save(0);
       await flush();
+      if (on) await file.dropBackups(); // the older copies beside it were readable
       return true;
     },
     list() {

@@ -8,7 +8,7 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const col = (i) => { let s = ''; let n = i + 1; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 
 /** «١٢» or «12» or «3.5» → a number for Excel; anything else stays text. */
-function asNumber(v) {
+export function asNumber(v) {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   const t = String(v ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.');
   return /^-?\d+(?:\.\d+)?$/.test(t) ? Number(t) : null;

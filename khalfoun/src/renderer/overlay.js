@@ -85,6 +85,7 @@ import { MemoryPanel } from './memory-panel.js';
 import { PersonaState } from '../core/persona-state.js';
 import { pronounceCommand, howDoYouSay, wordKey } from '../core/pronounce.js';
 import { LessonMemory, asksWhereWeStopped } from '../core/lesson-memory.js';
+import { parseRememberCmd } from '../core/recall.js';
 import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
@@ -824,6 +825,7 @@ const memoryPanel = new MemoryPanel(document.body, {
   getData: () => brain.memory.data, setData: (patch) => brain.memory.set(patch), bridge,
   onOpen: () => { closeCommand(); setInteractive(true); },
   onClose: () => { if (!panelsOpen()) setInteractive(false); },
+  dropLesson: (start) => { const lm = lessonMem(); lm.episodes = lm.episodes.filter((e) => e.start !== start); brain.memory.set({ lessons: lm.toJSON() }); },
 });
 const suggester = new Suggester({ enabled: () => brain.memory.data.suggestions !== false, everyMin: () => brain.memory.data.suggestEvery || 10 });
 const lessonWatch = new LessonWatch();
@@ -849,11 +851,11 @@ async function offerSuggestion(moment) {
   document.body.append(suggestIcon);
   setTimeout(() => { suggestIcon?.remove(); suggestIcon = null; }, 4 * 60000); // goes by itself
 }
-// routines
+// routines he records by voice (`voiceRoutines`, by name; the brain's own `routines` are the daily habits)
 let recording = null; // { name, steps }
 function saveRoutine(name, steps) {
   const key = normalize(name);
-  brain.memory.set({ routines: { ...(brain.memory.data.routines || {}), [key]: { name, steps: steps.slice(0, 12), at: Date.now() } } });
+  brain.memory.set({ voiceRoutines: { ...(brain.memory.data.voiceRoutines || {}), [key]: { name, steps: steps.slice(0, 12), at: Date.now() } } });
   return key;
 }
 let routineRunning = false;
@@ -871,7 +873,7 @@ function timerOnStop(isIt) {
   return 'وقفت المؤقت ⏱';
 }
 async function runRoutine(key) {
-  const r = (brain.memory.data.routines || {})[key];
+  const r = (brain.memory.data.voiceRoutines || {})[key];
   if (!r || routineRunning) return;
   routineRunning = true;
   bridge.note?.(`routine «${r.name}»: ${r.steps.length} steps`);
@@ -895,9 +897,9 @@ function rememberCommand(text) {
   if (!p) return;
   const key = p.steps.map(normalize).join(' | ');
   const offered = brain.memory.data.routinesOffered || [];
-  if (offered.includes(key) || Object.values(brain.memory.data.routines || {}).some((r) => r.steps.map(normalize).join(' | ') === key)) return;
+  if (offered.includes(key) || Object.values(brain.memory.data.voiceRoutines || {}).some((r) => r.steps.map(normalize).join(' | ') === key)) return;
   brain.memory.set({ routinesOffered: [...offered, key].slice(-50) });
-  const name = (brain.memory.data.routines || {})[normalize('ابدأ الحصة')] ? `روتين ${(Object.keys(brain.memory.data.routines || {}).length + 1).toLocaleString('ar-EG')}` : 'ابدأ الحصة';
+  const name = (brain.memory.data.voiceRoutines || {})[normalize('ابدأ الحصة')] ? `روتين ${(Object.keys(brain.memory.data.voiceRoutines || {}).length + 1).toLocaleString('ar-EG')}` : 'ابدأ الحصة';
   toInbox({ kind: 'routine', title: '💡 لاحظت أوامر تسويها مع بعض', body: `${p.steps.join(' ← ')}\nأحفظها روتين باسم «${name}»؟ بعدها تقول «${name}» وتتنفذ كلها.`, actions: [{ id: 'save', label: 'احفظه', main: true }, { id: 'dismiss', label: 'لا' }], data: { name, steps: p.steps } });
 }
 let haltedUi = false;
@@ -926,7 +928,10 @@ function setFx(on) {
  */
 async function smartUndo(his = true) {
   const r = await bridge.safety?.undo?.();
-  if (r?.ok) { showBubble('رجّعتها مثل ما كانت ↶', 'calm'); return; }
+  if (r?.ok) { // (Ctrl+Z goes to the program in front: what it took back there is not known, so only that is said)
+    const where = { WINWORD: ' في الوورد', POWERPNT: ' في البوربوينت', EXCEL: ' في الإكسل' }[String(r.data?.process || '').replace(/\.exe$/i, '').toUpperCase()] || '';
+    showBubble(r.data?.keys ? `سويت تراجع${where} ↶` : 'رجّعتها مثل ما كانت ↶', 'calm'); return;
+  }
   if (graphPanel.open) { graphPanel.close(); return; }
   if (liveExplain.open) { liveExplain.close(); return; }
   if (bookPlane.open && bookPlane.undoTransform()) { showBubble('رجّعت الشكل مثل ما كان ↶', 'calm'); return; }
@@ -936,6 +941,8 @@ async function smartUndo(his = true) {
   if (planeView.open) { planeView.close(); return; }
   if (ink.hasInk) { ink.undo(); return; }
   if (r?.error === 'idle' && his && pilotUi && pilotOn() && pilotUi.take('تراجع', { typed: true })) return;
+  if (r?.data?.from === 'excel') { showBubble('ما أقدر أرجّع اللي سويته في الإكسل. لو تبي اللي قبله: افتح آخر نسخة محفوظة من الملف.', 'calm'); return; }
+  if (r?.data?.from === 'new_file') { showBubble('هذا ملف جديد. سكّره بدون حفظ أو احذفه لو ما تريده.', 'calm'); return; }
   showBubble(r?.data?.from === 'file_do' ? 'نسخت الملف بس، والأصلي في مكانه. ما فيه شي أرجّعه.' : 'ما فيه شي أتراجع عنه الحين.', 'calm');
 }
 let liveAsk = 0; // the explanations that had to wait for the maths engine: only the newest one is shown
@@ -1737,7 +1744,7 @@ function hearNow(text, opts = {}) {
     if (fixed !== t) { bridge.note?.(`dictionary: «${t}» → «${fixed}»`); hear(fixed, { ...opts, dictDone: true }); return; }
   }
   // routines: «سجل روتين ابدأ الحصة» … «خلاص الروتين», then «ابدأ الحصة»
-  const rc = routineCommand(t, brain.memory.data.routines || {});
+  const rc = routineCommand(t, brain.memory.data.voiceRoutines || {});
   if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [] }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
   if (rc?.op === 'end') {
     if (!recording?.steps.length) { recording = null; showBubble('ما سجلت خطوات.', 'calm'); return; }
@@ -1746,11 +1753,11 @@ function hearNow(text, opts = {}) {
     recording = null; return;
   }
   if (rc?.op === 'delete') {
-    const all = { ...(brain.memory.data.routines || {}) }; const k = normalize(rc.name);
-    if (all[k]) { delete all[k]; brain.memory.set({ routines: all }); showBubble(`حذفت روتين «${rc.name}».`, 'calm'); } else showBubble('ما لقيت روتين بهالاسم.', 'calm');
+    const all = { ...(brain.memory.data.voiceRoutines || {}) }; const k = normalize(rc.name);
+    if (all[k]) { delete all[k]; brain.memory.set({ voiceRoutines: all }); showBubble(`حذفت روتين «${rc.name}».`, 'calm'); } else showBubble('ما لقيت روتين بهالاسم.', 'calm');
     return;
   }
-  if (rc?.op === 'list') { const r = Object.values(brain.memory.data.routines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
+  if (rc?.op === 'list') { const r = Object.values(brain.memory.data.voiceRoutines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
   if (recording && !opts.routineStep && !opts.part) recording.steps.push(t);
   // 5.14: words for his open card stay with it, alone or beside an order («سكر الشرح وافتح الوورد», «سكرها»)
@@ -1770,8 +1777,10 @@ function hearNow(text, opts = {}) {
   if (!opts.routineStep && !opts.noPress) {
     const m = momentFromWords(t) || lessonWatch.command();
     if (m) setTimeout(() => offerSuggestion(m), m === 'lesson_start' ? 20000 : 4000);
-    rememberCommand(t);
-    bridge.memory?.said?.(t, periodNow()); // 3.14: his own words go into the lesson's episode
+    if (!parseRememberCmd(t)) { // («تذكر إن …», «انسَ إن …» are the memory's own orders: kept, or forgotten, there only)
+      rememberCommand(t);
+      bridge.memory?.said?.(t, periodNow()); // 3.14: his own words go into the lesson's episode
+    }
   }
   // his pronunciation, taught by the teacher: «انطق الطابعة كذا: الطّابِعَة» / «كيف تنطق المعادلة؟»
   const pc = pronounceCommand(t);
@@ -3591,7 +3600,7 @@ $('cl-test').addEventListener('click', async () => {
   const say = (x, name) => (!x ? '' : x.ok ? `${name}: يشتغل ✓${x.ms ? ` (${(x.ms / 1000).toFixed(1)} ث)` : ''}` : `${name}: ${{ bad_key: 'المفتاح غلط', no_credit: 'ما فيه رصيد', offline: 'ما فيه نت', timeout: 'تأخر', quota: 'خلص الحد المجاني لليوم', key_type: 'جوجل رفضت نوع المفتاح (مشكلة من جوجل)', api_disabled: 'خدمة Gemini مب مفعّلة في المشروع', region_blocked: 'جوجل ما تسمح بالخدمة من منطقتك' }[x.error] || x.error}`);
   $('cl-result').textContent = [say(r?.claude, 'Claude'), say(r?.gemini, 'Gemini'), say(r?.azure, 'Azure'), say(r?.groq, 'Groq'), say(r?.deepseek, 'DeepSeek'), say(r?.kimi, 'Kimi')].filter(Boolean).join(' · ') || 'حط مفتاح أول.';
 });
-$('cl-forget').addEventListener('click', () => saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '' }));
+$('cl-forget').addEventListener('click', async () => { await saveCloud({ claudeKey: '', geminiKey: '', azureKey: '', azureRegion: '', elevenKey: '', elevenVoice: '', groqKey: '', deepseekKey: '', kimiKey: '', hfToken: '', audarKey: '' }); renderAudarCloud(); });
 // 4.8 «جيب المفتاح»: one button beside each key opens its page; Khalfoun catches the key when he copies it
 const KEY_BOXES = { groq: 'cl-groq', gemini: 'cl-gemini', azure: 'cl-azure', eleven: 'cl-eleven', deepseek: 'cl-deepseek', kimi: 'cl-kimi', claude: 'cl-claude' };
 for (const [id, box] of Object.entries(KEY_BOXES)) {
@@ -3879,14 +3888,15 @@ $('st-session').addEventListener('change', () => {
   brain.memory.set({ voiceSession: $('st-session').checked });
   if (!$('st-session').checked) endSession('off');
 });
-$('st-forget').addEventListener('click', () => {
+$('st-forget').addEventListener('click', async () => {
   // eslint-disable-next-line no-alert
-  if (window.confirm('أنسى كل اللي تعلمته عنك؟ (الطلاب والجدول والإعدادات تبقى)')) {
+  if (window.confirm('أنسى كل اللي تعلمته عنك؟ (الطلاب والجدول والدرجات والدفتر والكتب والروتينات والكلمات اللي علمتني إياها والإعدادات تبقى)')) {
     brain.memory.forget();
     lessons = null; // the cached lessons must not be written back
-    bridge.mind?.forgetAll?.(); // and the notes the mind keeps
     closeSettings();
-    handle(brain.reply('cancelled'));
+    // memory.json without it is saved first, then main forgets the rest: its notes, the long memory, the log, the older copies
+    const ok = await bridge.saveMemory(brain.memory.data).then(() => bridge.mind?.forgetAll?.()).catch(() => false);
+    showBubble(ok === false ? 'ما قدرت أمسح كل شي. سكّر خلفون وافتحه وجرّب مرة ثانية.' : 'نسيت كل اللي تعلمته عنك 👍 الطلاب والجدول والدرجات والدفتر والإعدادات باقية.', ok === false ? 'sorry' : 'calm', true);
   }
 });
 $('st-quit').addEventListener('click', () => bridge.quit());
@@ -4091,6 +4101,7 @@ async function start() {
       case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;
       // 5.9: the lesson he studied is ready (said politely: never over a reply or the teacher)
       case 'study': if (ev.text) { const t = String(ev.text).slice(0, 300); showBubble(t, 'calm', true); voiceOut.speak(t, { priority: 'polite' }); } break;
+      case 'save-now': clearTimeout(saveTimer); bridge.saveMemory(brain.memory.data); break; // he is being closed
       case 'reminder': sounds.effect('chime'); handle(politely(brain.event('reminder_fire', { note: ev.note }))); motion.come(); break;
       case 'open-command': openCommand(); break;
       case 'ptt': listen(); break;

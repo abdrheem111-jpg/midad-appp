@@ -192,24 +192,26 @@ test('phone mic: only the first phone that opened the page gets in (a photo of t
   } finally { mic.stop(); }
 });
 
-test('phone mic: the teacher\'s phone on a new address takes over after a quiet moment, and he is told', { skip: process.platform !== 'linux' }, async () => {
+test('phone mic: the teacher\'s phone on a new address is known by the secret it was given, and he is told; the QR alone is not enough', { skip: process.platform !== 'linux' }, async () => {
   const moved = [];
   const mic = createPhoneMic({
     dir: await mkdtemp(join(tmpdir(), 'kh-move-')),
     pagePath: new URL('../src/phone/index.html', import.meta.url),
     makeCert: (a, o) => selfsigned.generate(a, o), toQr: async (u) => u,
     addresses: () => [{ address: '127.0.0.1' }], ports: [0],
-    pairQuietMs: 50, onNewPhone: (ip) => moved.push(ip),
+    onNewPhone: (ip) => moved.push(ip),
   });
   const info = await mic.start();
-  const get = (from) => new Promise((resolve, reject) => {
-    const q = request(info.url, { localAddress: from, rejectUnauthorized: false }, (r) => { r.resume(); resolve(r.statusCode); });
+  let cookie = '';
+  const get = (from, mine = false) => new Promise((resolve, reject) => {
+    const q = request(info.url, { localAddress: from, rejectUnauthorized: false, headers: mine ? { cookie } : {} }, (r) => { cookie ||= String(r.headers['set-cookie'] || '').split(';')[0]; r.resume(); resolve(r.statusCode); });
     q.on('error', reject); q.end();
   });
   try {
     assert.equal(await get('127.0.0.1'), 200);
     await new Promise((r) => setTimeout(r, 120));
-    assert.equal(await get('127.0.0.3'), 200, 'reopening the page from the new address works');
+    assert.equal(await get('127.0.0.2'), 403, 'a photo of the QR on another phone, while his is quiet');
+    assert.equal(await get('127.0.0.3', true), 200, 'reopening the page from the new address works');
     assert.deepEqual(moved, ['127.0.0.3']);
     assert.equal(await get('127.0.0.1'), 403, 'the old address is no longer the phone');
   } finally { mic.stop(); }

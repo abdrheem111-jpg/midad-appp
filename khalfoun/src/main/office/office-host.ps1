@@ -44,6 +44,19 @@ function Resolve-Target($a) {
   return @{ app = $app; obj = $obj }
 }
 
+# One «تراجع» takes back the whole of what one order did: every line and style through COM is a step of its own otherwise.
+function Undo-Start($t) {
+  $script:record = $null
+  try {
+    if ($t.app -eq 'word') { $u = $t.obj.UndoRecord; [void]$u.StartCustomRecord('Khalfoun'); $script:record = $u }
+    elseif ($t.app -eq 'powerpoint') { [void]$t.obj.StartNewUndoEntry() }
+  } catch { }   # an old Office has none
+}
+function Undo-End {
+  if ($null -ne $script:record) { try { [void]$script:record.EndCustomRecord() } catch { } }
+  $script:record = $null
+}
+
 function Has-Document($t) {
   try {
     if ($t.app -eq 'word') { return $t.obj.Documents.Count -gt 0 }
@@ -60,6 +73,17 @@ function Word-Doc($w) {
   return $w.ActiveDocument
 }
 
+# Where new writing begins: an empty line of its own under the paragraph he is at (or the last one he
+# selected). His words are never written over, never restyled, and a sentence is never cut in two.
+# Inside a table: only after what is selected.
+function Word-Below($w) {
+  $sel = $w.Selection
+  if ([bool]$sel.Information(12)) { [void]$sel.Collapse(0); return }
+  $p = $sel.Paragraphs.Item($sel.Paragraphs.Count).Range
+  if (([string]$p.Text).Trim().Length -gt 0) { [void]$p.InsertParagraphAfter(); [void]$sel.SetRange($p.End - 1, $p.End - 1) }
+  else { [void]$sel.SetRange($p.Start, $p.Start) }
+}
+
 function Word-Line($w, [string]$text, [int]$style, [hashtable]$opt) {
   $sel = $w.Selection
   $doc = $w.ActiveDocument
@@ -70,6 +94,7 @@ function Word-Line($w, [string]$text, [int]$style, [hashtable]$opt) {
   if ($opt.color) { $sel.Font.Color = [int]$opt.color }
   if ($opt.size) { Word-Size $sel.Font ([double]$opt.size) }
   $sel.TypeText($text)
+  $script:wrote = $true
   $sel.TypeParagraph()
   $sel.Font.Bold = 0; $sel.Font.BoldBi = 0
   $sel.Font.Color = -16777216   # automatic
@@ -114,6 +139,8 @@ function Word-Table($w, $columns, $rows, [int]$headColor) {
 
 function Word-Insert($w, $p, $c) {
   [void](Word-Doc $w)
+  if ($p.verbatim -and -not $p.title) { [void]$w.Selection.Collapse(0) } else { Word-Below $w }   # (his own words go where he stands)
+  $from = [int]$w.Selection.Start
   if ($p.title) { Word-Line $w $p.title $wdStyleTitle @{ center = $true; color = $c.primary } }
   if ($p.kind -eq 'table') { Word-Table $w $p.columns $p.rows $c.primary; return }
   if ($p.kind -eq 'slides') {
@@ -128,6 +155,7 @@ function Word-Insert($w, $p, $c) {
       'paragraph' { Word-Line $w $b.text $wdStyleNormal @{} }
       'bullets' { Word-List $w $b.items $false }
       'numbered' { Word-List $w $b.items $true }
+      'pagebreak' { [void]$w.Selection.InsertBreak(7) }
       'moral' { Word-Line $w ($c.moral + ' ' + $b.text) $wdStyleNormal @{ bold = $true; color = $c.green } }
       'questions' {
         $i = 0
@@ -148,6 +176,14 @@ function Word-Insert($w, $p, $c) {
       }
     }
   }
+  # the answers for the teacher, on a page of their own (as in a new file)
+  if (@($answers | Where-Object { $_ }).Count -gt 0) {
+    [void]$w.Selection.InsertBreak(7)
+    Word-Line $w 'مفتاح الإجابة (للمعلم)' $wdStyleHeading1 @{}
+    $i = 0
+    foreach ($t in $answers) { $i++; if (-not $t) { $t = '—' }; Word-Line $w ((Num $i $c) + '. ' + $t) $wdStyleNormal @{} }
+    [void]$w.Selection.SetRange($from, $from); try { [void]$w.ActiveWindow.ScrollIntoView($w.Selection.Range) } catch { }   # the class sees the questions, not the key
+  }
 }
 
 function Num([int]$n, $c) {
@@ -164,7 +200,14 @@ function Ppt-Pres($pp) {
 }
 
 function Ppt-CurrentIndex($pp) {
-  try { return [int]$pp.ActiveWindow.View.Slide.SlideIndex } catch { return 0 }
+  try { return [int](Ppt-Here $pp).SlideIndex } catch { return 0 }
+}
+
+# «هالشريحة»: while the show runs, the one on the projector; else the one in the editing window.
+function Ppt-Here($pp) {
+  $show = Ppt-ShowWindow $pp
+  if ($show) { return $show.View.Slide }
+  return $pp.ActiveWindow.View.Slide
 }
 
 function Ppt-RTL($tr) {
@@ -177,6 +220,7 @@ function Ppt-AddSlide($pp, [int]$layout) {
   $at = (Ppt-CurrentIndex $pp) + 1
   if ($at -lt 1) { $at = $pres.Slides.Count + 1 }
   $s = $pres.Slides.Add($at, $layout)
+  $script:wrote = $true
   try { $pp.ActiveWindow.View.GotoSlide($at) } catch { }
   return $s
 }
@@ -224,7 +268,15 @@ function Ppt-Insert($pp, $p, $c) {
           'moral' { $lines += [string]$b.text }
           'bullets' { $lines += $b.items }
           'numbered' { $lines += $b.items }
-          'questions' { foreach ($q in $b.items) { $lines += [string]$q.q } }
+          'questions' {
+            $letters = @('أ', 'ب', 'ج', 'د', 'هـ', 'و')
+            foreach ($q in $b.items) {
+              $lines += [string]$q.q
+              $line = ''; $k = 0
+              foreach ($t in $q.choices) { if ($k -lt $letters.Count) { $line += $letters[$k] + ') ' + $t + '      ' }; $k++ }
+              if ($line) { $lines += $line.Trim() }
+            }
+          }
         }
       }
       if ($lines.Count -gt 0 -or $title) {
@@ -276,9 +328,7 @@ function Draw-On($pres, $shapes, $items, [bool]$underTitle) {
 function Draw-Word($w, $items) {
   $doc = Word-Doc $w
   $sel = $w.Selection
-  $sel.Collapse(0)
-  $sel.EndKey(5) | Out-Null
-  $sel.TypeParagraph()
+  Word-Below $w
   $anchor = $sel.Range
   $ps = $doc.PageSetup
   $W = [double]($ps.PageWidth - $ps.LeftMargin - $ps.RightMargin); $H = 150
@@ -321,27 +371,48 @@ function Draw-Word($w, $items) {
 
 # ---------------------------------------------------------------- Excel
 
+# A cell keeps what was written: Excel reads a string as if he typed it, so «1/2» became a date, «3:4» a
+# time and «-س+٥» stopped the table in the middle. Numbers come as numbers (office/index.js).
+function Excel-Cell($cell, $v) {
+  if ($v -is [string]) {
+    if ($v -eq '') { return }
+    $script:wrote = $true
+    if ($v -match '^\s*[=+@-]|\d') { $cell.NumberFormat = '@' }   # text, as it is (a cell of plain words keeps its format)
+    $cell.Value2 = $v
+  } elseif ($v.f) {
+    try { $cell.Formula = [string]$v.f } catch { $cell.NumberFormat = '@'; $cell.Value2 = [string]$v.f }
+  } elseif ($null -ne $v) { $cell.Value2 = [double]$v }
+}
+
 function Excel-Insert($x, $p, $c) {
   if ($x.Workbooks.Count -eq 0) { [void]$x.Workbooks.Add() }
   $ws = $x.ActiveSheet
   try { $ws.DisplayRightToLeft = $true } catch { }
   $start = $x.ActiveCell
   $r0 = $start.Row; $c0 = $start.Column
+  # never over what is there: when a cell it needs is filled, it begins two rows under everything on the sheet
+  if ($p.kind -eq 'table') { $h = $p.rows.Count + 1; $n = $p.columns.Count; if ($p.title) { $h += 2 } } else { $h = $c.lines.Count; $n = 1 }
+  $there = $ws.Range($ws.Cells.Item($r0, $c0), $ws.Cells.Item($r0 + [Math]::Max(1, $h) - 1, $c0 + [Math]::Max(1, $n) - 1))
+  if ($x.WorksheetFunction.CountA($there) -gt 0) {
+    $u = $ws.UsedRange; $r0 = $u.Row + $u.Rows.Count + 1; $c0 = $u.Column
+    [void]$ws.Cells.Item($r0, $c0).Select()
+    $script:moved = $true
+  }
   if ($p.kind -eq 'table') {
     $cols = $p.columns; $rows = $p.rows
-    if ($p.title) { $ws.Cells.Item($r0, $c0).Value2 = [string]$p.title; $ws.Cells.Item($r0, $c0).Font.Bold = $true; $ws.Cells.Item($r0, $c0).Font.Size = 14; $r0 += 2 }
+    if ($p.title) { $cell = $ws.Cells.Item($r0, $c0); Excel-Cell $cell ([string]$p.title); $cell.Font.Bold = $true; $cell.Font.Size = 14; $r0 += 2 }
     for ($k = 0; $k -lt $cols.Count; $k++) {
       $cell = $ws.Cells.Item($r0, $c0 + $k)
-      $cell.Value2 = [string]$cols[$k]
+      Excel-Cell $cell ([string]$cols[$k])
       $cell.Font.Bold = $true; $cell.Font.Color = 16777215; $cell.Interior.Color = $c.primary; $cell.HorizontalAlignment = -4108
     }
-    for ($r = 0; $r -lt $rows.Count; $r++) { for ($k = 0; $k -lt $cols.Count; $k++) { $ws.Cells.Item($r0 + 1 + $r, $c0 + $k).Value2 = $rows[$r][$k] } }
+    for ($r = 0; $r -lt $rows.Count; $r++) { for ($k = 0; $k -lt $cols.Count; $k++) { $cell = $ws.Cells.Item($r0 + 1 + $r, $c0 + $k); $v = $rows[$r][$k]; Excel-Cell $cell $v } }
     $rng = $ws.Range($ws.Cells.Item($r0, $c0), $ws.Cells.Item($r0 + $rows.Count, $c0 + $cols.Count - 1))
     $rng.Borders.LineStyle = 1
     $rng.Columns.AutoFit() | Out-Null
   } else {
     $r = $r0
-    foreach ($line in $c.lines) { $ws.Cells.Item($r, $c0).Value2 = [string]$line; $r++ }
+    foreach ($line in $c.lines) { $cell = $ws.Cells.Item($r, $c0); Excel-Cell $cell ([string]$line); $r++ }
   }
 }
 
@@ -504,7 +575,7 @@ function Equation-Word($w, [string]$linear, [string]$shown) {
 
 function Equation-Ppt($pp, [string]$shown) {
   [void](Ppt-Pres $pp)
-  $slide = $pp.ActiveWindow.View.Slide
+  $slide = Ppt-Here $pp
   $sw = $pp.ActivePresentation.PageSetup.SlideWidth; $shH = $pp.ActivePresentation.PageSetup.SlideHeight
   $box = $slide.Shapes.AddTextbox(1, 60, $shH / 2 - 40, $sw - 120, 80)
   $tr = $box.TextFrame.TextRange
@@ -644,8 +715,8 @@ function Excel-Col($x, $a) {
       for ($k = 1; $k -le [Math]::Min(60, $u.Columns.Count); $k++) {
         $cell = $u.Cells.Item($r, $k); $said = Plain-Word ([string]$cell.Text); if (-not $said) { continue }
         $at = [string]$cell.Address($false, $false) -replace '\d', ''
-        if ($said -eq $want) { return $at }
-        if (-not $near -and (" $said ").Contains(" $want ")) { $near = $at }
+        if ($said -eq $want) { $script:headRow = [int]$cell.Row; return $at }
+        if (-not $near -and (" $said ").Contains(" $want ")) { $near = $at; $script:headRow = [int]$cell.Row }
       }
     }
     if ($near) { return $near }
@@ -681,12 +752,34 @@ function Word-Place($w, [string]$text) {
   return $r
 }
 
+# Which column of the table: by the name on top of it, by its letter, else where he stands.
+function Word-Col($sel, $a) {
+  $t = $sel.Tables.Item(1); $count = [int]$t.Columns.Count
+  if ([string]$a.by) {
+    $want = Plain-Word ([string]$a.by); $near = 0
+    for ($k = 1; $k -le $count; $k++) {
+      $said = Plain-Word ([string]$t.Cell(1, $k).Range.Text)
+      if ($said -eq $want) { return $k }
+      if ($near -eq 0 -and (" $said ").Contains(" $want ")) { $near = $k }
+    }
+    if ($near -gt 0) { return $near }
+    throw 'nothing_found'
+  }
+  if ([string]$a.col) {
+    $k = 0; foreach ($ch in ([string]$a.col).ToCharArray()) { $k = $k * 26 + ([int]$ch - 64) }
+    if ($k -gt $count) { throw 'nothing_found' }
+    return $k
+  }
+  return [int]$sel.Information(16)
+}
+
 function Do-Word($w, $a) {
   if ($w.Documents.Count -eq 0) { throw 'no_office' }
   $doc = $w.ActiveDocument; $sel = $w.Selection
   $inTable = [bool]$sel.Information(12)
   switch ([string]$a.what) {
     'table' {
+      Word-Below $w
       $t = $doc.Tables.Add($sel.Range, [int]$a.rows, [int]$a.cols)
       $t.Borders.Enable = $true
       try { $t.TableDirection = 0 } catch { }   # right to left
@@ -702,16 +795,26 @@ function Do-Word($w, $a) {
       $n = [double]$a.n; $pf = $sel.ParagraphFormat
       if ($n -eq 1) { $pf.LineSpacingRule = 0 } elseif ($n -eq 1.5) { $pf.LineSpacingRule = 1 } elseif ($n -eq 2) { $pf.LineSpacingRule = 2 } else { $pf.LineSpacingRule = 5; $pf.LineSpacing = 12 * $n }
     }
-    'page_break' { [void]$sel.InsertBreak(7) }
+    'page_break' { [void]$sel.Collapse(0); [void]$sel.InsertBreak(7) }
     'select' { [void](Word-Place $w ([string]$a.text)).Select() }
     'after' { [void](Word-Place $w ([string]$a.text)).Select(); [void]$w.Selection.Collapse(0); $w.Selection.TypeParagraph() }
     'insert_row' { if (-not $inTable) { throw 'no_table' }; [void]$sel.InsertRowsBelow(1) }
     'insert_col' { if (-not $inTable) { throw 'no_table' }; [void]$sel.InsertColumnsRight() }
     'delete_row' { if (-not $inTable) { throw 'no_table' }; if ($a.n) { [void]$sel.Tables.Item(1).Rows.Item([int]$a.n).Delete() } else { [void]$sel.Rows.Delete() } }
-    'delete_col' { if (-not $inTable) { throw 'no_table' }; [void]$sel.Columns.Delete() }
+    'delete_col' {
+      if (-not $inTable) { throw 'no_table' }
+      if ($a.col -or $a.by) { $k = Word-Col $sel $a; [void]$sel.Tables.Item(1).Columns.Item($k).Delete() } else { [void]$sel.Columns.Delete() }
+    }
     'borders' { if (-not $inTable) { throw 'no_table' }; $sel.Tables.Item(1).Borders.Enable = $true }
     'merge' { if (-not $inTable -or $sel.Cells.Count -lt 2) { throw 'no_selection' }; [void]$sel.Cells.Merge() }
-    'sort' { if (-not $inTable) { throw 'no_table' }; [void]$sel.Tables.Item(1).Sort() }
+    'sort' {
+      if (-not $inTable) { throw 'no_table' }
+      $t = $sel.Tables.Item(1); $k = Word-Col $sel $a; $num = '^[\s\a]*-?\d[\d.,\u066B]*[\s\a]*$'
+      $names = [string]$t.Cell(1, $k).Range.Text -notmatch $num   # the row of names on top stays there
+      $type = 0; for ($r = 2; $r -le [Math]::Min(9, [int]$t.Rows.Count); $r++) { if ([string]$t.Cell($r, $k).Range.Text -match $num) { $type = 1; break } }
+      $order = 0; if ($a.desc) { $order = 1 }
+      [void]$t.Sort($names, $k, $type, $order)
+    }
     default { throw 'no_office' }
   }
 }
@@ -723,9 +826,9 @@ function Do-Ppt($pp, $a) {
   switch ([string]$a.what) {
     'new_slide' { [void](Ppt-AddSlide $pp $ppLayoutText) }
     'page_break' { [void](Ppt-AddSlide $pp $ppLayoutText) }
-    'duplicate_slide' { [void]$pp.ActiveWindow.View.Slide.Duplicate() }
-    'delete_slide' { if ($pres.Slides.Count -lt 2) { throw 'only_slide' }; [void]$pp.ActiveWindow.View.Slide.Delete() }
-    'table' { [void]$pp.ActiveWindow.View.Slide.Shapes.AddTable([int]$a.rows, [int]$a.cols) }
+    'duplicate_slide' { [void](Ppt-Here $pp).Duplicate() }
+    'delete_slide' { if ($pres.Slides.Count -lt 2) { throw 'only_slide' }; [void](Ppt-Here $pp).Delete() }
+    'table' { [void](Ppt-Here $pp).Shapes.AddTable([int]$a.rows, [int]$a.cols) }
     'spacing' { (Ppt-TextOf $pp).tr.ParagraphFormat.SpaceWithin = [double]$a.n }
     'select' {
       $slide = $pp.ActiveWindow.View.Slide; $hit = $null
@@ -736,8 +839,8 @@ function Do-Ppt($pp, $a) {
     }
     'move_slide' { $n = Ppt-N $pres $a.n; $to = Ppt-N $pres $a.to; [void]$pres.Slides.Item($n).MoveTo($to) }
     'swap_slides' { $p = Ppt-N $pres $a.n; $q = Ppt-N $pres $a.to; if ($p -eq $q) { throw 'bad_slide' }; if ($p -gt $q) { $p, $q = $q, $p }; [void]$pres.Slides.Item($p).MoveTo($q); [void]$pres.Slides.Item($q - 1).MoveTo($p) }
-    'hide_slide' { $s = if ($a.n) { $pres.Slides.Item((Ppt-N $pres $a.n)) } else { $pp.ActiveWindow.View.Slide }; $s.SlideShowTransition.Hidden = -1 }
-    'show_slide' { $s = if ($a.n) { $pres.Slides.Item((Ppt-N $pres $a.n)) } else { $pp.ActiveWindow.View.Slide }; $s.SlideShowTransition.Hidden = 0 }
+    'hide_slide' { $s = if ($a.n) { $pres.Slides.Item((Ppt-N $pres $a.n)) } else { Ppt-Here $pp }; $s.SlideShowTransition.Hidden = -1 }
+    'show_slide' { $s = if ($a.n) { $pres.Slides.Item((Ppt-N $pres $a.n)) } else { Ppt-Here $pp }; $s.SlideShowTransition.Hidden = 0 }
     'no_effects' { foreach ($s in $pres.Slides) { $q = $s.TimeLine.MainSequence; while ($q.Count -gt 0) { [void]$q.Item(1).Delete() }; $s.SlideShowTransition.EntryEffect = 0 } }
     'print' { [void]$pres.PrintOut(1, $pres.Slides.Count, '', [int]$a.n) }
     'replace' {
@@ -753,6 +856,16 @@ function Do-Ppt($pp, $a) {
   }
 }
 
+# The row of names on top of a table: the one of its first six with the most words in it.
+function Excel-Head($ws, $table) {
+  $c1 = [int]$table.Column; $r1 = [int]$table.Row; $nc = [Math]::Min(20, [int]$table.Columns.Count); $nr = [int]$table.Rows.Count
+  $best = 0; $head = $r1
+  for ($r = $r1; $r -lt $r1 + [Math]::Min(6, $nr); $r++) { $k = 0; for ($c = $c1; $c -lt $c1 + $nc; $c++) { if ($ws.Cells.Item($r, $c).Value2 -is [string]) { $k++ } }; if ($k -gt $best) { $best = $k; $head = $r } }
+  return $head
+}
+# A total of the column above it, =SUM(C2:C31), not a pupil's own =SUM(C5:E5).
+function Is-Total([string]$formula) { return $formula -match '^=(?:SUM|AVERAGE|MAX|MIN|COUNTA?)\(\$?([A-Z]{1,3})\$?\d+:\$?\1\$?\d+\)' }
+
 function Do-Excel($x, $a) {
   if ($x.Workbooks.Count -eq 0) { throw 'no_office' }
   $ws = $x.ActiveSheet; $sel = $x.Selection
@@ -765,7 +878,7 @@ function Do-Excel($x, $a) {
       } else {
         $c = Excel-Col $x $a
         $r2 = [int]$ws.Range("$c$($ws.Rows.Count)").End(-4162).Row; $r1 = 1
-        while ($r2 -gt 1 -and [string]$ws.Range("$c$r2").Formula -match '^=(?:SUM|AVERAGE)\(') { $r2-- }
+        while ($r2 -gt 1 -and (Is-Total ([string]$ws.Range("$c$r2").Formula))) { $r2-- }
         while ($r1 -lt $r2 -and -not ($ws.Range("$c$r1").Value2 -is [double])) { $r1++ }
         if (-not ($ws.Range("$c$r1").Value2 -is [double])) { throw 'no_numbers' }
       }
@@ -774,17 +887,27 @@ function Do-Excel($x, $a) {
       [void]$ws.Range("$c$to").Select()
     }
     'sort' {
-      $c = Excel-Col $x $a
-      $region = if ($a.col -or $a.by) { $ws.Range("$($c)1").CurrentRegion } else { $x.ActiveCell.CurrentRegion }
-      if ($region.Rows.Count -lt 2) { throw 'no_numbers' }
+      # only the rows between the names on top (a title above them stays too) and the totals under them
+      $script:headRow = 0; $c = Excel-Col $x $a; $k = [int]$ws.Range("$($c)1").Column; $head = $script:headRow
+      if (-not $a.col -and -not $a.by) { $table = $x.ActiveCell.CurrentRegion; $head = Excel-Head $ws $table } elseif ($head -eq 0) { $table = $ws.UsedRange; $head = Excel-Head $ws $table }
+      $region = $ws.Cells.Item($head, $k).CurrentRegion
+      $c1 = [int]$region.Column; $c2 = $c1 + [int]$region.Columns.Count - 1; $r2 = [int]$region.Row + [int]$region.Rows.Count - 1
+      $r1 = $head + 1; if ($ws.Cells.Item($head, $k).Value2 -is [double]) { $r1 = $head }   # (no names on top)
+      while ($r2 -gt $r1) {
+        $total = $false
+        for ($q = $c1; $q -le [Math]::Min($c2, $c1 + 59); $q++) { if (Is-Total ([string]$ws.Cells.Item($r2, $q).Formula)) { $total = $true; break } }
+        if (-not $total) { break }
+        $r2--
+      }
+      if ($r2 -le $r1) { throw 'no_numbers' }
       $order = if ($a.desc) { 2 } else { 1 }
-      [void]$region.Sort($ws.Range("$c$($region.Row)"), $order, $m0, $m0, $m0, $m0, $m0, 0)
+      [void]$ws.Range($ws.Cells.Item($r1, $c1), $ws.Cells.Item($r2, $c2)).Sort($ws.Cells.Item($r1, $k), $order, $m0, $m0, $m0, $m0, $m0, 2)
     }
     'insert_row' { if ($a.n) { [void]$ws.Rows.Item([int]$a.n).Insert() } else { [void]$x.ActiveCell.EntireRow.Insert() } }
     'insert_col' { if ($a.col) { [void]$ws.Range("$($a.col):$($a.col)").Insert() } else { [void]$x.ActiveCell.EntireColumn.Insert() } }
     'delete_row' { if ($a.n) { [void]$ws.Rows.Item([int]$a.n).Delete() } else { [void]$sel.EntireRow.Delete() } }
     'delete_col' { if ($a.col -or $a.by) { $c = Excel-Col $x $a; [void]$ws.Range("$($c):$c").Delete() } else { [void]$sel.EntireColumn.Delete() } }
-    'borders' { $r = if ($sel.Cells.Count -gt 1) { $sel } else { $x.ActiveCell.CurrentRegion }; $r.Borders.LineStyle = 1 }
+    'borders' { if ($sel.Cells.Count -gt 1) { $sel.Borders.LineStyle = 1 } else { $x.ActiveCell.CurrentRegion.Borders.LineStyle = 1 } }
     'merge' { if ([string]$a.range -match '^[A-Z]{1,2}\d{1,6}:[A-Z]{1,2}\d{1,6}$') { $sel = $ws.Range([string]$a.range) }; if ($sel.Cells.Count -lt 2) { throw 'no_selection' }; if ($x.WorksheetFunction.CountA($sel) -gt 1) { throw 'merge_loses' }; [void]$sel.Merge() }
     'freeze' { $win = $x.ActiveWindow; $win.FreezePanes = $false; $win.ScrollRow = 1; $win.SplitColumn = 0; $win.SplitRow = 1; $win.FreezePanes = $true }
     'autofit' { [void]$ws.UsedRange.Columns.AutoFit() }
@@ -807,10 +930,8 @@ function Short-Text([string]$t, [int]$n) { $o = ($t -replace '[\x00-\x1F\x7F]+',
 
 function Glance-Excel($x) {
   if ($x.Workbooks.Count -eq 0) { throw 'no_office' }
-  $ws = $x.ActiveSheet; $u = $ws.UsedRange; $c1 = [int]$u.Column; $r1 = [int]$u.Row; $nc = [Math]::Min(20, [int]$u.Columns.Count); $nr = [int]$u.Rows.Count
-  # the row of names on top: the one of the first six with the most words in it
-  $best = 0; $head = $r1
-  for ($r = $r1; $r -lt $r1 + [Math]::Min(6, $nr); $r++) { $k = 0; for ($c = $c1; $c -lt $c1 + $nc; $c++) { if ($ws.Cells.Item($r, $c).Value2 -is [string]) { $k++ } }; if ($k -gt $best) { $best = $k; $head = $r } }
+  $ws = $x.ActiveSheet; $u = $ws.UsedRange; $c1 = [int]$u.Column; $nc = [Math]::Min(20, [int]$u.Columns.Count)
+  $head = Excel-Head $ws $u
   $heads = @(); $last = $head
   for ($c = $c1; $c -lt $c1 + $nc; $c++) {
     $cell = $ws.Cells.Item($head, $c); $at = [string]$cell.Address($false, $false) -replace '\d', ''
@@ -857,6 +978,8 @@ while ($true) {
   try {
     $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line)) | ConvertFrom-Json
     $id = $req.id
+    # nobody waits for this one any more (it stood in the queue too long): never done late
+    if ($req.expires -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -gt [double]$req.expires) { continue }
     $a = $req.args
     $data = $null
     switch ([string]$req.op) {
@@ -866,16 +989,19 @@ while ($true) {
       }
       'insert' {
         $t = Resolve-Target $a
+        $script:moved = $false; $script:wrote = $false
+        Undo-Start $t
         if ($t.app -eq 'word') { Word-Insert $t.obj $a.plan $a.c }
         elseif ($t.app -eq 'powerpoint') { Ppt-Insert $t.obj $a.plan $a.c }
         else { Excel-Insert $t.obj $a.plan $a.c }
-        $data = @{ app = $t.app }
+        $data = @{ app = $t.app; moved = $script:moved }
       }
       'draw' {
         $t = Resolve-Target $a
+        Undo-Start $t
         if ($t.app -eq 'powerpoint') {
           [void](Ppt-Pres $t.obj)
-          $slide = $t.obj.ActiveWindow.View.Slide
+          $slide = Ppt-Here $t.obj
           $n = Draw-On $t.obj.ActivePresentation $slide.Shapes $a.items $false
         } elseif ($t.app -eq 'word') {
           $n = Draw-Word $t.obj $a.items
@@ -887,6 +1013,7 @@ while ($true) {
       }
       'format' {
         $t = Resolve-Target $a
+        Undo-Start $t
         if ($t.app -eq 'word') { Format-Word $t.obj $a } elseif ($t.app -eq 'powerpoint') { Format-Ppt $t.obj $a } else { Format-Excel $t.obj $a }
         $data = @{ app = $t.app }
       }
@@ -896,26 +1023,34 @@ while ($true) {
       }
       'act' {
         $t = Resolve-Target $a
+        Undo-Start $t
         if ($t.app -eq 'word') { Do-Word $t.obj $a } elseif ($t.app -eq 'powerpoint') { Do-Ppt $t.obj $a } else { Do-Excel $t.obj $a }
         $data = @{ app = $t.app }
       }
       'circle' {
         $t = Resolve-Target $a
+        Undo-Start $t
         if ($t.app -eq 'word') { Circle-Word $t.obj ([int]$a.red) } elseif ($t.app -eq 'powerpoint') { Circle-Ppt $t.obj ([int]$a.red) } else { throw 'no_office' }
         $data = @{ app = $t.app }
       }
       'slide' {
         $a | Add-Member -NotePropertyName app -NotePropertyValue 'powerpoint' -Force
         $t = Resolve-Target $a
+        Undo-Start $t
         if ([string]$a.title) { $s = Ppt-AddSlide $t.obj $ppLayoutTitleOnly; $s.Shapes.Placeholders.Item(1).TextFrame.TextRange.Text = [string]$a.title; Ppt-RTL $s.Shapes.Placeholders.Item(1).TextFrame.TextRange }
         else { [void](Ppt-AddSlide $t.obj $ppLayoutText) }
         $data = @{ app = 'powerpoint' }
       }
       'equation' {
         $t = Resolve-Target $a
+        Undo-Start $t
         if ($t.app -eq 'word') { Equation-Word $t.obj ([string]$a.linear) ([string]$a.text) }
         elseif ($t.app -eq 'powerpoint') { Equation-Ppt $t.obj ([string]$a.text) }
-        else { $t.obj.ActiveCell.Value2 = [string]$a.text }
+        else {
+          $ws = $t.obj.ActiveSheet; $r = $t.obj.ActiveCell.Row; $k = $t.obj.ActiveCell.Column
+          while ([string]$ws.Cells.Item($r, $k).Formula -ne '') { $r++ }   # the first empty cell from here down
+          $cell = $ws.Cells.Item($r, $k); Excel-Cell $cell ([string]$a.text)
+        }
         $data = @{ app = $t.app }
       }
       'ppt_read' { $data = Ppt-Read }
@@ -930,10 +1065,13 @@ while ($true) {
       }
       default { throw 'bad_op' }
     }
+    Undo-End
     Send-Answer $id $true $data ''
   } catch {
     $msg = [string]$_.Exception.Message
+    Undo-End
     if ($msg -notmatch '^(no_office|not_running|no_selection|bad_op|no_slide|bad_slide|nothing_found|no_table|no_numbers|only_slide|merge_loses)$') { $msg = 'com: ' + $msg }
+    if ([string]$req.op -eq 'insert' -and $script:wrote) { $msg = 'half_done' }   # some of it is in the document: never a second copy in a new file
     Send-Answer $id $false $null $msg
   }
 }

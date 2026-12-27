@@ -372,9 +372,10 @@ export function createPlatform(deps) {
     return { ok: true };
   }
 
-  async function search(query, engine) {
+  async function search(query, engine, { safe = false } = {}) {
     const make = SEARCH_URLS[engine] || SEARCH_URLS.google;
-    await shell.openExternal(make(query));
+    const url = make(query);
+    await shell.openExternal(safe && /^https:\/\/www\.google\.com\/search\?/.test(url) ? `${url}&safe=active` : url); // «وضع الأطفال»: Google's own filter
     return { ok: true };
   }
 
@@ -397,10 +398,25 @@ export function createPlatform(deps) {
     return r.ok ? { ok: true } : { ok: false, error: 'volume_failed' };
   }
 
+  /**
+   * What he has on the clipboard, to be given back after Khalfoun used it: words with their look (a table
+   * stays a table) or a picture. Copied files cannot be given back: he is told (deps.clipboardLost).
+   */
+  function hisClipboard(cb) {
+    const text = cb.readText(); const kept = text ? { text } : {};
+    if (text) { const html = cb.readHTML?.(); if (html) kept.html = html; const rtf = cb.readRTF?.(); if (rtf) kept.rtf = rtf; }
+    else { const image = cb.readImage?.(); if (image && !image.isEmpty?.()) kept.image = image; }
+    const files = !text && !kept.image && (cb.availableFormats?.() || []).some((f) => /uri-list|file/i.test(f));
+    return () => {
+      if (files) deps.clipboardLost?.();
+      if (cb.write && (kept.html || kept.rtf || kept.image)) cb.write(kept); else cb.writeText(text);
+    };
+  }
+
   async function typeText(text) {
     const cb = deps.clipboard;
     if (!cb) return { ok: false, error: 'no_clipboard' };
-    const previous = cb.readText();
+    const giveBack = hisClipboard(cb);
     cb.writeText(text);
     // Give the focus back to the person's window; on Windows, bring that exact program forward.
     const target = deps.beforeType ? deps.beforeType() : null;
@@ -410,7 +426,7 @@ export function createPlatform(deps) {
     else if (platform === 'darwin') r = await run('osascript', ['-e', 'tell application "System Events" to keystroke "v" using command down']);
     else r = await run('xdotool', ['key', '--clearmodifiers', 'ctrl+v']);
     await wait(500);
-    cb.writeText(previous);
+    giveBack();
     return r.ok ? { ok: true } : { ok: false, error: 'paste_failed' };
   }
 
@@ -422,13 +438,13 @@ export function createPlatform(deps) {
   async function pasteHere(text, press, o = {}) {
     const cb = deps.clipboard;
     if (!cb) return { ok: false, error: 'no_clipboard' };
-    const previous = cb.readText();
+    const giveBack = hisClipboard(cb);
     cb.writeText(text);
     await wait(60);
     const r = await press();
     // the program reads the clipboard a moment later: his own text goes back after that. 5.13 quick:
     // the pilot goes on to the next step meanwhile (it waits for `restored` before using the clipboard)
-    const restored = wait(450).then(() => { cb.writeText(previous); });
+    const restored = wait(o.quick ? 900 : 450).then(giveBack); // (Word on a slow PC takes its time)
     if (!o.quick) await restored;
     return r?.ok ? { ok: true, ...(o.quick ? { data: { restored } } : {}) } : { ok: false, error: r?.error || 'paste_failed' };
   }
@@ -440,7 +456,7 @@ export function createPlatform(deps) {
   async function readSelection() {
     const cb = deps.clipboard;
     if (!cb) return { ok: false, error: 'no_clipboard' };
-    const previous = cb.readText();
+    const giveBack = hisClipboard(cb);
     cb.writeText('');
     const target = deps.beforeType ? deps.beforeType() : null;
     await wait(250);
@@ -450,7 +466,7 @@ export function createPlatform(deps) {
     else r = await run('xdotool', ['key', '--clearmodifiers', 'ctrl+c']);
     await wait(400);
     const text = cb.readText();
-    cb.writeText(previous);
+    giveBack();
     if (!r.ok) return { ok: false, error: 'copy_failed' };
     // 5.3: a copy from a PDF in Edge can come with presentation forms in visual order (the
     // letters backwards) and bidi marks: put right, and cut at a word, never inside one
