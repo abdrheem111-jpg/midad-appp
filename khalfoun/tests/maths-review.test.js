@@ -13,6 +13,7 @@ import { allLessons, lessonScene } from '../src/core/maths-lessons.js';
 import { buildScene, linearSteps } from '../src/core/live-scenes.js';
 import { parse as readFunction, evaluate as valueAt, roots } from '../src/core/math-expr.js';
 import { parsePlane } from '../src/core/plane-intents.js';
+import { parseSolid } from '../src/core/solid-intents.js';
 import { ResultsMemory, substitute, valuesOf } from '../src/core/results-memory.js';
 import { equationSteps } from '../src/core/alive/solve.js';
 import { geometryFigure } from '../src/core/geometry.js';
@@ -427,4 +428,31 @@ test('review MATHS (small): a pupil\'s «٤ = س» is checked like «س = ٤», 
     const r = await ask(t, 'check'); assert.equal(r.correct, ok, `${t}: ${r.answer} ${r.error}`);
   }
   assert.equal((await ask('٤ = ٤ | ٢س = ٨', 'check')).ok, false);
+});
+
+// ------------------------------------------------------------------ MATHS-15 a number said in more than one word: solids and the plane
+
+test('review MATHS-15: a solid takes the whole number he said', () => {
+  for (const [said, dims] of [
+    ['ارسم مكعب طول ضلعه ثلاثة ونص', { a: 3.5 }], ['ارسم مكعب ضلعه ٣ ونص', { a: 3.5 }], ['ارسم اسطوانة نصف قطرها خمسة وارتفاعها خمسة وعشرين', { r: 5, h: 25 }], ['ارسم اسطوانة قطرها ٦ وارتفاعها ٤ ونص', { r: 3, h: 4.5 }],
+    ['ارسم اسطوانة ارتفاعها ٥ ونص قطرها ٣', { r: 3, h: 5 }], ['ارسم اسطوانة ارتفاعها خمسة ونص ونصف قطرها ٣', { r: 3, h: 5.5 }], ['ارسم مخروط ارتفاعه مية وخمسة وعشرين سم ونصف قطره واحد وعشرين', { h: 125, r: 21 }], ['ارسم متوازي مستطيلات خمسة وعشرين في ٤ ونص في ثلاثة', { a: 25, b: 4.5, c: 3 }],
+    ['ارسم مكعب خمسة وعشرين سم', { a: 25 }], ['ارسم مكعب ثلاث ارباع', { a: 0.75 }], ['ارسم مكعب طول ضلعه خمسة عشر', { a: 15 }], ['ارسم متوازي مستطيلات طوله ٥ وعرضه ٣ وارتفاعه ٢ واحسب المساحة', { a: 5, b: 3, h: 2 }],
+    // as before
+    ['ارسم مكعب طول ضلعه ٤ واحسب حجمه', { a: 4 }], ['ارسم متوازي مستطيلات ٣ في ٤ في ٥', { a: 3, b: 4, c: 5 }], ['ارسم مخروط نصف قطره ٣ وارتفاعه ٤', { r: 3, h: 4 }], ['ارسم كرة قطرها ١٠', { r: 5 }], ['ارسم مكعب', {}], ['ارسم مكعب طول ضلعه ٣٫٥', { a: 3.5 }],
+  ]) assert.deepEqual(parseSolid(said)?.dims, dims, said);
+  // what is left over after the number is a part of it he would lose: Claude reads the sentence
+  for (const t of ['ارسم مكعب طول ضلعه ثلاثة فاصلة خمسة', 'ارسم مكعب طول ضلعه خمسة ستة', 'ارسم مكعب طول ضلعه ٣ في ٢', 'ارسم مكعب طول ضلعه عشرين وخمسة', 'ارسم متوازي مستطيلات ٣ في ٤', 'ارسم مكعب ٣ ٤']) assert.equal(parseSolid(t), null, t);
+});
+
+test('review MATHS-15: the shape on the plane moves, turns and grows by the whole number, and a line that is not s = or p = a number is Claude\'s', () => {
+  const T = (t) => parsePlane(t, { open: true, mode: '2d' })?.T ?? null;
+  for (const [t, want] of [
+    ['اسحبه خمسة وعشرين يمين', { kind: 'translate', dx: 25, dy: 0 }], ['اسحبه ٣ وحدات يسار و وحدتين تحت', { kind: 'translate', dx: -3, dy: -2 }], ['اسحبه ثلاثة ونص فوق', { kind: 'translate', dx: 0, dy: 3.5 }], ['اسحبه ٢ يمين ووحدة فوق', { kind: 'translate', dx: 2, dy: 1 }],
+    ['دوره خمسة وأربعين درجة', { kind: 'rotate', angle: 45 }], ['كبره بمعامل اثنين ونص', { kind: 'dilate', k: 2.5 }], ['اعكسه حول ص = خمسة وعشرين', { kind: 'reflect', line: { y: 25 } }], ['اعكسه حول المستقيم س = ٢ ونص', { kind: 'reflect', line: { x: 2.5 } }],
+    // as before
+    ['اسحبه ٣ يمين و٢ فوق', { kind: 'translate', dx: 3, dy: 2 }], ['اسحبه اثنين يمين وثلاثة تحت', { kind: 'translate', dx: 2, dy: -3 }], ['انسحاب (٣، -٢)', { kind: 'translate', dx: 3, dy: -2 }], ['اسحبه ٤ يسار', { kind: 'translate', dx: -4, dy: 0 }], ['اسحبه ٣ لليمين', { kind: 'translate', dx: 3, dy: 0 }], ['اسحبه ٣ يمين لو سمحت', { kind: 'translate', dx: 3, dy: 0 }], ['اعكسه حول المستقيم الذي معادلته س = ٣', { kind: 'reflect', line: { x: 3 } }],
+    ['اعكسه حول س = -٢', { kind: 'reflect', line: { x: -2 } }], ['اعكسه حول المستقيم ص = ٣', { kind: 'reflect', line: { y: 3 } }], ['اعكسه حول المستقيم ص = -س', { kind: 'reflect', line: 'y=-x' }], ['اعكسه حول المستقيم ص = س', { kind: 'reflect', line: 'y=x' }], ['اعكسه حول محور السينات', { kind: 'reflect', line: 'x' }],
+    ['دوره ٩٠ درجة مع عقارب الساعة', { kind: 'rotate', angle: -90 }], ['دوره سالب ٩٠ درجة', { kind: 'rotate', angle: -90 }], ['كبره بمعامل ٣ مركزه النقطة (١، ٢)', { kind: 'dilate', k: 3, center: { x: 1, y: 2 } }], ['صغره للنص', { kind: 'dilate', k: 0.5 }], ['كبره مرتين', { kind: 'dilate', k: 2 }], ['صغره بمعامل ٢', { kind: 'dilate', k: 0.5 }], ['كبره ثلاث مرات', { kind: 'dilate', k: 3 }],
+  ]) assert.deepEqual(T(t), want, t);
+  for (const t of ['اعكسه حول ص = س + ٢', 'اعكسه حول ص = س − ٢', 'اعكسه حول المستقيم س = ص + ١', 'اعكسه حول ٢ص = س', 'اسحبه ٣ يمين ونص', 'انسحاب خمسة وعشرين', 'كبره بمعامل ثلاثة فاصلة خمسة', 'اسحبه ثلاثة فاصلة خمسة يمين']) assert.equal(T(t), null, t);
 });

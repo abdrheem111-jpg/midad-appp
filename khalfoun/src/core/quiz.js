@@ -29,6 +29,44 @@ export function numberWord(word) {
   return null;
 }
 
+const PARTS = new Map([['نص', 0.5], ['نصف', 0.5], ['ربع', 0.25], ['ثلث', 1 / 3], ['ثلثين', 2 / 3]]);
+/**
+ * One number out of the words of a normalized sentence, from the word at `start`, all of it: «خمسه وعشرين», «4 ونص»,
+ * «سالب 3», «ثلاث ارباع» (a decimal point is «p»: 3p5). Returns its value and the place after it, or null.
+ */
+export function spokenNumberAt(tokens, start = 0) {
+  let i = start; let sign = 1;
+  if (/^(?:سالب|ناقص)$/.test(tokens[i] || '')) { sign = -1; i += 1; }
+  const digits = (w) => /^\d+(?:p\d+)?$/.test(w || '');
+  const whole = (w) => { if (digits(w)) return Number(w.replace('p', '.')); const n = w ? numberWord(w) : null; return n && !n.joined ? n.v : null; };
+  const joined = (j) => (tokens[j] === 'و' ? [tokens[j + 1], j + 2] : /^و./.test(tokens[j] || '') ? [tokens[j].slice(1), j + 1] : [null, j]);
+  const part = (w, j) => (PARTS.has(w) && !/^(?:ال)?قطر/.test(tokens[j] || '') ? [PARTS.get(w), j] : /^(?:ثلاث|ثلاثه|3)$/.test(w || '') && tokens[j] === 'ارباع' ? [0.75, j + 1] : null);
+  const only = part(tokens[i], i + 1);
+  if (only) return { value: sign * only[0], end: only[1] };
+  let v = whole(tokens[i]);
+  if (v === null) return null;
+  const spoken = !digits(tokens[i]); i += 1;
+  if (spoken && v >= 3 && v <= 9 && /^(?:عشر|عشره|ميه|مايه)$/.test(tokens[i] || '')) { v = /^عشر/.test(tokens[i]) ? v + 10 : v * 100; i += 1; } // «خمسه عشر», «ثلاث ميه»
+  for (let more = spoken; more;) {
+    const [w, j] = joined(i); const n = w && !digits(w) ? whole(w) : null; const last = v % 100;
+    more = n !== null && ((last > 0 && last < 10 && n >= 20 && n <= 90) || (v >= 100 && last === 0 && n > 0 && n < 100));
+    if (more) { v += n; i = j; }
+  }
+  const [w, j] = joined(i); const p = w ? part(w, j) : null;
+  if (p) { v += p[0]; i = p[1]; }
+  return { value: sign * v, end: i };
+}
+/** Is a piece of the number left over after it («ثلاثه فاصله خمسه», «3 في 2», «خمسه سته»)? Then what was read is not what he said. */
+export function numberGoesOn(tokens, end) {
+  const w = tokens[end] === 'و' ? tokens[end + 1] : tokens[end];
+  if (!w) return false;
+  const next = tokens.indexOf(w, end) + 1;
+  if (/^و?(?:فاصله|فاصل|ارباع|اثلاث|اخماس|بالميه|مليون)$/.test(w)) return true;
+  if (/^(?:في|ضرب|علي|زايد|زائد|ناقص|سالب|اس|تقسيم|ب)$/.test(w)) return spokenNumberAt(tokens, next) !== null;
+  const bare = /^و./.test(w) && numberWord(w)?.joined !== false ? w.slice(1) : w;
+  return spokenNumberAt([bare, ...tokens.slice(next)], 0) !== null;
+}
+
 /**
  * Reads a whole number from what the child said: digits («١٢»، «12») or
  * spoken words («خمسة وعشرين»، «مية واثنين»، «اثنعش»). Returns null if none.
