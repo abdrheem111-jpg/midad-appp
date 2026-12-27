@@ -61,3 +61,31 @@ test('SHELL-7: a broken line to a helper, or a folder that cannot be watched any
   } });
   assert.deepEqual(r, [0, 0, 0, 1, true]);
 });
+
+test('SHELL-12: after repeated crashes, or when his own window was closed, the desktop icon, the tray and the keys all bring him back', { skip: NO_WINDOWS }, async () => {
+  const r = await mainApp({ run: async (a) => {
+    const his = () => a.world.windows.filter((w) => !w.gone && String(w.url).includes('renderer'));
+    const roads = {
+      icon: () => a.app.emit('second-instance'), tray: () => a.world.tray.emit('click'),
+      type: () => a.world.shortcuts.get('CommandOrControl+Shift+K')(), talk: () => a.world.shortcuts.get('CommandOrControl+Shift+Space')(),
+      menu: () => a.world.menu.find((x) => x.label === 'الإعدادات').click(), come: () => a.world.menu.find((x) => x.label === 'تعال يا خلفون').click(),
+    };
+    await a.invoke('state:load');
+    await a.invoke('action:run', { id: 1, type: 'open_tool', params: { tool: 'board' } }); await a.sleep(100);
+    const out = {};
+    for (const [name, press] of Object.entries(roads)) {
+      const w = his()[0];
+      w.webContents.crashed = true; w.hide(); // he rests after too many crashes
+      press(); await a.sleep(60);
+      const back = !w.webContents.crashed && w.isVisible();
+      his()[0].close(); await a.sleep(20); // Alt+F4; the board is still open, so the program goes on
+      const gone = his().length;
+      press(); await a.sleep(60);
+      out[name] = [back, gone, his().length];
+    }
+    out.quit = a.world.quit;
+    return out;
+  } });
+  for (const road of ['icon', 'tray', 'type', 'talk', 'menu', 'come']) assert.deepEqual(r[road], [true, 0, 1], road);
+  assert.equal(r.quit, false);
+});

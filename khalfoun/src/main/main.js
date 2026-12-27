@@ -503,31 +503,41 @@ async function startUpdates(stores) {
   }
 }
 
+/**
+ * SHELL-12: whoever calls him (the desktop icon, the tray, the keys) finds him: his window made again when it
+ * was closed, his page loaded again when he was resting from repeated crashes. True: he is there and listens now.
+ */
+function bringBack() {
+  if (!win || win.isDestroyed()) { diag.write('his window was closed: opened again'); createWindow(); return false; }
+  const resting = Boolean(win.webContents.isCrashed?.());
+  if (resting) win.webContents.reload();
+  win.showInactive();
+  return !resting;
+}
+
 function buildTray() {
   tray = new Tray(trayIcon());
   tray.setToolTip('خلفون');
-  const showAnd = (type) => () => { if (win) { win.showInactive(); send(type); } };
+  const showAnd = (type) => () => { if (bringBack()) send(type); };
   const canAutoStart = process.platform === 'win32' || process.platform === 'darwin';
-  // (after resting from repeated crashes, the page comes back when he is opened from the tray)
-  const wake = () => { if (!win) return; if (win.webContents.isCrashed?.()) win.webContents.reload(); win.showInactive(); };
-  tray.on('click', () => { if (win) { wake(); send('come'); } });
-  refreshTray = () => tray.setContextMenu(Menu.buildFromTemplate(trayItems(showAnd, canAutoStart, wake)));
+  tray.on('click', showAnd('come'));
+  refreshTray = () => tray.setContextMenu(Menu.buildFromTemplate(trayItems(showAnd, canAutoStart)));
   refreshTray();
 }
 
 /** Built again when an update is ready, so «ثبّت التحديث الحين» shows only then. */
 let refreshTray = () => {};
-function trayItems(showAnd, canAutoStart, wake) {
+function trayItems(showAnd, canAutoStart) {
   return [
     { label: 'خلفون', enabled: false },
     { type: 'separator' },
-    { label: 'اكتب أمراً  (Ctrl+Shift+K)', click: () => { if (win) { focusOverlay(); send('open-command'); } } },
+    { label: 'اكتب أمراً  (Ctrl+Shift+K)', click: () => { if (bringBack()) { focusOverlay(); send('open-command'); } } },
     { label: 'تحدث  (Ctrl+Shift+Space)', click: showAnd('ptt') },
     { label: 'تعال يا خلفون', click: showAnd('come') },
-    { label: 'الإعدادات', click: () => { if (win) { focusOverlay(); send('open-settings'); } } },
+    { label: 'الإعدادات', click: () => { if (bringBack()) { focusOverlay(); send('open-settings'); } } },
     { type: 'separator' },
     { label: 'سجل خلفون (لو في مشكلة)', click: () => { shell.openPath(diag.file || '').catch(() => {}); } },
-    { label: 'إخفاء / إظهار', click: () => { if (!win) return; if (win.isVisible()) win.hide(); else wake(); } },
+    { label: 'إخفاء / إظهار', click: () => { if (win?.isVisible()) win.hide(); else bringBack(); } },
     ...(canAutoStart ? [{ label: 'تشغيل مع بدء الجهاز', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) }] : []),
     ...(updates ? [{ label: 'يشيك لو فيه نسخة جديدة', type: 'checkbox', checked: settings.autoUpdate !== false, click: (item) => { settings = { ...settings, autoUpdate: item.checked }; settingsStore?.write(settings).catch(() => {}); } }] : []),
     ...(updates?.ready ? [{ label: 'ثبّت التحديث الحين', click: () => updates.installNow() }] : []),
@@ -536,8 +546,8 @@ function trayItems(showAnd, canAutoStart, wake) {
 }
 
 function registerShortcuts() {
-  const ok1 = globalShortcut.register('CommandOrControl+Shift+Space', () => { if (win) { win.showInactive(); send('ptt'); } });
-  const ok2 = globalShortcut.register('CommandOrControl+Shift+K', () => { if (win) { focusOverlay(); send('open-command'); } });
+  const ok1 = globalShortcut.register('CommandOrControl+Shift+Space', () => { if (bringBack()) send('ptt'); });
+  const ok2 = globalShortcut.register('CommandOrControl+Shift+K', () => { if (bringBack()) { focusOverlay(); send('open-command'); } });
   // the emergency stop: listening and control off at once; the same keys let go of it
   const ok3 = globalShortcut.register('Control+Alt+End', () => setHalted(!halted, 'keys'));
   // the lesson board's move mode: the overlay takes the keyboard (arrows, +/−, Esc) while it is on
@@ -2994,7 +3004,7 @@ async function start() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { win.showInactive(); send('come'); } });
+  app.on('second-instance', () => { if (settingsStore && bringBack()) send('come'); }); // (not while he is still starting)
   app.whenReady().then(start).catch((err) => {
     console.error('Khalfoun could not start:', err);
     diag.write('could not start:', String(err?.stack || err));
