@@ -269,7 +269,9 @@ test('CLASS-16 «شغل لي مؤقت خمس دقايق» is the timer, not a pr
   for (const [t, m] of [['شغل لي مؤقت خمس دقائق', 5], ['شغلي مؤقت خمس دقائق', 5], ['حط لي مؤقت ٥ دقايق', 5], ['حطلي مؤقت خمس دقايق', 5], ['سو لنا المؤقت دقيقتين', 2], ['ممكن تشغل لي مؤقت ٣ دقايق', 3], ['شغل المؤقت خمس دقايق', 5]]) {
     const r = recognize(t); assert.deepEqual([r.intent, r.slots.minutes], ['timer', m], t); assert.match((await road().say(t, NAMED)).join(' > '), /^BRAIN timer_started/, t);
   }
-  for (const t of ['خل المؤقت', 'وقف المؤقت', 'شغل لي اليوتيوب', 'شغلي وايد اليوم']) assert.notEqual(recognize(t).intent, 'timer', t);
+  // and the same for the other class orders: «لي / لنا» after the verb, or «اختاري» for «اختار»
+  for (const [t, i] of [['اختر لنا طالب', 'pick_student'], ['اختاري طالب', 'pick_student'], ['لف لنا العجلة', 'wheel'], ['وقف لي المؤقت', 'timer_stop'], ['وقفي المؤقت', 'timer_stop'], ['سو لي أربع مجموعات', 'groups'], ['سوي لنا أربع مجموعات', 'groups'], ['ارم لي النرد', 'random_number'], ['صفر لي النقاط', 'points_reset']]) assert.equal(recognize(t).intent, i, t);
+  for (const t of ['خل المؤقت', 'وقف المؤقت', 'شغل لي اليوتيوب', 'شغلي وايد اليوم', 'سو لي عرض عن المجموعات', 'حط لي صورة مؤقتة', 'اختر لي عنوان للدرس', 'اختاري الإجابة الصحيحة']) assert.notEqual(recognize(t).intent, 'timer', t);
 });
 
 test('ORDERS-15 «رتبهم من الأعلى للأدنى» is a sort, and «نزل ورقة العمل» (bring it down? go down?) is no scroll', async () => {

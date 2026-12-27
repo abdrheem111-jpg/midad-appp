@@ -570,6 +570,12 @@ export function recognize(raw) {
       if (!['unknown', 'open_unknown'].includes(again.intent)) return again;
     }
   }
+  // «شغل لي مؤقت خمس دقايق», «اختر لنا طالب», «وقفي المؤقت»: the class order without the «لي / لنا» after its verb.
+  if (['unknown', 'open_unknown', 'stop'].includes(exact.intent)) {
+    const plain = normalize(String(raw || '')).replace(FOR_ME, '$1 ');
+    const again = plain !== normalize(String(raw || '')) ? recognizeOnce(plain, false) : null;
+    if (again && FOR_ME_OK.has(again.intent) && again.confidence >= 0.9) return again;
+  }
   if (!['unknown', 'open_unknown'].includes(exact.intent) && !(exact.intent === 'close' && !exact.slots.app)) return exact;
   // Not understood as written: try again reading near-miss words as known ones,
   // and accept only a command (never a chat reply) from that second reading.
@@ -579,6 +585,9 @@ export function recognize(raw) {
   }
   return exact;
 }
+
+const FOR_ME = /^(?:ممكن |ابغاك |اريدك |ابيك )?ت?(شغل|حط|سو|ابدا|اختار|اختر|لف|دور|وقف|قسم|ارم|صفر|ورن|طلع)(?:ي|لي|لنا)?(?: (?:لي|لنا|لهم))? /u;
+const FOR_ME_OK = new Set(['timer', 'timer_stop', 'pick_student', 'wheel', 'groups', 'random_number', 'points_reset', 'race_start']);
 
 /** Intents a typo-corrected reading may produce. */
 const FUZZY_OK = new Set(['see', 'key', 'open', 'close', 'search', 'type_text', 'pdf_write', 'pdf_sign', 'volume', 'reminder', 'cancel_reminders',
@@ -664,7 +673,7 @@ function recognizeText(raw, fuzzy) {
   if (BOARD.has(text)) return out('points_board', {}, 0.9);
   if (RESET_POINTS.has(text)) return out('points_reset', {}, 0.9);
   if (TIMER_STOP.has(text)) return out('timer_stop', {}, 0.95);
-  const timerM = /^(?:ممكن )?(?:ت?(?:شغل|حط|سو|ابدا|ابدأ)(?:لي|لنا|ي)?(?: (?:لي|لنا|لهم))? )?(?:ال)?(?:مؤقت|موقت|عداد|عد تنازلي|تايمر)(?: (?:ل|لـ|مده|لمده))? ?(.*)$/.exec(text);
+  const timerM = /^(?:شغل |حط |سو |ابدا |ابدأ )?(?:ال)?(?:مؤقت|موقت|عداد|عد تنازلي|تايمر)(?: (?:ل|لـ|مده|لمده))? ?(.*)$/.exec(text);
   if (timerM) {
     const minutes = parseMinutes(timerM[1] ? `بعد ${timerM[1]}` : '');
     return out('timer', { minutes }, minutes ? 0.95 : 0.6);
