@@ -300,6 +300,7 @@ export class MindClient {
     if (gen !== this.cancelGen || turn !== this.turnId) return true;
     this.d.voiceOut?.endTurn?.();
     this.busy = false;
+    this.d.liveExplain?.streamDied?.(); // an explanation he was still writing: nothing more of it comes
     this.stream.reset();
     this.blockShown = '';
     this.d.setStatus?.(res?.ok ? 'idle' : 'confused');
@@ -410,6 +411,7 @@ export class MindClient {
     if (this.question) this.answer(null);
     if (was) { try { this.d.bridge.mind?.stop?.(); } catch { /* main is gone */ } }
     this.busy = false;
+    this.d.liveExplain?.streamDied?.();
     this.speech = [];
     this.stream.reset();
     this.blockShown = '';

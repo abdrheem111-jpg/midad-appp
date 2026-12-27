@@ -2190,7 +2190,9 @@ for (const [BW, BH] of [[1366, 768], [1920, 1080]]) {
     await lpage.waitForTimeout(400);
     assert(await L(() => window.__khalfoun.liveExplain.raf === 0), 'a paused card keeps drawing frames');
     await lhear('وقف', 100);
-    assert(!(await LS()).paused, 'the second «وقف» did not go on');
+    assert((await LS()).paused, 'the second «وقف» started him again');
+    await lhear('كمل', 100);
+    assert(!(await LS()).paused, '«كمل» did not go on');
     // a tile that a move brought: tapping it plays that move again
     const ops = await opsOf();
     const mv = ops.indexOf('move');

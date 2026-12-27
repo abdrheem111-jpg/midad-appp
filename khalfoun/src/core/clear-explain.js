@@ -36,24 +36,30 @@ export function splitSay(say) {
   return [w.slice(0, cut).join(' '), w.slice(cut).join(' ')];
 }
 
+/** One idea per beat: a beat with a long sentence becomes two (the second points back at what the first brought). */
+export function splitBeat(raw) {
+  if (!raw || typeof raw !== 'object') return [raw];
+  const parts = typeof raw.say === 'string' && !raw.ask ? splitSay(raw.say) : null;
+  if (!parts) return [{ ...raw }];
+  const back = (Array.isArray(raw.add) ? raw.add : []).map((e) => e && e.id).filter(Boolean).slice(0, 2);
+  return [{ ...raw, say: parts[0] }, { say: parts[1], ...(back.length ? { mark: back.map((id) => ({ id, style: 'glow' })) } : {}) }];
+}
+
 /**
  * @param {{title?: string, subject?: string, beats: object[]}} script
- * @returns {{script: object, changes: {split: number, moved: number, varied: number, gestures: number}}}
+ * @returns {{script: object, changes: {split: number, moved: number, varied: number, gestures: number}, from: number[]}}
+ *   from: which beat of the script each beat came from
  */
 export function clarify(script) {
   const changes = { split: 0, moved: 0, varied: 0, gestures: 0 };
-  if (!script || !Array.isArray(script.beats)) return { script, changes };
-  const out = [];
+  if (!script || !Array.isArray(script.beats)) return { script, changes, from: [] };
+  const out = []; const from = [];
   // 1) one idea per beat
-  for (const raw of script.beats) {
-    if (!raw || typeof raw !== 'object') { out.push(raw); continue; }
-    const parts = typeof raw.say === 'string' ? splitSay(raw.say) : null;
-    if (!parts || raw.ask) { out.push({ ...raw }); continue; }
-    const back = (Array.isArray(raw.add) ? raw.add : []).map((e) => e && e.id).filter(Boolean).slice(0, 2);
-    out.push({ ...raw, say: parts[0] });
-    out.push({ say: parts[1], ...(back.length ? { mark: back.map((id) => ({ id, style: 'glow' })) } : {}) });
-    changes.split += 1;
-  }
+  script.beats.forEach((raw, i) => {
+    const two = splitBeat(raw);
+    for (const b of two) { out.push(b); from.push(i); }
+    if (two.length > 1) changes.split += 1;
+  });
   // 2) every beat moves something, with varied motions; 3) no verb three times in a row; 4) gestures
   let lastId = null; let idle = 0; let g = 0;
   const recent = [];
@@ -75,7 +81,7 @@ export function clarify(script) {
       g += 1; changes.gestures += 1;
     }
   });
-  return { script: { ...script, beats: out }, changes };
+  return { script: { ...script, beats: out }, changes, from };
 }
 
 /** One line for the brain about what was tidied (empty when nothing). */

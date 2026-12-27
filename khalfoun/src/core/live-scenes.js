@@ -41,7 +41,12 @@ function ratio(v) {
 function plainNum(v) {
   if (Number.isInteger(v)) return String(v);
   const r = ratio(Math.abs(v));
-  return r ? `${r[0]}/${r[1]}` : String(Math.round(Math.abs(v) * 1000) / 1000);
+  return r ? (r[1] === 1 ? String(r[0]) : `${r[0]}/${r[1]}`) : String(Math.round(Math.abs(v) * 1000) / 1000);
+}
+/** A number of an unknown as the book writes it: «2x», «x/3», «2x/3» (never «1/3x»). */
+function coefText(c, v) {
+  const m = near(c, 1) ? [1, 1] : Number.isInteger(c) ? null : ratio(c);
+  return m ? `${m[0] === 1 ? '' : m[0]}${v}${m[1] === 1 ? '' : `/${m[1]}`}` : `${plainNum(c)}${v}`;
 }
 function digitsOf(o) { return o?.digits === 'latin' ? 'latin' : 'arabic'; }
 /** A number for a sentence: Arabic digits (unless the teacher chose Latin), a real minus sign. */
@@ -115,7 +120,7 @@ export function termText(t, { first = false, signed = false } = {}) {
   if (t.raw) return t.text;
   let mag;
   if (t.text) mag = t.text.replace(/^-(?!\d+\/\()/, '');
-  else if (t.v) mag = near(Math.abs(t.c), 1) ? t.v : `${plainNum(Math.abs(t.c))}${t.v}`;
+  else if (t.v) mag = coefText(Math.abs(t.c), t.v);
   else mag = plainNum(Math.abs(t.c));
   if (t.text && /\/\(/.test(t.text)) return signed ? `+${t.text}` : t.text; // «-6/(-2)» keeps its own signs
   if (signed) return `${t.c < 0 ? '-' : '+'}${mag}`;
@@ -137,6 +142,8 @@ function totals(terms) {
   for (const t of terms) m.set(t.v, (m.get(t.v) || 0) + t.c);
   return m;
 }
+/** How much of an unknown a line really has once both sides are put together (0: it goes away). */
+const netOf = (p, v) => (totals(p.left).get(v) || 0) - (totals(p.right).get(v) || 0);
 const keyset = (...maps) => [...new Set(maps.flatMap((m) => [...m.keys()]))];
 
 // ------------------------------------------------------------------ the offline solver (linear)
@@ -159,7 +166,7 @@ export function linearSteps(src) {
   const p = parseLine(src);
   if (!p) return null;
   const vars = keyset(totals(p.left), totals(p.right)).filter(Boolean).sort();
-  const X = vars.includes('x') ? 'x' : vars[0];
+  const X = vars.find((v) => !near(netOf(p, v), 0)) || vars[0]; // («2x + y = 2x + 3»: x goes away, y is the unknown)
   if (!X) return null;
   const order = [X, ...vars.filter((v) => v !== X)];
   const steps = [{ expr: `${sideText(p.left)} = ${sideText(p.right)}`, why: 'المسألة' }];
@@ -172,6 +179,7 @@ export function linearSteps(src) {
     const w = termText({ c: Math.abs(a2.c), v: X }, { first: true });
     steps.push({ expr: `${sideText(L)} = ${sideText(R)}`, why: a2.c > 0 ? `نطرح ${w} من الطرفين` : `نضيف ${w} للطرفين` });
   }
+  if (!keyset(totals(L), totals(R)).some(Boolean)) return steps; // no unknown is left («3 = 5», «3 = 3»): the last line says it
   // everything else from the left to the right
   const others = L.filter((t) => t.v !== X);
   const A = L.find((t) => t.v === X)?.c || 0;
@@ -190,8 +198,10 @@ export function linearSteps(src) {
   if (!near(A, 1)) {
     const single = R.length <= 1 && !R.some((t) => t.v);
     const B = R[0]?.c || 0;
-    const by = `نقسم الطرفين على ${sgn(A)}`;
-    if (single) steps.push({ expr: `${X} = ${sgn(B)} / ${A < 0 ? `(${sgn(A)})` : sgn(A)}`, why: by });
+    const whole = near(1 / A, Math.round(1 / A)) && Math.abs(A) < 1; // «x/3 = 4»: times 3
+    const by = whole ? `نضرب الطرفين في ${Math.round(1 / A)}` : `نقسم الطرفين على ${sgn(A)}`;
+    if (single && whole) { steps.push({ expr: `${X} = ${sgn(B / A)}`, why: by }); return steps; }
+    if (single) steps.push({ expr: `${X} = ${sgn(B)} / ${A < 0 || sgn(A).includes('/') ? `(${sgn(A)})` : sgn(A)}`, why: by });
     R = R.map((t) => ({ c: t.c / A, v: t.v }));
     steps.push({ expr: `${X} = ${sideText(R)}`, why: single ? 'الحل' : by });
   } else if (steps.at(-1).why === 'نبسّط') steps.at(-1).why = 'الحل';
@@ -224,6 +234,18 @@ export function balanceScene(data = {}, o = {}) {
   let steps = Array.isArray(data.steps) && data.steps.length ? data.steps : null;
   if (!steps && data.equation) steps = linearSteps(data.equation);
   if (!steps) return { ok: false, error: 'ما قدرت أحط هالمعادلة على الميزان (لازم معادلة خطية فيها «=»).' };
+  // the unknown goes away: no number solves it, or every number does. The engine says that in words (a step with no
+  // «=»); on the balance it is shown term by term, by the same solving here, and the last line decides
+  const word = steps.map((s) => String(s.expr)).find((e) => !e.includes('='));
+  const lines = steps.filter((s) => String(s.expr).includes('=')); const parsed = lines.map((s) => parseLine(s.expr));
+  const at = parsed.findIndex((p) => p && keyset(totals(p.left), totals(p.right)).every((v) => !v || near(netOf(p, v), 0)));
+  if (at >= 0 || word) {
+    const all = at >= 0 ? [...lines.slice(0, at + 1), ...(linearSteps(lines[at].expr) || []).slice(1)] : lines;
+    const end = parseLine(all.at(-1)?.expr); const d = at >= 0 && end ? sideValue(end.left) - sideValue(end.right) : NaN;
+    const none = Number.isNaN(d) ? /غير صحيح|ما لها حل|ليس ل|لا يوجد/.test(word) : !near(d, 0);
+    if (Number.isNaN(d) && !none && !/صحيح|كل ال?[أا]?عداد|كل عدد/.test(word)) return { ok: false, error: `هالمعادلة ما تنحط على الميزان (${word}).` };
+    return balanceFrom(all, o, { none, heavy: !none || Number.isNaN(d) ? '' : d > 0 ? 'L' : 'R' });
+  }
   let r = balanceFrom(steps, o);
   if (r.ok && r.beats.some((b) => b.op === 'rewrite' && b.jump)) {
     // the solver jumped: the same solving, term by term (only if it ends with the same answer)
@@ -241,7 +263,8 @@ function rawState(expr, newId) {
   return { left: side(a), right: side(b) };
 }
 
-function balanceFrom(steps, o) {
+/** @param {{none: boolean, heavy: string}|null} [gone] the unknown went away: no number solves it (heavy: the heavier side), or every number does */
+function balanceFrom(steps, o, gone = null) {
   const newId = makeIds();
   const first = steps[0]?.expr;
   if (!first || String(first).split('=').length !== 2 || /[<>≤≥]/.test(first)) return { ok: false, error: 'لازم معادلة فيها «=».' };
@@ -267,6 +290,12 @@ function balanceFrom(steps, o) {
   if (moves[0]) moves[0].ask = `وين يروح «${signedWord(moves[0].before, o)}»؟ 🤔`;
   if (moves.length && !o.calm) { const m = moves.at(-1); m.surprise = 'slip'; m.ms += 700; m.react = { at: 0.5, anim: 'amazed' }; }
   const end = steps.at(-1).expr.split('≈')[0].trim();
+  if (gone) {
+    const line = parseLine(end) && !cur.left.concat(cur.right).some((t) => t.v) ? W(end) : '';
+    beats.push(gone.none ? { op: 'never', ms: 2600, anim: 'amazed', emotion: 'surprised', heavy: gone.heavy, say: `${line ? `${line}؟ ` : ''}مستحيل ❌ يعني هالمعادلة ما لها حل: ما فيه عدد يخلي الميزان يستوي.`, state: cloneState(cur) }
+      : { op: 'done', ms: 2400, anim: 'celebrate', emotion: 'happy', say: `${line ? `${line} صحيحة دايمًا ✔️ ` : ''}يعني أي عدد نحطه مكان المجهول يصلح، والميزان يبقى مستوي.`, state: cloneState(cur) });
+    return { ok: true, kind: 'balance', title: `${SCENE_NAMES.balance}: ${W(first)}`, beats };
+  }
   beats.push({ op: 'done', ms: 2400, anim: 'celebrate', emotion: 'happy', say: `${W(end)} ✔️ والميزان متوازن`, state: cloneState(cur) });
   return { ok: true, kind: 'balance', title: `${SCENE_NAMES.balance}: ${W(first)}`, beats };
 }
@@ -320,7 +349,7 @@ function classify(cur, next, why, newId, o) {
     if (Math.abs(k) < 1) {
       const g = Math.round(1 / k);
       out.push({ op: 'divide', ms: 2800, anim: 'count_fingers', k: g, say: g > 0 ? `نقسم الطرفين على ${numWord(g, o)}: كل طرف ${numWord(g, o)} مجموعات متساوية، وناخذ وحدة` : `نقسم الطرفين على سالب ${numWord(-g, o)}: الإشارة تنقلب في الطرفين، والميزان يبقى مستوي`, state: st });
-    } else out.push({ op: 'scale', ms: 2300, anim: 'explain_hands', k, say: `${why || `نضرب الطرفين في ${numWord(k, o)}`} — الطرفين مع بعض، فالميزان يبقى متوازن`, state: st });
+    } else out.push({ op: 'scale', ms: 2300, anim: 'explain_hands', k, say: `${why && why !== 'الحل' ? why : `نضرب الطرفين في ${numWord(k, o)}`} — الطرفين مع بعض، فالميزان يبقى متوازن`, state: st });
     return out;
   }
   return rewrite(cur, next, why, newId, o, true);
