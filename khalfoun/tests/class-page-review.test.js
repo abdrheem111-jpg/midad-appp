@@ -179,6 +179,24 @@ test('CLASS-5: «نعم» to his offer opens the new file at once; a «صح» to
   assert.equal(await opened(() => says('لا')), 0); claude(false); p.take();
 });
 
+test('CLASS-9: what he teaches with «لما أقول …» is learned, not done; and it is forgotten when he says so', async () => {
+  for (const on of [true, false]) {
+    claude(on); set({ aliases: {}, dictionary: {} });
+    const a = p.b._actions.length;
+    await says('لما أقول بداية الحصة: افتح الحاسبة وبعدين شغل مؤقت ٤٠ دقيقة', 2500);
+    assert.equal(p.b._actions.length, a, 'nothing was done now'); assert.equal(timerOn(), false);
+    assert.equal(Object.keys(p.k.brain.memory.data.aliases).length, 1);
+    const r = await says('بداية الحصة', 6000);
+    assert.deepEqual(r.asked, []); assert.equal(timerOn(), true, `Claude ${on ? 'on' : 'off'}`);
+    p.k.hear('وقف المؤقت', { typed: true }); await run(300);
+    await says('لما أقول صباحو يعني افتح المتصفح'); 
+    const f = await says('انس كلمة صباحو');
+    assert.deepEqual(f.asked, []);
+    assert.ok(!JSON.stringify([p.k.brain.memory.data.aliases, p.k.brain.memory.data.dictionary]).includes('صباحو'), f.shown.join(' '));
+  }
+  claude(false); set({ aliases: {}, dictionary: {} }); p.take();
+});
+
 test('CLASS-10: a whisper from the phone is not read aloud, and its answer goes to the phone', async () => {
   p.k.voiceOut.setEnabled(true); const sent = []; const add = p.b.inbox?.add; p.b.inbox = { ...(p.b.inbox || {}), add: async (it) => { sent.push(it); return { id: 'x' }; } };
   set({ attendance: { days: { '2026-01-01': { absent: ['أحمد'], late: [] } } } });

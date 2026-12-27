@@ -12,7 +12,7 @@ import { visiblePlatforms } from './platforms.js';
 import { Recorder } from './recorder.js';
 import { WakeListener, setMicChoice } from './wake-listener.js';
 import { findWakeWord } from '../core/wake.js';
-import { recognize } from '../core/intents.js';
+import { recognize, phraseKey } from '../core/intents.js';
 import { parsePressCommand } from '../core/ui-resolve.js';
 import { decide } from '../core/permissions.js';
 import { toArabicDigits } from '../core/arabic.js';
@@ -1750,6 +1750,8 @@ function hearNow(text, opts = {}) {
   if (!mind?.question && brain.asking() && /^(?:yes|no)$/.test(recognize(t)?.intent || '')) { localHear(t, opts); return; }
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
+  // «لما أقول بداية الحصة: افتح العرض وبعدين …» is taught, not done now; «انس كلمة صباحو» is about the word itself
+  if (!dc && /^(?:teach|forget_phrase)$/.test(recognize(t)?.intent || '')) { localHear(t, opts); return; }
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
   const dict = brain.memory.data.dictionary;
   if (dict && Object.keys(dict).length && !opts.dictDone) {
@@ -1773,6 +1775,7 @@ function hearNow(text, opts = {}) {
   if (rc?.op === 'list') { const r = Object.values(brain.memory.data.voiceRoutines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
   if (recording && !opts.routineStep && !opts.part) recording.steps.push(t);
+  if ((brain.memory.data.aliases || {})[phraseKey(t)]) { localHear(t, opts); return; } // a phrase he taught: his own steps, with Claude on too
   // 5.14: words for his open card stay with it, alone or beside an order («سكر الشرح وافتح الوورد», «سكرها»)
   noteCards();
   if (cardsWere.length && !opts.local && !opts.noPress) {

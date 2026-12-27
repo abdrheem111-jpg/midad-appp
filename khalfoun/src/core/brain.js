@@ -1065,9 +1065,11 @@ export class Brain {
       case 'forget_phrase': {
         const aliases = { ...(this.memory.data.aliases || {}) };
         const key = phraseKey(s.phrase);
-        if (!(key in aliases)) { this.emotions.feel('confused', now); return this.reply('forget_none', { vars: { phrase: s.phrase } }); }
+        // «لما أقول الشنطة أقصد الملف» is kept in the dictionary
+        const words = Object.entries(this.memory.data.dictionary || {}); const dictionary = Object.fromEntries(words.filter(([w]) => phraseKey(w) !== key));
+        if (!(key in aliases) && Object.keys(dictionary).length === words.length) { this.emotions.feel('confused', now); return this.reply('forget_none', { vars: { phrase: s.phrase } }); }
         delete aliases[key];
-        this.memory.set({ aliases });
+        this.memory.set({ aliases, dictionary });
         this.emotions.feel('focus_mode', now);
         return this.reply('forget_done', { vars: { phrase: s.phrase } });
       }
