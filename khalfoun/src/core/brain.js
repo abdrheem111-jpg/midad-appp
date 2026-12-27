@@ -20,6 +20,7 @@ import { routeClassroom, riddleTurn, classroomEvent, giveStars, awayToday, joinN
 import { routeOffice, composeTopicTurn, composed as composedReply, officeResult } from './brain-office.js';
 import { classesOn, nextClass, dueClasses, classTime, currentClass, DAY_NAMES } from './schedule.js';
 import { classOf } from './lesson-memory.js';
+import { isGrief } from './quick-react.js';
 
 const FEELING_LABEL = { tired: 'تعبان', sad: 'متضايق', sick: 'مريض', stressed: 'مضغوط' };
 const HOUR = 60 * 60 * 1000;
@@ -832,7 +833,7 @@ export class Brain {
         this.memory.set({ bubbleOff: !s.on });
         this.emotions.feel(s.on ? 'happy' : 'focus_mode', now);
         return this.reply(s.on ? 'bubble_on' : 'bubble_off', { behavior: s.on ? 'bubble:on' : 'bubble:off' });
-      case 'feeling': return this.feeling(s.kind, now);
+      case 'feeling': return this.feeling(s.kind, now, raw);
       case 'costume':
         this.emotions.feel(s.name ? 'joke' : 'focus_mode', now);
         return this.reply(s.name ? `costume_${s.name}` : 'costume_off', { costume: s.name });
@@ -1349,7 +1350,8 @@ export class Brain {
 
   // ------------------------------------------------------------ feelings
 
-  feeling(kind, now) {
+  feeling(kind, now, raw = '') {
+    if (kind === 'sad' && isGrief(raw)) { this.emotions.feel('care', now); return this.reply('feel_grief', { event: null }); } // (no joke, and not asked about the next day)
     this.memory.set({ lastFeeling: { kind, at: now } });
     const caring = ['tired', 'sad', 'sick', 'stressed', 'sleepy'];
     if (caring.includes(kind)) this.emotions.feel('care', now);

@@ -13,6 +13,8 @@ const KINDS = [
   { kind: 'command', re: /^(?:يا خلفون\s+)?(?:افتح|سكر|اقفل|شغل|وقف|كمل|ارجع|كبر|صغر|اعرض|روح|اضغط|احفظ|امسح)(?:\s|$)/, lines: ['أبشر 👍', 'على طول', 'تم، ثواني'] },
   { kind: 'find', re: /(?:^|\s)(?:دور|ابحث|وين|طلع لي)(?:\s|$)/, lines: ['أدورها لك…', 'لحظة أشوف…', 'خلني أدور…'] },
 ];
+/** A death, a hospital: no quick «أبشر» and no joke. */
+export const isGrief = (text) => /(?:^| )(?:و|ب|ال|في ال)?(?:توفي|توفيت|توفت|توفوا|مات|ماتت|ماتوا|عزاء|مستشفي|جنازه|سرطان)(?: |$)/.test(normalize(String(text || '')));
 const ANY = ['لحظة…', 'خلني أشوف…', 'أبشر 👍', 'من عيوني'];
 
 /** What kind of sentence it is, for the reaction. */
@@ -27,6 +29,7 @@ export function reactionKind(text) {
  * @returns {{kind: string, line: string}}
  */
 export function quickReaction(text, { last = null, random } = {}) {
+  if (isGrief(text)) return { kind: 'grief', line: '' };
   const kind = reactionKind(text);
   const all = KINDS.find((k) => k.kind === kind)?.lines || ANY;
   return { kind, line: nextLine(all, last, random) }; // 5.5: in order, not at random

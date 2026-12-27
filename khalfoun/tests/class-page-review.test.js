@@ -241,3 +241,24 @@ test('CLASS-15 BOOKS-17: the contest\'s end: a tie, nobody right, and one more p
   p.k.voiceOut.setEnabled(false); p.take();
 });
 
+test('CLASS-15: a routine is recorded from orders only, and not after the session; «رجّع المؤثرات»; no «أبشر» to a sad word', async () => {
+  claude(true); await p.room(500); p.k.voiceOut.setEnabled(false); p.k.startSession(); p.take(); set({ voiceRoutines: {} });
+  for (const s of ['سجل روتين بداية الدرس', 'مؤقت خمس دقايق', 'محمد اقعد مكانك', 'لا مو كذا', 'وقف المؤقت', 'مين يعرف الجواب', 'اختار طالب', 'خلاص الروتين']) await says(s, 2500, { session: true, quietIfUnknown: true });
+  assert.deepEqual(Object.values(p.k.brain.memory.data.voiceRoutines)[0]?.steps, ['مؤقت خمس دقايق', 'وقف المؤقت', 'اختار طالب']);
+  p.k.startSession(); await says('سجل روتين ثاني'); p.k.endSession('words'); await run(300); await says('مؤقت دقيقة'); await says('خلاص الروتين');
+  assert.equal(Object.keys(p.k.brain.memory.data.voiceRoutines).length, 1, 'closed with the session');
+  p.k.hear('وقف المؤقت', { typed: true }); await run(300);
+  set({ fxEnabled: false }); const r = await says('رجّع المؤثرات'); assert.deepEqual(r.asked, []); assert.equal(p.k.brain.memory.data.fxEnabled, true);
+  p.take(); const sad = await says('يا خلفون توفى أبوي', 300); assert.ok(!sad.shown.some((x) => /أبشر|عيوني/.test(x)), sad.shown.join(' '));
+  claude(false); p.take();
+});
+
+test('CLASS-15: a routine he left open is kept when his listening ends, and he says so; a sad word gets no joke', async () => {
+  claude(false); p.k.voiceOut.setEnabled(false); p.k.startSession(); p.take(); set({ voiceRoutines: {} });
+  for (const s of ['سجل روتين نهاية الدرس', 'مؤقت دقيقة', 'وقف المؤقت']) await says(s, 1500, { session: true, quietIfUnknown: true });
+  p.k.endSession('words'); await run(500);
+  assert.match(p.take().shown.join(' '), /حفظت روتين «نهاية الدرس»/);
+  assert.deepEqual(Object.values(p.k.brain.memory.data.voiceRoutines)[0].steps, ['مؤقت دقيقة', 'وقف المؤقت']);
+  set({ voiceRoutines: {} });
+  for (let i = 0; i < 4; i += 1) { const r = await says('أنا زعلان جدتي ماتت'); assert.ok(r.shown.length && !r.shown.some((x) => /نكتة|تضحك|بكرة أحلى/.test(x)), r.shown.join(' ')); }
+});

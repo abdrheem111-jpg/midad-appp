@@ -852,7 +852,15 @@ async function offerSuggestion(moment) {
   setTimeout(() => { suggestIcon?.remove(); suggestIcon = null; }, 4 * 60000); // goes by itself
 }
 // routines he records by voice (`voiceRoutines`, by name; the brain's own `routines` are the daily habits)
-let recording = null; // { name, steps }
+let recording = null; // { name, steps, at }
+/** The recording ends without «خلاص الروتين» (his listening ended, five quiet minutes): what he gave is kept, and he says so. */
+function closeRecording() {
+  const r = recording; recording = null;
+  if (!r?.steps.length) return '';
+  saveRoutine(r.name, r.steps);
+  return `حفظت روتين «${r.name}» (${r.steps.length.toLocaleString('ar-EG')} خطوات).`;
+}
+setInterval(() => { if (recording && !inSession() && Date.now() - recording.at > 5 * 60000) { const line = closeRecording(); if (line) showBubble(line, 'calm', true); } }, 5000);
 function saveRoutine(name, steps) {
   const key = normalize(name);
   brain.memory.set({ voiceRoutines: { ...(brain.memory.data.voiceRoutines || {}), [key]: { name, steps: steps.slice(0, 12), at: Date.now() } } });
@@ -1760,7 +1768,7 @@ function hearNow(text, opts = {}) {
   }
   // routines: «سجل روتين ابدأ الحصة» … «خلاص الروتين», then «ابدأ الحصة»
   const rc = routineCommand(t, brain.memory.data.voiceRoutines || {});
-  if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [] }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
+  if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [], at: Date.now() }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
   if (rc?.op === 'end') {
     if (!recording?.steps.length) { recording = null; showBubble('ما سجلت خطوات.', 'calm'); return; }
     saveRoutine(recording.name, recording.steps);
@@ -1773,8 +1781,10 @@ function hearNow(text, opts = {}) {
     return;
   }
   if (rc?.op === 'list') { const r = Object.values(brain.memory.data.voiceRoutines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
+  if (/^(?:رجع|رجعي|شغل|شغلي) (?:ال)?موثرات$/.test(nt.replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').trim())) { setFx(true); return; } // the words he tells him to say when they are off
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
-  if (recording && !opts.routineStep && !opts.part) recording.steps.push(t);
+  // only orders to him are steps: not the talk to the pupils, nor «لا مو كذا»
+  if (recording && !opts.routineStep && !opts.part && orderToHim(t) && (!opts.session || isOrderBefore(t))) { recording.steps.push(t); recording.at = Date.now(); }
   if ((brain.memory.data.aliases || {})[phraseKey(t)]) { localHear(t, opts); return; } // a phrase he taught: his own steps, with Claude on too
   // 5.14: words for his open card stay with it, alone or beside an order («سكر الشرح وافتح الوورد», «سكرها»)
   noteCards();
@@ -2909,13 +2919,14 @@ function startSession() {
 function endSession(why) {
   if (!sessionUntil) return;
   sessionUntil = 0; lastClassAt = Date.now();
+  const kept = closeRecording();
   if (why === 'words') followUntil = 0; // «خلاص» means done: no follow-up listening either
   els.stage.classList.remove('session');
   els.ear.classList.remove('session');
   $('session-chip').hidden = true;
   bridge.note?.(`voice session ended (${why})`);
-  if (why === 'timeout') { const r = brain.event('session_timeout'); if (r?.say) showBubble(r.say, 'calm'); } // (shown only: the teacher may be explaining)
-  else if (why === 'words') { const r = brain.event('session_end'); const w = timerOnStop(false); handle(r && w ? { ...r, say: `${r.say} ${w}` } : r); }
+  if (why === 'timeout') { const r = brain.event('session_timeout'); if (r?.say) showBubble([r.say, kept].filter(Boolean).join(' '), 'calm'); } // (shown only: the teacher may be explaining)
+  else if (why === 'words') { const r = brain.event('session_end'); const w = [timerOnStop(false), kept].filter(Boolean).join(' '); handle(r && w ? { ...r, say: `${r.say} ${w}` } : r); }
 }
 
 function showSessionChip() {
