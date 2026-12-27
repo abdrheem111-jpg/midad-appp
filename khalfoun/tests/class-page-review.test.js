@@ -230,3 +230,14 @@ test('CLASS-14: dictation ends with the words people use; the phone\'s buttons d
   assert.ok(!p.take().shown.some((x) => /سماع/.test(x))); await p.says('خلاص'); await p.room(1000); assert.equal(p.k.brain.dictation, null); p.take();
 });
 
+test('CLASS-15 BOOKS-17: the contest\'s end: a tie, nobody right, and one more press', async () => {
+  const g = p.k.gameShow; p.k.voiceOut.setEnabled(true); const Q = [{ q: '٢+٢', choices: ['٣', '٤'], answer: 1 }];
+  const play = async (fn) => { g.show({ title: 'م', teams: 2, seconds: 20, questions: Q }); g.start(); fn(); await run(25000); await p.room(12000); p.take(); g.next(); await run(300); const t = p.take(); return [...t.said, ...t.shown].join(' '); };
+  const none = await play(() => {});
+  assert.doesNotMatch(none, /الفايز|مبروك/); assert.match(none, /ما فيه فايز/);
+  assert.equal(g.view, 'podium'); g.key('Enter'); await run(300); assert.equal(g.view, 'podium', 'one more press keeps the result'); g.close(true);
+  const tie = await play(() => { g.answer(1, 1); g.answer(2, 1); });
+  const [x, y] = g.g.leaderboard(); assert.ok(x.score === y.score && tie.includes(x.name) && tie.includes(y.name), tie); g.close(true);
+  p.k.voiceOut.setEnabled(false); p.take();
+});
+
