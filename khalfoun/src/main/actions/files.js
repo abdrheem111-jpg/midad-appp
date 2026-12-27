@@ -160,7 +160,7 @@ export async function fileDo(p, d) {
     return { ok: true, data: { file: to, moves: [{ from, to }] } };
   } catch (e) { return { ok: false, error: busy(e) }; }
 }
-const busy = (e) => (['EBUSY', 'EPERM', 'EACCES'].includes(e?.code) ? 'file_busy' : e?.code === 'ENOSPC' ? 'no_space' : 'failed');
+const busy = (e) => (['EBUSY', 'EPERM', 'EACCES'].includes(e?.code) ? 'file_busy' : e?.code === 'ENOSPC' ? 'no_space' : e?.code === 'EXDEV' ? 'other_drive' : 'failed');
 /** Really inside one of his own folders (links resolved), whatever its kind. */
 async function inOwn(roots, file) {
   let real; try { real = await realpath(resolve(file)); } catch { return false; }

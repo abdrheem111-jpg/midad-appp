@@ -140,6 +140,7 @@ export async function downloadVerified(o) {
   if (res.status !== 416) {
     const out = createWriteStream(part, { flags: resumed ? 'a' : 'w' });
     const done = new Promise((resolve, reject) => { out.on('finish', resolve); out.on('error', reject); });
+    done.catch(() => {}); // (a full disk: thrown by whoever waits below)
     let got = have;
     let lastReport = 0;
     try {
@@ -149,7 +150,7 @@ export async function downloadVerified(o) {
         if (end) break;
         hash.update(value);
         got += value.length;
-        if (!out.write(value)) await new Promise((r) => out.once('drain', r));
+        if (!out.write(value)) await Promise.race([new Promise((r) => out.once('drain', r)), done]);
         const now = Date.now();
         if (o.onProgress && now - lastReport > 250) { lastReport = now; o.onProgress(got, total); }
       }

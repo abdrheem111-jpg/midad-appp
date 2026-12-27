@@ -1,0 +1,74 @@
+// The review of 5.12: HANDS-14 and the small findings about his hands.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createExecutor } from '../src/main/actions/index.js';
+import { fileDo } from '../src/main/actions/files.js';
+
+const at = (process, title, run = {}) => {
+  const typed = [];
+  const e = createExecutor({
+    platform: { typeText: async (t) => { typed.push(t); return { ok: true }; }, ...run }, getSettings: () => ({ level: 3, safeClass: false }),
+    activeWindow: async () => ({ ok: true, data: { process, title } }), hands: { call: async (op, a) => { typed.push(a.text); return { ok: true, data: '' }; } },
+  });
+  return { e, typed };
+};
+
+test('HANDS-14: the address bar of a folder window runs what is written in it: no program is typed there', async () => {
+  for (const text of ['powershell -c calc', 'cmd', '"cmd.exe" /c dir', 'C:\\Users\\x\\Downloads\\game.exe', 'mshta https://x.example/a', '\\\\server\\share\\a.bat', 'shell:startup', 'rundll32 a,b', 'ورقة.lnk']) {
+    const { e, typed } = at('explorer', 'التنزيلات');
+    assert.equal((await e.run({ type: 'type_text', params: { text } })).error, 'blocked_window', text);
+    assert.equal((await e.run({ type: 'ui_do', params: { index: 1, op: 'set', text } })).error, 'blocked_window', text);
+    assert.deepEqual(typed, []);
+  }
+  for (const text of ['مجلد الصف السابع', 'ورقة عمل الكسور.docx', 'C:\\Users\\x\\Documents\\خلفون', 'خطة الاسبوع (٢)', 'terms 2026']) {
+    const { e } = at('explorer', 'المستندات');
+    assert.notEqual((await e.run({ type: 'type_text', params: { text } })).error, 'blocked_window', text);
+  }
+  const word = at('winword', 'درس الحاسوب.docx');
+  assert.notEqual((await word.e.run({ type: 'type_text', params: { text: 'cmd برنامج في ويندوز' } })).error, 'blocked_window', 'in Word they are only words');
+});
+
+test('HANDS (small): «احفظ كشف الغياب» twice in a day keeps what he added to the first one', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kh-sheet-'));
+  const e = createExecutor({ platform: { openPath: async () => '' }, getSettings: () => ({ level: 3 }), documentsDir: dir });
+  const save = (csv) => e.run({ type: 'save_sheet', params: { name: 'الغياب 2026-12-27', csv } });
+  const first = await save('الطالب\r\n');
+  assert.equal((await save('الطالب\r\n')).data.file, first.data.file, 'the same list: the same file');
+  await writeFile(first.data.file, 'الطالب;ملاحظتي\r\n');
+  const second = await save('الطالب\r\nسالم\r\n');
+  assert.equal(await readFile(first.data.file, 'utf8'), 'الطالب;ملاحظتي\r\n');
+  assert.equal(await readFile(second.data.file, 'utf8'), 'الطالب\r\nسالم\r\n');
+  assert.equal((await readdir(join(dir, 'خلفون'))).length, 2);
+});
+
+test('HANDS (small): a move to a folder on another drive says why, and what to say instead', async (t) => {
+  const here = await mkdtemp(join(tmpdir(), 'kh-c-')); let there;
+  try { there = await mkdtemp('/dev/shm/kh-d-'); } catch { t.skip('one drive here'); return; }
+  if ((await stat(here)).dev === (await stat(there)).dev) { t.skip('one drive here'); return; }
+  await writeFile(join(here, 'درجات السابع.xlsx'), 'x'); await mkdir(join(there, 'الصف السابع'));
+  const r = await fileDo({ do: 'move', query: 'درجات السابع', to: { name: 'الصف السابع' } }, { roots: [here, there], folderPath: () => null, hands: async () => ({ ok: false }) });
+  assert.deepEqual([r.ok, r.error], [false, 'other_drive']);
+  assert.deepEqual(await readdir(here), ['درجات السابع.xlsx'], 'his file stays');
+  assert.match(readFileSync(new URL('../src/renderer/pilot-ui.js', import.meta.url), 'utf8'), /other_drive: '[^']*انسخ/);
+});
+
+test('HANDS (small): an answer that came late from the «which window» helper is never given to the next question', async () => {
+  const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  const text = main.slice(main.indexOf('function foregroundInfo('), main.indexOf('const foregroundPid ='));
+  const lines = []; let onData = null; const on = () => {};
+  const child = { stdin: { on, write: (l) => lines.push(l) }, stdout: { setEncoding() {}, on: (_e, f) => { onData = f; } }, on, kill() {} };
+  const timers = [];
+  const ask = new Function('process', 'spawn', 'FG_SCRIPT', 'Buffer', 'setTimeout', 'clearTimeout', `let fgHelper = null; ${text}; return foregroundInfo;`)(
+    { platform: 'win32' }, () => child, '', Buffer, (f) => { timers.push(f); return timers.length - 1; }, (i) => { timers[i] = null; });
+  const first = ask();
+  timers[0](); // 2.5 seconds went by
+  assert.equal(await first, null);
+  const second = ask();
+  onData('11\tWINWORD\t5\tدرس\n'); // the late answer to the first question
+  onData('22\tEXCEL\t6\tدرجات\n');
+  assert.equal((await second)?.process, 'EXCEL');
+});

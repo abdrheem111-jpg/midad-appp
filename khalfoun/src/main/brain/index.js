@@ -434,6 +434,7 @@ export function createClaudeMind(deps) {
       let child;
       try { child = spawnFn(file, ['auth', 'login', '--claudeai'], { windowsHide: true, env: childEnv() }); } catch (err) { resolve({ ok: false, error: String(err?.message || err) }); return; }
       login = { child, output: '' };
+      child.stdin?.on?.('error', () => {});
       const onData = (d) => {
         login.output += String(d);
         const url = /https:\/\/claude\.ai\/oauth\/authorize\S*/.exec(login.output)?.[0];

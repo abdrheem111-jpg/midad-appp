@@ -41,11 +41,25 @@ export class MemoryPanel {
   row(text, onDelete, onEdit) {
     const r = el('div', 'mp-row');
     r.append(el('span', '', text));
-    if (onEdit) { const e = el('button', '', '✎'); e.type = 'button'; e.title = 'عدّل'; e.addEventListener('click', onEdit); r.append(e); }
+    if (onEdit) { const e = el('button', '', '✎'); e.type = 'button'; e.title = 'عدّل'; e.addEventListener('click', () => onEdit(r)); r.append(e); }
     const del = el('button', 'del', '🗑'); del.type = 'button'; del.title = 'احذف';
     del.addEventListener('click', async () => { await onDelete(); r.remove(); });
     r.append(del);
     return r;
+  }
+
+  /** ✎: a field in the row itself (Electron has no prompt()): Enter or ✓ saves, Esc leaves it as it was. */
+  edit(r, label, value, save) {
+    if (r.querySelector('input')) return;
+    const words = r.querySelector('span');
+    const box = el('input', 'mp-search'); box.type = 'text'; box.dir = 'rtl'; box.value = value; box.title = label; box.setAttribute('aria-label', label);
+    const ok = el('button', 'on', '✓'); ok.type = 'button'; ok.title = 'احفظ';
+    const done = (keep) => { const v = box.value.trim(); box.remove(); ok.remove(); words.hidden = false; if (keep && v && v !== value) save(v); };
+    ok.addEventListener('click', () => done(true));
+    box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); });
+    words.hidden = true;
+    r.insertBefore(box, words); r.insertBefore(ok, words);
+    box.focus(); box.select();
   }
 
   async renderMemory() {
@@ -62,17 +76,15 @@ export class MemoryPanel {
     const pron = Object.entries(data.pronounce || {});
     this.section('نطق الكلمات (صوته)', pron.map(([w, say]) => this.row(`«${w}» ينقال: ${say}`, () => {
       const all = { ...(this.d.getData().pronounce || {}) }; delete all[w]; this.d.setData({ pronounce: all });
-    }, () => {
-      const v = prompt(`كيف ينقال «${w}»؟ (اكتبه بالتشكيل)`, say);
-      if (v && v.trim()) { this.d.setData({ pronounce: { ...(this.d.getData().pronounce || {}), [w]: v.trim().slice(0, 40) } }); this.show('memory'); }
-    })), 'فاضي. إذا نطق كلمة غلط قول: «انطق الكلمة كذا: …».');
+    }, (r) => this.edit(r, `كيف ينقال «${w}»؟ (اكتبه بالتشكيل)`, say, (v) => {
+      this.d.setData({ pronounce: { ...(this.d.getData().pronounce || {}), [w]: v.slice(0, 40) } }); this.show('memory');
+    }))), 'فاضي. إذا نطق كلمة غلط قول: «انطق الكلمة كذا: …».');
     const dict = Object.entries(data.dictionary || {});
     this.section('قاموس لهجتك', dict.map(([from, to]) => this.row(`«${from}» يعني «${to}»`, () => {
       const all = { ...(this.d.getData().dictionary || {}) }; delete all[from]; this.d.setData({ dictionary: all });
-    }, () => {
-      const v = prompt(`«${from}» يعني:`, to);
-      if (v && v.trim()) { this.d.setData({ dictionary: { ...(this.d.getData().dictionary || {}), [from]: v.trim().slice(0, 40) } }); this.show('memory'); }
-    })), 'فاضي. قل «لما أقول … أقصد …».');
+    }, (r) => this.edit(r, `«${from}» يعني:`, to, (v) => {
+      this.d.setData({ dictionary: { ...(this.d.getData().dictionary || {}), [from]: v.slice(0, 40) } }); this.show('memory');
+    }))), 'فاضي. قل «لما أقول … أقصد …».');
   }
 
   // ----- 5.9 «خلفون يذاكر الدرس قبل الحصة»: pick a PDF (or a lesson of a book already added) and
@@ -234,10 +246,7 @@ export class MemoryPanel {
 
   longRow(text, item, old, query) {
     const m = this.d.bridge.memory;
-    const r = this.row(text, () => { if (Number.isFinite(item.start)) this.d.dropLesson?.(item.start); return m.remove(item.id); }, () => {
-      const v = prompt('عدّلها:', item.text ?? item.summary ?? '');
-      if (v && v.trim()) m.edit(item.id, v.trim()).then(() => this.renderLong(query));
-    });
+    const r = this.row(text, () => { if (Number.isFinite(item.start)) this.d.dropLesson?.(item.start); return m.remove(item.id); }, (row) => this.edit(row, 'عدّلها:', item.text ?? item.summary ?? '', (v) => m.edit(item.id, v).then(() => this.renderLong(query))));
     if (old) r.classList.add('old');
     const pin = el('button', item.pinned ? 'on' : '', '📌'); pin.type = 'button'; pin.title = item.pinned ? 'شيل التثبيت' : 'ثبّتها (تنقال لـClaude كل مرة)';
     pin.addEventListener('click', () => m.pin(item.id, !item.pinned).then(() => this.renderLong(query)));

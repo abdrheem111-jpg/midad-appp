@@ -111,6 +111,7 @@ import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
 import { mindContext } from '../core/mind-context.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
+import { DAY_NAMES, classTime } from '../core/schedule.js';
 import { createStudy } from './study/study.js';
 import { parseStudyCommand } from '../core/study-pack.js';
 import { voiceChunks } from '../core/voice-text.js';
@@ -152,6 +153,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,In
 
 // Khalfoun 3 has its own folder (%APPDATA%\Khalfoun3) so Khalfoun 2 stays installed and untouched.
 app.setName('Khalfoun3');
+app.setAppUserModelId?.('om.khalfoun.desktop3'); // the installer's appId: without it Windows may not show his notifications
 if (process.env.KHALFOUN_USER_DATA) app.setPath('userData', process.env.KHALFOUN_USER_DATA);
 // First run: copy the teacher's data from Khalfoun 2 (before Chromium reads "Local State").
 // a VRM is a binary glTF: the file starts with «glTF», version 2
@@ -501,31 +503,41 @@ async function startUpdates(stores) {
   }
 }
 
+/**
+ * SHELL-12: whoever calls him (the desktop icon, the tray, the keys) finds him: his window made again when it
+ * was closed, his page loaded again when he was resting from repeated crashes. True: he is there and listens now.
+ */
+function bringBack() {
+  if (!win || win.isDestroyed()) { diag.write('his window was closed: opened again'); createWindow(); return false; }
+  const resting = Boolean(win.webContents.isCrashed?.());
+  if (resting) win.webContents.reload();
+  win.showInactive();
+  return !resting;
+}
+
 function buildTray() {
   tray = new Tray(trayIcon());
   tray.setToolTip('خلفون');
-  const showAnd = (type) => () => { if (win) { win.showInactive(); send(type); } };
+  const showAnd = (type) => () => { if (bringBack()) send(type); };
   const canAutoStart = process.platform === 'win32' || process.platform === 'darwin';
-  // (after resting from repeated crashes, the page comes back when he is opened from the tray)
-  const wake = () => { if (!win) return; if (win.webContents.isCrashed?.()) win.webContents.reload(); win.showInactive(); };
-  tray.on('click', () => { if (win) { wake(); send('come'); } });
-  refreshTray = () => tray.setContextMenu(Menu.buildFromTemplate(trayItems(showAnd, canAutoStart, wake)));
+  tray.on('click', showAnd('come'));
+  refreshTray = () => tray.setContextMenu(Menu.buildFromTemplate(trayItems(showAnd, canAutoStart)));
   refreshTray();
 }
 
 /** Built again when an update is ready, so «ثبّت التحديث الحين» shows only then. */
 let refreshTray = () => {};
-function trayItems(showAnd, canAutoStart, wake) {
+function trayItems(showAnd, canAutoStart) {
   return [
     { label: 'خلفون', enabled: false },
     { type: 'separator' },
-    { label: 'اكتب أمراً  (Ctrl+Shift+K)', click: () => { if (win) { focusOverlay(); send('open-command'); } } },
+    { label: 'اكتب أمراً  (Ctrl+Shift+K)', click: () => { if (bringBack()) { focusOverlay(); send('open-command'); } } },
     { label: 'تحدث  (Ctrl+Shift+Space)', click: showAnd('ptt') },
     { label: 'تعال يا خلفون', click: showAnd('come') },
-    { label: 'الإعدادات', click: () => { if (win) { focusOverlay(); send('open-settings'); } } },
+    { label: 'الإعدادات', click: () => { if (bringBack()) { focusOverlay(); send('open-settings'); } } },
     { type: 'separator' },
     { label: 'سجل خلفون (لو في مشكلة)', click: () => { shell.openPath(diag.file || '').catch(() => {}); } },
-    { label: 'إخفاء / إظهار', click: () => { if (!win) return; if (win.isVisible()) win.hide(); else wake(); } },
+    { label: 'إخفاء / إظهار', click: () => { if (win?.isVisible()) win.hide(); else bringBack(); } },
     ...(canAutoStart ? [{ label: 'تشغيل مع بدء الجهاز', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) }] : []),
     ...(updates ? [{ label: 'يشيك لو فيه نسخة جديدة', type: 'checkbox', checked: settings.autoUpdate !== false, click: (item) => { settings = { ...settings, autoUpdate: item.checked }; settingsStore?.write(settings).catch(() => {}); } }] : []),
     ...(updates?.ready ? [{ label: 'ثبّت التحديث الحين', click: () => updates.installNow() }] : []),
@@ -534,8 +546,8 @@ function trayItems(showAnd, canAutoStart, wake) {
 }
 
 function registerShortcuts() {
-  const ok1 = globalShortcut.register('CommandOrControl+Shift+Space', () => { if (win) { win.showInactive(); send('ptt'); } });
-  const ok2 = globalShortcut.register('CommandOrControl+Shift+K', () => { if (win) { focusOverlay(); send('open-command'); } });
+  const ok1 = globalShortcut.register('CommandOrControl+Shift+Space', () => { if (bringBack()) send('ptt'); });
+  const ok2 = globalShortcut.register('CommandOrControl+Shift+K', () => { if (bringBack()) { focusOverlay(); send('open-command'); } });
   // the emergency stop: listening and control off at once; the same keys let go of it
   const ok3 = globalShortcut.register('Control+Alt+End', () => setHalted(!halted, 'keys'));
   // the lesson board's move mode: the overlay takes the keyboard (arrows, +/−, Esc) while it is on
@@ -626,7 +638,7 @@ function watchDownloads(dir) {
         } catch { seen.delete(name); }
       }, 800);
       if (seen.size > 200) seen.clear();
-    });
+    }).on('error', (err) => diag.write('downloads are not watched any more:', String(err?.message || err)));
   } catch (err) {
     diag.write('cannot watch downloads:', String(err?.message || err));
   }
@@ -641,9 +653,41 @@ function lastPageSave() {
   return new Promise((r) => { pageSaved = r; setTimeout(r, 700); send('save-now'); });
 }
 
-function showReminder(r) {
+// SHELL-8: a reminder that is due before his page can speak (the laptop was off at its time) waits for the page
+let pageUp = false;
+const waitingReminders = [];
+function pageIsUp() {
+  if (pageUp) return;
+  pageUp = true;
+  waitingReminders.splice(0).forEach((r, i) => setTimeout(() => tellReminder(r), i * 8000));
+}
+function tellReminder(r) {
   if (win) win.showInactive();
-  send('reminder', { note: r.note });
+  const at = new Date(r.at);
+  const late = Date.now() - r.at > 2 * 60000;
+  const day = at.toDateString() === new Date().toDateString() ? '' : `يوم ${DAY_NAMES[at.getDay()]} `;
+  send('reminder', { note: late ? `${r.note || ''} (كان ${day}الساعة ${classTime({ hour: at.getHours(), minute: at.getMinutes() })})`.trim() : r.note });
+}
+
+/** His file could not be written (a full disk): he is told, once a day (SHELL-10). */
+let notSavedDay = '';
+function notSaved() {
+  if (notSavedDay === new Date().toDateString()) return;
+  notSavedDay = new Date().toDateString();
+  send('notice', { text: 'ما قدرت أحفظ على القرص 💾 يمكن ما فيه مساحة. فضّي شوي منه، وإلا اللي سويناه اليوم يضيع لما أتسكر.' });
+}
+
+/** Once after the update that moved his voice online: who speaks now, and how to go back. */
+async function tellVoiceNews(stores) {
+  const m = await stores.memory.read();
+  if (!settings.voiceNews || !m?.speak || !win) return; // (he does not talk: said on the day he does)
+  settings = { ...settings, voiceNews: false };
+  await stores.settings.write(settings).catch(() => {});
+  if (settings.voiceProvider === 'edge') send('notice', { force: true, text: 'تغيّر صوتي 🔊 لما يكون فيه نت أتكلم بصوت عبدالله، وكلامي (ومعه اسم الطالب لو قلته) يروح لمايكروسوفت تنطقه. تبغى صوتي اللي قبل، بدون نت؟ من الإعدادات ← «صوته».' });
+}
+
+function showReminder(r) {
+  if (pageUp) tellReminder(r); else waitingReminders.push(r);
   if (Notification.isSupported()) {
     new Notification({ title: 'خلفون', body: r.note ? `تذكير: ${r.note}` : 'جا وقت التذكير!', silent: false }).show();
   }
@@ -786,9 +830,11 @@ function foregroundInfo(request = 'fg') {
   if (!fgHelper) {
     const encoded = Buffer.from(FG_SCRIPT, 'utf16le').toString('base64');
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    child.stdin.on('error', () => {}); // (it ended while something was being written: the exit handler answers)
     child.stdout.setEncoding('utf8');
     fgHelper = { child, waiting: [], buf: '' };
     child.stdout.on('data', (d) => {
+      if (fgHelper?.child !== child) return; // its last words after it ended
       fgHelper.buf += d;
       let nl;
       while ((nl = fgHelper.buf.indexOf('\n')) >= 0) {
@@ -799,13 +845,13 @@ function foregroundInfo(request = 'fg') {
         if (next) next(Number.isInteger(pid) && pid > 0 ? { pid, process: proc, hwnd: /^\d+$/.test(hwndText) ? hwndText : null, title: title.join(' ').trim() } : null);
       }
     });
-    const reset = () => { if (fgHelper) for (const w of fgHelper.waiting) w(null); fgHelper = null; };
+    const reset = () => { if (fgHelper?.child !== child) return; for (const w of fgHelper.waiting) w(null); fgHelper = null; };
     child.on('exit', reset);
     child.on('error', reset);
   }
   const helper = fgHelper;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { const k = helper.waiting.indexOf(done); if (k >= 0) helper.waiting.splice(k, 1); resolve(null); }, 2500);
+    const timer = setTimeout(() => { const k = helper.waiting.indexOf(done); if (k >= 0) helper.waiting[k] = () => {}; resolve(null); }, 2500); // (its place stays: the late answer is not the next one's)
     function done(info) { clearTimeout(timer); resolve(info); }
     helper.waiting.push(done);
     try { helper.child.stdin.write(`${/^acth? \d+$/.test(request) ? request : 'fg'}\n`); } catch { done(null); }
@@ -1005,6 +1051,8 @@ async function confirmRaise(message, detail) {
 function setupIpc(stores, executor) {
   ipcMain.handle('state:load', async (event) => {
     if (!fromApp(event)) return null;
+    setTimeout(pageIsUp, 10000); // after his greeting and «آخر مرة وقفنا عند…»
+    if (settings.voiceNews) setTimeout(() => tellVoiceNews(stores).catch(() => {}), 20000);
     const memory = await stores.memory.read();
     return {
       memory: Object.keys(memory).length ? memory : null, settings,
@@ -1443,11 +1491,11 @@ function setupIpc(stores, executor) {
     const clean = JSON.parse(json);
     // Permission settings live in the main process only.
     delete clean.level; delete clean.kidsMode; delete clean.onboarded;
-    await stores.memory.write(clean);
+    const kept = await stores.memory.write(clean);
     pageSaved?.();
     mind?.setNames?.(clean.classroom?.students, clean.hideNames === true);
     if (typeof clean.speak === 'boolean') edgeFollows(clean.speak); // 5.17
-    return true;
+    return kept;
   });
 
   // ----- 3.14: the long memory (panel, recall, the teacher's sentences, the meaning model)
@@ -1969,7 +2017,8 @@ function setupIpc(stores, executor) {
     if (!fromApp(event)) { diag.write('action refused: not from the app page'); return { ok: false, error: 'forbidden' }; }
     const result = await executor.run(action);
     const seen = typeof result?.data?.text === 'string' ? ` text(${result.data.language || ''}): «${result.data.text.replace(/\s+/g, ' ').slice(0, action?.type === 'read_screen' ? 900 : 160)}»` : '';
-    diag.write('action', action?.type, action?.params || {}, '→', result?.ok ? `ok${seen}` : `failed: ${result?.error}`);
+    const did = action?.params || {}; // (what he dictates into his files is his: only its length is written down)
+    diag.write('action', action?.type, typeof did.text === 'string' && ['type_text', 'ui_do'].includes(action.type) ? { ...did, text: `(${did.text.length} letters)` } : did, '→', result?.ok ? `ok${seen}` : `failed: ${result?.error}`);
     return result;
   });
   // 5.4 «اضغط على زر حفظ»: the spoken button found and pressed here, through the executor (no mind)
@@ -2597,10 +2646,10 @@ async function start() {
   diag = new DiagLog(userData);
   const stores = {
     // (a damaged file is kept aside and the last good daily backup is loaded; written to the log)
-    memory: new JsonStore(userData, 'memory.json', {}, { log: (...a) => diag.write(...a) }),
-    settings: new JsonStore(userData, 'settings.json', DEFAULT_SETTINGS, { log: (...a) => diag.write(...a) }),
+    memory: new JsonStore(userData, 'memory.json', {}, { log: (...a) => diag.write(...a), failed: notSaved }),
+    settings: new JsonStore(userData, 'settings.json', DEFAULT_SETTINGS, { log: (...a) => diag.write(...a), failed: notSaved }),
     journal: new JsonStore(userData, 'organize-journal.json', { moves: [] }),
-    notebook: new JsonStore(userData, 'notebook.json', { version: 1, notes: [], cards: [] }, { log: (...a) => diag.write(...a) }),
+    notebook: new JsonStore(userData, 'notebook.json', { version: 1, notes: [], cards: [] }, { log: (...a) => diag.write(...a), failed: notSaved }),
     cloud: new JsonStore(userData, 'cloud.json', DEFAULT_CLOUD),
   };
   secrets = await new CloudSecrets(stores.cloud, safeStorage).load();
@@ -2627,7 +2676,9 @@ async function start() {
   const trimmed = trimSettings(settings);
   if (trimmed && !SMOKE) {
     diag.write('settings: his voice', settings.voiceProvider || 'auto', '→', trimmed.voiceProvider);
-    settings = { ...settings, ...trimmed };
+    // SHELL-9: a teacher whose Khalfoon had another voice is told once (voiceNews), when his page is up
+    const news = settings.onboarded === true && settings.voiceProvider !== trimmed.voiceProvider;
+    settings = { ...settings, ...trimmed, ...(news ? { voiceNews: true } : {}) };
     await stores.settings.write(settings);
   }
   voiceDirs = [...sharedDirs(userData, 'voice'), join(ROOT, 'voice')]; // Khalfoun 2's whisper is used, not copied
@@ -2639,6 +2690,8 @@ async function start() {
   // a promise that failed with nobody listening: written down (so it can be found), never a restart
   process.on('unhandledRejection', (err) => { diag.write('main: unhandled promise failure:', String(err?.stack || err).slice(0, 800)); });
   process.on('uncaughtException', (err) => {
+    // a helper or a line that ended while it was being written to, a folder that went: nothing of his is lost, so he stays (SHELL-7)
+    if (['EPIPE', 'EOF', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'ERR_STREAM_WRITE_AFTER_END'].includes(err?.code) || err?.syscall === 'watch') { diag.write('stray stream error:', String(err?.message || err).slice(0, 200)); return; }
     diag.write('main crashed:', String(err?.stack || err).slice(0, 800));
     if (SMOKE) return;
     const mark = join(userData, 'crash-at.json');
@@ -2952,7 +3005,7 @@ async function start() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { win.showInactive(); send('come'); } });
+  app.on('second-instance', () => { if (settingsStore && bringBack()) send('come'); }); // (not while he is still starting)
   app.whenReady().then(start).catch((err) => {
     console.error('Khalfoun could not start:', err);
     diag.write('could not start:', String(err?.stack || err));

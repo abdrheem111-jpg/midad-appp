@@ -51,6 +51,7 @@ export class OfficeHost {
     await writeFile(file, `﻿${script}`, 'utf8');
     if (this.over) throw new Error('closing');
     const child = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...(this.sta ? ['-STA'] : []), '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin?.on?.('error', () => {}); // (it ended while something was being written: the exit handler answers)
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => this.onData(d));
     child.stderr?.on('data', (d) => this.log('office host stderr:', String(d).slice(0, 300)));
