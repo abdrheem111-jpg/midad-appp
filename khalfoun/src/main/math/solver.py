@@ -9,11 +9,12 @@
 
 import json
 import re
+from decimal import Decimal
 from sympy import (Symbol, Integer, Float, Rational, sqrt, sin, cos, tan, log, Abs, pi, E, Eq, S, expand, factor,
                    cancel, together, fraction, solve, Poly, gcd, lcm, simplify, nsimplify, diff, integrate,
                    factor_terms, solveset, Interval, Union, oo, sstr, denom, numer, Mul, Add, Pow, FiniteSet, CRootOf, real_roots, LambertW,
                    preorder_traversal)
-from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor
+from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor, rationalize
 from sympy.solvers.inequalities import solve_univariate_inequality
 from sympy.core.parameters import distribute
 
@@ -22,7 +23,7 @@ x, y, z = Symbol('x', real=True), Symbol('y', real=True), Symbol('z', real=True)
 PARAMS = {n: Symbol(n) for n in 'abckmn'}
 SAFE = re.compile(r'^(?:\d+(?:\.\d+)?|[xyzabckmn]|sqrt|sin|cos|tan|log|ln|abs|pi|e|<=|>=|[-+*/^()=<>,|.\s])+$')
 MIXED = re.compile(r'(?<![\d.])(\d+) (\d+)/(\d+)(?![\d.])')  # «3 1/2» is 3 + 1/2 (math-input.js leaves no other two numbers side by side)
-T = standard_transformations + (implicit_multiplication_application, convert_xor)
+T = standard_transformations + (rationalize, implicit_multiplication_application, convert_xor)  # (0.5 is ½ from the start: 2^0.5 is √2, not a rounded number)
 
 
 def log10(v, evaluate=True):  # (parse_expr(…, evaluate=False) hands the word on to every function)
@@ -41,6 +42,10 @@ LETTER = re.compile(r'(?<![a-z])[xyzabckmn](?![a-z])')
 LOCALS = {'x': x, 'y': y, 'z': z, **PARAMS}
 
 
+class NotReal(ValueError):
+    """A root of a negative number and the like, somewhere in what was written."""
+
+
 def P(s, evaluate=True):
     s = s.strip()
     if not s or not SAFE.match(s) or '__' in s or ',' in s:  # (a comma left here is a list, never one value)
@@ -53,18 +58,28 @@ def P(s, evaluate=True):
     # 0.5x + 1 = 3 is worked with ½ (no «1.00000000000000» on the board); decimals come back at the end
     if evaluate and '.' in s and hasattr(e, 'has') and e.has(Float):
         e = nsimplify(e, rational=True)
+    if evaluate and re.search(r'sqrt|log|ln|\^', s):
+        for q in preorder_traversal(P(s, evaluate=False)):
+            v = q.doit() if q.is_number else S.Zero
+            if v.is_finite and v.is_real is not True and abs(v.evalf(30).as_real_imag()[1]) > 1e-12:
+                if isinstance(q, Pow) and q.exp.doit().is_rational and q.exp.doit().q % 2:
+                    raise ValueError('الجذر الفردي لعدد سالب: هذي تبي شرح')  # ∛(−8) is −2 in the book, not SymPy's complex root
+                raise NotReal('جذر عدد سالب ما له قيمة حقيقية')
+    if evaluate and e.free_symbols and e.has(S.ComplexInfinity, S.NaN):
+        raise ValueError('المقام صفر')  # «x/0 = 3» was solved as x = 0
     return e
 
 
-def D(s):
+def D(s, checked=False):
     """The problem as the teacher wrote it (2(x+1), not 2x+2), for the first line."""
-    P(s)  # still checked and parsed
+    if not checked:
+        P(s)  # still checked and parsed
     t = MIXED.sub(r'\1~\2/\3', s)
-    for a, b in (('sqrt', '√'), ('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق')):
+    for a, b in (('sqrt', '√'), ('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق'), ('pi', 'π')):
         t = re.sub(rf'(?<![a-z]){a}(?![a-z])', b, t)  # (with its spaces still there: «sqrt x», «sin x cos x»)
     t = re.sub(r'\s+', '', t).replace('**', '^')
     t = re.sub(r'(?<=[\w)])([-+])', r' \1 ', t)  # binary + and − get spaces; a leading minus stays
-    t = re.sub(r'(\d)\*(?=[a-z(])', r'\1', t).replace('*', '×')
+    t = re.sub(r'(\d)\*(?=[a-z(π])', r'\1', t).replace('*', '×')
     t = re.sub(r'\^\((\d+)\)(?!\d)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
     return t.replace('~', ' ')
 
@@ -74,6 +89,13 @@ def paren(v):
     return f'({F(v)})' if v.is_number and v < 0 else F(v)
 
 
+def in_degrees(m):
+    turn = exact_decimal(Rational(180 * int(m[2] or 1), int(m[4] or 1)))
+    if turn is None:
+        return m[0]
+    return f'{m[1]}({"" if turn == "1" and m[3] else turn}{m[3] or ""}°)'
+
+
 def F(e):
     """The plain printed form: 2*x**2 → 2x^2, sqrt(3) → √(3)."""
     if isinstance(e, bool):
@@ -81,6 +103,9 @@ def F(e):
     s = sstr(e)
     # degrees shown as degrees: sin(pi*x/180) → جا(x°)
     s = re.sub(r'\b(sin|cos|tan)\(pi\*([^()]+)/180\)', r'\1(\2°)', s)
+    if MODE['deg']:  # and a number too: ظا(35°), not ظا(7π/36)
+        s = re.sub(r'\b(sin|cos|tan)\((?:(\d+)\*)?pi(?:\*([a-z]))?(?:/(\d+))?\)', in_degrees, s)
+    s = re.sub(r'\bpi\b', 'π', s)
     s = re.sub(r'log\(([^()]+)\)/log\(10\)', r'لو(\1)', s)  # log base 10 → لو
     s = s.replace('**', '^').replace('sqrt(', '√(').replace('log(', 'لن(')  # natural log → لن
     s = re.sub(r'(?<![a-z])sin\(', 'جا(', s)
@@ -88,8 +113,8 @@ def F(e):
     s = re.sub(r'(?<![a-z])tan\(', 'ظا(', s)
     s = re.sub(r'Abs\(([^()]+)\)', r'|\1|', s)  # |x| as in the book (real unknowns give Abs)
     s = re.sub(r'(?<![a-z])sign\(', 'إشارة(', s)
-    s = re.sub(r'(\d)\*(?=[a-z(√])', r'\1', s)
-    s = re.sub(r'([a-z)])\*(?=[a-z(√])', r'\1', s)
+    s = re.sub(r'(\d)\*(?=[a-zπ(√])', r'\1', s)
+    s = re.sub(r'([a-zπ)])\*(?=[a-zπ(√])', r'\1', s)
     s = s.replace('*', '×')
     return s
 
@@ -103,6 +128,23 @@ def step(expr, why=''):
     return {'expr': expr, 'why': why}
 
 
+def exact_decimal(v):
+    """A fraction that is a whole decimal, every digit of it (1172839495.5); None when it never ends (1/7) or is too long."""
+    v = Rational(v)
+    k = next((k for k in range(16) if (v * 10 ** k).is_Integer), None)
+    if k is None:
+        return None
+    t = str(abs(int(v * 10 ** k))).rjust(k + 1, '0')
+    return ('-' if v < 0 else '') + (f'{t[:-k]}.{t[-k:]}' if k else t)
+
+
+def near(v, digits=3):
+    """«≈»: three decimals, more for a very small number, never 1e-05."""
+    f = float(v)
+    t = f'{f:.{digits}f}' if abs(f) >= 0.01 or f == 0 else format(Decimal(f'{f:.2g}'), 'f')
+    return t.rstrip('0').rstrip('.') if '.' in t else t
+
+
 def num_answer(v):
     """An exact value, and its decimal when it is not a whole number."""
     if v in (S.ComplexInfinity, S.NaN) or getattr(v, 'has', lambda *_: False)(S.ComplexInfinity, S.NaN):
@@ -110,9 +152,9 @@ def num_answer(v):
     v = nsimplify(v, rational=True) if v.has(Float) else v
     s = F(v)
     if v.is_number and (v.has(CRootOf, LambertW) or len(s) > 60):
-        return f'≈ {round(float(v), 3)}'  # a root with no form worth writing: its value only
+        return f'≈ {near(v)}'  # a root with no form worth writing: its value only
     if v.is_number and not v.is_integer and v.is_real:
-        s += f' ≈ {round(float(v), 3)}'
+        s += f' ≈ {near(v)}'
     return s
 
 
@@ -644,7 +686,13 @@ def check_answer(text):
     given, eq = text.split('|', 1)
     var_s, val_s = given.split('=', 1)
     var, val = P(var_s), P(val_s)
+    if val.is_Symbol and not var.is_Symbol:
+        var, val = val, var  # «4 = x» says the same
+    if not var.is_Symbol:
+        raise ValueError('أحتاج الجواب بهالشكل: س = ٤')
     left, right = eq.split('=', 1)
+    if val in forbidden(left, var) + forbidden(right, var):
+        return {'answer': 'غلط', 'correct': False, 'steps': [step(f'{D(left)} = {D(right)}', 'المعادلة'), step(f'{F(var)} = {F(val)}', 'نعوّض'), step('الجواب غلط ✘', 'يصفّر المقام')]}
     l, r = P(left).subs(var, val), P(right).subs(var, val)
     ok = simplify(l - r) == 0
     steps = [step(f'{F(P(left))} = {F(P(right))}', 'المعادلة'),
@@ -655,16 +703,18 @@ def check_answer(text):
 
 
 def decimal_text(v):
-    """4.60000000000000 → 4.6 (decimals in, decimals out)."""
-    t = f'{float(v):.10g}'
-    return t
+    """Decimals in, decimals out (4.6, not 23/5), with every digit; what never ends (1.5/7) is told as it is, with its «≈»."""
+    return (exact_decimal(v) if v.is_Rational else None) or num_answer(v)
 
 
 def evaluate(text):
-    e = P(text)
+    try:
+        e = P(text)
+    except NotReal:
+        return {'answer': 'ما له قيمة حقيقية', 'steps': [step(D(text, checked=True), 'العبارة'), step('ما له قيمة حقيقية', 'جذر عدد سالب أو لوغاريتمه مو عدد حقيقي')]}
     v = simplify(e)
     ans = decimal_text(v) if '.' in text and v.is_number and v.is_real else num_answer(v)
-    return {'answer': ans, 'steps': [step(D(text), 'العبارة'), step(ans, 'الناتج')]}
+    return {'answer': ans, 'steps': [step(D(text), 'العبارة'), step(f'{D(text)} {ans}' if ans.startswith('≈') else ans, 'الناتج')]}
 
 
 def derivative(text):

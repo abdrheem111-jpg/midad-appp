@@ -38,7 +38,8 @@ export function valuesOf(answer) {
     const m = /^\s*([a-zسصع])\s*=\s*([^=]+?)\s*$/u.exec(part);
     if (!m) continue;
     const v = { س: 'x', ص: 'y', ع: 'z' }[m[1]] || m[1];
-    const val = m[2].replace(/\s+/g, ' ');
+    const val = m[2].split('≈')[0].replace(/°/g, '').replace(/\s+/g, ' ').trim(); // the exact value: «5/2 ≈ 2.5» can't go into the next sum
+    if (!val) continue;
     if (!(v in out) && val.length <= 40) out[v] = val;
   }
   return out;

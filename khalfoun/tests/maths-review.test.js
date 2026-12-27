@@ -13,6 +13,7 @@ import { allLessons, lessonScene } from '../src/core/maths-lessons.js';
 import { buildScene, linearSteps } from '../src/core/live-scenes.js';
 import { parse as readFunction, evaluate as valueAt, roots } from '../src/core/math-expr.js';
 import { parsePlane } from '../src/core/plane-intents.js';
+import { ResultsMemory, substitute, valuesOf } from '../src/core/results-memory.js';
 import { equationSteps } from '../src/core/alive/solve.js';
 import { geometryFigure } from '../src/core/geometry.js';
 import { cleanSketch } from '../src/core/math-sketch.js';
@@ -249,7 +250,7 @@ test('review MATHS-10: an inequality with fractions is cleared first, and no lin
   r = await ask('−٢/٣ س ≤ ١/٢', 'solve');
   assert.deepEqual(lines(r), ['-2/3x ≤ 1/2', '-4x ≤ 3', 'x ≥ 3 / (-4)', 'x ≥ -3/4 ≈ -0.75']);
   r = await ask('٢πس = ٢٠', 'solve');
-  assert.ok(lines(r).includes('x = 20 / (2pi)'), lines(r).join(' | '));
+  assert.ok(lines(r).includes('x = 20 / (2π)'), lines(r).join(' | '));
   assert.deepEqual(r.steps.map((s) => parseDisplay(s.expr).ok), r.steps.map(() => true));
 });
 
@@ -392,4 +393,38 @@ test('review MATHS-11: simplifying starts from the problem as it was written, an
   }
   assert.equal((await ask('٢/(س² + ١)', 'simplify')).answer, '2/(x^2 + 1)', 'nothing to say where the denominator is never zero');
   assert.equal((await ask('٢³٢⁴', 'evaluate')).ok && shown((await ask('٢³٢⁴', 'evaluate')).steps[0].expr).includes('32'), false, 'not 2^32^4');
+});
+
+// ------------------------------------------------------------------ MATHS-14 the tail of an answer
+
+test('review MATHS-14: «عوّض الجواب» works for every kind of answer: the exact value goes in, not «5/2 ≈ 2.5»', opts, async () => {
+  assert.deepEqual(valuesOf('x = 5/2 ≈ 2.5'), { x: '5/2' }); assert.deepEqual(valuesOf('x = 30° أو x = 150°'), { x: '30' }); assert.deepEqual(valuesOf('x = 1/2 ≈ 0.5، y = -√(5) ≈ -2.236'), { x: '1/2', y: '-√(5)' });
+  for (const [eq, next, answer] of [['٢س + ٣ = ٨', '٣س + ٢', '19/2 ≈ 9.5'], ['٣س = ٢', 'س² + ١', '13/9 ≈ 1.444'], ['س² = ٥', 'س²', '5'], ['س+ص=١, س-ص=٢', 'س + ص', '1'], ['جا س = ٠٫٥', '٢س', '60'], ['٤س² − ١٢س + ٩ = ٠', '٢س', '3'], ['٢س + ٣ = ١١', '٣س + ٢', '14']]) {
+    const r = await ask(eq, 'solve'); const kept = new ResultsMemory({}, () => 1e12).add({ expr: eq, answer: r.answer });
+    const q = await ask(substitute(next, kept.values), 'evaluate'); assert.equal(q.ok, true, `${eq}: ${r.answer} → ${JSON.stringify(kept.values)}: ${q.error}`); assert.equal(q.answer, answer, eq);
+  }
+});
+
+test('review MATHS-14: a calculation in degrees answers in degrees, π is π, and no digit is cut', opts, async () => {
+  for (const [t, answer] of [
+    ['٥ ظا ٣٥', '5×ظا(35°) ≈ 3.501'], ['جتا ٢٠ + ١', 'جتا(20°) + 1 ≈ 1.94'], ['٠٫٥ × جا ٣٥', 'جا(35°)/2 ≈ 0.287'], ['٢^٠٫٥', '√(2) ≈ 1.414'], ['√٢٫٢٥', '1.5'], ['جا ٢س', 'جا(2x°)'], ['١٢٣٤٥٦٧٨٩ × ٩٫٥', '1172839495.5'], ['٢٥٠٠٠٠٠٫٥ × ٤٠٠٠٠٠', '1000000200000'], ['٠٫٠٠٠٠٠١ × ٠٫٥', '0.0000005'], ['٠٫١ + ٠٫٢', '0.3'], ['١٫٢ + ٣٫٤', '4.6'], ['−١٫٥ × ٢', '-3'],
+    ['١٫٥ ÷ ٧', '3/14 ≈ 0.214'], ['١/١٠٠٠٠', '1/10000 ≈ 0.0001'], ['٢π × ٣', '6π ≈ 18.85'], ['١/٢', '1/2 ≈ 0.5'], ['ظا ٩٠', 'غير معرّفة'], ['١/٠', 'غير معرّفة'],
+  ]) { const r = await ask(t, 'evaluate'); assert.equal(r.answer, answer, `${t}: ${r.error} ${r.detail}`); for (const s of r.steps) assert.ok(parseDisplay(s.expr).ok, s.expr); }
+  let r = await ask('٢πس = ٢٠', 'solve'); assert.equal(shown(r.steps[0].expr), '2πx = 20', 'it was ٢·p·i·س on the board'); assert.equal(shown(r.answer), 'x = 10/π ≈ 3.183');
+  r = await ask('πس² = ٩π', 'solve'); assert.equal(shown(r.steps[0].expr), 'πx² = 9π'); assert.equal(r.answer, 'x = -3 أو x = 3');
+});
+
+test('review MATHS-14: the root of a negative number has no real value, whatever comes after it', opts, async () => {
+  for (const t of ['√(−٤)', '√(−٤) × √(−٩)', 'لو(−٥)', '√(٣ − ٥) + ١']) assert.equal((await ask(t, 'evaluate')).answer, 'ما له قيمة حقيقية', t);
+  for (const t of ['(−٨)^(١/٣)']) assert.equal((await ask(t, 'evaluate')).ok, false, `${t}: Claude's`);
+  assert.equal((await ask('س + √(−٤) = ٢', 'solve')).ok, false);
+  for (const t of ['س/٠ = ٣', '(س + ١)/(٢ − ٢) = ١']) assert.equal((await ask(t, 'solve')).ok, false, `${t}: it said x = 0`);
+  assert.equal((await ask('√((−٣)²)', 'evaluate')).answer, '3');
+});
+
+test('review MATHS (small): a pupil\'s «٤ = س» is checked like «س = ٤», and a number that makes the denominator zero is no answer', opts, async () => {
+  for (const [t, ok] of [['٤ = س | ٢س + ٣ = ١١', true], ['س = ٤ | ٢س + ٣ = ١١', true], ['٥ = س | ٢س + ٣ = ١١', false], ['س = ٠ | س²/س = ٠', false], ['س = ٢ | (س² − ٤)/(س − ٢) = ٤', false], ['س = ١/٢ | ٢س = ١', true]]) {
+    const r = await ask(t, 'check'); assert.equal(r.correct, ok, `${t}: ${r.answer} ${r.error}`);
+  }
+  assert.equal((await ask('٤ = ٤ | ٢س = ٨', 'check')).ok, false);
 });
