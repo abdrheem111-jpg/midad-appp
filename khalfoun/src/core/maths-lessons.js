@@ -53,17 +53,26 @@ function shapeTitle(pts) {
   return `${name} ${ptw(pts[0])}`;
 }
 
-/** Four choices: the answer and three plausible mistakes (distinct), placed by the lesson's seed. */
+/** «3/4», «8π», «-2» as [top, bottom, what is after]; null when it is not one number. */
+const partsOf = (c) => { const m = /^(-?\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?(π?)$/.exec(c); return m ? [Number(m[1]), Number(m[2] || 1), m[3]] : null; };
+/** The same choice for the class: the same text, or the same value (1/2 and 2/4). */
+function sameChoice(a, b) {
+  const p = partsOf(a); const q = partsOf(b);
+  return a === b || Boolean(p && q && p[2] === q[2] && Math.abs(p[0] / p[1] - q[0] / q[1]) < 1e-9);
+}
+/** Four choices: the answer and three plausible mistakes (all of different value), placed by the lesson's seed. */
 function choices(answer, wrongs, seed) {
   const a = String(answer);
   const out = [a];
-  for (const w of wrongs) { const s = String(w); if (s && s !== 'NaN' && !out.includes(s)) out.push(s); if (out.length === 4) break; }
-  for (let k = 1; out.length < 4; k += 1) {
-    const n = Number(a);
-    const extra = Number.isFinite(n) ? show(n + (k % 2 ? k : -k)) : `${a}${'′'.repeat(k)}`;
-    if (!out.includes(extra)) out.push(extra);
+  const take = (s) => { if (out.length < 4 && s && s !== 'NaN' && !out.some((o) => sameChoice(o, s))) out.push(s); };
+  for (const w of wrongs) take(String(w));
+  const p = partsOf(a);
+  for (let k = 1; p && k < 20; k += 1) { // still missing: numbers near the answer
+    if (p[1] === 1) { const n = p[0] + (k % 2 ? k : -k); if (n > 0 || !p[2]) take(`${show(n)}${p[2]}`); }
+    else for (const [t, b] of [[p[0], p[1] + k], [p[0] + 1, p[1] + k]]) if (p[0] > p[1] || t < b) take(`${fracText(t, b)}${p[2]}`); // (a part of a whole stays less than one)
   }
-  const R = rng(seed); const order = out.map((c) => ({ c, k: R() })).sort((p, q) => p.k - q.k).map((x) => x.c);
+  for (const s of ['ولا واحد من هذي', 'ما نقدر نعرف']) take(s);
+  const R = rng(seed); const order = out.map((c) => ({ c, k: R() })).sort((x, y) => x.k - y.k).map((x) => x.c);
   return { choices: order, answer: order.indexOf(a) };
 }
 
@@ -136,7 +145,7 @@ add({
 // ---------- grade 2
 add({
   id: 'g2-place', grade: 2, unit: 'الأعداد حتى ١٠٠٠', name: 'القيمة المنزلية (المئات)', aliases: ['القيمه المنزليه', 'المئات', 'منازل العدد'],
-  params: () => spread(range(101, 999).filter((n) => n % 10 && Math.floor(n / 10) % 10), 24).map((n) => ({ n })),
+  params: () => spread(range(101, 999).filter((n) => n % 10 && Math.floor(n / 10) % 10 && new Set(String(n)).size === 3), 24).map((n) => ({ n })),
   build: ({ n }) => {
     const h = Math.floor(n / 100); const t = Math.floor(n / 10) % 10; const u = n % 10;
     return {
@@ -325,7 +334,7 @@ add({
   build: ({ p }) => ({
     title: `${p}٪ بالكاس`, goal: 'النسبة المئوية = من ١٠٠',
     scene: { kind: 'percent', data: { p } },
-    example: { q: `${p}% = ?`, steps: [{ expr: `${p}/100`, why: 'من مية' }, { expr: show(p / 100), why: 'نبسّط الكسر' }], verify: { task: 'evaluate', expr: `${p}/100`, expect: p / 100 } },
+    example: { q: `${p}% = ?`, steps: [{ expr: `${p}/100`, why: 'من مية' }, { expr: fracText(p, 100), why: 'نبسّط الكسر' }], verify: { task: 'evaluate', expr: `${p}/100`, expect: p / 100 } },
     check: { q: `${p}٪ من ٢٠٠ = ؟`, verify: { task: 'evaluate', expr: `${p}/100*200`, expect: p * 2 }, answer: String(p * 2), wrong: [p, p + 200, p / 2] },
   }),
 });
@@ -389,7 +398,7 @@ add({
     return {
       title: `${e} على خط الأعداد`, goal: 'الموجب يمين، السالب يسار',
       scene: { kind: 'numberline', data: { start: s, steps: [x, y] } },
-      example: { q: e, steps: [{ expr: e, why: 'من اليسار لليمين' }, { expr: `${s + x} ${sgn(y)}`, why: 'أول قفزة' }, { expr: `${s + x + y}`, why: 'ثاني قفزة' }], verify: { task: 'evaluate', expr: e, expect: s + x + y } },
+      example: { q: e, steps: [{ expr: e, why: 'بالترتيب: قفزة بعد قفزة' }, { expr: `${s + x} ${sgn(y)}`, why: 'أول قفزة' }, { expr: `${s + x + y}`, why: 'ثاني قفزة' }], verify: { task: 'evaluate', expr: e, expect: s + x + y } },
       check: { q: `${neg(s)} - ${neg(-x)} = ؟`, verify: { task: 'evaluate', expr: `${s} - (${-x})`, expect: s + x }, answer: String(s + x), wrong: [s - x, -(s + x), x] },
     };
   },
@@ -658,12 +667,13 @@ add({
   params: () => { const o = []; SHAPES.forEach((sh, s) => [2, 3, 0.5].forEach((k) => { const big = sh.flat().map((v) => (k === 0.5 ? v * 2 : v * k)); if (Math.max(...big) <= 12 && (k !== 0.5 || Math.max(...sh.flat()) * 2 <= 8)) o.push({ s, k }); })); return o; },
   build: ({ s, k }) => {
     const pts = SHAPES[s].map(([x, y]) => ({ x: k === 0.5 ? x * 2 : x, y: k === 0.5 ? y * 2 : y })); const T0 = { kind: 'dilate', k }; const img = pts.map((p) => applyT(T0, p));
-    const side = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    const [p, q] = pts.map((a, i) => [a, pts[(i + 1) % pts.length]]).find(([a, b]) => Number.isInteger(Math.hypot(b.x - a.x, b.y - a.y))); // (a rounded length would make two right answers)
+    const side = Math.hypot(q.x - p.x, q.y - p.y);
     return {
       title: `${k > 1 ? 'تكبير' : 'تصغير'} ${shapeTitle(pts)} بمعامل ${show(k)}`, goal: 'كل الأطوال تنضرب في المعامل',
       scene: { kind: 'transform', data: { points: pts.map((p) => [p.x, p.y]), t: T0 } },
       example: { q: `${pt(pts[0])} → ?`, steps: [{ expr: `(x, y) → (${show(k)}x, ${show(k)}y)`, why: 'من نقطة الأصل' }, { expr: `${pt(pts[0])} → ${pt(img[0])}`, why: 'نعوّض' }], verify: [{ task: 'evaluate', expr: `${k}*${pts[0].x}`, expect: img[0].x }, { task: 'evaluate', expr: `${k}*${pts[0].y}`, expect: img[0].y }] },
-      check: { q: `ضلع طوله ${show(side)}: كم يصير؟`, verify: { task: 'evaluate', expr: `${k}*sqrt((${pts[1].x} - ${pts[0].x})^2 + (${pts[1].y} - ${pts[0].y})^2)`, expect: k * side }, answer: show(k * side), wrong: [show(side + k), show(side), show(side * k * k)] },
+      check: { q: `ضلع طوله ${show(side)}: كم يصير؟`, verify: { task: 'evaluate', expr: `${k}*sqrt((${q.x} - ${p.x})^2 + (${q.y} - ${p.y})^2)`, expect: k * side }, answer: show(k * side), wrong: [show(side + k), show(side), show(side * k * k)] },
     };
   },
 });
@@ -844,11 +854,11 @@ add({
 });
 add({
   id: 'g10-vectors', grade: 10, unit: 'المتجهات', name: 'المتجهات والانسحاب', aliases: ['المتجهات', 'المتجه', 'طول المتجه'], uncertain: true,
-  // twenty vectors with whole-number lengths, each moving one of the shapes
-  params: () => [[3, 4], [4, -3], [-6, 8], [5, -12], [-4, -3], [8, 6], [-8, -6], [12, 5], [-5, 12], [0, 5], [8, -15], [-15, 8], [7, 24], [-24, -7], [9, 12], [-12, 9], [6, -8], [0, -7], [20, 21], [-3, -4]]
+  // twenty vectors with whole-number lengths, each moving one of the shapes (small enough to be drawn as they are)
+  params: () => [[3, 4], [4, -3], [-6, 8], [6, 8], [-4, -3], [8, 6], [-8, -6], [4, 3], [-3, 4], [0, 5], [8, -6], [-8, 6], [-4, 3], [-6, -8], [3, -4], [5, 0], [6, -8], [0, -7], [-7, 0], [-3, -4]]
     .map(([dx, dy], i) => ({ s: i % SHAPES.length, dx, dy })),
   build: ({ s, dx, dy }) => {
-    const pts = SHAPES[s].map(([x, y]) => ({ x: Math.round(x / 2), y: Math.round(y / 2) })); const T0 = { kind: 'translate', dx: Math.sign(dx) * Math.min(4, Math.abs(dx)), dy: Math.sign(dy) * Math.min(4, Math.abs(dy)) };
+    const pts = SHAPES[s].map(([x, y]) => ({ x: Math.round(x / 2), y: Math.round(y / 2) })); const T0 = { kind: 'translate', dx, dy };
     const len = Math.hypot(dx, dy);
     return {
       title: `المتجه (${dx}، ${dy}): طوله واتجاهه`, goal: 'طول المتجه = √(س² + ص²)',

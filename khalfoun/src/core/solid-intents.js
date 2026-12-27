@@ -2,7 +2,8 @@
 // «ارسم مكعب طول ضلعه ٤»، «ارسم متوازي مستطيلات ٣ في ٤ في ٥»، «ارسم اسطوانه نصف قطرها ٢ وارتفاعها ٥»،
 // and, while a solid is on the screen: «افرد المجسم»، «رجعه»، «دوره»، «احسب الحجم»، «سكر المجسم».
 
-import { normalize, parseNumberToken } from './arabic.js';
+import { normalize } from './arabic.js';
+import { spokenNumberAt, numberGoesOn } from './quiz.js';
 
 // each solid word must start what follows the verb («ارسم هرم»), so «اعرض الشريحه عن الهرم» or «هرم ماسلو» stay out
 const SOLIDS = [
@@ -17,16 +18,7 @@ const SOLIDS = [
   [/^(?:ال)?كر[هة](?! (?:ال)?ارضي| (?:ال)?قدم| (?:ال)?سله| (?:ال)?طائره)(?= |$)/, 'sphere'],
 ];
 const DRAW = /^(?:ارسم|ارسملي|ارسملنا|رسم|ورني|وريني|ورنا|وريهم|اعرض|طلع|طلعلي|سو|سوي|سويلي)(?: لي| لنا| لهم)? (?:شكل |مجسم |مجسما )?/;
-// a number as said: digits (3p5 is ٣٫٥) or one number word (checked by numberOf)
-const NUM = '(\\d+(?:p\\d+)?|[\\u0600-\\u06ff]+)';
 const BASE = '(?: (?:ال)?قاعد(?:ه|ته|تها))?'; // «نصف قطر القاعده ٣»، «طول ضلع القاعده ٦»
-
-/** A number as said: digits (also ٣٫٥) or a number word. */
-function numberOf(token) {
-  if (!token) return null;
-  if (/^\d+(?:p\d+)?$/.test(token)) return Number(token.replace('p', '.'));
-  return parseNumberToken(token);
-}
 
 /** The raw words, normalized, with decimal points kept as «p» (normalize would drop them). */
 function prepare(text) {
@@ -35,21 +27,30 @@ function prepare(text) {
   return normalize(raw);
 }
 
-/** The lengths in what he said, by name («طوله ٣»، «نصف قطرها ٢»، «٣ في ٤ في ٥»). */
+/** The lengths in what he said, by name («طوله ٣»، «نصف قطرها ٢»، «٣ في ٤ في ٥»); null when a piece of a number is left over. */
 export function dimsOf(t) {
-  const d = {};
-  const grab = (re) => { const m = new RegExp(re).exec(t); return m ? numberOf(m[1]) : null; };
-  const three = new RegExp(`${NUM} (?:في|×|x|ب) ${NUM} (?:في|×|x|ب) ${NUM}`).exec(t);
-  if (three) { const v = three.slice(1, 4).map(numberOf); if (v.every((x) => x > 0)) [d.a, d.b, d.c] = v; }
-  const r = grab(`(?:نصف|نص) (?:ال)?قطر(?:ه|ها)?${BASE} (?:يساوي |=)?${NUM}`) ?? grab(`نق (?:يساوي |=)?${NUM}`) ?? grab(`قطر(?:ه|ها)?${BASE} (?:يساوي |=)?${NUM}`);
-  if (r) d.r = !/نص|نصف|نق /.test(t) ? r / 2 : r;
-  const h = grab(`(?:ارتفاع(?:ه|ها)?|علو(?:ه|ها)?) (?:يساوي |=)?${NUM}`);
+  const d = {}; let unclear = false;
+  const read = (words, i = 0) => { const n = spokenNumberAt(words, i); if (n && numberGoesOn(words, n.end)) unclear = true; return n; };
+  const grab = (re) => { const m = new RegExp(`${re} (?:يساوي )?`).exec(t); return m ? read(t.slice(m.index + m[0].length).split(' '))?.value ?? null : null; };
+  const words = t.split(' '); const by = (i) => /^(?:في|x|ب)$/.test(words[i] || '');
+  for (let i = 0; i < words.length && d.a === undefined; i += 1) {
+    const x = spokenNumberAt(words, i); const y = x && by(x.end) ? spokenNumberAt(words, x.end + 1) : null; const z = y && by(y.end) ? read(words, y.end + 1) : null;
+    if (z && x.value > 0 && y.value > 0 && z.value > 0) [d.a, d.b, d.c] = [x.value, y.value, z.value];
+  }
+  const r = grab(`(?:نصف|نص) (?:ال)?قطر(?:ه|ها)?${BASE}`) ?? grab('(?:^| )نق'); const across = r ? null : grab(`(?<!(?:نصف|نص) (?:ال)?)قطر(?:ه|ها)?${BASE}`);
+  if (r || across) d.r = r || across / 2;
+  const h = grab('(?:ارتفاع(?:ه|ها)?|علو(?:ه|ها)?)');
   if (h) d.h = h;
-  const w = grab(`عرض(?:ه|ها)? (?:يساوي |=)?${NUM}`);
+  const w = grab('عرض(?:ه|ها)?');
   if (w) d.b = w;
-  const a = grab(`(?:طول (?:ال)?ضلع(?:ه|ها)?|ضلع(?:ه|ها)?|طول(?:ه|ها)?|حرف(?:ه|ها)?)${BASE} (?:يساوي |=)?${NUM}`);
+  const a = grab(`(?:طول (?:ال)?ضلع(?:ه|ها)?|ضلع(?:ه|ها)?|طول(?:ه|ها)?|حرف(?:ه|ها)?)${BASE}`);
   if (a) d.a = a;
-  if (!Object.keys(d).length) { const one = grab(`(?:^| )${NUM}(?: سم| سنتي| م| متر)?$`); if (one) d.a = one; }
+  if (!Object.keys(d).length) {
+    const end = /^(?:سم|سنتي|م|متر)$/.test(words.at(-1)) ? words.length - 1 : words.length;
+    const i = words.findIndex((_, k) => spokenNumberAt(words, k)?.end === end);
+    if (i >= 0) { d.a = spokenNumberAt(words, i).value; if (spokenNumberAt(words, i - 1) || (by(i - 1) && spokenNumberAt(words, i - 2))) unclear = true; }
+  }
+  if (unclear) return null;
   for (const k of Object.keys(d)) if (!(d[k] > 0) || d[k] > 1000) delete d[k];
   return d;
 }
@@ -93,6 +94,7 @@ export function parseSolid(text, o = {}) {
   // without a verb only the solid's own name at the start, and not «مكعب ٣» / «مكعب العدد» (that is 3³)
   if (kind && (m || bareSolid(t))) {
     const dims = dimsOf(t);
+    if (!dims) return null; // «ثلاثة فاصلة خمسة»: Claude reads the sentence, never half of the number
     // «رباعي الاوجه»: the regular one (all four faces equal), so its height follows from its side
     if (/رباعي (?:ال)?اوجه/.test(t) && dims.h === undefined) dims.h = Math.round((dims.a || 4) * Math.sqrt(2 / 3) * 1000) / 1000;
     const out = { op: 'show', solid: kind, dims, unit: unitOf(t) };

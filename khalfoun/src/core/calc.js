@@ -3,7 +3,7 @@
 // precedence; no eval, nothing but numbers and these operators.
 
 import { toArabicDigits } from './arabic.js';
-import { parseArabicNumber } from './quiz.js';
+import { parseArabicNumber, numberWord } from './quiz.js';
 
 function norm(s) {
   return String(s)
@@ -22,7 +22,7 @@ const OP_WORDS = [
 ];
 for (const entry of OP_WORDS) entry[0] = entry[0].map((w) => norm(w));
 const POSTFIX = { 'تربيع': ['^', 2], 'مربع': ['^', 2], 'تكعيب': ['^', 3], 'مكعب': ['^', 3] };
-const NUMBER_WORD = /^(و?(ال)?(صفر|واحد|وحده|اثنين|ثنين|اثنتين|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|ست|سته|سبع|سبعه|ثمان|ثمانيه|ثماني|تسع|تسعه|عشر|عشره|احدعش|احدعشر|اثنعش|اثناعشر|ثلطعش|ثلاثطعش|ثلاثه عشر|اربعطعش|خمسطعش|ستطعش|سبعطعش|ثمنطعش|تسعطعش|عشرين|ثلاثين|اربعين|خمسين|ستين|سبعين|ثمانين|تسعين|ميه|مية|مايه|مئه|ميتين|مئتين|ثلاثمية|ثلاثميه|اربعمية|خمسمية|الف|الفين|نص|ربع))$/;
+const isNumberWord = (w) => /^و?(ال)?(نص|ربع)$/.test(w) || (!/^\d/.test(w) && numberWord(w) !== null);
 
 
 /** Splits a spoken calculation into number and operator tokens, or null if it is not one. */
@@ -37,19 +37,21 @@ export function tokenizeCalc(text) {
   const tokens = [];
   let wordRun = [];
   const flushWords = () => {
-    if (!wordRun.length) return;
-    const n = parseArabicNumber(wordRun.join(' ').replace(/(^| )نص( |$)/, ' ').trim() || 'صفر');
+    if (!wordRun.length) return true;
+    const n = parseArabicNumber(wordRun.join(' ').replace(/(^| )نص( |$)/, ' ').trim());
     const half = wordRun.some((w) => /^و?(ال)?نص$/.test(w)) ? 0.5 : 0;
     const quarter = wordRun.some((w) => /^و?(ال)?ربع$/.test(w)) ? 0.25 : 0;
     const onlyFraction = wordRun.every((w) => /^و?(ال)?(نص|ربع)$/.test(w));
-    tokens.push({ num: onlyFraction ? half + quarter : (n ?? 0) + half + quarter });
+    if (n === null && !onlyFraction) return false; // never a guess of zero
+    tokens.push({ num: (n ?? 0) + half + quarter });
     wordRun = [];
+    return true;
   };
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
-    if (/^\d+(\.\d+)?$/.test(w)) { flushWords(); tokens.push({ num: Number(w) }); continue; }
-    if (NUMBER_WORD.test(w)) { wordRun.push(w); continue; }
-    flushWords();
+    if (/^\d+(\.\d+)?$/.test(w)) { if (!flushWords()) return null; tokens.push({ num: Number(w) }); continue; }
+    if (isNumberWord(w)) { wordRun.push(w); continue; }
+    if (!flushWords()) return null;
     if ('+-*/^%()'.includes(w) && w.length === 1) { tokens.push({ op: w }); continue; }
     if (/^(بالميه|بالمية|بالمئه|بالمائه|في المية|بالمئة)$/.test(w)) { tokens.push({ op: '%' }); continue; }
     if (w === 'المية' || w === 'الميه') continue; // «في المية» second word
@@ -66,7 +68,7 @@ export function tokenizeCalc(text) {
     if (/^(كم|احسب|حل|يساوي|تساوي|يطلع|شقد|قديش|ايش|وش|شو|ناتج|الناتج|حاصل|جواب|لي|يا|خلفون|و|=|؟|\?)$/.test(w)) continue;
     return null; // a word that is not part of a calculation
   }
-  flushWords();
+  if (!flushWords()) return null;
   const nums = tokens.filter((t) => 'num' in t).length;
   const ops = tokens.filter((t) => t.op && t.op !== '(' && t.op !== ')').length;
   if (!ops || (nums < 2 && !tokens.some((t) => t.op === 'sqrt' || t.op === '%'))) return null;

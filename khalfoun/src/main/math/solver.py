@@ -9,11 +9,12 @@
 
 import json
 import re
+from decimal import Decimal
 from sympy import (Symbol, Integer, Float, Rational, sqrt, sin, cos, tan, log, Abs, pi, E, Eq, S, expand, factor,
                    cancel, together, fraction, solve, Poly, gcd, lcm, simplify, nsimplify, diff, integrate,
                    factor_terms, solveset, Interval, Union, oo, sstr, denom, numer, Mul, Add, Pow, FiniteSet, CRootOf, real_roots, LambertW,
                    preorder_traversal)
-from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor
+from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor, rationalize
 from sympy.solvers.inequalities import solve_univariate_inequality
 from sympy.core.parameters import distribute
 
@@ -22,7 +23,7 @@ x, y, z = Symbol('x', real=True), Symbol('y', real=True), Symbol('z', real=True)
 PARAMS = {n: Symbol(n) for n in 'abckmn'}
 SAFE = re.compile(r'^(?:\d+(?:\.\d+)?|[xyzabckmn]|sqrt|sin|cos|tan|log|ln|abs|pi|e|<=|>=|[-+*/^()=<>,|.\s])+$')
 MIXED = re.compile(r'(?<![\d.])(\d+) (\d+)/(\d+)(?![\d.])')  # «3 1/2» is 3 + 1/2 (math-input.js leaves no other two numbers side by side)
-T = standard_transformations + (implicit_multiplication_application, convert_xor)
+T = standard_transformations + (rationalize, implicit_multiplication_application, convert_xor)  # (0.5 is ½ from the start: 2^0.5 is √2, not a rounded number)
 
 
 def log10(v, evaluate=True):  # (parse_expr(…, evaluate=False) hands the word on to every function)
@@ -41,6 +42,10 @@ LETTER = re.compile(r'(?<![a-z])[xyzabckmn](?![a-z])')
 LOCALS = {'x': x, 'y': y, 'z': z, **PARAMS}
 
 
+class NotReal(ValueError):
+    """A root of a negative number and the like, somewhere in what was written."""
+
+
 def P(s, evaluate=True):
     s = s.strip()
     if not s or not SAFE.match(s) or '__' in s or ',' in s:  # (a comma left here is a list, never one value)
@@ -53,25 +58,42 @@ def P(s, evaluate=True):
     # 0.5x + 1 = 3 is worked with ½ (no «1.00000000000000» on the board); decimals come back at the end
     if evaluate and '.' in s and hasattr(e, 'has') and e.has(Float):
         e = nsimplify(e, rational=True)
+    if evaluate and re.search(r'sqrt|log|ln|\^', s):
+        for q in preorder_traversal(P(s, evaluate=False)):
+            v = q.doit() if q.is_number else S.Zero
+            if v.is_finite and v.is_real is not True and abs(v.evalf(30).as_real_imag()[1]) > 1e-12:
+                if isinstance(q, Pow) and q.exp.doit().is_rational and q.exp.doit().q % 2:
+                    raise ValueError('الجذر الفردي لعدد سالب: هذي تبي شرح')  # ∛(−8) is −2 in the book, not SymPy's complex root
+                raise NotReal('جذر عدد سالب ما له قيمة حقيقية')
+    if evaluate and e.free_symbols and e.has(S.ComplexInfinity, S.NaN):
+        raise ValueError('المقام صفر')  # «x/0 = 3» was solved as x = 0
     return e
 
 
-def D(s):
+def D(s, checked=False):
     """The problem as the teacher wrote it (2(x+1), not 2x+2), for the first line."""
-    P(s)  # still checked and parsed
+    if not checked:
+        P(s)  # still checked and parsed
     t = MIXED.sub(r'\1~\2/\3', s)
-    for a, b in (('sqrt', '√'), ('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق')):
+    for a, b in (('sqrt', '√'), ('sin', 'جا'), ('cos', 'جتا'), ('tan', 'ظا'), ('log', 'لو'), ('ln', 'لن'), ('abs', 'مطلق'), ('pi', 'π')):
         t = re.sub(rf'(?<![a-z]){a}(?![a-z])', b, t)  # (with its spaces still there: «sqrt x», «sin x cos x»)
     t = re.sub(r'\s+', '', t).replace('**', '^')
     t = re.sub(r'(?<=[\w)])([-+])', r' \1 ', t)  # binary + and − get spaces; a leading minus stays
-    t = re.sub(r'(\d)\*(?=[a-z(])', r'\1', t).replace('*', '×')
-    t = re.sub(r'\^\((\d+)\)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
+    t = re.sub(r'(\d)\*(?=[a-z(π])', r'\1', t).replace('*', '×')
+    t = re.sub(r'\^\((\d+)\)(?!\d)', r'^\1', t)  # a typed ² arrives as ^(2): shown as ^2
     return t.replace('~', ' ')
 
 
 def paren(v):
     v = S(v)
     return f'({F(v)})' if v.is_number and v < 0 else F(v)
+
+
+def in_degrees(m):
+    turn = exact_decimal(Rational(180 * int(m[2] or 1), int(m[4] or 1)))
+    if turn is None:
+        return m[0]
+    return f'{m[1]}({"" if turn == "1" and m[3] else turn}{m[3] or ""}°)'
 
 
 def F(e):
@@ -81,6 +103,9 @@ def F(e):
     s = sstr(e)
     # degrees shown as degrees: sin(pi*x/180) → جا(x°)
     s = re.sub(r'\b(sin|cos|tan)\(pi\*([^()]+)/180\)', r'\1(\2°)', s)
+    if MODE['deg']:  # and a number too: ظا(35°), not ظا(7π/36)
+        s = re.sub(r'\b(sin|cos|tan)\((?:(\d+)\*)?pi(?:\*([a-z]))?(?:/(\d+))?\)', in_degrees, s)
+    s = re.sub(r'\bpi\b', 'π', s)
     s = re.sub(r'log\(([^()]+)\)/log\(10\)', r'لو(\1)', s)  # log base 10 → لو
     s = s.replace('**', '^').replace('sqrt(', '√(').replace('log(', 'لن(')  # natural log → لن
     s = re.sub(r'(?<![a-z])sin\(', 'جا(', s)
@@ -88,8 +113,8 @@ def F(e):
     s = re.sub(r'(?<![a-z])tan\(', 'ظا(', s)
     s = re.sub(r'Abs\(([^()]+)\)', r'|\1|', s)  # |x| as in the book (real unknowns give Abs)
     s = re.sub(r'(?<![a-z])sign\(', 'إشارة(', s)
-    s = re.sub(r'(\d)\*(?=[a-z(√])', r'\1', s)
-    s = re.sub(r'([a-z)])\*(?=[a-z(√])', r'\1', s)
+    s = re.sub(r'(\d)\*(?=[a-zπ(√])', r'\1', s)
+    s = re.sub(r'([a-zπ)])\*(?=[a-zπ(√])', r'\1', s)
     s = s.replace('*', '×')
     return s
 
@@ -103,6 +128,23 @@ def step(expr, why=''):
     return {'expr': expr, 'why': why}
 
 
+def exact_decimal(v):
+    """A fraction that is a whole decimal, every digit of it (1172839495.5); None when it never ends (1/7) or is too long."""
+    v = Rational(v)
+    k = next((k for k in range(16) if (v * 10 ** k).is_Integer), None)
+    if k is None:
+        return None
+    t = str(abs(int(v * 10 ** k))).rjust(k + 1, '0')
+    return ('-' if v < 0 else '') + (f'{t[:-k]}.{t[-k:]}' if k else t)
+
+
+def near(v, digits=3):
+    """«≈»: three decimals, more for a very small number, never 1e-05."""
+    f = float(v)
+    t = f'{f:.{digits}f}' if abs(f) >= 0.01 or f == 0 else format(Decimal(f'{f:.2g}'), 'f')
+    return t.rstrip('0').rstrip('.') if '.' in t else t
+
+
 def num_answer(v):
     """An exact value, and its decimal when it is not a whole number."""
     if v in (S.ComplexInfinity, S.NaN) or getattr(v, 'has', lambda *_: False)(S.ComplexInfinity, S.NaN):
@@ -110,10 +152,19 @@ def num_answer(v):
     v = nsimplify(v, rational=True) if v.has(Float) else v
     s = F(v)
     if v.is_number and (v.has(CRootOf, LambertW) or len(s) > 60):
-        return f'≈ {round(float(v), 3)}'  # a root with no form worth writing: its value only
+        return f'≈ {near(v)}'  # a root with no form worth writing: its value only
     if v.is_number and not v.is_integer and v.is_real:
-        s += f' ≈ {round(float(v), 3)}'
+        s += f' ≈ {near(v)}'
     return s
+
+
+def over(p, q):
+    """«p / q» as the page stacks it: a fraction, a product, a sum or a negative divisor gets its brackets («3 / 1/2» reads (3/1)/2)."""
+    def part(v, top):
+        v = S(v)
+        alone = (v.is_Integer and (top or v >= 0)) or v.is_Symbol or v == pi or (isinstance(v, Pow) and v.exp == S.Half and v.base.is_Integer)
+        return F(v) if alone else f'({F(v)})'
+    return f'{part(p, True)} / {part(q, False)}'
 
 
 def equals(var, v):
@@ -141,7 +192,7 @@ def linear_steps(lhs, rhs, var):
     if A == 0:
         return steps, ('كل الأعداد حلول' if B == 0 else 'ما لها حل'), []
     if A != 1:
-        steps.append(step(f'{F(var)} = {F(B)} / {F(A)}' if A > 0 else f'{F(var)} = {F(B)} / ({F(A)})', f'نقسم الطرفين على {N(A)}'))
+        steps.append(step(f'{F(var)} = {over(B, A)}', f'نقسم الطرفين على {N(A)}'))
     val = B / A
     if not steps or steps[-1]['expr'] != f'{F(var)} = {num_answer(val)}':
         steps.append(step(f'{F(var)} = {num_answer(val)}', 'الحل'))
@@ -368,14 +419,56 @@ FLIP = {'<': '>', '>': '<', '<=': '>=', '>=': '<='}
 SHOW = {'<': '<', '>': '>', '<=': '≤', '>=': '≥'}
 
 
-def compound_ineq(text, var=x):
+REL = {'<': lambda l, r: l < r, '>': lambda l, r: l > r, '<=': lambda l, r: l <= r, '>=': lambda l, r: l >= r}
+
+
+def one_letter(*sides):
+    """The unknown of an inequality, whatever its letter, and the sides with it as a real number."""
+    letters = set().union(*(s.free_symbols for s in sides))
+    if len(letters) != 1:
+        raise ValueError('أحتاج متباينة فيها مجهول واحد')
+    v = letters.pop()
+    real = v if v.is_real else Symbol(v.name, real=True)
+    return v, real, [s.subs(v, real) for s in sides]
+
+
+def holds(lhs, rhs, var, op, at):
+    """Is the inequality true at this number? (not where a side has no real value)"""
+    sides = [complex(side.subs(var, at).evalf(30)) for side in (lhs, rhs)]
+    if any(v != v or abs(v) == float('inf') or abs(v.imag) > 1e-12 for v in sides):
+        return False
+    d = sides[0].real - sides[1].real
+    if abs(d) < 1e-12 * max(1, abs(sides[0])):
+        d = 0
+    return bool(REL[op](d, 0))
+
+
+def ineq_set(lhs, rhs, var, op, bad):
+    """The numbers that solve it, never one that makes a denominator zero; tried on numbers before it is told."""
+    if (lhs - rhs).has(sin, cos, tan):
+        raise ValueError('متباينة الزوايا تتكرر حلولها، وهذي تبي شرح')
+    rel = REL[op](lhs, rhs)
+    sol = S.Reals if rel in (True, S.true) else S.EmptySet if rel in (False, S.false) else solve_univariate_inequality(rel, var, relational=False)
+    if bad:
+        sol = sol - FiniteSet(*bad)
+    parts = sol.args if isinstance(sol, Union) else [sol]
+    if not all(p in (S.EmptySet, S.Reals) or isinstance(p, (Interval, FiniteSet)) for p in parts):
+        raise ValueError('ما قدرت أكتب حلها')
+    ends = [e for p in parts for e in ((p.start, p.end) if isinstance(p, Interval) else p if isinstance(p, FiniteSet) else ()) if abs(e) != oo] + bad
+    beside = [Rational(str(round(float(e), 6))) + d for e in ends + [S.Zero] for d in (Rational(-1, 1000), Rational(1, 1000))]
+    tries = [Rational(n, 7) for n in range(-150, 151, 4)] + beside + ends
+    if any((t not in bad and holds(lhs, rhs, var, op, t)) != (sol.contains(t) == S.true) for t in tries):
+        raise ValueError('ما قدرت أتأكد من الحل')
+    return sol
+
+
+def compound_ineq(text):
     """«-2 < 2x+1 < 5»: two inequalities at once, solved together."""
     parts = re.split(r'(<=|>=|<|>)', text)
     a, op1, mid, op2, b = [p.strip() for p in parts]
-    A, M, B = P(a), P(mid), P(b)
-    rel = {'<': lambda l, r: l < r, '>': lambda l, r: l > r, '<=': lambda l, r: l <= r, '>=': lambda l, r: l >= r}
-    s1 = solve_univariate_inequality(rel[op1](A, M), var, relational=False)
-    s2 = solve_univariate_inequality(rel[op2](M, B), var, relational=False)
+    v, var, (A, M, B) = one_letter(P(a), P(mid), P(b))
+    bad = [r for part in (a, mid, b) for r in forbidden(part, v)]
+    s1, s2 = ineq_set(A, M, var, op1, bad), ineq_set(M, B, var, op2, bad)
     sol = s1.intersect(s2)
     steps = [step(f'{D(a)} {SHOW[op1]} {D(mid)} {SHOW[op2]} {D(b)}', 'متباينة مركّبة'),
              step(f'{D(a)} {SHOW[op1]} {D(mid)}  و  {D(mid)} {SHOW[op2]} {D(b)}', 'نفصلها لمتباينتين'),
@@ -384,20 +477,27 @@ def compound_ineq(text, var=x):
     return {'answer': set_text(sol, var), 'steps': steps}
 
 
-def solve_ineq(text, var=x):
+def solve_ineq(text):
     if len(re.findall(r'<=|>=|<|>', text)) == 2:
-        return compound_ineq(text, var)
+        return compound_ineq(text)
     op = next(o for o in OPS if o in text)
     left, right = text.split(op, 1)
-    lhs, rhs = P(left), P(right)
+    if not LETTER.search(text):
+        ok = holds(P(left), P(right), x, op, S.Zero)
+        return {'answer': 'صحيحة' if ok else 'غير صحيحة', 'steps': [step(f'{D(left)} {SHOW[op]} {D(right)}', 'المتباينة'), step('صحيحة' if ok else 'غير صحيحة', 'ما فيها مجهول')]}
+    v0, var, (lhs, rhs) = one_letter(P(left), P(right))
+    bad = forbidden(left, v0)
+    bad += [r for r in forbidden(right, v0) if r not in bad]
     steps = [step(f'{D(left)} {SHOW[op]} {D(right)}', 'المتباينة')]
     expr = expand(lhs - rhs)
     try:
         deg = Poly(expr, var).degree()
     except Exception:
         deg = None
-    if deg == 1:
-        el, er = expand(lhs), expand(rhs)
+    if deg == 1 and not bad:
+        el, er, L = clear_denominators(expand(lhs), expand(rhs), var)
+        if L is not None:  # (a common denominator is positive: the sign of the inequality stays)
+            steps.append(step(f'{F(el)} {SHOW[op]} {F(er)}', f'نضرب الطرفين في {N(L)} عشان نتخلص من الكسور (موجب، الإشارة ما تتغير)'))
         a1, b1 = (Poly(el, var).all_coeffs() if Poly(el, var).degree() == 1 else (0, el))
         a2, b2 = (Poly(er, var).all_coeffs() if Poly(er, var).degree() == 1 else (0, er))
         a1, b1, a2, b2 = map(S, (a1, b1, a2, b2))
@@ -407,19 +507,20 @@ def solve_ineq(text, var=x):
         o = op
         if A < 0:
             o = FLIP[op]
-            steps.append(step(f'{F(var)} {SHOW[o]} {F(B)} / ({F(A)})', f'نقسم على {N(A)} وهو سالب، فنقلب إشارة المتباينة'))
+            steps.append(step(f'{F(var)} {SHOW[o]} {over(B, A)}', f'نقسم على {N(A)} وهو سالب، فنقلب إشارة المتباينة'))
         elif A != 1:
-            steps.append(step(f'{F(var)} {SHOW[o]} {F(B)} / {F(A)}', f'نقسم الطرفين على {N(A)} (موجب، الإشارة ما تتغير)'))
+            steps.append(step(f'{F(var)} {SHOW[o]} {over(B, A)}', f'نقسم الطرفين على {N(A)} (موجب، الإشارة ما تتغير)'))
         v = B / A
         ans = f'{F(var)} {SHOW[o]} {num_answer(v)}'
         steps.append(step(ans, 'الحل'))
         line = {'at': float(v), 'label': F(nsimplify(v)), 'dir': 'left' if o in ('<', '<=') else 'right', 'closed': o in ('<=', '>=')}
         return {'answer': ans, 'steps': steps, 'line': line, 'interval': interval_text(o, v)}
-    sol = solve_univariate_inequality({'<': lhs < rhs, '>': lhs > rhs, '<=': lhs <= rhs, '>=': lhs >= rhs}[op], var, relational=False)
-    roots = sorted(set(r for r in solve(Eq(lhs, rhs), var) if r.is_real), key=lambda r: float(r))
-    if roots:
-        steps.append(step(' ، '.join(f'{F(var)} = {num_answer(r)}' for r in roots), 'نلقى أصفار الطرفين (نحلها كمعادلة)'))
-        steps.append(step('نختبر إشارة كل فترة بين الأصفار', 'جدول الإشارات'))
+    sol = ineq_set(lhs, rhs, var, op, bad)
+    roots = [r for r in real_solutions(lhs, rhs, var) if r not in bad] if expr.has(var) else []
+    if roots or bad:
+        why = 'نلقى أصفار الطرفين (نحلها كمعادلة)' if not bad else 'نلقى أصفار الطرفين، واللي يصفّر المقام ممنوع' if roots else 'اللي يصفّر المقام ممنوع'
+        steps.append(step(' ، '.join([equals(var, r) for r in roots] + [f'{F(var)} ≠ {num_answer(r)}' for r in bad]), why))
+        steps.append(step('نختبر إشارة كل فترة بين هذي الأعداد' if bad else 'نختبر إشارة كل فترة بين الأصفار', 'جدول الإشارات'))
     ans = set_text(sol, var)
     steps.append(step(ans, 'الحل'))
     return {'answer': ans, 'steps': steps}
@@ -472,28 +573,57 @@ def factor_expr(text):
     return {'answer': F(f), 'steps': steps}
 
 
+def conditions(text):
+    """What the letters may not be: every denominator of the problem as it was written, also one that cancels at once (x²/x: x ≠ 0)."""
+    out = []
+    for q in preorder_traversal(P(text, evaluate=False)):
+        if not (isinstance(q, Pow) and q.exp.is_number and q.exp.doit().is_negative and q.base.free_symbols):
+            continue
+        under = q.base.doit()
+        if under == 0:
+            raise ValueError('المقام صفر')
+        for f in Mul.make_args(factor(numer(together(under)))):
+            f = f.base if isinstance(f, Pow) and f.exp.is_number and f.exp.is_positive else f
+            if not f.free_symbols:
+                continue
+            v = min(f.free_symbols, key=lambda c: c.name)
+            if f.has(sin, cos, tan) or not f.is_polynomial(v):
+                out.append((v.name, 0, f'{F(f)} ≠ 0'))
+                continue
+            for r in solve(f, v):
+                if r.free_symbols or abs(r.evalf(30).as_real_imag()[1]) < 1e-15:
+                    out.append((v.name, 0 if r.free_symbols else float(r.evalf(30).as_real_imag()[0]), f'{F(v)} ≠ {num_answer(r)}'))
+    return '، '.join(dict.fromkeys(t for _, _, t in sorted(out)))
+
+
+def quotient(n, d):
+    """«n / d» on one line for the page to stack: what is not one number or letter in its brackets, so all of it goes over the bar."""
+    return F(n) if d == 1 else ' / '.join(F(v) if v.is_Integer and v >= 0 or v.is_Symbol else f'({F(v)})' for v in (n, d))
+
+
 def simplify_expr(text):
     e = P(text)
-    num, den = fraction(together(e))
-    steps = [step(F(e), 'الكسر')]
-    if den == 1:
-        s = simplify(e)
-        steps.append(step(F(s), 'نبسّط'))
-        return {'answer': F(s), 'steps': steps}
-    fn, fd = factor(num), factor(den)
-    steps.append(step(f'({F(fn)}) / ({F(fd)})', 'نحلّل البسط والمقام'))
-    syms = sorted(den.free_symbols, key=lambda s: s.name)
-    cond = ''
-    if syms:
-        bad = solve(den, syms[0])
-        if bad:
-            cond = '، '.join(f'{F(syms[0])} ≠ {num_answer(b)}' for b in bad)
-    c = cancel(e)
-    cn, cd = fraction(c)
-    steps.append(step(F(factor(cn)) if cd == 1 else f'({F(factor(cn))}) / ({F(factor(cd))})', 'نختصر العامل المشترك'))
+    steps = [step(D(text), 'العبارة')]
+    cond = conditions(text)
+    # the fraction as it was written (SymPy has already cancelled it in e)
+    u = P(text, evaluate=False)
+    num, den = (S(nsimplify(v.doit(), rational=True) if v.has(Float) else v.doit()) for v in fraction(u)) if isinstance(u, Mul) else (e, S.One)
+    written = bool(den.free_symbols) and simplify(num / den - e) == 0
+    if not written:
+        num, den = fraction(together(e))
+    if not den.free_symbols:
+        ans = F(simplify(e)) if den == 1 else F(cancel(e))
+        steps.append(step(ans, 'نبسّط'))
+    else:
+        fn, fd = factor(num), factor(den)
+        if not written or (F(fn), F(fd)) != (F(num), F(den)):
+            steps.append(step(quotient(fn, fd), 'نحلّل البسط والمقام' if written else 'نجمعها في كسر واحد'))
+        cn, cd = fraction(cancel(e))
+        ans = F(cancel(e))
+        steps.append(step(quotient(factor(cn), factor(cd)), 'نختصر العامل المشترك' if simplify(den / cd).free_symbols or simplify(den / cd) != 1 else 'ما فيه عامل مشترك نختصره'))
     if cond:
         steps.append(step(cond, 'بشرط: المقام الأصلي ما يساوي صفر'))
-    return {'answer': F(c) + (f' ، {cond}' if cond else ''), 'steps': steps}
+    return {'answer': ans + (f' ، {cond}' if cond else ''), 'steps': steps}
 
 
 def solve_system(text):
@@ -556,7 +686,13 @@ def check_answer(text):
     given, eq = text.split('|', 1)
     var_s, val_s = given.split('=', 1)
     var, val = P(var_s), P(val_s)
+    if val.is_Symbol and not var.is_Symbol:
+        var, val = val, var  # «4 = x» says the same
+    if not var.is_Symbol:
+        raise ValueError('أحتاج الجواب بهالشكل: س = ٤')
     left, right = eq.split('=', 1)
+    if val in forbidden(left, var) + forbidden(right, var):
+        return {'answer': 'غلط', 'correct': False, 'steps': [step(f'{D(left)} = {D(right)}', 'المعادلة'), step(f'{F(var)} = {F(val)}', 'نعوّض'), step('الجواب غلط ✘', 'يصفّر المقام')]}
     l, r = P(left).subs(var, val), P(right).subs(var, val)
     ok = simplify(l - r) == 0
     steps = [step(f'{F(P(left))} = {F(P(right))}', 'المعادلة'),
@@ -567,16 +703,18 @@ def check_answer(text):
 
 
 def decimal_text(v):
-    """4.60000000000000 → 4.6 (decimals in, decimals out)."""
-    t = f'{float(v):.10g}'
-    return t
+    """Decimals in, decimals out (4.6, not 23/5), with every digit; what never ends (1.5/7) is told as it is, with its «≈»."""
+    return (exact_decimal(v) if v.is_Rational else None) or num_answer(v)
 
 
 def evaluate(text):
-    e = P(text)
+    try:
+        e = P(text)
+    except NotReal:
+        return {'answer': 'ما له قيمة حقيقية', 'steps': [step(D(text, checked=True), 'العبارة'), step('ما له قيمة حقيقية', 'جذر عدد سالب أو لوغاريتمه مو عدد حقيقي')]}
     v = simplify(e)
     ans = decimal_text(v) if '.' in text and v.is_number and v.is_real else num_answer(v)
-    return {'answer': ans, 'steps': [step(D(text), 'العبارة'), step(ans, 'الناتج')]}
+    return {'answer': ans, 'steps': [step(D(text), 'العبارة'), step(f'{D(text)} {ans}' if ans.startswith('≈') else ans, 'الناتج')]}
 
 
 def derivative(text):

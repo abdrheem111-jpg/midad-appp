@@ -27,9 +27,9 @@ const int = (v, lo, hi) => Number.isInteger(Number(v)) && Number(v) >= lo && Num
 const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a || 1; };
 const round = (v, p = 2) => Math.round(v * 10 ** p) / 10 ** p;
 
-/** A number for a sentence: Arabic digits, a real minus sign, at most 2 decimals. */
-export function numWord(v, o) {
-  const r = round(v);
+/** A number for a sentence: Arabic digits, a real minus sign, at most 2 decimals (or `p`). */
+export function numWord(v, o, p = 2) {
+  const r = round(v, p);
   const s = Number.isInteger(r) ? String(Math.abs(r)) : String(Math.abs(r));
   const t = digitsOf(o) === 'latin' ? s : s.replace('.', '٫').replace(/[0-9]/g, (d) => AR[d]);
   return r < 0 ? `−${t}` : t;
@@ -245,8 +245,8 @@ function graphScene(data, o) {
     push({ op: 'mark', ms: 2400, anim: 'teacher_point', say: `يتقاطعون عند ${coord({ x: round(x), y: round(y) }, digitsOf(o))}` }, { mark: 1 });
     push({ op: 'done', ms: 2200, anim: 'celebrate', emotion: 'happy', say: `الحل: س = ${N(x)}، ص = ${N(y)} ✔️` }, {});
   } else if (mode === 'quad') {
-    const disc = g.b * g.b - 4 * g.a * g.c; const vx = -g.b / (2 * g.a);
-    push({ op: 'draw', ms: 3000, anim: 'write', ask: 'وين أوطى نقطة؟ 🤔', ...surprise(o, 'slip', { at: 0.5, anim: 'laugh' }), say: 'منحنى مثل الوادي (قطع مكافئ): صاحبنا يتزلج فيه!' }, { draw: 1 });
+    const disc = g.b * g.b - 4 * g.a * g.c; const vx = -g.b / (2 * g.a); const up = g.a > 0;
+    push({ op: 'draw', ms: 3000, anim: 'write', ask: up ? 'وين أوطى نقطة؟ 🤔' : 'وين أعلى نقطة؟ 🤔', ...surprise(o, 'slip', { at: 0.5, anim: 'laugh' }), say: up ? 'منحنى مثل الوادي (قطع مكافئ): صاحبنا يتزلج فيه!' : 'منحنى مثل الجبل (قطع مكافئ مفتوح لتحت): صاحبنا يتزلج عليه!' }, { draw: 1 });
     push({ op: 'mark', ms: 2600, anim: 'teacher_point', say: `الرأس عند س = ${N(vx)}، ${disc > 0 ? 'ويقطع محور السينات في نقطتين' : disc === 0 ? 'ويلمس محور السينات في نقطة' : 'وما يقطع محور السينات'}` }, { mark: 1 });
     push({ op: 'done', ms: 2200, anim: 'celebrate', emotion: 'happy', say: `الرأس ${coord({ x: round(vx), y: round(graphValue(g, vx)) }, digitsOf(o))} ✔️` }, {});
   } else if (mode === 'tangent') {

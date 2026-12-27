@@ -3,6 +3,7 @@
 
 import { drawHelper } from './live-explain.js';
 import { SAFE } from '../core/safe-colors.js';
+import { numWord } from '../core/maths-scenes.js';
 
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -62,6 +63,7 @@ const P = {
   // ------------------------------------------------------------------ the rounding lift
   drawRounding(ctx, u) {
     const { cw, ch, k } = this; const b = this.beat; const B = b.state;
+    const num = (v) => numWord(v, { digits: this.digits() }, 6); // every decimal: the drawing says what he says
     const shaftX = cw * 0.5; const yTop = ch * 0.14; const yBot = ch * 0.86;
     const Y = (v) => lerp(yBot, yTop, (v - B.lower) / (B.upper - B.lower));
     // the building
@@ -72,14 +74,14 @@ const P = {
       const v = B.lower + (B.upper - B.lower) * (i / 10); const y = Y(v); const whole = i === 0 || i === 10;
       ctx.strokeStyle = whole ? INK : 'rgba(23,50,87,0.35)'; ctx.lineWidth = (whole ? 4 : 1.5) * k;
       ctx.beginPath(); ctx.moveTo(shaftX - (whole ? 90 : 70) * k, y); ctx.lineTo(shaftX + (whole ? 90 : 70) * k, y); ctx.stroke();
-      if (whole) this.words(ctx, `الدور ${this.num(v)}`, shaftX + (this.dir === 'rtl' ? -170 : 170) * k, y, 24 * k, INK, { weight: 900 });
+      if (whole) this.words(ctx, `الدور ${num(v)}`, shaftX + (this.dir === 'rtl' ? -170 : 170) * k, y, 24 * k, INK, { weight: 900 });
     }
     // the middle line
     if (B.half) {
       const a = b.op === 'half' ? sub(u, 0.05, 0.5) : 1; const y = Y(B.mid);
       ctx.save(); ctx.globalAlpha = a; ctx.setLineDash([10 * k, 8 * k]); ctx.strokeStyle = C.red; ctx.lineWidth = 3 * k;
       ctx.beginPath(); ctx.moveTo(shaftX - 120 * k, y); ctx.lineTo(shaftX + 120 * k, y); ctx.stroke(); ctx.restore();
-      ctx.save(); ctx.globalAlpha = a; this.words(ctx, `النص ${this.num(B.mid)}`, shaftX + (this.dir === 'rtl' ? 190 : -190) * k, y, 20 * k, C.red, { weight: 900 }); ctx.restore();
+      ctx.save(); ctx.globalAlpha = a; this.words(ctx, `النص ${num(B.mid)}`, shaftX + (this.dir === 'rtl' ? 190 : -190) * k, y, 20 * k, C.red, { weight: 900 }); ctx.restore();
     }
     // the lift: from where it was to where it is now
     const from = this.from?.at ?? B.value; const to = B.at;
@@ -88,8 +90,8 @@ const P = {
     const y = Y(v) - 26 * k; const w = 90 * k; const h = 52 * k;
     ctx.fillStyle = '#fff3c4'; ctx.strokeStyle = C.orange; ctx.lineWidth = 3 * k;
     this.rrect(ctx, shaftX - w / 2, y - h / 2, w, h, 8 * k); ctx.fill(); ctx.stroke();
-    this.words(ctx, this.num(B.value), shaftX, y, 22 * k, INK, { weight: 900 });
-    if (B.done) this.words(ctx, `≈ ${this.num(B.target)}`, shaftX, ch * 0.95, 30 * k, C.green, { weight: 900, halo: true });
+    this.words(ctx, num(B.value), shaftX, y, 22 * k, INK, { weight: 900 });
+    if (B.done) this.words(ctx, `≈ ${num(B.target)}`, shaftX, ch * 0.95, 30 * k, C.green, { weight: 900, halo: true });
     if (b.op === 'done') this.confetti(ctx, u);
     drawHelper(ctx, this.dir === 'rtl' ? cw * 0.18 : cw * 0.82, ch * 0.62, 100 * k, { pose: b.op === 'ride' ? 'point' : b.op === 'done' ? 'cheer' : 'stand', t: this.t, face: this.dir === 'rtl' ? 1 : -1, color: C.green });
     this.focus = { x: shaftX, y };

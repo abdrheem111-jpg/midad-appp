@@ -49,12 +49,19 @@ function tokenize(t) {
   return out;
 }
 
+const UNCLEAR = 'حط أقواس بعد الدالة عشان يبين وش داخلها';
+// «√٢س»: how far does the root go? («√٢ س» with its space is clear, as in core/math-input.js)
+const ROOT_HANGS = /(?:√|جذر|sqrt) *(?:[\d٠-٩]+(?:[.٫][\d٠-٩]+)?|(?!a?sin|a?cos|a?tan|sqrt|log|ln|abs|exp|floor|round|pi)[a-zأابجدكمنس])(?!sin|cos|tan|sqrt|log|ln|abs|exp)(?=[a-zπأابجدكمنس(])/i;
+
 /**
  * Parses into a tree. Grammar (implicit multiplication allowed: 2x, 3(x+1), x(x-1), 2sin x):
  *   expr := term (('+'|'-') term)* ; term := unary (('*'|'/')? unary)* ; unary := '-' unary | power
  *   power := atom ('^' unary)? ; atom := num | var | fn atom | '(' expr ')' | '|' expr '|'
+ * A function without brackets takes what is next to it (sin, cos and tan with its letters: sin 2x); one that can
+ * be read in two ways («جا س/٢», «لو ٢س») is an error, never a guess.
  */
 export function parse(src) {
+  if (ROOT_HANGS.test(String(src || ''))) throw new Error(UNCLEAR);
   const toks = tokenize(prepare(src));
   let p = 0;
   const peek = () => toks[p];
@@ -81,7 +88,17 @@ export function parse(src) {
     if (!t) throw new Error('الدالة ناقصة');
     if (t.k === 'num') return { num: t.v };
     if (t.k === 'var') return { v: t.v };
-    if (t.k === 'fn') { if (peek()?.v === '(') return { fn: t.v, a: atom() }; return { fn: t.v, a: power() }; }
+    if (t.k === 'fn') {
+      if (peek()?.v === '(') return { fn: t.v, a: atom() };
+      const trig = /^(?:sin|cos|tan)$/.test(t.v); const plain = (q) => q?.k === 'num' || q?.k === 'var';
+      const wide = trig && plain(peek());
+      let a = power();
+      while (wide && plain(peek())) a = { op: '*', a, b: power() };
+      const next = peek(); const last = toks[p - 1];
+      if (t.v !== 'sqrt' && startsAtom(next) && next.k !== 'fn' && !(next.v === '|' && inAbs)) throw new Error(UNCLEAR);
+      if (wide && next?.v === '/' && (last.k === 'var' || last.v === Math.PI)) throw new Error(UNCLEAR);
+      return { fn: t.v, a };
+    }
     if (t.v === '(') { const n = expr(); if (!eat(')')) throw new Error('قوس ناقص'); return n; }
     if (t.v === '|') { const was = inAbs; inAbs = true; const n = expr(); inAbs = was; if (!eat('|')) throw new Error('علامة القيمة المطلقة ناقصة'); return { fn: 'abs', a: n }; }
     throw new Error(`ما توقعت «${t.v}»`);
@@ -119,23 +136,26 @@ export function paramsOf(tree) {
   return [...out];
 }
 
-/** Where the graph crosses the x axis in [x0, x1] (sign changes, refined). */
+/** Where the graph meets the x axis in [x0, x1]: it crosses it (a sign change, not a break like tan x at 90°) or only touches it. */
 export function roots(tree, x0, x1, params = {}, n = 400) {
-  const out = [];
-  let px = x0; let py = evaluate(tree, x0, params);
-  for (let i = 1; i <= n; i += 1) {
-    const x = x0 + ((x1 - x0) * i) / n; const y = evaluate(tree, x, params);
-    if (Number.isFinite(py) && Number.isFinite(y)) {
-      if (py === 0) out.push(px);
-      else if (py * y < 0 && Math.abs(y - py) < (Math.abs(y) + Math.abs(py)) * 4 + 1) {
-        let a = px; let b = x; let fa = py;
-        for (let k = 0; k < 40; k += 1) { const m = (a + b) / 2; const fm = evaluate(tree, m, params); if (fa * fm <= 0) b = m; else { a = m; fa = fm; } }
-        out.push((a + b) / 2);
-      }
+  const f = (x) => evaluate(tree, x, params);
+  const out = []; const xs = []; const ys = [];
+  for (let i = 0; i <= n; i += 1) { xs.push(x0 + ((x1 - x0) * i) / n); ys.push(f(xs[i])); }
+  for (let i = 0; i <= n; i += 1) {
+    const y = ys[i]; const next = ys[i + 1]; const prev = ys[i - 1];
+    if (y === 0) { out.push(xs[i]); continue; }
+    if (y * next < 0) {
+      let a = xs[i]; let b = xs[i + 1]; let fa = y;
+      for (let k = 0; k < 60; k += 1) { const m = (a + b) / 2; const fm = f(m); if (fa * fm <= 0) b = m; else { a = m; fa = fm; } }
+      if (Math.min(Math.abs(f(a)), Math.abs(f(b))) < 1e-6 * (Math.abs(y) + Math.abs(next))) out.push((a + b) / 2); // at a break the value grows instead
+    } else if (y * next > 0 && y * prev > 0 && Math.abs(y) <= Math.abs(prev) && Math.abs(y) <= Math.abs(next)) {
+      // the lowest place of |f| here: is it on the axis?
+      let a = xs[i - 1]; let b = xs[i + 1];
+      for (let k = 0; k < 100; k += 1) { const m1 = a + (b - a) / 3; const m2 = b - (b - a) / 3; if (Math.abs(f(m1)) <= Math.abs(f(m2))) b = m2; else a = m1; }
+      if (Math.abs(f((a + b) / 2)) < 1e-6 * (Math.abs(prev) + Math.abs(next))) out.push((a + b) / 2);
     }
-    px = x; py = y;
   }
-  return out.filter((r, i) => i === 0 || Math.abs(r - out[i - 1]) > (x1 - x0) / 200).map((r) => Math.round(r * 1000) / 1000);
+  return out.filter((r, i) => i === 0 || Math.abs(r - out[i - 1]) > (x1 - x0) / 200).map((r) => Math.round(r * 1000) / 1000 + 0);
 }
 
 /** A tidy y range for the functions over [x0, x1] (outliers left out), and tick steps. */

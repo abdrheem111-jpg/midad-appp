@@ -92,7 +92,10 @@ export function geometryFigure(q, box) {
   const mid = (p, q2) => [(p[0] + q2[0]) / 2, (p[1] + q2[1]) / 2];
   const cen = [(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3];
   const out = (m) => { const dx = m[0] - cen[0]; const dy = m[1] - cen[1]; const l = Math.hypot(dx, dy) || 1; return [m[0] + (dx / l) * 30, m[1] + (dy / l) * 30]; };
-  const angAt = (V, P1, P2) => [Math.atan2(-(P1[1] - V[1]), P1[0] - V[0]), Math.atan2(-(P2[1] - V[1]), P2[0] - V[0])].map(deg);
+  const angAt = (V, P1, P2) => {
+    const [f, to] = [P1, P2].map((q2) => deg(Math.atan2(-(q2[1] - V[1]), q2[0] - V[0])));
+    return [f, to - f > 180 ? to - 360 : to - f < -180 ? to + 360 : to]; // the short way round: inside the triangle (180° may come as −180°)
+  };
   const items = [{ type: 'polygon', points: [A, B, C], labels: q.labels === false ? [] : ['أ', 'ب', 'ج'] }];
   for (const [p1, p2, v] of [[B, C, t.a], [A, C, t.b], [A, B, t.c]]) { const m = out(mid(p1, p2)); items.push({ type: 'text', x: m[0], y: m[1], text: String(v), size: 26 }); }
   for (const [V, P1, P2, val, name] of [[A, B, C, t.A, 'A'], [B, A, C, t.B, 'B'], [C, A, B, t.C, 'C']]) {
