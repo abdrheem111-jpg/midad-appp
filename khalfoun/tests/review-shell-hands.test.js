@@ -99,7 +99,7 @@ test('SHELL-15: the box opened while Khalfoun is still starting: Windows has giv
 
 test('SHELL-17: a second and a half after an order the keyboard is still in his program, also when Windows says for a moment that no window is in front', async () => {
   // seen on the Windows machine 27 December: «FRONT 0», then the taskbar had the keyboard, and what was typed next went to Windows Search
-  const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8').replace(/\r/g, ''); // (Windows reads it with its own line ends)
   const text = main.slice(main.indexOf('async function focusableAgain()'), main.indexOf('/**\n * The command box closed: the focus goes back'));
   const after = async (steps, { box = false } = {}) => {
     let front = '77'; let focusable = false; let taking = 0;
