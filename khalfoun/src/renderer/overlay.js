@@ -1783,8 +1783,8 @@ function hearNow(text, opts = {}) {
   if (rc?.op === 'list') { const r = Object.values(brain.memory.data.voiceRoutines || {}); showBubble(r.length ? r.map((x) => `«${x.name}»: ${x.steps.join(' ← ')}`).join('\n') : 'ما فيه روتينات بعد.', 'calm', true); return; }
   if (/^(?:رجع|رجعي|شغل|شغلي) (?:ال)?موثرات$/.test(nt.replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').trim())) { setFx(true); return; } // the words he tells him to say when they are off
   if (rc?.op === 'run' && !opts.routineStep) { runRoutine(rc.name); return; }
-  // only orders to him are steps: not the talk to the pupils, nor «لا مو كذا»
-  if (recording && !opts.routineStep && !opts.part && orderToHim(t) && (!opts.session || isOrderBefore(t))) { recording.steps.push(t); recording.at = Date.now(); }
+  // said without his name, only an order is a step: not the talk to the pupils, nor «لا مو كذا»
+  if (recording && !opts.routineStep && !opts.part && g.act !== 'stop' && !toSomeoneElse(t) && (!opts.session || opts.typed || (orderToHim(t) && isOrderBefore(t)))) { recording.steps.push(t); recording.at = Date.now(); }
   if ((brain.memory.data.aliases || {})[phraseKey(t)]) { localHear(t, opts); return; } // a phrase he taught: his own steps, with Claude on too
   // 5.14: words for his open card stay with it, alone or beside an order («سكر الشرح وافتح الوورد», «سكرها»)
   noteCards();

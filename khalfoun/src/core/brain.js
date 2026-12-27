@@ -606,8 +606,8 @@ export class Brain {
         const file = String(data.name || '');
         if (!canOpen(file)) return null; // a program, a script or an archive: not offered (it would not be opened)
         this.pending = { kind: 'suggest', raw: file, intent: { intent: 'open_download', slots: { name: file }, confidence: 0.9, text: file } };
-        // the pupils' marks or names, the exam: no name of the file on the projector or aloud
-        if (/درج|علام|كشف|نتيج|نتائج|اختبار|امتحان|اجابات|سري|راتب|mark|grade|exam|result/i.test(normalize(file))) return this.reply('dl_private', { awaitingConfirm: true });
+        // the pupils' marks or names: no name of the file on the projector or aloud
+        if (/درجات|علامات|كشف|نتيج|نتائج|سري(?!ع)|راتب|رواتب|marks|grades|results/i.test(normalize(file))) return this.reply('dl_private', { awaitingConfirm: true });
         return this.reply(data.kind === 'pdf' ? 'dl_pdf' : 'dl_file', { vars: { file: file.length > 40 ? `${file.slice(0, 37)}…` : file }, awaitingConfirm: true });
       }
       case 'resume':
