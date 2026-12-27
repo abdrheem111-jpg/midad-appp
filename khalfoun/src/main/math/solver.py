@@ -116,6 +116,15 @@ def num_answer(v):
     return s
 
 
+def over(p, q):
+    """«p / q» as the page stacks it: a fraction, a product, a sum or a negative divisor gets its brackets («3 / 1/2» reads (3/1)/2)."""
+    def part(v, top):
+        v = S(v)
+        alone = (v.is_Integer and (top or v >= 0)) or v.is_Symbol or v == pi or (isinstance(v, Pow) and v.exp == S.Half and v.base.is_Integer)
+        return F(v) if alone else f'({F(v)})'
+    return f'{part(p, True)} / {part(q, False)}'
+
+
 def equals(var, v):
     """«x = 1/2 ≈ 0.5», or «x ≈ 1.532» when only its value is worth writing."""
     s = num_answer(v)
@@ -141,7 +150,7 @@ def linear_steps(lhs, rhs, var):
     if A == 0:
         return steps, ('كل الأعداد حلول' if B == 0 else 'ما لها حل'), []
     if A != 1:
-        steps.append(step(f'{F(var)} = {F(B)} / {F(A)}' if A > 0 else f'{F(var)} = {F(B)} / ({F(A)})', f'نقسم الطرفين على {N(A)}'))
+        steps.append(step(f'{F(var)} = {over(B, A)}', f'نقسم الطرفين على {N(A)}'))
     val = B / A
     if not steps or steps[-1]['expr'] != f'{F(var)} = {num_answer(val)}':
         steps.append(step(f'{F(var)} = {num_answer(val)}', 'الحل'))
@@ -368,14 +377,56 @@ FLIP = {'<': '>', '>': '<', '<=': '>=', '>=': '<='}
 SHOW = {'<': '<', '>': '>', '<=': '≤', '>=': '≥'}
 
 
-def compound_ineq(text, var=x):
+REL = {'<': lambda l, r: l < r, '>': lambda l, r: l > r, '<=': lambda l, r: l <= r, '>=': lambda l, r: l >= r}
+
+
+def one_letter(*sides):
+    """The unknown of an inequality, whatever its letter, and the sides with it as a real number."""
+    letters = set().union(*(s.free_symbols for s in sides))
+    if len(letters) != 1:
+        raise ValueError('أحتاج متباينة فيها مجهول واحد')
+    v = letters.pop()
+    real = v if v.is_real else Symbol(v.name, real=True)
+    return v, real, [s.subs(v, real) for s in sides]
+
+
+def holds(lhs, rhs, var, op, at):
+    """Is the inequality true at this number? (not where a side has no real value)"""
+    sides = [complex(side.subs(var, at).evalf(30)) for side in (lhs, rhs)]
+    if any(v != v or abs(v) == float('inf') or abs(v.imag) > 1e-12 for v in sides):
+        return False
+    d = sides[0].real - sides[1].real
+    if abs(d) < 1e-12 * max(1, abs(sides[0])):
+        d = 0
+    return bool(REL[op](d, 0))
+
+
+def ineq_set(lhs, rhs, var, op, bad):
+    """The numbers that solve it, never one that makes a denominator zero; tried on numbers before it is told."""
+    if (lhs - rhs).has(sin, cos, tan):
+        raise ValueError('متباينة الزوايا تتكرر حلولها، وهذي تبي شرح')
+    rel = REL[op](lhs, rhs)
+    sol = S.Reals if rel in (True, S.true) else S.EmptySet if rel in (False, S.false) else solve_univariate_inequality(rel, var, relational=False)
+    if bad:
+        sol = sol - FiniteSet(*bad)
+    parts = sol.args if isinstance(sol, Union) else [sol]
+    if not all(p in (S.EmptySet, S.Reals) or isinstance(p, (Interval, FiniteSet)) for p in parts):
+        raise ValueError('ما قدرت أكتب حلها')
+    ends = [e for p in parts for e in ((p.start, p.end) if isinstance(p, Interval) else p if isinstance(p, FiniteSet) else ()) if abs(e) != oo] + bad
+    beside = [Rational(str(round(float(e), 6))) + d for e in ends + [S.Zero] for d in (Rational(-1, 1000), Rational(1, 1000))]
+    tries = [Rational(n, 7) for n in range(-150, 151, 4)] + beside + ends
+    if any((t not in bad and holds(lhs, rhs, var, op, t)) != (sol.contains(t) == S.true) for t in tries):
+        raise ValueError('ما قدرت أتأكد من الحل')
+    return sol
+
+
+def compound_ineq(text):
     """«-2 < 2x+1 < 5»: two inequalities at once, solved together."""
     parts = re.split(r'(<=|>=|<|>)', text)
     a, op1, mid, op2, b = [p.strip() for p in parts]
-    A, M, B = P(a), P(mid), P(b)
-    rel = {'<': lambda l, r: l < r, '>': lambda l, r: l > r, '<=': lambda l, r: l <= r, '>=': lambda l, r: l >= r}
-    s1 = solve_univariate_inequality(rel[op1](A, M), var, relational=False)
-    s2 = solve_univariate_inequality(rel[op2](M, B), var, relational=False)
+    v, var, (A, M, B) = one_letter(P(a), P(mid), P(b))
+    bad = [r for part in (a, mid, b) for r in forbidden(part, v)]
+    s1, s2 = ineq_set(A, M, var, op1, bad), ineq_set(M, B, var, op2, bad)
     sol = s1.intersect(s2)
     steps = [step(f'{D(a)} {SHOW[op1]} {D(mid)} {SHOW[op2]} {D(b)}', 'متباينة مركّبة'),
              step(f'{D(a)} {SHOW[op1]} {D(mid)}  و  {D(mid)} {SHOW[op2]} {D(b)}', 'نفصلها لمتباينتين'),
@@ -384,20 +435,27 @@ def compound_ineq(text, var=x):
     return {'answer': set_text(sol, var), 'steps': steps}
 
 
-def solve_ineq(text, var=x):
+def solve_ineq(text):
     if len(re.findall(r'<=|>=|<|>', text)) == 2:
-        return compound_ineq(text, var)
+        return compound_ineq(text)
     op = next(o for o in OPS if o in text)
     left, right = text.split(op, 1)
-    lhs, rhs = P(left), P(right)
+    if not LETTER.search(text):
+        ok = holds(P(left), P(right), x, op, S.Zero)
+        return {'answer': 'صحيحة' if ok else 'غير صحيحة', 'steps': [step(f'{D(left)} {SHOW[op]} {D(right)}', 'المتباينة'), step('صحيحة' if ok else 'غير صحيحة', 'ما فيها مجهول')]}
+    v0, var, (lhs, rhs) = one_letter(P(left), P(right))
+    bad = forbidden(left, v0)
+    bad += [r for r in forbidden(right, v0) if r not in bad]
     steps = [step(f'{D(left)} {SHOW[op]} {D(right)}', 'المتباينة')]
     expr = expand(lhs - rhs)
     try:
         deg = Poly(expr, var).degree()
     except Exception:
         deg = None
-    if deg == 1:
-        el, er = expand(lhs), expand(rhs)
+    if deg == 1 and not bad:
+        el, er, L = clear_denominators(expand(lhs), expand(rhs), var)
+        if L is not None:  # (a common denominator is positive: the sign of the inequality stays)
+            steps.append(step(f'{F(el)} {SHOW[op]} {F(er)}', f'نضرب الطرفين في {N(L)} عشان نتخلص من الكسور (موجب، الإشارة ما تتغير)'))
         a1, b1 = (Poly(el, var).all_coeffs() if Poly(el, var).degree() == 1 else (0, el))
         a2, b2 = (Poly(er, var).all_coeffs() if Poly(er, var).degree() == 1 else (0, er))
         a1, b1, a2, b2 = map(S, (a1, b1, a2, b2))
@@ -407,19 +465,20 @@ def solve_ineq(text, var=x):
         o = op
         if A < 0:
             o = FLIP[op]
-            steps.append(step(f'{F(var)} {SHOW[o]} {F(B)} / ({F(A)})', f'نقسم على {N(A)} وهو سالب، فنقلب إشارة المتباينة'))
+            steps.append(step(f'{F(var)} {SHOW[o]} {over(B, A)}', f'نقسم على {N(A)} وهو سالب، فنقلب إشارة المتباينة'))
         elif A != 1:
-            steps.append(step(f'{F(var)} {SHOW[o]} {F(B)} / {F(A)}', f'نقسم الطرفين على {N(A)} (موجب، الإشارة ما تتغير)'))
+            steps.append(step(f'{F(var)} {SHOW[o]} {over(B, A)}', f'نقسم الطرفين على {N(A)} (موجب، الإشارة ما تتغير)'))
         v = B / A
         ans = f'{F(var)} {SHOW[o]} {num_answer(v)}'
         steps.append(step(ans, 'الحل'))
         line = {'at': float(v), 'label': F(nsimplify(v)), 'dir': 'left' if o in ('<', '<=') else 'right', 'closed': o in ('<=', '>=')}
         return {'answer': ans, 'steps': steps, 'line': line, 'interval': interval_text(o, v)}
-    sol = solve_univariate_inequality({'<': lhs < rhs, '>': lhs > rhs, '<=': lhs <= rhs, '>=': lhs >= rhs}[op], var, relational=False)
-    roots = sorted(set(r for r in solve(Eq(lhs, rhs), var) if r.is_real), key=lambda r: float(r))
-    if roots:
-        steps.append(step(' ، '.join(f'{F(var)} = {num_answer(r)}' for r in roots), 'نلقى أصفار الطرفين (نحلها كمعادلة)'))
-        steps.append(step('نختبر إشارة كل فترة بين الأصفار', 'جدول الإشارات'))
+    sol = ineq_set(lhs, rhs, var, op, bad)
+    roots = [r for r in real_solutions(lhs, rhs, var) if r not in bad] if expr.has(var) else []
+    if roots or bad:
+        why = 'نلقى أصفار الطرفين (نحلها كمعادلة)' if not bad else 'نلقى أصفار الطرفين، واللي يصفّر المقام ممنوع' if roots else 'اللي يصفّر المقام ممنوع'
+        steps.append(step(' ، '.join([equals(var, r) for r in roots] + [f'{F(var)} ≠ {num_answer(r)}' for r in bad]), why))
+        steps.append(step('نختبر إشارة كل فترة بين هذي الأعداد' if bad else 'نختبر إشارة كل فترة بين الأصفار', 'جدول الإشارات'))
     ans = set_text(sol, var)
     steps.append(step(ans, 'الحل'))
     return {'answer': ans, 'steps': steps}

@@ -10,7 +10,8 @@ import { calculate } from '../src/core/calc.js';
 import { parseArabicNumber, Quiz } from '../src/core/quiz.js';
 import { parseQuizCommand } from '../src/core/quiz-show.js';
 import { allLessons, lessonScene } from '../src/core/maths-lessons.js';
-import { buildScene } from '../src/core/live-scenes.js';
+import { buildScene, linearSteps } from '../src/core/live-scenes.js';
+import { equationSteps } from '../src/core/alive/solve.js';
 import { LiveExplain } from '../src/renderer/live-explain.js';
 
 const engine = mathsEngine();
@@ -231,4 +232,51 @@ test('review MATHS-9: a parabola that opens downwards is a hill with a highest p
   const down = LESSONS.filter((l) => l.scene.data.mode === 'quad' && l.scene.data.a < 0);
   assert.ok(down.length >= 5);
   for (const l of down) assert.doesNotMatch(lessonScene(l, buildScene, {}).beats.map((b) => `${b.say} ${b.ask || ''}`).join(' '), /وادي|أوطى/, l.id);
+});
+
+// ------------------------------------------------------------------ MATHS-10 inequalities, and a division line whose divisor is a fraction
+
+test('review MATHS-10: an inequality with fractions is cleared first, and no line of it is false', opts, async () => {
+  let r = await ask('حل نص س أكبر من ثلاثة');
+  assert.equal(r.answer, 'x > 6'); assert.deepEqual(lines(r).slice(1), ['x > 6']);
+  r = await ask('س/٢ + ١ > س/٣', 'solve');
+  assert.deepEqual(lines(r), ['x/2 + 1 > x/3', '3x + 6 > 2x', 'x > -6']);
+  r = await ask('−٢/٣ س ≤ ١/٢', 'solve');
+  assert.deepEqual(lines(r), ['-2/3x ≤ 1/2', '-4x ≤ 3', 'x ≥ 3 / (-4)', 'x ≥ -3/4 ≈ -0.75']);
+  r = await ask('٢πس = ٢٠', 'solve');
+  assert.ok(lines(r).includes('x = 20 / (2pi)'), lines(r).join(' | '));
+  assert.deepEqual(r.steps.map((s) => parseDisplay(s.expr).ok), r.steps.map(() => true));
+});
+
+test('review MATHS-10: the number that makes the denominator zero is in the sign table with «≠», and never in the answer', opts, async () => {
+  let r = await ask('(س−١)/(س+٢) ≥ ٠', 'solve');
+  assert.equal(r.answer, ']−∞ ، -2[ ∪ [1 ، ∞['); assert.equal(lines(r)[1], 'x = 1 ، x ≠ -2'); assert.match(r.steps[1].why, /المقام/);
+  r = await ask('س²/س ≥ ٠', 'solve'); assert.equal(r.answer, ']0 ، ∞['); // x = 0 has no value there
+  r = await ask('١/س > ٢', 'solve'); assert.equal(r.answer, ']0 ، 1/2 ≈ 0.5['); assert.equal(lines(r)[1], 'x = 1/2 ≈ 0.5 ، x ≠ 0');
+  r = await ask('(س² − ١)/(س − ١) > ٠', 'solve'); assert.equal(r.answer, ']-1 ، 1[ ∪ ]1 ، ∞[');
+});
+
+test('review MATHS-10: any letter can be the unknown; two letters or an angle are Claude\'s', opts, async () => {
+  for (const [t, a] of [['٢ص + ٣ > ٧', 'y > 2'], ['ن ≥ ٤ − ن', 'n ≥ 2'], ['م² < ٩', ']-3 ، 3['], ['−٢ < ٣ − ن < ٥', ']-2 ، 5['], ['|ك − ٣| ≤ ٥', '[-2 ، 8]'], ['٣ − ٢س < ٧', 'x > -2'], ['٢س + ٣ < ٢س + ٥', 'كل الأعداد الحقيقية'], ['٣ < ٥', 'صحيحة'], ['٧ < ٥', 'غير صحيحة'], ['√س < ٢', '[0 ، 4[']]) { const r = await ask(t, 'solve'); assert.equal(r.answer, a, `${t}: ${r.error} ${r.detail}`); }
+  const r = await ask('٢ص + ٣ > ٧', 'solve'); assert.equal(r.line.at, 2); assert.equal(r.line.dir, 'right');
+  for (const t of ['ص > ٢س + ١', 'ك س + ٣ > ٥', 'جا س > ١/٢']) assert.equal((await ask(t, 'solve')).ok, false, t);
+});
+
+test('review MATHS-10: the offline steps write a fraction in a division with its brackets', () => {
+  const last = (t) => linearSteps(t).slice(-2).map((s) => s.expr);
+  assert.deepEqual(last('2x/3 = 4'), ['x = 4 / (2/3)', 'x = 6']);
+  assert.deepEqual(last('3x = 1/2'), ['x = (1/2) / 3', 'x = 1/6']);
+  assert.deepEqual(last('-4x = 8'), ['x = 8 / (-4)', 'x = -2']);
+  for (let i = 0; i < 400; i += 1) {
+    const R = (a, b) => a + ((i * 7919 + a * 31 + b * 17) % (b - a + 1)); const a = R(2, 9); const b = R(1, 9); const c = R(2, 7); const d = R(1, 11);
+    for (const st of linearSteps(`${a}x/${c} + ${b} = ${d}/${c}`) || []) {
+      const p = parseDisplay(st.expr); assert.ok(p.ok, st.expr);
+      assert.doesNotMatch(st.expr.replace(/\([^()]*\)/g, 'Q'), /\d\/\d+ \/|\/ -?\d+\/\d/, st.expr);
+    }
+  }
+});
+
+test('review MATHS (small): without the engine «(س + ٩)/٣ = ١» is not opened as س + ٩/٣ = ١ (it said −٢, the answer is −٦)', () => {
+  for (const t of ['(س+٩)/٣=١', '٢(س+٣)/٤=٥', '(x+3)^2=9']) assert.equal(equationSteps(t).ok, false, t);
+  assert.equal(equationSteps('٤(س+٢)=٢٠').value, 3);
 });

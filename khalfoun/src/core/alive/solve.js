@@ -38,7 +38,7 @@ export function equationSteps(src, { steps: engine = null } = {}) {
 }
 /** One bracket on a side is opened: 4(x+2)=20 → 4x+8=20. */
 function expand(src) {
-  const m = /^(-?\d*)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const m2 = m ? null : /^(.*[=+-])(\d*)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const q = m ? { pre: '', k: m[1], a: m[2], s: m[3], b: m[4], post: m[5] } : m2 ? { pre: m2[1], k: m2[2], a: m2[3], s: m2[4], b: m2[5], post: m2[6] } : null; if (!q) return null;
+  const m = /^(-?\d*)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const m2 = m ? null : /^(.*[=+-])(\d*)\((-?\d*[xy])([+-])(\d+)\)(.*)$/.exec(src); const q = m ? { pre: '', k: m[1], a: m[2], s: m[3], b: m[4], post: m[5] } : m2 ? { pre: m2[1], k: m2[2], a: m2[3], s: m2[4], b: m2[5], post: m2[6] } : null; if (!q || /^[/^×*]/.test(q.post)) return null; // («(x+9)/3=1»: the bar is under the whole bracket)
   const k = q.k === '' ? 1 : q.k === '-' ? -1 : Number(q.k); const c = /^(-?\d*)([xy])$/.exec(q.a); const ac = (c[1] === '' ? 1 : c[1] === '-' ? -1 : Number(c[1])) * k * (q.pre.endsWith('-') ? -1 : 1); const bc = (q.s === '-' ? -1 : 1) * Number(q.b) * k * (q.pre.endsWith('-') ? -1 : 1);
   const pre = q.pre.replace(/[+-]$/, ''); const A = termText({ c: ac, v: c[2] }, { first: true }); const mid = `${pre && !pre.endsWith('=') && ac > 0 ? '+' : ''}${A}${bc < 0 ? '-' : '+'}${Math.abs(bc)}`; const line = `${pre}${mid}${q.post}`; if (/[()]/.test(line)) return null;
   return { line, bracket: !q.pre && k > 1 && q.s === '+' && q.a === c[2] ? { k: String(k), a: q.a, b: q.b, ka: A, kb: String(bc) } : null };

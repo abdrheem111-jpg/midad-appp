@@ -201,7 +201,7 @@ export function linearSteps(src) {
     const whole = near(1 / A, Math.round(1 / A)) && Math.abs(A) < 1; // «x/3 = 4»: times 3
     const by = whole ? `نضرب الطرفين في ${Math.round(1 / A)}` : `نقسم الطرفين على ${sgn(A)}`;
     if (single && whole) { steps.push({ expr: `${X} = ${sgn(B / A)}`, why: by }); return steps; }
-    if (single) steps.push({ expr: `${X} = ${sgn(B)} / ${A < 0 || sgn(A).includes('/') ? `(${sgn(A)})` : sgn(A)}`, why: by });
+    if (single) steps.push({ expr: `${X} = ${sgn(B).includes('/') ? `(${sgn(B)})` : sgn(B)} / ${A < 0 || sgn(A).includes('/') ? `(${sgn(A)})` : sgn(A)}`, why: by });
     R = R.map((t) => ({ c: t.c / A, v: t.v }));
     steps.push({ expr: `${X} = ${sideText(R)}`, why: single ? 'الحل' : by });
   } else if (steps.at(-1).why === 'نبسّط') steps.at(-1).why = 'الحل';
