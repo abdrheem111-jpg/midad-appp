@@ -34,8 +34,8 @@ export function factKey(text) {
   const colon = raw.split(/[:：]/);
   if (colon.length > 1 && colon[0].trim().length >= 2 && colon.slice(1).join(':').trim()) return normalize(colon[0]);
   const n = normalize(raw);
-  const is = /^(.{2,60}?) (?:هو|هي|صار|صارت|يكون|تكون|=) (.+)$/.exec(n);
-  if (is) return is[1];
+  const is = /^(.{2,60}?) (هو|هي|صار|صارت|يكون|تكون|=) (.+)$/.exec(n);
+  if (is) return /^ه[وي]$/.test(is[2]) && /^(?!ال)\S+$/.test(is[1]) ? '' : is[1]; // («أحمد هو قائد الفريق», «أحمد هو ضعيف في القسمة»: two things about one pupil)
   const mine = /^((?:اسمي|مدرستي|صفي|مادتي|تخصصي|بيتي|رقم صفي|عمري)) .+$/.exec(n);
   if (mine) return mine[1];
   return '';
@@ -48,6 +48,31 @@ function overlap(a, b) {
   let both = 0;
   for (const w of x) if (y.has(w)) both += 1;
   return both / Math.max(x.size, y.size);
+}
+
+const CHANGES = new Set(['الاحد', 'الاثنين', 'الثلاثاء', 'الاربعاء', 'الخميس', 'الجمعه', 'السبت', 'بكره', 'اليوم', 'الصبح', 'الظهر', 'العصر', 'الليل', 'المسا',
+  'يناير', 'فبراير', 'مارس', 'ابريل', 'مايو', 'يونيو', 'يوليو', 'اغسطس', 'سبتمبر', 'اكتوبر', 'نوفمبر', 'ديسمبر',
+  'واحد', 'وحده', 'ثنتين', 'اثنين', 'ثلاث', 'ثلاثه', 'اربع', 'اربعه', 'خمس', 'خمسه', 'ست', 'سته', 'سبع', 'سبعه', 'ثمان', 'ثمانيه', 'تسع', 'تسعه', 'عشر', 'عشره', 'احدعش', 'اثنعش', 'نص', 'ربع', 'عشرين', 'ثلاثين', 'اربعين', 'خمسين']);
+const NOT = new Set(['ما', 'لا', 'مو', 'مب', 'مش', 'ليس', 'ليست', 'لم', 'لن', 'غير', 'بدون', 'مافي']);
+const SCOPE = /^(?:ال)?(?:شعبه|صف|فصل|وحده|درس|مجموعه|فريق|خامس|سادس|سابع|ثامن|تاسع|عاشر|حادي عشر|ثاني عشر|عشر)$/;
+/**
+ * Two sentences about (nearly) the same thing: 'same' (nothing new), 'changed' (its day, hour, page, number or
+ * «ما» changed, or it says more), 'other' (another section, another pupil: a fact of its own).
+ */
+function compare(old, now) {
+  const a = normalize(old).split(' '); const b = normalize(now).split(' ');
+  const not = (w) => w.filter((x) => NOT.has(x)).length;
+  if (not(a) !== not(b)) return 'changed';
+  // a number counts with the word before it («شعبة ٣» is not «تمرين ٣»)
+  const parts = (list) => list.map((w, i) => ({ w, before: list[i - 1] || '', t: /\d/.test(w) ? [`${list[i - 1] || ''} ${w}`] : tokens(w) }));
+  const has = (list) => new Set(parts(list).flatMap((x) => x.t));
+  const A = has(a); const B = has(b);
+  const only = (list, other) => parts(list).filter((x) => x.t.some((t) => !other.has(t)));
+  const gone = only(a, B); const came = only(b, A);
+  if (!came.length) return 'same';
+  if (!gone.length) return 'changed'; // the same with more in it
+  const moves = ({ w, before }) => before === 'الساعه' || ((/\d/.test(w) || CHANGES.has(w)) && !SCOPE.test(before));
+  return [...gone, ...came].every(moves) ? 'changed' : 'other';
 }
 
 function cleanFact(f, now) {
@@ -115,13 +140,16 @@ export class MemoryStore {
   decide(fact) {
     const key = fact.key ?? factKey(fact.text);
     const live = this.current();
-    const same = live.find((f) => normalize(f.text) === normalize(fact.text) || overlap(f.text, fact.text) >= 0.85);
+    const same = live.find((f) => normalize(f.text) === normalize(fact.text));
     if (same) return { op: 'noop', target: same };
     if (key) {
       const slot = live.find((f) => f.key && f.key === key);
-      if (slot) return { op: 'update', target: slot };
+      if (slot) return { op: compare(slot.text, fact.text) === 'same' ? 'noop' : 'update', target: slot };
     }
-    return { op: 'add' };
+    // nearly the same words: what differs decides («يوم الأحد» → «يوم الخميس» is not the same fact)
+    const near = live.filter((f) => overlap(f.text, fact.text) >= 0.85).map((f) => ({ f, is: compare(f.text, fact.text) }));
+    const it = near.find((x) => x.is === 'same') || near.find((x) => x.is === 'changed');
+    return it ? { op: it.is === 'same' ? 'noop' : 'update', target: it.f } : { op: 'add' };
   }
 
   /**
