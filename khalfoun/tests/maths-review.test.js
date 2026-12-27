@@ -1,0 +1,143 @@
+// The review of 5.12, «is the maths right»: what the teacher says or types goes the app's road
+// (mathCommand → toEngine → solver.py → the typeset line) and the answer and the lines are the book's.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mathsEngine, skipMaths } from './fixtures/maths-engine.mjs';
+import { mathCommand } from '../src/core/spoken-math.js';
+import { toEngine } from '../src/core/math-input.js';
+import { parseDisplay, mathPlain } from '../src/core/math-layout.js';
+import { calculate } from '../src/core/calc.js';
+
+const engine = mathsEngine();
+test.after(() => engine.close());
+const opts = { skip: skipMaths, timeout: 180000 };
+/** The sentence as the fast road takes it; `task: text` straight to the engine (Claude's tool, a check). */
+const ask = async (said, task) => { const mc = task ? { task, expr: said } : mathCommand(said); assert.ok(mc, `not read as maths: ${said}`); return engine.solve(mc.task, mc.expr); };
+/** A line as the class reads it on the board. */
+const shown = (line) => { const p = parseDisplay(line); assert.ok(p.ok, `not typeset: ${line}`); return mathPlain(line, { digits: 'latin' }); };
+
+// ------------------------------------------------------------------ MATHS-3 numbers written the school way
+
+test('review MATHS-3: a mixed number, a fraction divided by a fraction, «1,500» and a decimal comma', opts, async () => {
+  for (const [said, answer] of [
+    ['احسب ٣ ١/٢ + ١ ١/٤', '19/4 ≈ 4.75'], ['احسب ١/٢ ÷ ١/٤', '2'], ['احسب 1,500 + 500', '2000'], ['حل س − ١ ١/٢ = ٣', 'x = 9/2 ≈ 4.5'],
+    ['احسب 1,234,567 + 1', '1234568'], ['احسب ٤ ÷ ١/٢', '8'], ['احسب ٣ ١/٢ ÷ ١ ٣/٤', '2'],
+    ['احسب ٢/٣ × ١/٢ ÷ ١/٤', '4/3 ≈ 1.333'], ['احسب ٥/٦ ÷ ٥', '1/6 ≈ 0.167'], ['حل س ÷ ١/٢ = ٦', 'x = 3'], ['حل ٢ ١/٢ س = ٥', 'x = 2'],
+  ]) { const r = await ask(said); assert.equal(r.ok, true, `${said}: ${r.error} ${r.detail}`); assert.equal(r.answer, answer, said); }
+  for (const [said, answer] of [['٢،٥ × ٤', '10'], ['١٬٥٠٠ + ٥٠٠', '2000'], ['1,500.75 + 0.25', '1501'], ['٢٠ ÷ ٤ × ٥', '25']]) assert.equal((await ask(said, 'evaluate')).answer, answer, said);
+  const check = await ask('س = ٢ ١/٢ | ٢س = ٥', 'check');
+  assert.equal(check.correct, true, 'a pupil\'s right answer is right');
+  // letters: the fraction bar first, then ÷; a number with its letter is one thing after ÷
+  assert.equal((await ask('٦س² ÷ ٢س', 'simplify')).answer.split(' ')[0], '3x');
+  assert.match((await ask('(س/٢) ÷ س/٣', 'simplify')).answer, /^3\/2/);
+  // a system keeps its comma
+  assert.equal((await ask('س+ص=٣،٢س-ص=٣', 'solve')).answer, 'x = 2، y = 1');
+  assert.equal((await ask('x + y = 1,500, x - y = 500', 'solve')).answer, 'x = 1000، y = 500');
+});
+
+test('review MATHS-3: the board shows the mixed number as it was written', opts, async () => {
+  const r = await ask('احسب ٣ ١/٢ + ١ ١/٤');
+  const t = parseDisplay(r.steps[0].expr).tree;
+  assert.equal(t.t, 'sum'); assert.equal(t.kids.length, 2);
+  for (const k of t.kids) { assert.equal(k.mixed, true, 'a whole beside a stacked fraction, not «31/2»'); assert.deepEqual([k.kids[0].t, k.kids[1].t], ['num', 'frac']); }
+  assert.equal(shown(r.steps[0].expr), '3 1/2 + 1 1/4');
+});
+
+test('review MATHS-3: what can be read in two ways is refused, so Claude reads the sentence', () => {
+  for (const t of ['١،٥٠٠ + ٢', '(٢،٥) + (١،٣)', '1,2,3', '٣ ٤', '٣ ٥/٤', '1/2/1/4', '٦ ÷ ٢(س + ١)', '٢^٣ ١/٢', '٣٫٥ ١/٢', '٦ ÷ ١/٢/٣']) assert.equal(toEngine(t).ok, false, t);
+  assert.equal(toEngine('٠،٥ + ١').expr, '0.5 + 1');
+});
+
+test('review MATHS-3: a list is never an answer', opts, async () => {
+  for (const t of ['1, 2', '٢ ، ٥ × ٤', 'x, y']) assert.equal((await ask(t, 'evaluate')).ok, false, t);
+});
+
+test('review MATHS-3: his own arithmetic («كم …») reads ÷ and the mixed number the same way', () => {
+  assert.equal(calculate('كم ١/٢ ÷ ١/٤').value, 2); assert.equal(calculate('كم ٤ ÷ ١/٢').value, 8);
+  assert.equal(calculate('كم ٣ ١/٢ + ١ ١/٤').value, 4.75); assert.equal(calculate('كم ٢٠ ÷ ٤ × ٥').value, 25);
+  assert.equal(calculate('كم 1,500 + 500').value, 2000);
+});
+
+// ------------------------------------------------------------------ MATHS-1 a function without brackets
+
+test('review MATHS-1: a root, جا or لو without brackets takes what is next to it, not the whole product after it', opts, async () => {
+  for (const [said, answer] of [
+    ['احسب جذر تسعة ضرب أربعة', '12'], ['احسب جذر ستطعش في ثلاثة', '12'], ['احسب جذر ٢ ضرب جذر ٨', '4'], ['حل جذر س ضرب ٢ يساوي ٨', 'x = 16'], ['حل جذر س يساوي خمسة', 'x = 25'],
+  ]) { const r = await ask(said); assert.equal(r.answer, answer, `${said}: ${r.error}`); }
+  for (const [said, answer] of [
+    ['جا ٣٠ × ٤', '2'], ['٢ × جا ٣٠ × ٥', '5'], ['جتا ٤٥ × ١٠', '5√(2) ≈ 7.071'], ['لو ١٠٠ × ٣', '6'], ['√٢ × √٨', '4'], ['√٢√٨', '4'], ['√١٦ ÷ ٢ × ٣', '6'], ['٢√٩ × ٥', '30'],
+    ['جا ٣٠ جتا ٦٠', '1/4 ≈ 0.25'], ['جا −٣٠ × ٤', '-2'], ['√|−٩| × ٢', '6'], ['√جا ٩٠ × ٣', '3'], ['√٥² × ٢', '10'], ['√٩ + ١٦', '19'], ['√4 × 3', '6'],
+  ]) { const r = await ask(said, 'evaluate'); assert.equal(r.answer, answer, `${said}: ${r.error}`); }
+  assert.equal((await ask('جا س جتا س = ٠', 'solve')).answer, 'x = 0° أو x = 90° أو x = 180° أو x = 270°');
+  assert.equal((await ask('جا س × ٢ = ١', 'solve')).answer, 'x = 30° أو x = 150°');
+  assert.equal((await ask('جا ٢س = ١', 'solve')).answer, 'x = 45° أو x = 225°');
+  assert.equal((await ask('√٢ س = ٤', 'solve')).answer, 'x = 2√(2) ≈ 2.828');
+  assert.equal((await ask('√x × 3 = 6', 'solve')).answer, 'x = 4');
+});
+
+test('review MATHS-1: the first line is the problem, with the root sign and the names of the functions', opts, async () => {
+  assert.equal(shown((await ask('حل جذر س يساوي خمسة')).steps[0].expr), '√x = 5');
+  assert.equal(shown((await ask('احسب جذر تسعة ضرب أربعة')).steps[0].expr), '√9 × 4');
+  assert.equal(shown((await ask('جا س جتا س = ٠', 'solve')).steps[0].expr), 'sin(x)cos x = 0');
+  assert.equal(shown((await ask('٤ × جا ٣٠', 'evaluate')).steps[0].expr), '4 × sin 30');
+});
+
+test('review MATHS-1: a function without brackets that can be read in two ways is refused', () => {
+  for (const t of ['√٢س = ٤', 'جذر ٢س', '√س(س + ١)', '√٢(س + ١)', '√سص', 'لو ٢س = ٣', 'لو س ص', 'جا س(س + ١)', 'جا س² = ١', 'جا ٣٠²', 'جا ٢س ص', 'جا س/٢ = ١', 'جا π/٦']) assert.equal(toEngine(t).ok, false, t);
+  assert.equal(toEngine('حل').ok, false);
+  assert.equal(mathCommand('حل جذر اثنين س يساوي اربعه').expr, '√ 2س = 4'); assert.equal(toEngine('√ 2س = 4').ok, false, '√(2x) or (√2)x: he is asked by Claude');
+  for (const [t, e] of [['جا س', 'sin x'], ['جا(٣٠) × ٤', 'sin (30) * 4'], ['√(س + ٧) = س − ٥', 'sqrt ( x + 7) = x - 5']]) assert.equal(toEngine(t).expr, e);
+});
+
+// ------------------------------------------------------------------ MATHS-7 no solution, every number, x² on both sides
+
+const lines = (r) => r.steps.map((s) => s.expr);
+test('review MATHS-7: an equation whose unknown goes away has no solution or every number, and the board shows why', opts, async () => {
+  let r = await ask('حل ٢س + ٣ = ٢س + ٥');
+  assert.equal(r.answer, 'ما لها حل'); assert.deepEqual(lines(r), ['2x + 3 = 2x + 5', '3 = 5', 'ما لها حل']); assert.match(r.steps[1].why, /2x/);
+  r = await ask('حل ٢(س+١) = ٢س + ٢');
+  assert.equal(r.answer, 'كل الأعداد حلول'); assert.deepEqual(lines(r), ['2(x + 1) = 2x + 2', '2x + 2 = 2x + 2', '2 = 2', 'كل الأعداد حلول']);
+  for (const [said, answer] of [
+    ['(س+١)(س−١) = س² − ١', 'كل الأعداد حلول'], ['(س+١)² = س² + ٢س + ١', 'كل الأعداد حلول'], ['س² = س²', 'كل الأعداد حلول'], ['٠س = ٠', 'كل الأعداد حلول'], ['س = س + ١', 'ما لها حل'], ['س² + ١ = س² + ٢', 'ما لها حل'],
+    ['س/٢ + ١ = س/٢ + ٣', 'ما لها حل'], ['٣(س − ١) = ٣س', 'ما لها حل'], ['٢ص + ١ = ٢ص + ١', 'كل الأعداد حلول'],
+    // a letter under a fraction bar: never where it makes a zero there
+    ['(س² − ٤)/(س − ٢) = س + ٢', 'كل الأعداد حلول ، x ≠ 2'], ['س/(س − ١) = ١ + ١/(س − ١)', 'كل الأعداد حلول ، x ≠ 1'], ['س/س = ١', 'كل الأعداد حلول ، x ≠ 0'], ['س/(س − ١) = ٢ + ١/(س − ١)', 'ما لها حل'],
+    ['س²/س = ٠', 'ما لها حل'],
+  ]) { r = await ask(said, 'solve'); assert.equal(r.answer, answer, `${said}: ${r.error} ${r.detail}`); }
+  assert.equal((await ask('٣ + ٤ = ٧', 'solve')).answer, 'صحيحة'); assert.equal((await ask('٣ + ٤ = ٨', 'solve')).answer, 'غير صحيحة');
+  // an identity he can't write as a line of the book is Claude's: never «no solution»
+  for (const t of ['جا(س)^2 + جتا(س)^2 = ١', '٢^(س+١) = ٢ × ٢^س', '√س = √س', 'لو س = لو س', 'جا س = س']) assert.equal((await ask(t, 'solve')).ok, false, t);
+  assert.equal((await ask('جا س = ٢', 'solve')).answer, 'ما لها حل بين ٠° و ٣٦٠°');
+});
+
+test('review MATHS-7: x² on both sides is taken away first, then it is a line', opts, async () => {
+  const r = await ask('(س+١)² = س² + ٥', 'solve');
+  assert.equal(r.answer, 'x = 2'); assert.deepEqual(lines(r), ['(x + 1)^2 = x^2 + 5', 'x^2 + 2x + 1 = x^2 + 5', '2x + 1 = 5', '2x = 5 - 1', '2x = 4', 'x = 4 / 2', 'x = 2']);
+  assert.equal((await ask('س² + ٢س = س² + ٦', 'solve')).answer, 'x = 3');
+  assert.equal((await ask('(س + ٢)(س − ٣) = (س − ١)(س + ٤)', 'solve')).answer, 'x = -1/2 ≈ -0.5');
+});
+
+test('review MATHS-16 (new): the real roots of a cubic are all found («ما لها حل حقيقي» was said of x³ − 3x + 1 = 0)', opts, async () => {
+  assert.equal((await ask('س³ − ٣س + ١ = ٠', 'solve')).answer, 'x ≈ -1.879 أو x ≈ 0.347 أو x ≈ 1.532');
+  assert.equal((await ask('س³ − ٤س + ١ = ٠', 'solve')).answer, 'x ≈ -2.115 أو x ≈ 0.254 أو x ≈ 1.861');
+  assert.equal((await ask('س⁴ − ٤س + ١ = ٠', 'solve')).answer, 'x ≈ 0.251 أو x ≈ 1.493', 'no page of roots on the board');
+  assert.equal((await ask('س⁵ − س − ١ = ٠', 'solve')).answer, 'x ≈ 1.167');
+  assert.equal((await ask('س³ = ٢', 'solve')).answer, 'x = 2^(1/3) ≈ 1.26');
+  assert.equal((await ask('س³ − ٦س² + ١١س − ٦ = ٠', 'solve')).answer, 'x = 1 أو x = 2 أو x = 3');
+  assert.equal((await ask('س⁴ + ١ = ٠', 'solve')).answer, 'ما لها حل حقيقي');
+});
+
+// ------------------------------------------------------------------ MATHS-4 a system with more than one solution
+
+test('review MATHS-4: every real solution of a system is told, and no line on the board is false for one of them', opts, async () => {
+  for (const [said, answer] of [
+    ['ص = س²، ص = س + ٢', 'x = -1، y = 1 أو x = 2، y = 4'], ['س² + ص² = ٢٥، س + ص = ٧', 'x = 3، y = 4 أو x = 4، y = 3'], ['س ص = ٦، س + ص = ٥', 'x = 2، y = 3 أو x = 3، y = 2'],
+    ['س + ص = ٧، س² + ص² = ٢٥', 'x = 3، y = 4 أو x = 4، y = 3'], ['س² + ص² = ١، ص = ٥', 'ما له حل'], ['س² + ص² = ٢، س + ص = ٢', 'x = 1، y = 1'],
+    ['س² + ص² = ٢٥، س² − ص² = ٧', 'x = -4، y = -3 أو x = -4، y = 3 أو x = 4، y = -3 أو x = 4، y = 3'], ['س² + ص = ٤، ص = ٤', 'x = 0، y = 4'],
+    // as before
+    ['س + ص = ٥، س − ص = ١', 'x = 3، y = 2'], ['س = ٣، س + ص = ٥', 'x = 3، y = 2'], ['٢س = ٦، ٣ص = ٩', 'x = 3، y = 3'], ['س + ص = ٣، س + ص = ٥', 'ما له حل'], ['٢س + ٣ص = ٦، ٤س + ٦ص = ١٢', 'عدد لا نهائي من الحلول'],
+  ]) { const r = await ask(said, 'solve'); assert.equal(r.answer, answer, `${said}: ${r.error} ${r.detail}`); for (const l of lines(r)) assert.doesNotMatch(l, /√\(/, `${said}: ${l}`); }
+  const local = await ask('حل س²+ص²=25, س+ص=7');
+  assert.deepEqual(lines(local), ['x^2 + y^2 = 25  ،  x + y = 7', 'y = 7 - x', '2x^2 - 14x + 49 = 25', 'x = 3 أو x = 4', 'x = 3، y = 4 أو x = 4، y = 3']);
+  for (const t of ['س² = ص²، س = ص', 'س ص = ٠، س = ٠']) assert.equal((await ask(t, 'solve')).ok, false, `${t}: a whole line of solutions is Claude's`);
+});

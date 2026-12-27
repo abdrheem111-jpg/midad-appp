@@ -10,7 +10,7 @@ function norm(s) {
     .replace(/[ً-ْٰ]/g, '')
     .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/٫/g, '.').replace(/٪/g, '%').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+    .replace(/٫/g, '.').replace(/٪/g, '%').replace(/×/g, '*').replace(/−/g, '-');
 }
 
 const OP_WORDS = [
@@ -27,7 +27,12 @@ const NUMBER_WORD = /^(و?(ال)?(صفر|واحد|وحده|اثنين|ثنين|�
 
 /** Splits a spoken calculation into number and operator tokens, or null if it is not one. */
 export function tokenizeCalc(text) {
-  const s = norm(text).replace(/([+\-*/^%()])/g, ' $1 ').replace(/(\d)\s*,\s*(\d{3})\b/g, '$1$2');
+  let s = norm(text).replace(/(\d)\s*,\s*(\d{3})\b/g, '$1$2');
+  // the school way: «3 1/2» is three and a half, and the fraction bar comes before «÷»
+  s = s.replace(/(?<![\d.])(\d+) +(\d+) ?\/ ?(\d+)(?![\d.])/g, (m, w, a, b) => (Number(a) < Number(b) ? `(${w} + ${a}/${b})` : m));
+  if (s.includes('÷')) s = s.replace(/(?<![\d.])(\d+) ?\/ ?(\d+)(?![\d.])/g, '($1/$2)').replace(/÷/g, '/');
+  else if (/(?:\d+ ?\/ ?){3}\d/.test(s)) return null; // «1/2/1/4»: which bar is the division?
+  s = s.replace(/([+\-*/^%()])/g, ' $1 ');
   const words = s.split(/\s+/).filter(Boolean);
   const tokens = [];
   let wordRun = [];
