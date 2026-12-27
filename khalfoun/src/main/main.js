@@ -628,7 +628,7 @@ function watchDownloads(dir) {
         } catch { seen.delete(name); }
       }, 800);
       if (seen.size > 200) seen.clear();
-    });
+    }).on('error', (err) => diag.write('downloads are not watched any more:', String(err?.message || err)));
   } catch (err) {
     diag.write('cannot watch downloads:', String(err?.message || err));
   }
@@ -803,9 +803,11 @@ function foregroundInfo(request = 'fg') {
   if (!fgHelper) {
     const encoded = Buffer.from(FG_SCRIPT, 'utf16le').toString('base64');
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    child.stdin.on('error', () => {}); // (it ended while something was being written: the exit handler answers)
     child.stdout.setEncoding('utf8');
     fgHelper = { child, waiting: [], buf: '' };
     child.stdout.on('data', (d) => {
+      if (fgHelper?.child !== child) return; // its last words after it ended
       fgHelper.buf += d;
       let nl;
       while ((nl = fgHelper.buf.indexOf('\n')) >= 0) {
@@ -816,7 +818,7 @@ function foregroundInfo(request = 'fg') {
         if (next) next(Number.isInteger(pid) && pid > 0 ? { pid, process: proc, hwnd: /^\d+$/.test(hwndText) ? hwndText : null, title: title.join(' ').trim() } : null);
       }
     });
-    const reset = () => { if (fgHelper) for (const w of fgHelper.waiting) w(null); fgHelper = null; };
+    const reset = () => { if (fgHelper?.child !== child) return; for (const w of fgHelper.waiting) w(null); fgHelper = null; };
     child.on('exit', reset);
     child.on('error', reset);
   }
@@ -2657,6 +2659,8 @@ async function start() {
   // a promise that failed with nobody listening: written down (so it can be found), never a restart
   process.on('unhandledRejection', (err) => { diag.write('main: unhandled promise failure:', String(err?.stack || err).slice(0, 800)); });
   process.on('uncaughtException', (err) => {
+    // a helper or a line that ended while it was being written to, a folder that went: nothing of his is lost, so he stays (SHELL-7)
+    if (['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'ERR_STREAM_WRITE_AFTER_END'].includes(err?.code) || err?.syscall === 'watch') { diag.write('stray stream error:', String(err?.message || err).slice(0, 200)); return; }
     diag.write('main crashed:', String(err?.stack || err).slice(0, 800));
     if (SMOKE) return;
     const mark = join(userData, 'crash-at.json');

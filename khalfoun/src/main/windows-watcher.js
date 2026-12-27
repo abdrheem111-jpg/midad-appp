@@ -131,6 +131,7 @@ export class WindowWatcher {
     const child = this.opts.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child = child;
     this.answered = false;
+    child.stdin?.on?.('error', () => {}); // (it ended while something was being written: the exit handler answers)
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => this.onData(chunk));
     child.on('error', () => this.onExit());

@@ -80,6 +80,7 @@ export function createAudarVoice(d) {
     worker = w;
     lastUse = now();
     try { d.setPriority?.(child.pid); } catch { /* not allowed */ }
+    child.stdin?.on?.('error', () => {}); // (it ended while something was being written: the exit handler answers)
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (s) => {
       if (worker !== w) return;

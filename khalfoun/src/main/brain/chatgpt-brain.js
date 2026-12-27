@@ -265,6 +265,7 @@ export class ChatGptBrain {
           finish({ ok: false, error: codexError(why) });
         } else finish({ ok: Boolean(t.texts.length), text: t.texts.join('\n').trim(), error: t.texts.length ? undefined : 'failed' });
       });
+      child.stdin?.on?.('error', () => {});
       try { child.stdin?.end(text); } catch { /* the exit handler answers */ }
     });
   }
