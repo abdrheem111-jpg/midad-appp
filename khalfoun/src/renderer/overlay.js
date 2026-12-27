@@ -371,7 +371,7 @@ function handle(reply) {
   if (reply.behavior === 'bubble:off' && !voiceOut.enabled) reply = { ...reply, say: BUBBLE_SILENT_LINE, long: true };
   if (reply.say) {
     showBubble(reply.say, reply.emotion?.emotion, reply.long);
-    if (voiceOut.enabled && !recorder.active) voiceOut.speak(reply.say, { priority: reply.polite ? 'polite' : 'normal' });
+    if (voiceOut.enabled && !recorder.active && !reply.quiet) voiceOut.speak(reply.say, { priority: reply.polite ? 'polite' : 'normal' });
   }
   const anim = reply.animation || EMOTION_ANIMATION[reply.emotion?.emotion];
   if (anim && anim !== 'sleep') animator.play(anim);
@@ -642,7 +642,7 @@ const pilotUi = bridge.pilot ? createPilotUi({
   perched: () => Boolean(motion.support),
   // (his voice is not known until the sentence ends: with the voice lock on, nothing starts early)
   early: () => pilotOn() && brain.memory.data.pilotEarly !== false && !gate.busy && !mind?.busy && !mind?.question && !brain.dictation && !haltedUi && !recording && !turn?.held && !voicePrintState.lockOn && !voicePrintState.ownerOn,
-  onDone: (kind, opts) => { if (opts.quietIfUnknown) keepListening(); if (kind === 'first') { animator.play('point'); noteLatency(opts.road === 'plan' ? 'plan' : 'pilot', opts); } else if (!opts.road) noteLatency('pilot_all', opts); },
+  onDone: (kind, opts) => { ownOpenAt = Date.now(); if (opts.quietIfUnknown) keepListening(); if (kind === 'first') { animator.play('point'); noteLatency(opts.road === 'plan' ? 'plan' : 'pilot', opts); } else if (!opts.road) noteLatency('pilot_all', opts); },
 }) : null;
 // 5.18 «اختبر سرعتك»: a minute, on his own computer (speed-test.js)
 let mindActs = null; let measuring = false;
@@ -1480,15 +1480,24 @@ function showHeard(text, secs) {
 
 const desktop = new DesktopWatcher();
 let lastNoticed = null;
+let lastClassAt = -Infinity; // when a voice session was last on
+let lastVoiceAt = -Infinity; // when a voice was last heard in the room
+
+/** He talks by himself only at a quiet desk: never in a lesson (a session, the 45 minutes after it, the timetable), a contest, serious mode, over a card or a voice, or stopped by the red key. */
+const mayChat = () => !haltedUi && !inSession() && Date.now() - lastClassAt > 45 * 60000 && Date.now() - lastVoiceAt > 60000 && !seriousNow() && !periodNow()
+  && !panelsOpen() && !recorder.active && !voiceOut.speaking && !gate.busy && !mind?.busy && !(mind && Date.now() - (mind.lastAct || 0) < 60000)
+  && ![liveExplain, stepsDeck, docView, graphPanel, solidView, planeView, bookPlane, bodyMath, questionBoard].some((c) => c?.open || c?.active);
+/** A remark of his own is shown, never said aloud. */
+const onlyShown = (reply) => (reply ? { ...reply, quiet: true } : reply);
 
 /** New and closed windows become remarks (with cool-downs, never while busy). */
 function noticeWindows(list) {
   const events = desktop.update(list, Date.now());
   for (const ev of events) {
-    if (panelsOpen() || recorder.active || game) continue;
+    if (game || !mayChat()) continue;
     if (ev.type === 'opened' && Date.now() - ownOpenAt < 8000) continue;
     lastNoticed = ev;
-    handle(brain.event(ev.type === 'opened' ? 'window_opened' : 'window_closed', { kind: ev.kind, title: ev.title }));
+    handle(onlyShown(brain.event(ev.type === 'opened' ? 'window_opened' : 'window_closed', { kind: ev.kind, title: ev.title })));
   }
 }
 
@@ -2726,7 +2735,7 @@ const wake = new WakeListener({
   },
   onFrame: (prob, level, floor) => { turn?.onFrame(prob, level, floor); listenerBody(prob); },
   onSpeechStart: (pre) => {
-    turn?.speechStarted();
+    turn?.speechStarted(); lastVoiceAt = Date.now();
     // 5.15 «عين حية»: in a session the window is read and the picture taken while he talks, not after.
     // Outside it he talks to his class: nothing until his own ear hears «يا خلفون» (onEarAudio)
     if (inSession() && !haltedUi && !voiceOut.speaking) bridge.eye?.soon?.(Boolean(mind?.on));
@@ -2882,7 +2891,7 @@ function startSession() {
 
 function endSession(why) {
   if (!sessionUntil) return;
-  sessionUntil = 0;
+  sessionUntil = 0; lastClassAt = Date.now();
   if (why === 'words') followUntil = 0; // «خلاص» means done: no follow-up listening either
   els.stage.classList.remove('session');
   els.ear.classList.remove('session');
@@ -4081,7 +4090,7 @@ async function start() {
     humorCap: () => roomHumorCap,
     lessonText: () => [lessonMem().forClaude(periodNow()), lessonBoard?.results.forClaude()].filter(Boolean).join(' | '),
     onTool: (name, input) => {
-      mind.lastAct = Date.now(); mindAnswered();
+      mind.lastAct = Date.now(); ownOpenAt = Date.now(); mindAnswered();
       // what Claude did in the lesson is remembered too
       if (name === 'math' && input?.expr) remember('topic', `${{ solve: 'حل', factor: 'تحليل', simplify: 'تبسيط', inequality: 'متباينة', system: 'نظام', derivative: 'اشتقاق', integral: 'تكامل', check: 'تحقق', evaluate: 'حساب' }[input.task] || 'حل'} ${input.expr}`);
       else if (name === 'graph' && input?.functions?.length) remember('topic', `رسم ${input.functions.map((f) => f.expr).join(' و ')}`);
@@ -4143,7 +4152,7 @@ async function start() {
       case 'stt-partial': if (ev.text) onLiveWords(String(ev.text)); break;
       case 'hear': onHearing(ev); break; // 5.16: which ear he hears with now
       case 'hands-at': safety.clearOf(ev.x, ev.y); break;
-      case 'plan-step': quickDoor.step(ev); break;
+      case 'plan-step': ownOpenAt = Date.now(); quickDoor.step(ev); break;
       case 'mind-acts': mindActs?.(ev.ms); break;
       // 4.7: the teacher took the mouse while Khalfoun was using it: he stops and says so
       case 'cloud-key': keyCaught(ev); break; // 4.8
@@ -4168,10 +4177,8 @@ async function start() {
   });
 
   setInterval(() => {
-    // No idle chatter while the Claude mind works, or just after it answered.
-    if (mind && (mind.busy || Date.now() - (mind.lastAct || 0) < 60000)) return;
-    if (inSession()) return; // he is teaching with Khalfoun listening: no chatter
-    handle(brain.tick());
+    if (!inSession() && !mind?.busy) handle(brain.duties()); // the class that is near, a dictation left on
+    if (mayChat()) handle(onlyShown(brain.chatter()));
   }, 4000);
   // Habits the person agreed to («كل يوم افتح لي...»), checked now and every ten minutes.
   const runRoutines = () => { if (brain.memory.data.onboarded) for (const action of brain.dueRoutines()) runAction(action); };

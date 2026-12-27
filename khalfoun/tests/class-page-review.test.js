@@ -101,3 +101,51 @@ test('CLASS-11: «وقف» with only the timer running stops it; beside somethin
   assert.equal(timerOn(), false, 'the phone\'s ✋ button');
   p.take();
 });
+
+/** His own idle talk is on, as in the app (the room's harness turns it off). */
+const alive = () => { delete p.k.brain.tick; delete p.k.brain.chatter; p.k.brain.rng = () => 0.1; };
+const quietNow = () => { p.k.brain.tick = () => null; p.k.brain.chatter = () => null; };
+const minutes = async (n) => { for (let i = 0; i < n * 6; i += 1) await run(10000); };
+/** What he said by himself: every bubble and every word aloud, but for the clock's own business. */
+const byHimself = () => { const t = p.take(); return [...t.shown, ...t.said]; };
+const hour = () => { const d = new Date(p.clock.now); return { days: [d.getDay()], hour: d.getHours(), minute: d.getMinutes() }; };
+
+test('CLASS-4: in a lesson he does not chat by himself: serious mode, after «خلاص», a contest, a lesson on the timetable, the red key', async () => {
+  set({ humor: 2, schedule: [] }); alive();
+  await session(); p.k.voiceOut.setEnabled(true);
+  await p.says('وضع جاد'); await p.room(1500); await p.says('خلاص'); await p.room(4000); p.take();
+  await minutes(14);
+  assert.deepEqual(byHimself(), [], 'serious mode');
+  await says('رجع المزح'); p.take();
+  await minutes(12);
+  assert.deepEqual(byHimself(), [], 'he used him in class a little while ago');
+  await minutes(40); p.take();
+  p.k.gameShow.show({ title: 'م', teams: 2, seconds: 600, questions: [{ q: '٢+٢', choices: ['٣', '٤'], answer: 1 }] }); p.take();
+  await minutes(9);
+  assert.deepEqual(byHimself(), [], 'a contest'); p.k.gameShow.close(true);
+  set({ schedule: [{ id: 'z', ...hour(), subject: 'رياضيات', command: null, notified: new Date(p.clock.now).toDateString() }] });
+  await minutes(12);
+  assert.deepEqual(byHimself(), [], 'a lesson by his timetable');
+  set({ schedule: [] });
+  p.b._emit({ type: 'emergency', on: true }); await run(500); p.take(); await minutes(12);
+  assert.deepEqual(byHimself(), [], 'stopped by the red key');
+  p.b._emit({ type: 'emergency', on: false }); await run(500); p.take();
+  // alone at his desk he still chats, in a bubble, not aloud (he had fallen asleep by now)
+  await says('هلا'); await minutes(12); const t = p.take();
+  assert.ok(t.shown.length > 0); assert.deepEqual(t.said, []);
+  quietNow(); set({ humor: 1 });
+});
+
+test('CLASS-4: no remark on the windows opened in class, nor on the one he opened himself', async () => {
+  const W = (id, t) => ({ id, x: 100, y: 100, w: 800, h: 500, t }); let list = [W(1, 'سطح')];
+  const opens = async (t) => { list = [...list, W(list.length + 1, t)]; p.k.noticeWindows(list); await run(1500); return byHimself(); };
+  p.k.noticeWindows(list); await minutes(1); await session(); p.k.voiceOut.setEnabled(true);
+  for (const t of ['كشف درجات العاشر.xlsx - Excel', 'فيلم الدرس - YouTube - Google Chrome']) { assert.deepEqual(await opens(t), [], t); await run(40000); p.take(); }
+  p.k.endSession('test'); await minutes(50); p.take();
+  await says('افتح الوورد'); await run(1500); p.take();
+  assert.deepEqual(await opens('مستند١ - Word'), [], 'he opened it himself');
+  await minutes(3); p.take(); p.k.desktop.lastAny = -Infinity;
+  p.k.noticeWindows(list = [...list, W(90, 'الكتاب.pdf - Adobe Acrobat')]); await run(1500);
+  const t = p.take(); assert.equal(t.shown.length, 1); assert.deepEqual(t.said, [], 'a remark is shown, never said');
+});
+

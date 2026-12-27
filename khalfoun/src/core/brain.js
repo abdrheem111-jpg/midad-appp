@@ -699,7 +699,10 @@ export class Brain {
   }
 
   /** Called every few seconds by the shell; may return an idle remark. */
-  tick() {
+  tick() { return this.duties() || this.chatter(); }
+
+  /** What he must say in a lesson too: the class that is near, a dictation left on. */
+  duties() {
     const now = this.clock();
     const due = dueClasses(this.memory.data.schedule, now, 5);
     if (due.length) {
@@ -716,6 +719,12 @@ export class Brain {
     if (this.dictation && now - this.dictation.lastAt > 10 * 60000) {
       if (this.dictation.target === 'window') { this.dictation = null; return this.reply('dictation_timeout', { behavior: 'dictation_off' }); }
     }
+    return null;
+  }
+
+  /** His own idle talk (the page asks only when nobody is being taught: mayChat). */
+  chatter() {
+    const now = this.clock();
     const before = this.emotions.current.emotion;
     const snap = this.emotions.tick(now);
     if (this.focus || snap.asleep) {
