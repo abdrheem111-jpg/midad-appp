@@ -754,6 +754,7 @@ let returnHwnd = null; // its exact window (one program can have several, like N
 // the command box waits for the read to end first (it takes well under a second).
 let pageRead = null;
 let mindSince = 0; // 5.18: when the full mind was last asked, until it does something
+let leftAt = 0; // when the focus was last given away on purpose
 let boxAt = 0; // 5.13: when Khalfoun last took the focus (the pilot brings nothing over a box opened since)
 let takingFocus = 0; // the command box is taking the focus now: no page read starts meanwhile
 
@@ -774,6 +775,7 @@ function keepOnTop() {
 }
 
 function releaseFocus() {
+  leftAt = Date.now();
   if (!win || !win.isFocused()) return null;
   win.setFocusable(false);
   win.blur();
@@ -804,6 +806,7 @@ async function focusableAgain() {
  * (blur alone lets Windows pick the next window, often a folder left open behind.)
  */
 async function giveFocusBack() {
+  leftAt = Date.now();
   // 5.13: straight to his window. (blur and setFocusable go through the taskbar first: see focusableAgain.)
   if (process.platform === 'win32' && returnHwnd && win && !win.isDestroyed() && win.isFocused()) {
     const to = await foregroundInfo(`acth ${returnHwnd}`).catch(() => null);
@@ -985,14 +988,28 @@ async function takeFocus() {
   win.focus();
   // Windows gives the front only right after the shortcut's own press; after a wait it refuses, and what he
   // types would go on into his program: the box is brought there (nothing is sent when it already is)
-  if (waited) {
-    const h = win.getNativeWindowHandle(); const hwnd = String(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0));
-    const fg = await foregroundInfo(`acth ${hwnd}`).catch(() => null); // (the hands themselves may still be starting)
-    if (fg?.hwnd !== hwnd) await handsHost?.call('win_do', { hwnd, op: 'focus' }, 1500).catch(() => null);
-    if (!win || win.isDestroyed()) return;
-    win.focus();
-  }
+  if (waited) { await bringBox(); if (!win || win.isDestroyed()) return; }
   keepOnTop();
+  keepBox(Date.now()).catch(() => {});
+}
+
+/** Khalfoun's own window to the front, also when Windows no longer gives it for the asking. */
+async function bringBox() {
+  const h = win.getNativeWindowHandle(); const hwnd = String(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0));
+  const fg = await foregroundInfo(`acth ${hwnd}`).catch(() => null); // (the hands themselves may still be starting)
+  if (fg?.hwnd !== hwnd) await handsHost?.call('win_do', { hwnd, op: 'focus' }, 1500).catch(() => null);
+  if (win && !win.isDestroyed()) win.focus();
+}
+
+/** The program of the order before can come up over the box in the very moment it opens: the box he asked for comes back. */
+async function keepBox(t0) {
+  if (process.platform !== 'win32') return;
+  for (const ms of [120, 250]) {
+    await new Promise((r) => { setTimeout(r, ms); });
+    if (pilot?.writing) await pilot.writing;
+    if (!win || win.isDestroyed() || leftAt >= t0 || takingFocus) return;
+    if (!win.isFocused()) { diag.write('the box went behind another window: brought back'); await bringBox(); }
+  }
 }
 
 /** 3.24: the settings that are part of the persona (a change starts a fresh Claude session). */
