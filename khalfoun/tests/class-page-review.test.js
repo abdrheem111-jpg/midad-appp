@@ -30,7 +30,7 @@ const timerOn = () => !p.$('timer').hidden;
 
 test('CLASS-2: «وقف» and «خلاص» stop a routine: its next steps are not done', async () => {
   claude(false);
-  set({ routines: { 'ابدا الحصه': { name: 'ابدأ الحصة', steps: ['مؤقت دقيقتين', 'مؤقت ثلاث دقايق', 'مؤقت أربع دقايق', 'مؤقت ست دقايق', 'مؤقت سبع دقايق', 'مؤقت ثمان دقايق', 'سو العاب نارية'], at: 1 } } });
+  set({ voiceRoutines: { 'ابدا الحصه': { name: 'ابدأ الحصة', steps: ['مؤقت دقيقتين', 'مؤقت ثلاث دقايق', 'مؤقت أربع دقايق', 'مؤقت ست دقايق', 'مؤقت سبع دقايق', 'مؤقت ثمان دقايق', 'سو العاب نارية'], at: 1 } } });
   for (const how of ['typed', 'وقف', 'خلاص', 'over him', 'emergency']) {
     if (!['typed', 'emergency'].includes(how)) await session();
     if (how === 'over him') { p.k.voiceOut.setEnabled(true); p.k.turn.barge.begin(); p.k.turn.barge.kNoRef = 0.05; p.k.turn.barge.learnedNoRefMs = 5000; }
