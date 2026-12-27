@@ -2744,7 +2744,7 @@ function onLiveWords(text) {
   const echo = hisWords(st.at - 1000, st.at - 100);
   if (echo) { text = withoutOwnWords(text, echo); if (!text) return; }
   if (st.overHim) { // over his own voice only «خلاص / اسكت / بس» counts when it is the teacher's voice; «يا خلفون» and a plain «خلاص» however soft (his words are known)
-    const sure = voiceOut.farBusy ? quietsHim(text) : '';
+    const sure = voiceOut.farBusy ? quietsHim(text, echo) : '';
     const stop = () => { if (st.stopped || liveEar.now !== st) return; st.stopped = true; turn?.bargeIn(`stop words «${text}» (live)`); stopJobs('stop words'); overAt = 0; hushCard(true); };
     clearTimeout(st.soon);
     if (sure === 'name') { st.overHim = false; turn?.bargeIn(`his name «${text}» (live)`, { keep: true }); } // the order after it goes on as usual
@@ -3022,7 +3022,7 @@ async function readWakeSentence(wav, head = wav, meta = {}) {
     // Khalfoun 3.15: a short word while he talks: only «خلاص / اسكت / بس…» stops him
     const res = live?.ok ? live : meta.stopCheck === 'sure' ? null : await bridge.transcribe(head, 'command');
     const left = res?.ok ? others(res.text) : '';
-    const sure = meta.known ? quietsHim(left) : '';
+    const sure = meta.known ? quietsHim(left, meta.echo) : '';
     if (sure !== 'name') {
       if (sure || (meta.stopCheck === 'any' && isStopWords(left))) { turn.bargeIn(`stop words «${res.text}»`); stopJobs('stop words'); hushCard(true); } // 5.3: the work too
       return;

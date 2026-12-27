@@ -173,9 +173,10 @@ export function isStopWords(text) {
  * it still needs the loudness of the teacher's voice.
  * @returns {'stop'|'name'|''}
  */
-export function quietsHim(text) {
+export function quietsHim(text, his = '') {
   const t = normalize(String(text || ''));
   if (isStopWords(t) && /(?:^| )(?:خلاص|اسكت|اسكتي|وقف|كفايه)(?: |$)/.test(t)) return 'stop';
+  if (/خلف[وا]ن/.test(normalize(String(his || '')))) return ''; // («… قول لي: يا خلفون شغل المؤقت»: he is saying it himself)
   return /(?:^| )(?:يا ?|ي)خلفون(?: |$)/.test(t) ? 'name' : '';
 }
 

@@ -258,5 +258,10 @@ test('EARS-6: at no moment of his own lines would his echo make him quiet, heard
       assert.equal(quietsHim(withoutOwnWords(heard, w.slice(Math.max(0, from - 2), to).join(' '))), '', `«${heard}» of «${line}»`);
     }
   }
-  assert.deepEqual(['خلاص', 'اسكت يا خلفون', 'وقف', 'يا خلفون', 'ثلاثة يا خلفون افتح', 'بس', 'وقف المؤقت', 'الطلاب يحبون خلفون', ''].map(quietsHim), ['stop', 'stop', 'stop', 'name', 'name', '', '', '', '']);
+  // seen 27 December: he was saying «قول لي: يا خلفون شغل المؤقت», and it came back as «الواو اللي يخلفون شغل المؤقت»:
+  // while he says his own name himself, a name that soft is his
+  const his = 'إذا تبي تعرف كم باقي من الوقت قول لي يا خلفون شغل المؤقت';
+  assert.equal(quietsHim(withoutOwnWords('الواو اللي يخلفون شغل المؤقت', his), his), '');
+  assert.equal(quietsHim('يا خلفون افتح', 'نطرح ثلاثة من الطرفين'), 'name'); assert.equal(quietsHim('خلاص', his), 'stop');
+  assert.deepEqual(['خلاص', 'اسكت يا خلفون', 'وقف', 'يا خلفون', 'ثلاثة يا خلفون افتح', 'بس', 'وقف المؤقت', 'الطلاب يحبون خلفون', ''].map((t) => quietsHim(t)), ['stop', 'stop', 'stop', 'name', 'name', '', '', '', '']);
 });
