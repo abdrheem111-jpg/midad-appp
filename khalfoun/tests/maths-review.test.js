@@ -11,6 +11,8 @@ import { parseArabicNumber, Quiz } from '../src/core/quiz.js';
 import { parseQuizCommand } from '../src/core/quiz-show.js';
 import { allLessons, lessonScene } from '../src/core/maths-lessons.js';
 import { buildScene, linearSteps } from '../src/core/live-scenes.js';
+import { parse as readFunction, evaluate as valueAt, roots } from '../src/core/math-expr.js';
+import { parsePlane } from '../src/core/plane-intents.js';
 import { equationSteps } from '../src/core/alive/solve.js';
 import { geometryFigure } from '../src/core/geometry.js';
 import { cleanSketch } from '../src/core/math-sketch.js';
@@ -341,4 +343,37 @@ test('review MATHS-13: the enlarged side has a whole length, a percentage is sim
   }
   for (const l of LESSONS.filter((x) => x.topic === 'g5-percent')) { const [a, b] = l.example.steps.map((s) => s.expr); assert.match(b, /^\d+\/\d+$/, b); assert.equal(worth(a), worth(b)); }
   for (const l of LESSONS.filter((x) => x.topic === 'g6-integers')) assert.doesNotMatch(l.example.steps.map((s) => s.why).join(' '), /اليسار لليمين/);
+});
+
+// ------------------------------------------------------------------ MATHS-12 the graph is the function he said, and the dots are where it is zero
+
+test('review MATHS-12: a function without brackets is drawn as it is written, and one that can be read in two ways is not drawn', () => {
+  for (const [t, f] of [['جا ٢س', (x) => Math.sin(2 * x)], ['sin 2x', (x) => Math.sin(2 * x)], ['ص = ٣جتا ٢س + ١', (x) => 3 * Math.cos(2 * x) + 1], ['جا ٢س جتا س', (x) => Math.sin(2 * x) * Math.cos(x)], ['جا ٢πس', (x) => Math.sin(2 * Math.PI * x)], ['√٢ س', (x) => Math.sqrt(2) * x], ['-جا ٣س', (x) => -Math.sin(3 * x)], ['|جا ٢س|', (x) => Math.abs(Math.sin(2 * x))],
+    // as before
+    ['جا س', Math.sin], ['٢جا س', (x) => 2 * Math.sin(x)], ['جا(٢س)/٢', (x) => Math.sin(2 * x) / 2], ['جا س²', (x) => Math.sin(x * x)], ['√س', Math.sqrt], ['٢√س + ١', (x) => 2 * Math.sqrt(x) + 1], ['√(س + ٤)', (x) => Math.sqrt(x + 4)], ['لو س', Math.log10], ['٣ لن س + ١', (x) => 3 * Math.log(x) + 1], ['جا(س) جتا(س)', (x) => Math.sin(x) * Math.cos(x)], ['س جا س', (x) => x * Math.sin(x)], ['|س − ٢| + |س|', (x) => Math.abs(x - 2) + Math.abs(x)]]) {
+    const tree = readFunction(t);
+    for (const x of [0.3, 1, 1.7, 2.6, 4.2, -1.3]) { const a = valueAt(tree, x); const b = f(x); assert.ok(Number.isFinite(b) ? Math.abs(a - b) < 1e-9 : Number.isNaN(a), `${t} at ${x}: ${a}, not ${b}`); }
+  }
+  assert.ok(Math.abs(valueAt(readFunction('a sin bx'), 0.7, { a: 2, b: 3 }) - 2 * Math.sin(2.1)) < 1e-9, 'a slider inside');
+  for (const t of ['√٢س', 'لو ٢س', 'جا س/٢', 'جا س(س + ١)', 'لن س(س + ١)', 'sqrt2x']) assert.throws(() => readFunction(t), /أقواس/, t);
+});
+
+test('review MATHS-12: on the open plane, a function he said that is not clear goes to Claude, a clear one is drawn at once', () => {
+  assert.deepEqual(parsePlane('ارسم ص = جا ٢س', { open: true }), { op: 'function', expr: 'جا 2س' });
+  assert.equal(parsePlane('ارسم ص = √٢س', { open: true }), null);
+  assert.equal(parsePlane('ارسم ص = س² + ١', { open: true }).op, 'function');
+});
+
+test('review MATHS-12: «الجذور» are only where the curve meets the axis: no dot at a break, one where it only touches', () => {
+  const at = (t, a, b) => roots(readFunction(t), a, b);
+  assert.deepEqual(at('tan(x)', -4, 4), [-3.142, 0, 3.142]); assert.deepEqual(at('ظا س', 1, 2), []);
+  assert.deepEqual(at('1/(x-2)', -5, 5.3), []); assert.deepEqual(at('1/x', -10, 10), []); assert.deepEqual(at('abs(x)/x', -3.1, 3), []);
+  for (const [a, b] of [[-4, 7], [-10, 10], [-2, 7], [0, 6.3]]) assert.deepEqual(at('(x-3)^2', a, b), [3]);
+  assert.deepEqual(at('abs(x-1.25)', -10, 10), [1.25]); assert.deepEqual(at('x^2+1', -10, 10), []); assert.deepEqual(at('x^2+0.001', -10, 10), []); assert.deepEqual(at('2^x', -10, 10), []);
+  assert.deepEqual(at('x^2-4', -10, 10), [-2, 2]); assert.deepEqual(at('x^3', -3, 3), [0]); assert.deepEqual(at('100x^3 - 100x', -3, 3), [-1, 0, 1]); assert.deepEqual(at('x^2 (x-3)^2', -4, 7), [0, 3]);
+  // against the roots they were made from
+  for (let i = 0; i < 300; i += 1) {
+    const r = [((i * 37) % 81) / 10 - 4, ((i * 53) % 77) / 10 - 3.8].sort((a, b) => a - b); if (r[1] - r[0] < 0.2) continue; const k = [1, -2, 0.5, 30][i % 4];
+    assert.deepEqual(at(`${k}(x - ${r[0]})(x - ${r[1]})`.replace(/- -/g, '+ '), -6, 6.1), r.map((v) => Math.round(v * 1000) / 1000 + 0), String(r));
+  }
 });

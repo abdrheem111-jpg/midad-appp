@@ -4,6 +4,7 @@
 // «اسحبه ٣ يمين و٢ فوق»، «ارسم ص = ٢س + ١»، «رجعه»، «امسح المستوى»، «سكر المستوى».
 
 import { normalize, parseNumberToken } from './arabic.js';
+import { parse as readFunction } from './math-expr.js';
 
 const FRACTIONS = new Map([['نص', 0.5], ['نصف', 0.5], ['ثلث', 1 / 3], ['ربع', 0.25], ['النص', 0.5], ['الثلث', 1 / 3], ['الربع', 0.25]]);
 const LETTER_BACK = { ا: 'أ', ب: 'ب', ج: 'ج', د: 'د', ه: 'هـ', و: 'و', ز: 'ز', ح: 'ح', م: 'م', ن: 'ن', ل: 'ل', ك: 'ك' };
@@ -82,7 +83,11 @@ export function parsePlane(text, o = {}) {
   }
   // a curve: «ارسم ص = ٢س + ١» on the plane (the words are kept raw: normalize drops = + ^)
   const fm = /(?:^|\s)ص\s*(?:=|يساوي|تساوي)\s*(.+)$/.exec(raw.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
-  if (fm && o.open && /^(?:ارسم|مثل|ارسملي|ورني|وريني)/.test(t)) return { op: 'function', expr: fm[1].trim().replace(/[؟?.]+$/, '') };
+  if (fm && o.open && /^(?:ارسم|مثل|ارسملي|ورني|وريني)/.test(t)) {
+    const expr = fm[1].trim().replace(/[؟?.]+$/, '');
+    try { readFunction(expr); } catch { return null; } // not clear («جا س/٢»): Claude reads the sentence
+    return { op: 'function', expr };
+  }
   if (!o.open) return null;
   // ---- only while the plane is on the screen
   // reflection
