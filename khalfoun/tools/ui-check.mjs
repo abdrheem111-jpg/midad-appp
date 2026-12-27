@@ -1867,6 +1867,8 @@ await check('K3.1: question board, big signs, marks, the library by voice, «و�
   const b = await opage.locator('#bubble').textContent();
   assert(/أول حصة|شرحنا/.test(b), b.slice(0, 120));
   // praise that remembers: the second star today
+  await K(() => { window.__khalfoun.hear('أسماء الطلاب: أحمد، سعيد، مريم'); }); // (a star goes only to a pupil of the list: BOOKS-9)
+  await opage.waitForTimeout(200);
   await K(() => { window.__khalfoun.hear('نجمة لأحمد'); window.__khalfoun.hear('نجمة لأحمد'); });
   await opage.waitForTimeout(300);
   const said = await K(() => window.__khalfoun.lastReply?.say || '');
