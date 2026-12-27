@@ -163,6 +163,22 @@ test('CLASS-3: the reminder before a lesson comes while he is being used too, an
   assert.equal(p.k.brain.dictation, null); quietNow(); p.take();
 });
 
+test('CLASS-5: «نعم» to his offer opens the new file at once; a «صح» to a pupil later does not', async () => {
+  const opened = async (fn) => { const a = p.b._actions.length; await fn(); return p.b._actions.slice(a).filter((x) => x.type === 'open_download').length; };
+  const comes = async (name) => { p.b._emit({ type: 'download', name, kind: 'pdf' }); await run(800); return p.take(); };
+  for (const on of [true, false]) {
+    claude(on); p.k.brain.pending = null;
+    await comes('ورقة عمل.pdf');
+    assert.equal(await opened(async () => { const r = await says('نعم'); assert.deepEqual(r.asked, []); }), 1, `Claude ${on ? 'on' : 'off'}`);
+    await comes('ورقة عمل ٢.pdf'); await minutes(3); p.take();
+    for (const w of ['صح', 'زين', 'نعم']) assert.equal(await opened(() => says(w)), 0, `«${w}» minutes later`);
+  }
+  // the marks' file is offered without its name on the projector
+  const t = await comes('كشف درجات العاشر ٣.pdf');
+  assert.doesNotMatch([...t.shown, ...t.said].join(' '), /درجات/);
+  assert.equal(await opened(() => says('لا')), 0); claude(false); p.take();
+});
+
 test('CLASS-14: dictation ends with the words people use; the phone\'s buttons do their work; it is not left on in silence', async () => {
   const start = async () => { claude(false); if (!p.k.brain.dictation) { await says('ابدأ الإملاء'); assert.ok(p.k.brain.dictation); } p.take(); };
   for (const s of ['خلاص', 'سكر الإملاء', 'انتهى الإملاء', 'وقف الكتابة', 'خلاص الكتابة', 'طفي الإملاء', 'طيب خلاص', 'خلاص شكرا', 'خلاص وقف', 'يا خلفون وقف الإملاء', 'يلا خلصنا', 'بس يا خلفون', 'شكرا خلاص']) {

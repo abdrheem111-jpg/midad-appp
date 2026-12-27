@@ -214,6 +214,7 @@ export class Brain {
     const now = this.clock();
     this.memory.touch(now);
     this.learnFromReaction(raw, now);
+    this.asking(); // (an old question is let go)
     // A sentence with several commands runs them one after another; a taught phrase may
     // stand for several («لما أقول بداية الحصة: افتح العرض وبعدين شغل مؤقت ٤٠ دقيقة»).
     if (!this.pending && !this.quiz && !this.dictation && !this.riddle && !this.composeWaiting) {
@@ -256,7 +257,16 @@ export class Brain {
     return this.queue.length ? { ...reply, more: true } : reply;
   }
 
+  /** What waits for his yes or no. A question lives a short while: a «صح» to a pupil minutes later answers nothing. */
+  get pending() { return this.waiting; }
+  set pending(v) { this.waiting = v; this.askedAt = v ? this.clock() : 0; }
+  asking() {
+    if (this.waiting && this.clock() - this.askedAt > (this.waiting.action || this.waiting.kind === 'dictate' ? 60000 : 30000)) this.waiting = null;
+    return this.waiting;
+  }
+
   hearOne(raw, now) {
+    this.asking();
     if (this.dictation && !this.pending) return this.dictate(raw, now);
     // Phrases the person taught («لما أقول صباحو يعني افتح المتصفح»).
     const taught = (this.memory.data.aliases || {})[phraseKey(raw)];
@@ -595,6 +605,8 @@ export class Brain {
         const file = String(data.name || '');
         if (!canOpen(file)) return null; // a program, a script or an archive: not offered (it would not be opened)
         this.pending = { kind: 'suggest', raw: file, intent: { intent: 'open_download', slots: { name: file }, confidence: 0.9, text: file } };
+        // the pupils' marks or names, the exam: no name of the file on the projector or aloud
+        if (/درج|علام|كشف|نتيج|نتائج|اختبار|امتحان|اجابات|سري|راتب|mark|grade|exam|result/i.test(normalize(file))) return this.reply('dl_private', { awaitingConfirm: true });
         return this.reply(data.kind === 'pdf' ? 'dl_pdf' : 'dl_file', { vars: { file: file.length > 40 ? `${file.slice(0, 37)}…` : file }, awaitingConfirm: true });
       }
       case 'resume':

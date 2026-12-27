@@ -1744,6 +1744,8 @@ function hearNow(text, opts = {}) {
   // only the timer is running: «وقف» is for it
   if (g.act === 'stop' && timerEnd && !spoke && !panelsOpen() && !liveExplain.open && /^(?:يا خلفون |خلفون )?(?:وقف|وقفه|وقفها|الغي|الغ|كنسل|استوب|وقف كل شي)(?: يا خلفون| خلفون)?$/.test(nt)) { showBubble(timerOnStop(true), 'calm'); return; }
   hearingKey = g.key;
+  // «نعم / لا» to a question of his own just asked («أفتحه لك؟») is its answer, with Claude on too
+  if (!mind?.question && brain.asking() && /^(?:yes|no)$/.test(recognize(t)?.intent || '')) { localHear(t, opts); return; }
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }

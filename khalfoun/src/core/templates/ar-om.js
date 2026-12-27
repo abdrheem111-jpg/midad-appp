@@ -302,6 +302,7 @@ export const TEMPLATES = [
   { id: 'wcl1', s: 'win_closed', t: 'باي باي «{title}»!', a: 'wave' },
   { id: 'wcl2', s: 'win_closed', t: 'سكّرنا «{title}». خلصنا منه؟', a: 'wave' },
   { id: 'dlp1', s: 'dl_pdf', t: 'نزل ملف PDF جديد: «{file}». أفتحه لك؟', a: 'idea' },
+  { id: 'dlx1', s: 'dl_private', t: 'نزل ملف جديد، واسمه ما أعرضه قدام الطلاب. أفتحه لك؟', a: 'idea' },
   { id: 'dlf1', s: 'dl_file', t: 'نزل ملف جديد: «{file}». أفتحه؟', a: 'idea' },
   { id: 'wbk1', s: 'welcome_back', t: 'رجعت! اشتقت لك. نكمل من وين وقفنا؟', a: 'omani_greet' },
   { id: 'wbk2', s: 'welcome_back', t: 'هلا والله! الجهاز صحى وأنا صحيت معه.', a: 'stretch' },
