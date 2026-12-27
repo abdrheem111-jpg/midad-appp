@@ -16,7 +16,7 @@ export class JsonStore {
    * @param {string} dir folder (normally app.getPath('userData'))
    * @param {string} name file name, e.g. "memory.json"
    * @param {object} fallback value used when the file is missing or broken
-   * @param {{log?: (...a: any[]) => void, backups?: boolean, today?: () => string}} [opts]
+   * @param {{log?: (...a: any[]) => void, failed?: (err: Error) => void, backups?: boolean, today?: () => string}} [opts]
    */
   constructor(dir, name, fallback, opts = {}) {
     this.file = join(dir, name);
@@ -24,6 +24,7 @@ export class JsonStore {
     this.queue = Promise.resolve();
     this.log = opts.log || ((...a) => console.error(...a));
     this.backups = opts.backups !== false;
+    this.failed = opts.failed;
     this.today = opts.today || (() => new Date().toISOString().slice(0, 10));
     this.goodRead = false; // the file on disk was read correctly (only then is it copied as a backup)
     this.backedUp = '';
@@ -115,7 +116,7 @@ export class JsonStore {
     return this.queue;
   }
 
-  /** Writes are serialized so two saves never interleave. */
+  /** Writes are serialized so two saves never interleave. @returns {Promise<boolean>} false: it is not on the disk (SHELL-10) */
   write(data) {
     this.queue = this.queue.then(async () => {
       await mkdir(dirname(this.file), { recursive: true });
@@ -126,8 +127,11 @@ export class JsonStore {
       try { await f.writeFile(JSON.stringify(data, null, 2), 'utf8'); await f.sync(); } finally { await f.close(); } // on the disk before it takes the old one's place (a power cut left zeros)
       await rename(tmp, this.file);
       this.goodRead = true; // what is on disk now is ours, and good
+      return true;
     }).catch((err) => {
       this.log(`Could not save ${this.file}:`, err?.message || err);
+      this.failed?.(err);
+      return false;
     });
     return this.queue;
   }

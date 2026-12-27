@@ -659,6 +659,14 @@ function tellReminder(r) {
   send('reminder', { note: late ? `${r.note || ''} (كان ${day}الساعة ${classTime({ hour: at.getHours(), minute: at.getMinutes() })})`.trim() : r.note });
 }
 
+/** His file could not be written (a full disk): he is told, once a day (SHELL-10). */
+let notSavedDay = '';
+function notSaved() {
+  if (notSavedDay === new Date().toDateString()) return;
+  notSavedDay = new Date().toDateString();
+  send('notice', { text: 'ما قدرت أحفظ على القرص 💾 يمكن ما فيه مساحة. فضّي شوي منه، وإلا اللي سويناه اليوم يضيع لما أتسكر.' });
+}
+
 /** Once after the update that moved his voice online: who speaks now, and how to go back. */
 async function tellVoiceNews(stores) {
   const m = await stores.memory.read();
@@ -1473,11 +1481,11 @@ function setupIpc(stores, executor) {
     const clean = JSON.parse(json);
     // Permission settings live in the main process only.
     delete clean.level; delete clean.kidsMode; delete clean.onboarded;
-    await stores.memory.write(clean);
+    const kept = await stores.memory.write(clean);
     pageSaved?.();
     mind?.setNames?.(clean.classroom?.students, clean.hideNames === true);
     if (typeof clean.speak === 'boolean') edgeFollows(clean.speak); // 5.17
-    return true;
+    return kept;
   });
 
   // ----- 3.14: the long memory (panel, recall, the teacher's sentences, the meaning model)
@@ -2627,10 +2635,10 @@ async function start() {
   diag = new DiagLog(userData);
   const stores = {
     // (a damaged file is kept aside and the last good daily backup is loaded; written to the log)
-    memory: new JsonStore(userData, 'memory.json', {}, { log: (...a) => diag.write(...a) }),
-    settings: new JsonStore(userData, 'settings.json', DEFAULT_SETTINGS, { log: (...a) => diag.write(...a) }),
+    memory: new JsonStore(userData, 'memory.json', {}, { log: (...a) => diag.write(...a), failed: notSaved }),
+    settings: new JsonStore(userData, 'settings.json', DEFAULT_SETTINGS, { log: (...a) => diag.write(...a), failed: notSaved }),
     journal: new JsonStore(userData, 'organize-journal.json', { moves: [] }),
-    notebook: new JsonStore(userData, 'notebook.json', { version: 1, notes: [], cards: [] }, { log: (...a) => diag.write(...a) }),
+    notebook: new JsonStore(userData, 'notebook.json', { version: 1, notes: [], cards: [] }, { log: (...a) => diag.write(...a), failed: notSaved }),
     cloud: new JsonStore(userData, 'cloud.json', DEFAULT_CLOUD),
   };
   secrets = await new CloudSecrets(stores.cloud, safeStorage).load();
