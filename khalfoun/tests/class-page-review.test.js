@@ -1,0 +1,103 @@
+// The review of 5.12, a lesson with Khalfoun: the whole real page (fixtures/ears-page.mjs), what the teacher
+// types or says in, what he shows, says and does out. Claude is linked (his answers here are quiet).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openPage, run } from './fixtures/ears-page.mjs';
+
+const p = await openPage({ claude: true, voice: true });
+const claude = (on) => { p.k.mind.info = { ...p.k.mind.info, on }; assert.equal(p.k.mind.on, on); };
+/** He types it (the same road as a sentence heard): what came of it. */
+const says = async (text, ms = 600, opts = { typed: true }) => { p.k.hear(text, opts); await run(ms); return p.take(); };
+
+test('BOOKS-16: a lesson number of his own book is not a grade 11 unit', async () => {
+  for (const t of ['ذاكر درس 1-1', 'ذاكر درس ٣-١', 'اشرح الدرس ١-٢', 'اشرح الدرس ٤-٢', 'اشرح الدرس ٣-١ من الكتاب', 'اشرح الوحدة الثالثة', 'اشرح الدرس ٣-٢ للصف السابع']) {
+    const r = await says(t);
+    assert.deepEqual(r.asked, [t], `${t} → ${r.shown.join(' | ')}`);
+    assert.ok(!r.shown.some((x) => /الحادي عشر|الثاني عشر/.test(x)), t);
+  }
+  // with the grade said, the index is right there
+  const r = await says('اشرح الدرس ١-٢ للصف الحادي عشر أساسي');
+  assert.deepEqual(r.asked, []);
+  assert.match(r.shown.join(' '), /الحادي عشر/);
+  p.k.liveExplain?.close?.();
+});
+
+// ---------------------------------------------------------------- the lesson itself, Claude off (his own rules)
+const saved = p.k.brain.memory;
+const set = (patch) => saved.set(patch);
+const session = async () => { claude(false); p.k.voiceOut.setEnabled(false); p.k.endSession('test'); await p.room(600); await p.says('يا خلفون'); await p.room(5000); p.take(); assert.equal(p.k.inSession, true); };
+const timerOn = () => !p.$('timer').hidden;
+
+test('CLASS-2: «وقف» and «خلاص» stop a routine: its next steps are not done', async () => {
+  claude(false);
+  set({ routines: { 'ابدا الحصه': { name: 'ابدأ الحصة', steps: ['مؤقت دقيقتين', 'مؤقت ثلاث دقايق', 'مؤقت أربع دقايق', 'مؤقت ست دقايق', 'مؤقت سبع دقايق', 'مؤقت ثمان دقايق', 'سو العاب نارية'], at: 1 } } });
+  for (const how of ['typed', 'وقف', 'خلاص', 'over him', 'emergency']) {
+    if (!['typed', 'emergency'].includes(how)) await session();
+    if (how === 'over him') { p.k.voiceOut.setEnabled(true); p.k.turn.barge.begin(); p.k.turn.barge.kNoRef = 0.05; p.k.turn.barge.learnedNoRefMs = 5000; }
+    p.k.hear('وقف المؤقت', { typed: true }); await run(500);
+    p.k.recentSituations.length = 0;
+    p.k.hear('ابدأ الحصة', { typed: true }); await p.room(how === 'over him' ? 1800 : 300);
+    if (how === 'typed') p.k.hear('وقف', { typed: true }); else if (how === 'emergency') p.b._emit({ type: 'emergency', on: true }); else await p.says(how === 'over him' ? 'وقف خلاص' : how, { after: 600 });
+    await p.room(9000);
+    assert.ok(!p.k.recentSituations.includes('effect_fireworks'), `${how}: ${p.k.recentSituations.join(' ')}`);
+    if (how === 'emergency') p.b._emit({ type: 'emergency', on: false });
+    await run(500);
+  }
+  // left alone, all its steps are done
+  p.k.recentSituations.length = 0; p.k.voiceOut.setEnabled(false); p.k.hear('ابدأ الحصة', { typed: true }); await run(9000);
+  assert.ok(p.k.recentSituations.includes('effect_fireworks'));
+  p.k.hear('وقف المؤقت', { typed: true }); await run(300); p.take();
+});
+
+test('CLASS-2: «وقف» while the maths engine works: its answer does not come up over the lesson; a dead engine leaves no «يفكر»', async () => {
+  claude(false);
+  const real = p.b.math.solve; let go;
+  p.b.math.solve = () => new Promise((yes, no) => { go = { yes, no }; });
+  p.k.hear('حل ٢س + ٣ = ١١', { typed: true }); await run(500);
+  assert.equal(p.k.statusNow, 'thinking');
+  p.k.hear('وقف', { typed: true }); await run(300);
+  go.yes({ ok: true, answer: 'x = 4', steps: [{ expr: '2x + 3 = 11', why: 'المسألة' }, { expr: 'x = 4', why: 'الحل' }] }); await run(1500);
+  assert.equal(p.k.stepsDeck.active, false);
+  assert.notEqual(p.k.statusNow, 'thinking');
+  p.k.hear('حل ٢س + ٣ = ١٣', { typed: true }); await run(500); go.no(new Error('ipc')); await run(1500);
+  assert.notEqual(p.k.statusNow, 'thinking');
+  p.b.math.solve = real; p.take();
+});
+
+test('CLASS-11: the timer is the time he asked for', async () => {
+  claude(false);
+  for (const [said, shown] of [['مؤقت ٣٠ ثانية', '٠٠:٣٠'], ['مؤقت خمس وأربعين ثانية', '٠٠:٤٥'], ['مؤقت ٤٥ ثانية', '٠٠:٤٥'], ['مؤقت دقيقة ونص', '٠١:٣٠'], ['مؤقت دقيقتين ونص', '٠٢:٣٠'], ['مؤقت دقيقتين ونصف', '٠٢:٣٠'], ['مؤقت خمس دقايق ونص', '٠٥:٣٠'], ['مؤقت خمسطعشر دقيقة', '١٥:٠٠'], ['مؤقت ثلاثطعشر دقيقة', '١٣:٠٠'],
+    ['مؤقت عشرين دقيقة وعشر ثواني', '٢٠:١٠'], ['مؤقت دقيقة وثلاثين ثانية', '٠١:٣٠'], ['مؤقت نص دقيقة', '٠٠:٣٠'], ['مؤقت ربع ساعة', '١٥:٠٠'], ['مؤقت ساعة ونص', '٩٠:٠٠'], ['مؤقت ٥ دقايق', '٠٥:٠٠'], ['مؤقت دقيقة', '٠١:٠٠']]) {
+    p.k.hear(said, { typed: true }); await run(60);
+    assert.equal(p.$('timer').textContent, `⏱ ${shown}`, said);
+  }
+  p.take();
+  p.k.hear('مؤقت دقيقتين ونص', { typed: true }); await run(100);
+  assert.match(p.take().shown.join(' '), /دقيقتين ونص/);
+  // «وقت تفكير دقيقتين» is two minutes on the sign too
+  p.k.hear('وقت تفكير دقيقتين', { typed: true }); await run(200);
+  assert.equal(p.k.signs?.current?.seconds ?? 120, 120);
+  p.k.hear('وقف المؤقت', { typed: true }); await run(200); p.take();
+});
+
+test('CLASS-11: «وقف» with only the timer running stops it; beside something else it goes on, and he says so', async () => {
+  await session();
+  await p.says('مؤقت خمس دقايق'); await p.room(7000); p.take(); assert.equal(timerOn(), true);
+  await p.says('وقف'); await run(300);
+  assert.equal(timerOn(), false);
+  assert.match(p.take().shown.join(' '), /المؤقت/);
+  p.k.hear('مؤقت خمس دقايق', { typed: true }); await run(6000); p.take();
+  p.k.hear('الغي', { typed: true }); await run(300); assert.equal(timerOn(), false); p.take();
+  // «خلاص» ends his listening, not the pupils' time: he says that it goes on
+  await session();
+  await p.says('مؤقت خمس دقايق'); await p.room(7000); p.take();
+  await p.says('خلاص'); await run(300);
+  assert.equal(p.k.inSession, false); assert.equal(timerOn(), true);
+  assert.match(p.take().shown.join(' '), /المؤقت مكمل/);
+  // the red key stops everything
+  p.b._emit({ type: 'emergency', on: true }); await run(300); assert.equal(timerOn(), false);
+  p.b._emit({ type: 'emergency', on: false }); await run(300);
+  p.k.hear('مؤقت خمس دقايق', { typed: true }); await run(6000); p.k.onPhoneCommand('stop'); await run(300);
+  assert.equal(timerOn(), false, 'the phone\'s ✋ button');
+  p.take();
+});

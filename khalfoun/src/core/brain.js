@@ -16,9 +16,10 @@ import { calculate } from './calc.js';
 import { KEYS } from './keys.js';
 import { isKnownProgramName } from './app-match.js';
 import { Classroom } from './classroom.js';
-import { routeClassroom, riddleTurn, classroomEvent } from './brain-class.js';
+import { routeClassroom, riddleTurn, classroomEvent, giveStars, awayToday, joinNames } from './brain-class.js';
 import { routeOffice, composeTopicTurn, composed as composedReply, officeResult } from './brain-office.js';
-import { classesOn, nextClass, dueClasses, classTime, DAY_NAMES } from './schedule.js';
+import { classesOn, nextClass, dueClasses, classTime, currentClass, DAY_NAMES } from './schedule.js';
+import { classOf } from './lesson-memory.js';
 
 const FEELING_LABEL = { tired: 'تعبان', sad: 'متضايق', sick: 'مريض', stressed: 'مضغوط' };
 const HOUR = 60 * 60 * 1000;
@@ -30,6 +31,13 @@ const STREAK_WINDOW_MS = 2 * 60 * 1000;
 
 /** "بعد 5 دقايق" with correct Arabic number agreement. */
 export function durationPhrase(minutes) {
+  const seconds = Math.round(minutes * 60);
+  if (seconds > 0 && seconds % 60 && seconds < 3600) { // «٣٠ ثانية», «دقيقتين ونص», «٢٠ دقيقة و١٠ ثواني»
+    const s = seconds % 60;
+    const few = s <= 10 ? `${toArabicDigits(s)} ثواني` : `${toArabicDigits(s)} ثانية`;
+    if (seconds < 60) return few;
+    return `${durationPhrase(Math.floor(seconds / 60))} و${s === 30 ? 'نص' : s === 15 ? 'ربع' : few}`;
+  }
   const m = Math.round(minutes);
   const hours = (h) => (h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h <= 10 ? `${toArabicDigits(h)} ساعات` : `${toArabicDigits(h)} ساعة`);
   if (m % 60 === 0 && m >= 60) return hours(m / 60);
@@ -366,7 +374,19 @@ export class Brain {
 
   // ------------------------------------------------------------ classroom
 
-  room() { return new Classroom(this.memory.data.classroom || {}); }
+  /** The class in his timetable now («رياضيات سابع ٢»), or '' (no lesson, or a subject without its class). */
+  classNow(now = this.clock()) {
+    const period = currentClass(this.memory.data.schedule || [], now);
+    const cls = classOf(period);
+    return cls === period ? '' : cls;
+  }
+
+  /** The class list: the one of the class he is teaching now, when the timetable says which. */
+  room() {
+    const room = new Classroom(this.memory.data.classroom || {});
+    if (room.useClass(this.classNow())) this.saveRoom(room);
+    return room;
+  }
 
   saveRoom(room) { this.memory.set({ classroom: room.toJSON() }); }
 
@@ -814,7 +834,7 @@ export class Brain {
       // ---- classroom tools
       case 'students_set': {
         const room = this.room();
-        const count = room.setStudents(s.names || []);
+        const count = (s.names || []).length ? room.setStudents(s.names, this.classNow(now)) : 0;
         this.saveRoom(room);
         if (!count) { this.emotions.feel('not_understood', now); return this.reply('students_none'); }
         this.emotions.feel('celebrate', now);
@@ -901,7 +921,7 @@ export class Brain {
       }
       case 'pick_student': {
         const room = this.room();
-        const pick = room.pick(this.rng);
+        const pick = room.pick(this.rng, now, awayToday(this, now));
         this.saveRoom(room);
         if (!pick) { this.emotions.feel('curious', now); return this.reply('pick_need_names'); }
         this.emotions.feel('celebrate', now);
@@ -909,7 +929,7 @@ export class Brain {
       }
       case 'groups': {
         const room = this.room();
-        const groups = room.groups({ count: s.count, size: s.size }, this.rng);
+        const groups = room.groups({ count: s.count, size: s.size }, this.rng, awayToday(this, now));
         if (!groups.length) { this.emotions.feel('curious', now); return this.reply('pick_need_names'); }
         const list = groups.map((g, i) => `المجموعة ${toArabicDigits(i + 1)}: ${g.join('، ')}`).join('\n');
         this.context.lastAnswer = { text: list, at: now };
@@ -918,13 +938,14 @@ export class Brain {
         return { ...head, say: `${head.say}\n${list}`, long: true };
       }
       case 'award': {
-        const room = this.room();
-        const res = room.award(s.name, s.delta);
-        this.saveRoom(room);
-        if (!res) return this.reply('not_understood');
+        const given = giveStars(this, s.name, s.delta);
+        if (given.reply) { this.emotions.feel('curious', now); return given.reply; }
+        const { room, results } = given;
+        const res = results[0];
         this.emotions.feel(s.delta > 0 ? 'celebrate' : 'care', now);
         const n = Math.abs(s.delta);
         const stars = n === 1 ? 'نجمة' : n === 2 ? 'نجمتين' : n <= 10 ? `${toArabicDigits(n)} نجوم` : `${toArabicDigits(n)} نجمة`;
+        if (results.length > 1) return this.reply('award_many', { vars: { names: joinNames(results.map((r) => r.name)), stars }, behavior: s.delta > 0 ? 'star' : null });
         const rep = this.reply(s.delta > 0 ? 'award_ok' : 'award_minus', { vars: { student: res.name, points: toArabicDigits(res.points), stars }, behavior: s.delta > 0 ? 'star' : null });
         // Khalfoun 3.1: he remembers — «ثالث نجمة لك اليوم يا أحمد!»
         if (s.delta > 0 && res.level === 1) {

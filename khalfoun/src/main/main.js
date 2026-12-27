@@ -2990,14 +2990,14 @@ function setupStudy() {
   study.load().catch(() => {});
   const told = (text) => send('study', { text });
   studyFacade = {
-    summary: () => study?.summary() || '',
-    learn: (text, reply) => study?.learn(text, reply),
+    summary: (period) => study?.summary(period) || '',
+    learn: (text, reply, period) => study?.learn(text, reply, period),
     prepare: (title, grade) => studyCommand({ op: 'prepare', title: String(title || '').slice(0, 120), grade: String(grade || '').slice(0, 20) }, told),
     /** A study command, or a sentence answered from the lesson studied; null for anything else. */
     async handle(text, ctx = {}) {
       const cmd = parseStudyCommand(text);
       if (cmd) return { say: await studyCommand(cmd, told) };
-      const hit = study.match(text, { session: ctx.session === true });
+      const hit = study.match(text, { period: ctx.period || '' });
       return hit ? { say: hit.line.say, line: hit.line.id } : null;
     },
   };
@@ -3054,11 +3054,11 @@ async function studyCommand(cmd, told) {
   // the study runs on its own; he is told when it is ready, then the voice is made quietly
   study.prepare({ title: cmd.title, grade: cmd.grade, bookId: cmd.bookId, sectionId: cmd.sectionId }).then(async (r) => {
     if (!r.ok) {
-      told(r.error === 'no_mind' ? 'ما قدرت أذاكر الدرس: المخ مو متصل الحين. جرب بعدين.' : r.error === 'no_lesson' ? 'ما لقيت نص هالدرس في الكتاب.' : 'ما قدرت أذاكر الدرس هالمرة. جرب مرة ثانية بعد شوي.');
+      told(r.say ? r.say : r.error === 'no_mind' ? 'ما قدرت أذاكر الدرس: المخ مو متصل الحين. جرب بعدين.' : r.error === 'no_lesson' ? 'ما لقيت نص هالدرس في الكتاب.' : 'ما قدرت أذاكر الدرس هالمرة. جرب مرة ثانية بعد شوي.');
       return;
     }
     const checked = r.solutions ? ` وحليت ${r.solutions} مسائل${r.verified ? `، ${r.verified} منها تأكدت منها بالحساب` : ''}` : '';
-    told(`خلصت مذاكرة درس «${r.title}»: جهزت ${r.lines} جملة${checked}. الحين أسجل صوتها على هدوء.`);
+    told(`خلصت مذاكرة درس «${r.title}»: جهزت ${r.lines} جملة${checked}. الحين أسجل صوتها على هدوء.${r.waits ? ` ودرس «${r.waits}» باقي شغال، ولما تبغى الجديد قول «استخدم مذاكرة درس ${r.title}».` : ''}`);
     const v = await study.render(r.id).catch(() => null);
     if (v?.total && v.ready === v.total) told(`صوت درس «${r.title}» جاهز كله، فبرد في الحصة على طول.`);
   }).catch(() => {});

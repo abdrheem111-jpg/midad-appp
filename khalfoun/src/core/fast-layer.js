@@ -11,6 +11,7 @@ export const FAST_INTENTS = Object.freeze([
   // the class
   'effect', 'effect_stop', 'celebrate',
   'timer', 'timer_stop', 'pick_student', 'award', 'points_board', 'groups', 'random_number', 'students_count',
+  'students_set', // the pupils' names stay on this PC, letter for letter
   // the day
   'time', 'date', 'schedule_today', 'schedule_next', 'schedule_show',
   // Khalfoun himself

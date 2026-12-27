@@ -15,12 +15,18 @@ import {
   studyPrompt, parseStudyPack, mathChecks, applyChecks, indexPack, matchStudy, packSummary, renderOrder, findPack, learnedLine, LEARNED_MAX,
 } from '../../core/study-pack.js';
 import { searchLessons } from '../../core/maths-lessons.js';
+import { gradeIn } from '../../core/curriculum-om.js';
 
 const ID_RE = /^[a-f0-9]{16}$/;
 /** One lesson's request to the mind (Claude writes a long answer): up to four minutes. */
 const STUDY_MS = 4 * 60 * 1000;
 /** Lessons kept on the PC (the oldest go first). */
 export const MAX_PACKS = 40;
+
+const HOUR = 60 * 60 * 1000;
+/** One lesson's hour: what he chose by name, and a lesson being taught, hold this long. */
+const LESSON_MS = 45 * 60 * 1000;
+const gradeOf = (p) => gradeIn(`الصف ${p?.grade || 'x'}`) ?? gradeIn(p?.title);
 
 export const studyId = (title, grade = '') => createHash('sha256').update(`${String(title).trim()}\u0000${String(grade).trim()}`).digest('hex').slice(0, 16);
 
@@ -39,6 +45,7 @@ export function createStudy(d) {
   let active = null; // the pack in use in class
   let index = [];
   let off = false;
+  let chosenAt = 0; // he named the lesson himself
   let working = null; // the title being studied
   let rendering = false;
 
@@ -57,13 +64,35 @@ export function createStudy(d) {
     let state = {};
     try { state = JSON.parse(await readFile(join(d.dir, 'study-state.json'), 'utf8')); } catch { /* first time */ }
     off = state.off === true;
+    for (const [id, at] of Object.entries(state.used || {})) if (packs.has(id) && Number.isFinite(at)) packs.get(id).usedAt = at;
     if (ID_RE.test(String(state.active || '')) && packs.has(state.active)) use(packs.get(state.active), { quiet: true });
     return packs;
   }
 
   async function saveState() {
-    await writeFile(join(d.dir, 'study-state.json'), JSON.stringify({ active: active?.id || null, off })).catch(() => {});
+    const used = Object.fromEntries([...packs.values()].filter((p) => p.usedAt).map((p) => [p.id, p.usedAt]));
+    await writeFile(join(d.dir, 'study-state.json'), JSON.stringify({ active: active?.id || null, off, used })).catch(() => {});
   }
+
+  /**
+   * The lesson for the class going on now («رياضيات سابع ٢ ٨:٠٠»; '' when the timetable does not say):
+   * never another grade's, the newest one of this grade; a lesson already taught rests the next day (a week
+   * when the timetable shows its own grade) until he asks for it by name.
+   */
+  function lessonFor(period = '') {
+    if (off || !packs) return null;
+    const cls = gradeIn(period);
+    const chosen = active && now() - chosenAt < LESSON_MS;
+    const awake = (p) => now() - (p.usedAt || p.madeAt || 0) < (p.usedAt && !(cls && gradeOf(p) === cls) ? 20 : 7 * 24) * HOUR;
+    if (active && (chosen || !cls || !gradeOf(active) || gradeOf(active) === cls)) return chosen || awake(active) ? active : null;
+    if (!cls) return null;
+    const its = [...packs.values()].filter((p) => gradeOf(p) === cls && awake(p)).sort((a, b) => (b.usedAt || b.madeAt || 0) - (a.usedAt || a.madeAt || 0))[0];
+    if (its) use(its);
+    return its || null;
+  }
+
+  /** He asked for this lesson himself: it is on now, in any class, for this hour. */
+  function choose(p) { off = false; chosenAt = now(); p.usedAt = now(); use(p); }
 
   function use(pack, { quiet = false } = {}) {
     active = pack || null;
@@ -96,8 +125,10 @@ export function createStudy(d) {
   /** What the book and the maths library say about the lesson (both optional). */
   async function sources(title, grade) {
     let book = '';
+    let which = null;
     try {
       const r = await d.books?.lookup?.(`${title}${grade ? ` الصف ${grade}` : ''}`);
+      which = r?.which || null;
       const t = String(r?.text || '');
       if (t && !/ما (?:لقيت|فيه)|مو متاح/.test(t.slice(0, 60))) book = t;
     } catch { /* no books */ }
@@ -106,7 +137,7 @@ export function createStudy(d) {
       const found = searchLessons({ text: title, limit: 3 });
       library = found.map((l) => `${l.gradeName}: ${l.unit} — ${l.topicName}: ${l.goal}`).join(' | ');
     } catch { /* the library cannot place it */ }
-    return { book, library };
+    return { book, library, which };
   }
 
   /**
@@ -129,6 +160,9 @@ export function createStudy(d) {
     const grade = String(l?.grade || picked?.grade || '').slice(0, 20);
     try {
       const src = picked ? { book: picked.text, library: '' } : await sources(title, grade);
+      // «ذاكر درس ٢-١»: two books have it → he says which; no book has it → no lesson made up from a number
+      if (src.which) return { ok: false, error: 'which_lesson', say: `عندي أكثر من درس بهالرقم: ${src.which.join('، أو ')}. قول «ذاكر درس ${title}» ومعه الصف.` };
+      if (!src.book && !/\p{L}{2,}/u.test(title)) return { ok: false, error: 'no_lesson' };
       const { system, prompt } = studyPrompt({ title, grade, unit: picked?.unit, book: src.book, library: src.library, notes: l.notes });
       log('study: asking the mind', `«${title}»`, src.book ? `book ${src.book.length} chars` : 'no book', src.library ? 'library' : '');
       const raw = await d.oneShot(system, prompt, { label: 'study', model: 'sonnet', timeoutMs: STUDY_MS });
@@ -146,11 +180,12 @@ export function createStudy(d) {
       const id = studyId(picked ? `${l.bookId}:${l.sectionId || ''}` : title, grade);
       const pack = { ...checked.pack, id, asked: title, audio: [], ...(picked ? { from: { book: l.bookId, section: l.sectionId || '', pages: picked.pages } } : {}) };
       await write(pack);
-      use(pack);
-      off = false; saveState();
+      // a lesson being taught now stays on; the new one waits for its class (or his word)
+      const taught = !off && active && active.id !== pack.id && now() - (active.usedAt || 0) < LESSON_MS ? active : null;
+      if (taught) keepAudio(); else { off = false; chosenAt = 0; use(pack); }
       const verified = pack.solutions.filter((s) => s.verified).length;
       log('study: ready', `«${pack.title}»`, `${pack.lines.length} lines, ${pack.solutions.length} solutions (${verified} checked, ${checked.dropped} wrong dropped)`, `${Math.round((now() - t0) / 1000)} s`);
-      return { ok: true, id, title: pack.title, lines: pack.lines.length, solutions: pack.solutions.length, verified, dropped: checked.dropped, ms: now() - t0 };
+      return { ok: true, id, title: pack.title, lines: pack.lines.length, solutions: pack.solutions.length, verified, dropped: checked.dropped, ms: now() - t0, ...(taught ? { waits: taught.title } : {}) };
     } catch (err) {
       log('study failed', String(err?.message || err).slice(0, 160));
       return { ok: false, error: 'failed' };
@@ -192,12 +227,12 @@ export function createStudy(d) {
 
   /**
    * In class: the prepared line for this sentence, or null.
-   * @param {string} text @param {{session?: boolean}} [o]
+   * @param {string} text @param {{period?: string}} [o] period: the class now, from the timetable
    */
   function match(text, o = {}) {
-    if (off || !active || !index.length) return null;
-    const m = matchStudy(index, text, o);
-    if (m) log('study: answered from the lesson studied', `«${String(text).slice(0, 60)}» → ${m.line.id}`, `score ${m.score}`);
+    if (!lessonFor(o.period) || !index.length) return null;
+    const m = matchStudy(index, text);
+    if (m) { log('study: answered from the lesson studied', `«${String(text).slice(0, 60)}» → ${m.line.id}`); active.usedAt = now(); saveState(); }
     return m;
   }
 
@@ -206,8 +241,8 @@ export function createStudy(d) {
    * in the quiet, so the next class hears it at once.
    */
   let learnTimer = null;
-  async function learn(text, reply) {
-    if (off || !active) return null;
+  async function learn(text, reply, period = '') {
+    if (!lessonFor(period)) return null;
     const n = (active.learnedN || 0) + 1;
     const line = learnedLine(active, text, reply, n);
     if (!line) return null;
@@ -235,7 +270,7 @@ export function createStudy(d) {
     get active() { return active; },
     get off() { return off; },
     /** The line the live mind gets with every sentence while a studied lesson is in use. */
-    summary: () => (off || !active ? '' : packSummary(active)),
+    summary: (period = '') => { const p = lessonFor(period); return p ? packSummary(p) : ''; },
     async list() {
       await load();
       return [...packs.values()].sort((a, b) => (b.madeAt || 0) - (a.madeAt || 0)).map((p) => ({
@@ -247,7 +282,7 @@ export function createStudy(d) {
     async choose(title) {
       await load();
       const p = findPack([...packs.values()], title);
-      if (p) { off = false; use(p); }
+      if (p) choose(p);
       return p;
     },
     async setOff(v = true) { await load(); off = Boolean(v); await saveState(); },
@@ -255,7 +290,7 @@ export function createStudy(d) {
     async useId(id) {
       await load();
       const p = packs.get(String(id));
-      if (p) { off = false; use(p); }
+      if (p) choose(p);
       return Boolean(p);
     },
     /** The teacher's verdict on one line: approved (may be said), rejected (never), or back to the default. */

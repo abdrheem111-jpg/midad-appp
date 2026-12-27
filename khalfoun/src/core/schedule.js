@@ -2,7 +2,7 @@
 // Khalfoun reminds five minutes before each class and can run a command for it
 // (open the slides, the class file...). Pure logic; entries live in memory.
 
-import { normalize, parseClock, toArabicDigits } from './arabic.js';
+import { normalize, parseClock, parseNumberToken, toArabicDigits } from './arabic.js';
 
 /** Weekday words (normalized) → JavaScript day numbers (Sunday = 0). */
 export const WEEKDAYS = new Map([
@@ -57,7 +57,16 @@ export function parseClassEntry(raw) {
       || /^[\d٠-٩:.]+$/.test(w) || /^(واحد|وحده|اثنين|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|ست|سته|سبع|سبعه|ثمان|ثمانيه|تسع|تسعه|عشر|عشره|احدعش|اثنعش)$/.test(n);
   };
   let subjectWords = at >= 0 ? words.slice(at + 1) : [];
-  const stop = subjectWords.findIndex((w) => skip(w));
+  // «سابع ٢», «حادي عشر ٢», «شعبة ٣»: the section belongs to the class; «سابع ٨ الصبح» is the hour
+  const GRADE = /^(?:ال)?(?:اول|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|حادي|شعبه)$/;
+  const section = (i) => {
+    const n = (k) => normalize(subjectWords[k] || '');
+    if (n(i) === 'عشر') return /^(?:ال)?(?:حادي|ثاني)$/.test(n(i - 1));
+    const after = GRADE.test(n(i - 1)) || (n(i - 1) === 'عشر' && /^(?:ال)?(?:حادي|ثاني)$/.test(n(i - 2)));
+    const num = parseNumberToken(n(i));
+    return after && num !== null && num >= 1 && num <= 30 && !/^(?:ص|م|الصبح|الصباح|الظهر|العصر|المسا|المساء|ونص|وربع|الا)$/.test(n(i + 1));
+  };
+  const stop = subjectWords.findIndex((w, i) => skip(w) && !section(i));
   if (stop >= 0) subjectWords = subjectWords.slice(0, stop);
   const subject = subjectWords.join(' ').replace(/[.،,!؟?]+$/u, '').trim() || 'حصة';
   return { days, hour: schoolHour(clock), minute: clock.minute, subject, command };
