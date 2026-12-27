@@ -74,3 +74,23 @@ test('BOOKS-6: a book added before, with «المعادالت» in its titles, i
   assert.equal(lib.findLesson('درس الاحتمالات')?.section.id, 'c');
   assert.equal(lib.findLesson('درس الدوال')?.section.id, 'd');
 });
+
+test('BOOKS-5: the unit\'s and the lesson\'s name at the top and bottom of every page do not cut the book up', () => {
+  const small = (text) => ({ text, h: 9 }); const top = small('الوحدة الثانية: الجبر'); const foot = small('الدرس ٢-١ التعابير الجبرية');
+  const s = structureBook(pages(
+    [top, { text: 'الوحدة الثانية: الجبر', h: 22 }, { text: 'الدرس ٢-١ التعابير الجبرية', h: 18 }, 'التعبير الجبري عبارة.', foot],
+    [top, 'تدريب ١: أوجد القيمة.', foot], [top, 'الخطأ الشائع: يكتب ٥س.', foot],
+    [top, { text: 'الدرس ٢-٢ حل المعادلات', h: 18 }, 'نحل المعادلة.', foot], [top, 'تدريب: حل ٢س = ٨.', small('كتاب الرياضيات ٥')]));
+  assert.deepEqual(s.sections.map((x) => [x.kind, x.code, x.title, x.pageFrom, x.pageTo, x.paras.map((p) => p.text).join(' ')]), [
+    ['lesson', '2-1', 'التعابير الجبرية', 1, 3, 'التعبير الجبري عبارة. تدريب ١: أوجد القيمة. الخطأ الشائع: يكتب ٥س.'],
+    ['lesson', '2-2', 'حل المعادلات', 4, 5, 'نحل المعادلة. تدريب: حل ٢س = ٨. كتاب الرياضيات ٥']]);
+  assert.deepEqual(s.units, [{ num: 2, title: 'الجبر', lessons: ['u2-l2-1', 'u2-l2-2'] }]);
+  // the page number beside the running title, the lesson\'s title only on its own page, and the next unit
+  const t = structureBook(pages(['الوحدة الأولى', { text: 'الوحدة الأولى: الكسور', h: 22 }, 'الدرس ١-١', { text: 'الدرس ١-١ جمع الكسور', h: 18 }, 'نجمع.'],
+    ['الوحدة الأولى: الكسور ١٢', 'الدرس ١-١ جمع الكسور ١٢', 'تمرين.'], ['١٣ الوحدة الثانية', { text: 'الوحدة الثانية: الهندسة', h: 22 }, { text: 'الدرس ٢-١ المحيط', h: 18 }, 'المحيط.']));
+  assert.deepEqual(t.sections.map((x) => [x.code, x.title, x.pageFrom, x.pageTo]), [['1-1', 'جمع الكسور', 1, 2], ['2-1', 'المحيط', 3, 3]]);
+  assert.deepEqual(t.units.map((u) => [u.num, u.title]), [[1, 'الكسور'], [2, 'الهندسة']]);
+  // lessons numbered from one in every unit are still their own
+  const n = structureBook(pages(['الوحدة الأولى: أ ب', 'الدرس ١: الجمع', 'نص.'], ['الدرس ٢: الطرح', 'نص.'], ['الوحدة الثانية: ج د', 'الدرس ١: الضرب', 'نص.']));
+  assert.deepEqual(n.sections.filter((x) => x.kind === 'lesson').map((x) => x.title), ['الجمع', 'الطرح', 'الضرب']);
+});
