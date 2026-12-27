@@ -62,7 +62,7 @@
     </div>
     <label class="check"><input id="ob-kids" type="checkbox"> وضع الأطفال: لا تعديل للملفات، ومواقع آمنة فقط</label>
     <button id="ob-go" type="button" class="primary">تفضل يا خلفون</button>
-    <p class="fine">تقدر تغيّر هذا كله بعدين من الإعدادات. معلوماتك تبقى على جهازك، وصوتك لما تكلمني يروح لخدمة السمع عشان ينكتب (تقدر تطفيها).</p>
+    <p class="fine">ذاكرتي عنك محفوظة على جهازك. وعشان أفهمك وأرد: كلامك يروح لقوقل ينكتب، وكلامي لمايكروسوفت تنطقه، وأسئلتك مع أسماء طلابك وصورة الشاشة لـ Claude لما تربطه. تقدر تغيّر هذا كله بعدين من الإعدادات.</p>
   </section>
 
   <section id="settings" class="panel" hidden aria-labelledby="st-title">
@@ -169,7 +169,7 @@
     <label class="check"><input id="st-speak" type="checkbox"> خلفون يتكلم بصوت</label>
     <label class="check"><input id="st-bubble" type="checkbox"> فقاعة الكلام فوق خلفون <small class="fine">(تخبّيها بزر 💬 جنب المايك، أو تقول «خبّي الفقاعة»)</small></label>
     <div id="voice-svc-row" class="setup-controls">
-      <label class="fine">صوته: <select id="voice-provider"><option value="edge">عبدالله، عُماني أونلاين ★</option><option value="offline">صوته الحين، يشتغل بدون نت</option><option value="audar" hidden disabled>Audar السحابي</option></select></label>
+      <label class="fine">صوته: <select id="voice-provider"><option value="edge">عبدالله، عُماني أونلاين ★</option><option value="offline">صوته اللي قبل، يشتغل بدون نت</option><option value="audar" hidden disabled>Audar السحابي</option></select></label>
       <label class="fine">سرعته: <select id="voice-rate"><option value="-14">أبطأ (أوضح)</option><option value="-5">هادئ ★</option><option value="0">عادي</option><option value="6">أسرع</option></select></label>
       <button id="voice-try" type="button" class="ghost">🔊 جرّب</button>
     </div>
@@ -231,7 +231,7 @@
         </select>
       </label>
       <p class="fine">العقل الأول Claude، ولما يخلص رصيده ينتقل خلفون لحاله لـ Gemini، ثم للي على الجهاز. الأوامر المعروفة (المؤقت، الطالب العشوائي، النجوم، القلم، الصفحة الجاية…) تتنفذ فوراً على جهازك بدون أي عقل.</p>
-      <label class="check"><input id="k3-privacy" type="checkbox"> غطِّ نوافذ الكاميرا والمكالمات قبل ما يشوف Claude الشاشة (وجوه الطلاب ما تطلع)</label>
+      <label class="check"><input id="k3-privacy" type="checkbox"> غطِّ نوافذ الكاميرا والمكالمات قبل ما يشوف Claude الشاشة (الوجوه اللي فيها ما تطلع)</label>
       <label class="check"><input id="k3-photos" type="checkbox"> غطِّ تطبيق الصور بعد</label>
       <label class="check"><input id="k3-ask" type="checkbox"> اسألني قبل ما تنفذ (الافتراضي: ينفذ مباشرة)</label>
       <label class="check"><input id="k3-early" type="checkbox" checked> يبدأ يفتح البرنامج وأنا لسا أتكلم</label>
@@ -244,7 +244,7 @@
       <label class="check"><input id="k3-fx" type="checkbox"> المؤثرات (تكريفس، حرق، طيارة…)</label>
       <label class="check"><input id="k3-safecolors" type="checkbox"> ألوان تنفع لعمى الألوان (ومع كل لون رقم)</label>
       <label class="check"><input id="k3-dyscalc" type="checkbox"> وضع صعوبات الحساب: خطوة وحدة كل مرة، خط الأعداد والأشياء قبل الرموز، وبدون مسابقات سرعة</label>
-      <label class="check"><input id="k3-hidenames" type="checkbox"> إخفاء أسماء الطلاب عن العقل (Claude أو Gemini) (يسمّيهم «طالب 1»…)</label>
+      <label class="check"><input id="k3-hidenames" type="checkbox"> إخفاء أسماء الطلاب عن العقل (Claude أو Gemini) (يسمّيهم «طالب 1»…) <small class="fine">لو مطفي، كشف الأسماء يروح للعقل مع كلامك</small></label>
       <label class="field"><span>شكل خلفون</span><select id="k3-avatar"><option value="3d">ثلاثي الأبعاد (3D)</option><option value="vrm">3D من ملفي (VRM)</option><option value="2d">الرسم العادي (2D)</option></select></label>
       <div class="setup-controls"><button id="k3-avatar-pick" type="button" class="ghost">🧍 اختار ملف VRM (شخصية من VRoid أو Blender)</button></div>
       <p id="k3-avatar-note" class="fine" aria-live="polite"></p>

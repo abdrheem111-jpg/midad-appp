@@ -131,6 +131,7 @@ function showResult(ai) {
   }
 }
 
+const AI_READY = 'ملاحظاتك محفوظة على جهازك، ولما تضغط أداة يروح نص الملاحظة لـ Claude.';
 async function runTool(mode, button) {
   const n = nb.get(current);
   if (!n) return;
@@ -173,7 +174,7 @@ async function runTool(mode, button) {
   } finally {
     document.querySelectorAll('.tool').forEach((b) => { b.disabled = false; });
     button.removeAttribute('aria-busy');
-    setStatus(aiAvailable ? 'عقل خلفون جاهز، وكل شي على جهازك.' : 'ملاحظاتك تبقى على جهازك.');
+    setStatus(aiAvailable ? AI_READY : 'ملاحظاتك تبقى على جهازك.');
   }
 }
 
@@ -305,7 +306,7 @@ window.addEventListener('beforeunload', () => { if ($('saved').textContent === '
   const state = await host.load();
   nb = new Notebook(state?.data || undefined);
   aiAvailable = Boolean(state?.ai);
-  setStatus(aiAvailable ? 'عقل خلفون جاهز، وكل شي على جهازك.' : 'ملاحظاتك تبقى على جهازك. (بدون عقل خلفون: الملخص البسيط فقط)');
+  setStatus(aiAvailable ? AI_READY : 'ملاحظاتك تبقى على جهازك. (بدون عقل خلفون: الملخص البسيط فقط)');
   renderList();
   const first = nb.list()[0];
   if (first) openNote(first.id);

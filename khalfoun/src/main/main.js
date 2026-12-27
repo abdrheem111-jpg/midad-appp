@@ -659,6 +659,15 @@ function tellReminder(r) {
   send('reminder', { note: late ? `${r.note || ''} (كان ${day}الساعة ${classTime({ hour: at.getHours(), minute: at.getMinutes() })})`.trim() : r.note });
 }
 
+/** Once after the update that moved his voice online: who speaks now, and how to go back. */
+async function tellVoiceNews(stores) {
+  const m = await stores.memory.read();
+  if (!settings.voiceNews || !m?.speak || !win) return; // (he does not talk: said on the day he does)
+  settings = { ...settings, voiceNews: false };
+  await stores.settings.write(settings).catch(() => {});
+  if (settings.voiceProvider === 'edge') send('notice', { force: true, text: 'تغيّر صوتي 🔊 الحين أتكلم بصوت عبدالله أونلاين: كلامي (ومعه اسم الطالب لو قلته) يروح لمايكروسوفت تنطقه. تبغى صوتي اللي قبل، بدون نت؟ من الإعدادات ← «صوته».' });
+}
+
 function showReminder(r) {
   if (pageUp) tellReminder(r); else waitingReminders.push(r);
   if (Notification.isSupported()) {
@@ -1025,6 +1034,7 @@ function setupIpc(stores, executor) {
   ipcMain.handle('state:load', async (event) => {
     if (!fromApp(event)) return null;
     setTimeout(pageIsUp, 10000); // after his greeting and «آخر مرة وقفنا عند…»
+    if (settings.voiceNews) setTimeout(() => tellVoiceNews(stores).catch(() => {}), 20000);
     const memory = await stores.memory.read();
     return {
       memory: Object.keys(memory).length ? memory : null, settings,
@@ -2647,7 +2657,9 @@ async function start() {
   const trimmed = trimSettings(settings);
   if (trimmed && !SMOKE) {
     diag.write('settings: his voice', settings.voiceProvider || 'auto', '→', trimmed.voiceProvider);
-    settings = { ...settings, ...trimmed };
+    // SHELL-9: a teacher whose Khalfoon had another voice is told once (voiceNews), when his page is up
+    const news = settings.onboarded === true && settings.voiceProvider !== trimmed.voiceProvider;
+    settings = { ...settings, ...trimmed, ...(news ? { voiceNews: true } : {}) };
     await stores.settings.write(settings);
   }
   voiceDirs = [...sharedDirs(userData, 'voice'), join(ROOT, 'voice')]; // Khalfoun 2's whisper is used, not copied

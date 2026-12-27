@@ -3681,7 +3681,7 @@ function renderVoiceService() {
     : !brain.memory.data.speak ? 'علّم على «خلفون يتكلم بصوت» فوق عشان تسمعه.'
     : cloudInfo?.use?.voice === false ? 'أصوات السحابة مقفلة تحت في «السحابة»، فيتكلم بصوته اللي بدون نت.'
       : p === 'edge' && !voiceOut.farReady ? 'عبدالله يحتاج إنترنت ومتصفح Edge اللي يجي مع ويندوز. لين يجهز، يتكلم بصوته اللي بدون نت.'
-        : p === 'edge' ? 'لو انقطع النت، يكمل بصوته اللي بدون نت.' : '';
+        : p === 'edge' ? 'كلامه يروح لمايكروسوفت تنطقه (ومعه اسم الطالب لو قاله). لو انقطع النت، يكمل بصوته اللي بدون نت.' : 'كلامه يروح لشركة Audar تنطقه (ومعه اسم الطالب لو قاله).';
   renderOffline();
   renderAudarCloud();
 }
@@ -4098,7 +4098,7 @@ async function start() {
   if (bridge.mind) setInterval(() => { if (mind.info.on && !mind.on) mind.refresh(); }, 5 * 60000);
   bridge.onEvent((ev) => {
     switch (ev?.type) {
-      case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true); break;
+      case 'notice': if (ev.text) showBubble(String(ev.text).slice(0, 400), 'calm', true, 0, ev.force === true); break;
       // 5.9: the lesson he studied is ready (said politely: never over a reply or the teacher)
       case 'study': if (ev.text) { const t = String(ev.text).slice(0, 300); showBubble(t, 'calm', true); voiceOut.speak(t, { priority: 'polite' }); } break;
       case 'save-now': clearTimeout(saveTimer); bridge.saveMemory(brain.memory.data); break; // he is being closed
