@@ -111,6 +111,7 @@ import { registerBooksIpc } from './books/books-ipc.js';
 import { Embedder } from './embedder.js';
 import { mindContext } from '../core/mind-context.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
+import { DAY_NAMES, classTime } from '../core/schedule.js';
 import { createStudy } from './study/study.js';
 import { parseStudyCommand } from '../core/study-pack.js';
 import { voiceChunks } from '../core/voice-text.js';
@@ -152,6 +153,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,In
 
 // Khalfoun 3 has its own folder (%APPDATA%\Khalfoun3) so Khalfoun 2 stays installed and untouched.
 app.setName('Khalfoun3');
+app.setAppUserModelId?.('om.khalfoun.desktop3'); // the installer's appId: without it Windows may not show his notifications
 if (process.env.KHALFOUN_USER_DATA) app.setPath('userData', process.env.KHALFOUN_USER_DATA);
 // First run: copy the teacher's data from Khalfoun 2 (before Chromium reads "Local State").
 // a VRM is a binary glTF: the file starts with «glTF», version 2
@@ -641,9 +643,24 @@ function lastPageSave() {
   return new Promise((r) => { pageSaved = r; setTimeout(r, 700); send('save-now'); });
 }
 
-function showReminder(r) {
+// SHELL-8: a reminder that is due before his page can speak (the laptop was off at its time) waits for the page
+let pageUp = false;
+const waitingReminders = [];
+function pageIsUp() {
+  if (pageUp) return;
+  pageUp = true;
+  waitingReminders.splice(0).forEach((r, i) => setTimeout(() => tellReminder(r), i * 8000));
+}
+function tellReminder(r) {
   if (win) win.showInactive();
-  send('reminder', { note: r.note });
+  const at = new Date(r.at);
+  const late = Date.now() - r.at > 2 * 60000;
+  const day = at.toDateString() === new Date().toDateString() ? '' : `يوم ${DAY_NAMES[at.getDay()]} `;
+  send('reminder', { note: late ? `${r.note || ''} (كان ${day}الساعة ${classTime({ hour: at.getHours(), minute: at.getMinutes() })})`.trim() : r.note });
+}
+
+function showReminder(r) {
+  if (pageUp) tellReminder(r); else waitingReminders.push(r);
   if (Notification.isSupported()) {
     new Notification({ title: 'خلفون', body: r.note ? `تذكير: ${r.note}` : 'جا وقت التذكير!', silent: false }).show();
   }
@@ -1005,6 +1022,7 @@ async function confirmRaise(message, detail) {
 function setupIpc(stores, executor) {
   ipcMain.handle('state:load', async (event) => {
     if (!fromApp(event)) return null;
+    setTimeout(pageIsUp, 10000); // after his greeting and «آخر مرة وقفنا عند…»
     const memory = await stores.memory.read();
     return {
       memory: Object.keys(memory).length ? memory : null, settings,
