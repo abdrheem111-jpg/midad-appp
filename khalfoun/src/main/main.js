@@ -966,12 +966,14 @@ async function takeFocus() {
     if (!win || win.isDestroyed()) return;
   }
   // 5.18: words on their way into his program must not land in the command box he just asked for
-  const waited = Boolean(pilot?.writing);
+  let waited = Boolean(pilot?.writing);
   if (waited) { await Promise.race([pilot.writing, new Promise((r) => { setTimeout(r, 2500); })]); if (!win || win.isDestroyed()) return; }
   clearTimeout(focusTimer);
   if (!win.isFocused()) {
     // Remember who had the focus, so typing later goes back to that program.
+    const asked = Date.now();
     const info = await foregroundInfo();
+    if (Date.now() - asked > 250) waited = true; // (its helper was still starting: the first box of the day)
     const pid = info?.pid ?? null;
     const own = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
     if (pid && !own.has(pid)) { returnPid = pid; returnHwnd = info.hwnd || null; lastOther = { process: info.process, title: info.title }; }
@@ -982,10 +984,11 @@ async function takeFocus() {
   win.show();
   win.focus();
   // Windows gives the front only right after the shortcut's own press; after a wait it refuses, and what he
-  // types would go on into his program: the hands bring the box there (nothing is sent when it already is)
+  // types would go on into his program: the box is brought there (nothing is sent when it already is)
   if (waited) {
-    const h = win.getNativeWindowHandle();
-    await handsHost?.call('win_do', { hwnd: String(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0)), op: 'focus' }, 1500).catch(() => null);
+    const h = win.getNativeWindowHandle(); const hwnd = String(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0));
+    const fg = await foregroundInfo(`acth ${hwnd}`).catch(() => null); // (the hands themselves may still be starting)
+    if (fg?.hwnd !== hwnd) await handsHost?.call('win_do', { hwnd, op: 'focus' }, 1500).catch(() => null);
     if (!win || win.isDestroyed()) return;
     win.focus();
   }

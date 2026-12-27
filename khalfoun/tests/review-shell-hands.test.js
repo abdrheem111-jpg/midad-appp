@@ -72,3 +72,18 @@ test('HANDS (small): an answer that came late from the «which window» helper i
   onData('22\tEXCEL\t6\tدرجات\n');
   assert.equal((await second)?.process, 'EXCEL');
 });
+
+test('SHELL-15: the box opened while Khalfoun is still starting: Windows has given the front to nobody by then, so his window is brought there', async () => {
+  const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  const text = main.slice(main.indexOf('async function takeFocus()'), main.indexOf('/** 3.24: the settings that are part'));
+  const open = async (ms) => {
+    const asked = []; let front = '77'; let focused = 0;
+    const win = { isDestroyed: () => false, isFocused: () => front === '42', isFocusable: () => true, setFocusable() {}, show() {}, focus() { focused += 1; }, getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(42n); return b; } };
+    const foregroundInfo = async (request = 'fg') => { asked.push(request); if (request === 'fg') await new Promise((r) => { setTimeout(r, ms); }); else front = request.split(' ')[1]; return { pid: 9, process: 'notepad', hwnd: front, title: '' }; };
+    const take = new Function('win', 'foregroundInfo', 'process', 'app', 'diag', 'handsHost', 'keepOnTop', `let pageRead = null; let pilot = null; let focusTimer = null; let returnPid; let returnHwnd; let lastOther; let boxAt; ${text}; return takeFocus;`)(
+      win, foregroundInfo, { platform: 'win32', pid: 1 }, { getAppMetrics: () => [] }, { write() {} }, { call: async () => ({ ok: false, error: 'starting' }) }, () => {});
+    await take(); return { asked, focused, front };
+  };
+  assert.deepEqual((await open(5)).asked, ['fg'], 'at once: nothing more is asked of Windows');
+  const late = await open(600); assert.deepEqual(late.asked, ['fg', 'acth 42']); assert.equal(late.front, '42'); assert.ok(late.focused >= 2);
+});
