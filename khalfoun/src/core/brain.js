@@ -228,6 +228,15 @@ export class Brain {
     return this.hearOne(raw, now);
   }
 
+  /** An order that is not his spoken words (a button on the phone, the coming lesson's own): done while he dictates too, never written. */
+  order(raw, hear = (x) => this.hear(x)) {
+    const d = this.dictation;
+    this.dictation = null;
+    const reply = hear(raw);
+    this.dictation ||= d;
+    return reply;
+  }
+
   /** The next command from a sentence that held several (the shell calls this after a short pause). */
   /** The cloud brain finished (or failed) writing what `req` asked for. */
   composed(req, res) {
@@ -237,7 +246,7 @@ export class Brain {
   continueQueue() {
     const next = this.queue.shift();
     if (!next) return null;
-    if (next === this.dueOrder) this.dueOrder = null;
+    if (next === this.dueOrder) { this.dueOrder = null; return this.withMore(this.order(next, (x) => this.hearOne(x, this.clock()))); }
     return this.withMore(this.hearOne(next, this.clock()));
   }
 
@@ -328,7 +337,7 @@ export class Brain {
     const d = this.dictation;
     d.lastAt = now;
     const n = phraseKey(raw);
-    if (DICTATION_END.has(n)) return this.finishDictation(now);
+    if (dictationOver(raw)) return this.finishDictation(now);
     if (DICTATION_CANCEL.has(n)) {
       this.dictation = null;
       this.emotions.feel('focus_mode', now);
@@ -1516,7 +1525,17 @@ export class Brain {
 const TOOL_NAMES = { board: 'السبورة', notebook: 'الدفتر', reading: 'اختبار القراءة' };
 const LOOK_LABEL = { describe: 'الشاشة', explain: 'شرح اللي في الشاشة', solve: 'حل التمرين', questions: 'الأسئلة', summarize: 'التلخيص' };
 const TASK_LABEL = { summarize: 'التلخيص', explain: 'الشرح', questions: 'الأسئلة', solve: 'حل المسألة' };
-const DICTATION_END = new Set(['خلاص', 'خلصت', 'انتهيت', 'تم', 'بس خلاص', 'خلاص بس', 'وقف الاملاء', 'خلاص الاملاء', 'انهي الاملاء', 'وقف', 'بس', 'خلصنا', 'كفايه'].map(normalize));
+const DICTATION_END = /^(?:(?:خلاص|خلصت|خلصنا|انتهيت|انتهينا|تم|بس|كفايه|يكفي|وقف|اوقف)(?: (?:ال)?(?:املاء|كتابه))?|(?:سكر|قفل|طفي|اطفي|انهي|انتهي|انتهت|خلصت?) (?:ال)?(?:املاء|كتابه))$/;
+/** «طيب خلاص», «خلاص وقف», «سكر الإملاء», «خلاص شكرا»: he ends the dictation (a sentence of the lesson that begins so is still written). */
+function dictationOver(raw) {
+  const w = normalize(raw).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').trim().split(/ +/);
+  const polite = (x) => /^(?:طيب|يلا|زين|اوكي|شكرا|مشكور|تسلم|الحين)$/.test(x);
+  while (w.length && polite(w[0])) w.shift();
+  while (w.length && polite(w.at(-1))) w.pop();
+  // one or two such words after one another: «خلاص وقف الإملاء»
+  for (let i = 1; i <= w.length; i += 1) if (DICTATION_END.test(w.slice(0, i).join(' ')) && (i === w.length || DICTATION_END.test(w.slice(i).join(' ')))) return true;
+  return false;
+}
 const DICTATION_CANCEL = new Set(['الغ الاملاء', 'الغي الاملاء', 'كنسل الاملاء', 'لا تكتب شي', 'انس اللي قلته'].map(normalize));
 const DICTATION_UNDO = new Set(['تراجع', 'امسح اخر جمله', 'امسح الجمله', 'امسح اللي قلته', 'امسح الجمله الاخيره', 'شيل اخر جمله', 'امسحها', 'غلط امسحها'].map(normalize));
 const PUNCT = [

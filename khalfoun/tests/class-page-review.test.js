@@ -163,3 +163,22 @@ test('CLASS-3: the reminder before a lesson comes while he is being used too, an
   assert.equal(p.k.brain.dictation, null); quietNow(); p.take();
 });
 
+test('CLASS-14: dictation ends with the words people use; the phone\'s buttons do their work; it is not left on in silence', async () => {
+  const start = async () => { claude(false); if (!p.k.brain.dictation) { await says('ابدأ الإملاء'); assert.ok(p.k.brain.dictation); } p.take(); };
+  for (const s of ['خلاص', 'سكر الإملاء', 'انتهى الإملاء', 'وقف الكتابة', 'خلاص الكتابة', 'طفي الإملاء', 'طيب خلاص', 'خلاص شكرا', 'خلاص وقف', 'يا خلفون وقف الإملاء', 'يلا خلصنا', 'بس يا خلفون', 'شكرا خلاص']) {
+    await start(); const a = p.b._actions.length; await says(s);
+    assert.equal(p.k.brain.dictation, null, s); assert.equal(p.b._actions.length, a, `«${s}» was typed`);
+  }
+  // sentences of the lesson are still typed
+  await start(); for (const s of ['وقف القطار في المحطة', 'خلاص الطالب من الواجب', 'انتهى الدرس الأول']) { const a = p.b._actions.length; await says(s); assert.equal(p.b._actions.slice(a).at(-1)?.type, 'type_text', s); }
+  // the phone's buttons are not dictated
+  const a = p.b._actions.length; p.b._emit({ type: 'phone-cmd', name: 'timer_1' }); await run(500); assert.equal(timerOn(), true);
+  p.b._emit({ type: 'phone-cmd', name: 'random_student' }); await run(500); assert.ok(p.k.recentSituations.some((x) => x === 'pick_result' || x === 'pick_new_round'));
+  assert.equal(p.b._actions.length, a); assert.ok(p.k.brain.dictation, 'and the dictation goes on');
+  await says('خلاص'); p.k.hear('وقف المؤقت', { typed: true }); await run(300); p.take();
+  // the session does not say «وقفت السماع» while he goes on writing
+  await session(); await p.says('ابدأ الإملاء'); await p.room(1500); p.take();
+  for (let i = 0; i < 9; i += 1) { await run(50000); await p.says('السطر التالي'); assert.ok(p.k.brain.dictation); }
+  assert.ok(!p.take().shown.some((x) => /سماع/.test(x))); await p.says('خلاص'); await p.room(1000); assert.equal(p.k.brain.dictation, null); p.take();
+});
+

@@ -1285,7 +1285,7 @@ function onPhoneCommand(name) {
     case 'live_back': livePick.zoomOut(); break;
     case 'live_stop': livePick.close(); break;
     case 'fx': setFx(brain.memory.data.fxEnabled === false); break;
-    case 'hide': handle(brain.hear('اختفي')); break;
+    case 'hide': handle(brain.order('اختفي')); break;
     case 'cancel': safety.cancel(); break;
     case 'step_next': if (!stepsDeck.next()) showBubble('ما فيه خطوات الحين. قول لخلفون «حل المسألة خطوة خطوة».', 'calm'); break;
     case 'step_back': stepsDeck.back(); break;
@@ -1293,10 +1293,10 @@ function onPhoneCommand(name) {
     case 'board_layout': { const order = ['free', 'split', 'three', 'focus', 'full']; const i = order.indexOf(lessonBoard?.state.layout); lessonBoard?.voice({ op: 'layout', layout: order[(i + 1) % order.length] }); break; }
     case 'mute': setMuted(!phoneMuted); break;
     case 'bubble': setBubbleHidden(!bubbleHidden, { via: 'phone' }); break;
-    case 'random_student': handle(brain.hear('اختار طالب عشوائي')); break;
-    case 'timer_1': handle(brain.hear('مؤقت دقيقة')); break;
-    case 'timer_3': handle(brain.hear('مؤقت ٣ دقايق')); break;
-    case 'timer_5': handle(brain.hear('مؤقت ٥ دقايق')); break;
+    case 'random_student': handle(brain.order('اختار طالب عشوائي')); break;
+    case 'timer_1': handle(brain.order('مؤقت دقيقة')); break;
+    case 'timer_3': handle(brain.order('مؤقت ٣ دقايق')); break;
+    case 'timer_5': handle(brain.order('مؤقت ٥ دقايق')); break;
     case 'celebrate': effects.play('confetti'); animator.play('celebrate'); break;
     case 'fireworks': effects.play('fireworks'); animator.play('celebrate'); break;
     case 'clear': ink.clear(); screenFx.clear(); screenUi.clear(); docView.close(); graphPanel.close(); solidView.close(); planeView.close(); bookPlane.close(); liveExplain.close(); stepsDeck.end(); break;
@@ -2907,7 +2907,7 @@ function showSessionChip() {
   chip.hidden = false;
 }
 
-setInterval(() => { if (sessionUntil && !inSession()) endSession('timeout'); }, 1000);
+setInterval(() => { if (!sessionUntil || inSession()) return; if (brain?.dictation) sessionUntil = Date.now() + 60000; else endSession('timeout'); }, 1000); // (he is writing: the dictation has its own end)
 
 // Sentences heard while the previous one is still being read wait their turn, in the order he said them.
 const wakeQueue = [];
@@ -3225,7 +3225,7 @@ document.addEventListener('keydown', (e) => {
   // 3.28: while the game show is up, its keys (team number then a/b/c/d, Enter, Space) are the game's
   if (gameShow.open && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement) && gameShow.key(e.key)) { e.preventDefault(); return; }
   if (e.key === 'Escape') {
-    if (ink.pen) handle(brain.hear('وقف القلم'));
+    if (ink.pen) handle(brain.order('وقف القلم'));
     else if (cameraPanel.open) cameraPanel.close();
     else if (voiceTest.open) voiceTest.close();
     else if (earTrainer.open) earTrainer.close();
@@ -3911,7 +3911,7 @@ $('st-forget').addEventListener('click', async () => {
 $('st-quit').addEventListener('click', () => bridge.quit());
 $('ct-voicetest').addEventListener('click', () => openVoiceTest());
 $('ct-guide').addEventListener('click', () => openGuide());
-$('ct-reading').addEventListener('click', () => { closeSettings(); handle(brain.hear('افتح اختبار القراءة')); });
+$('ct-reading').addEventListener('click', () => { closeSettings(); handle(brain.order('افتح اختبار القراءة')); });
 $('ct-stars-reset').addEventListener('click', () => {
   // eslint-disable-next-line no-alert
   if (window.confirm('أصفّر نجوم الصف؟')) { brain.memory.set({ classStars: 0 }); renderClassTools(); }
@@ -4115,7 +4115,7 @@ async function start() {
       case 'open-command': openCommand(); break;
       case 'ptt': listen(); break;
       case 'open-settings': openSettings(); break;
-      case 'come': handle(brain.hear('تعال')); break;
+      case 'come': handle(brain.order('تعال')); break;
       case 'mind': mind?.onEvent(ev.data); break;
       case 'mind_ui': mind?.onUi(ev.data); break;
       case 'windows': lastWindows = Array.isArray(ev.list) ? ev.list : []; applyWindows(); noticeWindows(lastWindows); break;
