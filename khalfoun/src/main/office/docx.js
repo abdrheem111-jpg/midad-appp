@@ -27,7 +27,8 @@ function run(text, opts = {}) {
 function para(children, opts = {}) {
   return new Paragraph({
     bidirectional: true,
-    alignment: opts.align || AlignmentType.RIGHT,
+    // no alignment: a right-to-left line starts at the right by itself («right» here means its end, the left side; so does an indent)
+    ...(opts.align ? { alignment: opts.align } : {}),
     spacing: { after: opts.after ?? 120, before: opts.before ?? 0, line: opts.line ?? 300 },
     ...(opts.heading ? { heading: opts.heading } : {}),
     ...(opts.numbering ? { numbering: opts.numbering } : {}),
@@ -49,13 +50,13 @@ function questionParas(items, num) {
       // Choices side by side when short, one per line when long.
       const short = q.choices.every((c) => c.length <= 18);
       if (short) {
-        out.push(para(q.choices.flatMap((c, k) => [run(`${LETTERS[k] || '-'}) `, { bold: true, color: THEME.accent }), run(c), run(k < q.choices.length - 1 ? '        ' : '')]), { after: 80, indent: { right: 360 } }));
+        out.push(para(q.choices.flatMap((c, k) => [run(`${LETTERS[k] || '-'}) `, { bold: true, color: THEME.accent }), run(c), run(k < q.choices.length - 1 ? '        ' : '')]), { after: 80, indent: { left: 360 } }));
       } else {
-        for (const [k, c] of q.choices.entries()) out.push(para([run(`${LETTERS[k] || '-'}) `, { bold: true, color: THEME.accent }), run(c)], { after: 40, indent: { right: 360 } }));
+        for (const [k, c] of q.choices.entries()) out.push(para([run(`${LETTERS[k] || '-'}) `, { bold: true, color: THEME.accent }), run(c)], { after: 40, indent: { left: 360 } }));
       }
     }
     for (let l = 0; l < (q.choices.length ? 0 : Math.max(1, q.lines || 1)); l += 1) {
-      out.push(para(run('.'.repeat(110), { color: 'B8A88F', size: SIZE.small }), { after: 60, indent: { right: 360 } }));
+      out.push(para(run('.'.repeat(110), { color: 'B8A88F', size: SIZE.small }), { after: 60, indent: { left: 360 } }));
     }
   });
   return out;
@@ -145,8 +146,8 @@ export async function buildDocx(plan, { now = new Date(), digits = 'arabic' } = 
     },
     numbering: {
       config: [
-        { reference: 'kh-bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '◆', alignment: AlignmentType.RIGHT, style: { run: { color: THEME.accent }, paragraph: { indent: { right: 540, hanging: 300 } } } }] },
-        { reference: 'kh-numbers', levels: [{ level: 0, format: digits === 'arabic' ? LevelFormat.HINDI_NUMBERS : LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.RIGHT, style: { run: { color: THEME.primary, bold: true }, paragraph: { indent: { right: 540, hanging: 340 } } } }] },
+        { reference: 'kh-bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '◆', alignment: AlignmentType.LEFT, style: { run: { color: THEME.accent }, paragraph: { indent: { left: 540, hanging: 300 } } } }] },
+        { reference: 'kh-numbers', levels: [{ level: 0, format: digits === 'arabic' ? LevelFormat.HINDI_NUMBERS : LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.LEFT, style: { run: { color: THEME.primary, bold: true }, paragraph: { indent: { left: 540, hanging: 340 } } } }] },
       ],
     },
     sections: [{
