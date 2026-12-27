@@ -797,8 +797,15 @@ async function focusableAgain() {
   win.setFocusable(true);
   keepOnTop();
   if (!was?.hwnd) return;
-  const fg = await foregroundInfo().catch(() => null);
-  if (fg && fg.hwnd !== was.hwnd && !takingFocus && !win.isDestroyed() && !win.isFocused()) await foregroundInfo(`acth ${was.hwnd}`).catch(() => null);
+  // (Windows changes it in its own time: for a moment it may still name his window, or none at all, and the taskbar has it after)
+  for (let i = 0; i < 4; i += 1) {
+    if (i) await new Promise((r) => { setTimeout(r, 60); });
+    const fg = await foregroundInfo().catch(() => null);
+    if (!win || win.isDestroyed() || takingFocus || win.isFocused()) return;
+    if (fg?.hwnd === was.hwnd) continue;
+    if (i && fg && !(fg.process === 'explorer' && !fg.title)) return; // (he went to another program himself)
+    await foregroundInfo(`acth ${was.hwnd}`).catch(() => null);
+  }
 }
 
 /**

@@ -96,3 +96,22 @@ test('SHELL-15: the box opened while Khalfoun is still starting: Windows has giv
   assert.equal((await open(5, { stolen: 40 })).front, '42', 'the box is brought back over the program that came up');
   assert.equal((await open(5, { closed: 60 })).front, '77', 'he closed it: it stays closed');
 });
+
+test('SHELL-17: a second and a half after an order the keyboard is still in his program, also when Windows says for a moment that no window is in front', async () => {
+  // seen on the Windows machine 27 December: «FRONT 0», then the taskbar had the keyboard, and what was typed next went to Windows Search
+  const main = readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  const text = main.slice(main.indexOf('async function focusableAgain()'), main.indexOf('/**\n * The command box closed: the focus goes back'));
+  const after = async (steps, { box = false } = {}) => {
+    let front = '77'; let focusable = false; let taking = 0;
+    const win = { isDestroyed: () => false, isFocused: () => front === '42', isFocusable: () => focusable, setFocusable() { focusable = true; for (const [ms, f] of steps) { if (ms) setTimeout(() => { front = f; }, ms); else front = f; } if (box) setTimeout(() => { front = '42'; }, 20); } };
+    const foregroundInfo = async (request = 'fg') => { await new Promise((r) => { setTimeout(r, 4); }); if (request !== 'fg') front = request.split(' ')[1]; return front === '0' ? null : { pid: 9, process: front === '55' ? 'explorer' : 'notepad', hwnd: front, title: front === '55' ? '' : 'درس' }; };
+    const focusableAgain = new Function('win', 'foregroundInfo', 'keepOnTop', 'takingFocus', `${text}\nreturn focusableAgain;`)(win, foregroundInfo, () => {}, taking);
+    await focusableAgain(); await new Promise((r) => { setTimeout(r, 300); });
+    return front;
+  };
+  assert.equal(await after([[0, '55']]), '77', 'the taskbar at once, as before');
+  assert.equal(await after([[0, '0'], [11, '55']]), '77', 'nobody for a moment, then the taskbar');
+  assert.equal(await after([[30, '55']]), '77', 'the taskbar a moment later');
+  assert.equal(await after([[30, '88']]), '88', 'he went to another program himself: he stays there');
+  assert.equal(await after([], { box: true }), '42', 'the command box was opened: it keeps the keyboard');
+});
