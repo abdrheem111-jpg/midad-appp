@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { cleanPlan } from '../src/core/office-plan.js';
 import { buildDocx } from '../src/main/office/docx.js';
+import { asNumber } from '../src/main/office/xlsx.js';
+import { fillText } from '../src/core/doc-template.js';
+import { readFileSync } from 'node:fs';
 
 const part = async (plan, name) => (await JSZip.loadAsync(await buildDocx(plan))).file(`word/${name}.xml`).async('string');
 
@@ -29,4 +32,17 @@ test('BOOKS-8: the blank of a question, a power and an empty first heading stay'
   const t = cleanPlan('table', { title: 'جدول', columns: ['', 'الأحد', 'الاثنين', 'الثلاثاء'], rows: [['الحصة ١', 'سابع أ', 'تاسع ب', 'سابع ج']] });
   assert.deepEqual([t.columns, t.rows], [['', 'الأحد', 'الاثنين', 'الثلاثاء'], [['الحصة ١', 'سابع أ', 'تاسع ب', 'سابع ج']]]);
   assert.equal(cleanPlan('table', { title: 'ج', columns: ['', ''], rows: [['١']] }), null);
+});
+
+test('BOOKS-17: a phone or a school number keeps its zeros in Excel, and the date blank of the school form is filled whole', () => {
+  for (const v of ['0096891234567', '00123456', '٠٠١٢', '968912345678']) assert.equal(asNumber(v), null, v);
+  for (const [v, n] of [['12', 12], ['٣٫٥', 3.5], ['0', 0], ['0.5', 0.5], ['-4', -4], ['٩٩٩٩٩٩', 999999]]) assert.equal(asNumber(v), n, v);
+  assert.equal(fillText('اليوم والتاريخ : ...../..../........', { 'اليوم والتاريخ': '٢٥/١٢/٢٠٢٦' }), 'اليوم والتاريخ : ٢٥/١٢/٢٠٢٦');
+  assert.equal(fillText('الاسم: ....... / الصف: ........', { الصف: 'السابع' }), 'الاسم: ....... / الصف: السابع');
+});
+
+test('BOOKS-17: a book with a password or a damaged one is said in Arabic', () => {
+  const panel = readFileSync(new URL('../src/renderer/memory-panel.js', import.meta.url), 'utf8');
+  const f = new Function('e', `${/const PDF_ERR = [\s\S]*?;\n/.exec(panel)[0]} return PDF_ERR(e);`);
+  assert.match(f('No password given'), /كلمة سر/); assert.match(f('Invalid PDF structure.'), /خربان/); assert.equal(f('no_text'), null);
 });

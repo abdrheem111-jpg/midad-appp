@@ -171,8 +171,9 @@ export class MemoryPanel {
         const poll = setInterval(() => { if (this.root && this.body.dataset.tab === 'books') this.renderBooks(); }, 1500);
         const r = await b.add({}).catch((e) => ({ ok: false, error: String(e?.message || e) }));
         clearInterval(poll);
+        const PDF_ERR = (e) => (/password/i.test(e) ? 'الكتاب عليه كلمة سر. افتحه عندك واحفظ نسخة بدون كلمة سر، وأضفها.' : /invalid pdf|structure|corrupt/i.test(e) ? 'الملف خربان وما ينفتح. نزّله مرة ثانية وجرّب.' : null);
         const ERR = { cancelled: '', busy: 'فيه كتاب ثاني ينقرا الحين.', too_big: 'الملف كبير وايد (أكثر من ٢٠٠ ميجا).', scanned_no_ocr: 'الكتاب صور بدون نص، وقارئ الصور العربي في ويندوز مو مركّب. ركّب اللغة العربية في ويندوز (الإعدادات ← الوقت واللغة) وجرّب مرة ثانية.', no_text: 'ما لقيت نص في الملف.' };
-        const msg = r?.ok ? `✓ ${r.title}: ${n(r.pages)} صفحة، ${n(r.lessons)} درس${r.ocrPages ? `، ${n(r.ocrPages)} صفحة انقرت من الصور` : ''}${r.emptyPages ? `، ${n(r.emptyPages)} صفحة ما انقرت` : ''}${r.cards ? `، ${n(r.cards)} ملخص بالذكاء المحلي` : ''}.` : (ERR[r?.error] ?? `ما زبط: ${r?.error || ''}`);
+        const msg = r?.ok ? `✓ ${r.title}: ${n(r.pages)} صفحة، ${n(r.lessons)} درس${r.ocrPages ? `، ${n(r.ocrPages)} صفحة انقرت من الصور` : ''}${r.emptyPages ? `، ${n(r.emptyPages)} صفحة ما انقرت` : ''}${r.cards ? `، ${n(r.cards)} ملخص بالذكاء المحلي` : ''}.` : (ERR[r?.error] ?? PDF_ERR(r?.error || '') ?? `ما زبط: ${r?.error || ''}`);
         if (this.root) { this.body.dataset.tab = 'books'; this.renderBooks(msg); }
       });
       info.append(add);

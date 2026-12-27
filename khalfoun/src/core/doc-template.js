@@ -9,7 +9,7 @@ const PARA = /<w:p[ >][\s\S]*?<\/w:p>/g;
 const TEXT = /(<w:t(?:\s[^>]*)?>)([\s\S]*?)(<\/w:t>)/g;
 const BRACE = /\{\{\s*([^{}]{1,60}?)\s*\}\}/g;
 // a label (Arabic or Latin words, up to 40 letters) then «:» then a blank of 4+ dots, ـ or _
-const DOTS = /([\p{L}\p{N}][\p{L}\p{N} ()/]{0,39}?)\s*[:：]\s*([.…_ـ]{4,}|(?:…\s*){2,})/gu;
+const DOTS = /([\p{L}\p{N}][\p{L}\p{N} ()/]{0,39}?)\s*[:：]\s*([.…_ـ]{2,}(?:\s*\/\s*[.…_ـ]{2,})+|[.…_ـ]{4,}|(?:…\s*){2,})/gu;
 
 export const unxml = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 export const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
