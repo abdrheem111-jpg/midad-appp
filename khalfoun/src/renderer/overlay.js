@@ -12,7 +12,7 @@ import { visiblePlatforms } from './platforms.js';
 import { Recorder } from './recorder.js';
 import { WakeListener, setMicChoice } from './wake-listener.js';
 import { findWakeWord } from '../core/wake.js';
-import { recognize, phraseKey } from '../core/intents.js';
+import { recognize, phraseKey, splitCommands } from '../core/intents.js';
 import { parsePressCommand } from '../core/ui-resolve.js';
 import { decide } from '../core/permissions.js';
 import { toArabicDigits } from '../core/arabic.js';
@@ -90,7 +90,7 @@ import { currentClass } from '../core/schedule.js';
 import { Suggester, LessonWatch, momentFromWords, routineCommand, routinePattern, dictionaryCommand, applyDictionary } from '../core/proactive.js';
 import { fastPlan, isFast } from '../core/fast-layer.js';
 import { notJustThat } from '../core/quick-plan.js';
-import { notAnOrderNow, saidToPupils } from '../core/pilot.js';
+import { notAnOrderNow, parseOrder, saidToPupils } from '../core/pilot.js';
 import { FirstAudio, speechEndedAt, SentenceTimes } from '../core/latency.js';
 import { seriousReason, seriousCommand } from '../core/serious-guard.js';
 import { colorsCommand } from '../core/safe-colors.js';
@@ -865,6 +865,23 @@ function saveRoutine(name, steps) {
   const key = normalize(name);
   brain.memory.set({ voiceRoutines: { ...(brain.memory.data.voiceRoutines || {}), [key]: { name, steps: steps.slice(0, 12), at: Date.now() } } });
   return key;
+}
+/**
+ * «لما أقول بداية الحصة: افتح العرض وبعدين شغل مؤقت ٤٠ دقيقة»: when the small rules do not know a step and his hands do,
+ * it is kept as a routine of that name; «انس كلمة بداية الحصة» takes it away. @returns {boolean} done here
+ */
+function teachRoutine({ intent, slots }) {
+  const all = brain.memory.data.voiceRoutines || {}; const key = normalize(slots.phrase || '');
+  if (intent === 'forget_phrase') {
+    if (!key || !Object.hasOwn(all, key)) return false;
+    const left = { ...all }; delete left[key]; brain.memory.set({ voiceRoutines: left }); showBubble(`نسيت «${slots.phrase}».`, 'calm'); return true;
+  }
+  const steps = splitCommands(slots.command || '', { force: true });
+  const known = (s) => !/^(?:unknown|open_unknown|teach|repeat|empty|call)$/.test(recognize(s).intent);
+  const hands = (s) => { const o = parseOrder(s, { named: true }); return Boolean(o?.steps?.length && !o.rest && !o.steps.some((x) => x.soft)); };
+  if (!key || !steps.length || steps.every(known) || !steps.every((s) => known(s) || hands(s))) return false;
+  saveRoutine(slots.phrase, steps);
+  showBubble(`حفظتها 👍 قل «${slots.phrase}» وأسوي: ${steps.join('، وبعدين ')}.`, 'happy', true); return true;
 }
 let routineRunning = false;
 /** Stop words over him: the work stops, and a routine between two steps too. */
@@ -1759,7 +1776,7 @@ function hearNow(text, opts = {}) {
   // the dialect dictionary: «لما أقول الشنطة أقصد الملف»
   const dc = dictionaryCommand(t);
   // «لما أقول بداية الحصة: افتح العرض وبعدين …» is taught, not done now; «انس كلمة صباحو» is about the word itself
-  if (!dc && /^(?:teach|forget_phrase)$/.test(recognize(t)?.intent || '')) { localHear(t, opts); return; }
+  if (!dc && /^(?:teach|forget_phrase)$/.test(recognize(t)?.intent || '')) { if (!teachRoutine(recognize(t))) localHear(t, opts); return; }
   if (dc) { brain.memory.set({ dictionary: { ...(brain.memory.data.dictionary || {}), [dc.from]: dc.to } }); showBubble(`تمام، «${dc.from}» يعني «${dc.to}» 👍`, 'happy'); return; }
   const dict = brain.memory.data.dictionary;
   if (dict && Object.keys(dict).length && !opts.dictDone) {

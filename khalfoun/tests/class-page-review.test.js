@@ -194,6 +194,18 @@ test('CLASS-9: what he teaches with «لما أقول …» is learned, not done
     assert.deepEqual(f.asked, []);
     assert.ok(!JSON.stringify([p.k.brain.memory.data.aliases, p.k.brain.memory.data.dictionary]).includes('صباحو'), f.shown.join(' '));
   }
+  // the guide's own example, word for word: «افتح العرض» is an order his hands know, not the small rules
+  for (const on of [true, false]) {
+    claude(on); set({ aliases: {}, dictionary: {}, voiceRoutines: {} }); const a = p.b._actions.length;
+    const r = await says('لما أقول بداية الحصة: افتح العرض وبعدين شغل مؤقت ٤٠ دقيقة', 2500);
+    assert.deepEqual(r.asked, []); assert.equal(p.b._actions.length, a); assert.equal(timerOn(), false); assert.match(r.shown.join(' '), /بداية الحصة/);
+    await says('بداية الحصة', 9000); assert.equal(timerOn(), true, `Claude ${on ? 'on' : 'off'}`);
+    p.k.hear('وقف المؤقت', { typed: true }); await run(300);
+    const f = await says('انس كلمة بداية الحصة'); assert.deepEqual(f.asked, []);
+    assert.ok(!JSON.stringify([p.k.brain.memory.data.aliases, p.k.brain.memory.data.voiceRoutines]).includes('الحصة'), f.shown.join(' '));
+    // what nobody can do is still said to be so
+    await says('لما أقول صباحو يعني قرنبيط بنفسجي'); assert.deepEqual([p.k.brain.memory.data.aliases, p.k.brain.memory.data.voiceRoutines], [{}, {}]);
+  }
   claude(false); set({ aliases: {}, dictionary: {} }); p.take();
 });
 
