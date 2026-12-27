@@ -307,3 +307,38 @@ test('review MATHS-6: each angle of a drawn triangle is marked inside it, and it
     });
   }
 });
+
+// ------------------------------------------------------------------ MATHS-13 the choices and the drawings of the lessons
+
+/** The value of a choice as a number («3/4», «8π», «-2.5»), or null when it is words. */
+const worth = (c) => { const m = /^\(?(-?\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?\)?(π|°)?$/.exec(String(c).trim()); return m ? (Number(m[1]) / Number(m[2] || 1)) * (m[3] === 'π' ? Math.PI : 1) : null; };
+test('review MATHS-13: in every lesson the four choices differ in value, one is right, and none is a copy with a dash', () => {
+  assert.ok(LESSONS.length > 1000);
+  for (const l of LESSONS) {
+    const c = l.check.choices; const v = c.map(worth); const why = `${l.id} ${l.check.q} ${c.join(' | ')}`;
+    assert.equal(c.length, 4, why); assert.equal(new Set(c).size, 4, why);
+    assert.doesNotMatch(JSON.stringify([l.title, l.goal, l.example, l.check]), /undefined|NaN|null|Infinity|′/, why);
+    v.forEach((a, i) => v.forEach((b, j) => { if (j > i && a !== null && b !== null) assert.ok(Math.abs(a - b) > 1e-9, `two equal choices: ${why}`); }));
+    // the question's own sums agree with the marked choice, and with no other
+    const items = [l.check.verify].flat(); const e = items.length === 1 && items[0].task === 'evaluate' && Number.isFinite(items[0].expect) ? items[0].expect : null; const right = v[l.check.answer];
+    if (e !== null && right !== null) for (const [i, a] of v.entries()) if (a !== null && Math.abs(a - e) < 1e-9) assert.equal(i, l.check.answer, `another choice is right too: ${why}`);
+  }
+});
+
+test('review MATHS-13: a vector lesson draws the vector it is about', () => {
+  const V = LESSONS.filter((l) => l.topic === 'g10-vectors'); assert.equal(V.length, 20);
+  for (const l of V) {
+    const [, dx, dy] = /\((-?\d+)، (-?\d+)\)/.exec(l.title); assert.deepEqual([l.scene.data.t.dx, l.scene.data.t.dy], [Number(dx), Number(dy)], l.title);
+    assert.ok(lessonScene(l, buildScene, {}).ok, l.title); assert.ok(Number.isInteger(Math.hypot(dx, dy)), l.title);
+  }
+});
+
+test('review MATHS-13: the enlarged side has a whole length, a percentage is simplified as a fraction, and jumps go in order', () => {
+  for (const l of LESSONS.filter((x) => x.topic === 'g8-enlarge')) {
+    const side = Number(/طوله ([\d.]+)/.exec(l.check.q)[1]); assert.ok(Number.isInteger(side), l.check.q);
+    assert.equal(worth(l.check.choices[l.check.answer]), side * l.params.k, l.check.q);
+    const pts = l.scene.data.points; assert.ok(pts.some((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) === side; }), `a side of the shape that is drawn: ${l.check.q}`);
+  }
+  for (const l of LESSONS.filter((x) => x.topic === 'g5-percent')) { const [a, b] = l.example.steps.map((s) => s.expr); assert.match(b, /^\d+\/\d+$/, b); assert.equal(worth(a), worth(b)); }
+  for (const l of LESSONS.filter((x) => x.topic === 'g6-integers')) assert.doesNotMatch(l.example.steps.map((s) => s.why).join(' '), /اليسار لليمين/);
+});
