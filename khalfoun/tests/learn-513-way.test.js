@@ -6,6 +6,7 @@ import { wayById } from '../src/core/explain-ways.js';
 import { SCENE_KINDS, buildScene } from '../src/core/live-scenes.js';
 import { entryById } from '../src/core/anim-catalog.js';
 import { MOVES } from '../src/core/alive/moves/index.js';
+import { SOLID_KINDS } from '../src/core/solid3d.js';
 import { lessonById, searchLessons } from '../src/core/maths-lessons.js';
 
 test('every rule names a real way, a scene that builds and a move he knows', () => {
@@ -17,6 +18,7 @@ test('every rule names a real way, a scene that builds and a move he knows', () 
     if (s.name === 'live_explain') { assert.ok(SCENE_KINDS.includes(s.input.kind), r.id); assert.equal(buildScene(s.input.kind, s.input.data, {}).ok, true, `${r.id}: the scene builds`); }
     else if (s.name === 'stage') assert.ok(entryById(s.input.template), r.id);
     else if (s.name === 'maths_lesson') assert.ok(searchLessons({ text: s.input.text }).length, r.id);
+    else if (s.name === 'solid_3d') assert.ok(SOLID_KINDS.includes(s.input.solid), r.id);
     else assert.fail(`${r.id}: ${s.name}`);
   }
 });
@@ -72,4 +74,18 @@ test('a wish that names one of his own scenes by what is seen in it starts that 
   assert.deepEqual(rightWay('خلفون افتح لنا الأسطوانة وخلها تنبسط مستطيل ودائرتين عشان يفهمون القانون').step, { name: 'solid_3d', input: { op: 'show', solid: 'cylinder', animate: 'unfold' } });
   assert.deepEqual(rightWay('خلفون اعرض لنا أسطوانة ثلاثية الأبعاد ولففها عشان يشوفونها من كل جهة').step, { name: 'solid_3d', input: { op: 'show', solid: 'cylinder', animate: 'spin' } });
   for (const t of ['ارسم س تربيع وبعدين غير المعامل وخلهم يشوفون كيف يتغير الشكل', 'افتح الأسطوانة', 'ارسم منحنى س تربيع زائد 1 وس تربيع زائد 3', 'خلفون قسم الصف مجموعات', 'ارسم مربع وقص منه قطعة', 'ارسم سلم طوله 7 على جدار ارتفاعه 5', 'افتح ملف الدائرة وقسم الصفحة مستطيلات', 'ليش الدائرة ما فيها أضلاع', 'ارسم دائرة نق 4 وقصها 8 شرايح']) assert.equal(see(t), '-', t);
+});
+test('his own numbers and shapes in what he wants to see', () => {
+  const step = (t) => { const w = rightWay(t); return w?.sure ? w.step.input : null; };
+  assert.deepEqual(step('خلفون كبر لهم المثلث بمعامل 3 من نقطة الأصل وورهم الصورة')?.data.t, { kind: 'dilate', k: 3 });
+  assert.deepEqual(step('خلفون ورهم متتالية تتضاعف 3 و 6 و 12 و 24 في جدول')?.data, { mode: 'geo', a: 3, r: 2, n: 5 });
+  assert.deepEqual(step('سو لهم جدول للمتتالية 5 و 8 و 11')?.data, { mode: 'arith', a: 5, d: 3, n: 5 });
+  assert.equal(step('ورهم متتالية 3 و 6 و 11 في جدول'), null); // (neither adds nor multiplies)
+  assert.deepEqual(step('خلفون لف لهم المنشور الثلاثي وافتحه عشان يشوفوا الشبكة مالته'), { op: 'show', solid: 'triangular_prism', animate: 'unfold' });
+  assert.equal(step('خلفون ورهم القطاع كأنه شريحة بيتزا وكيف الزاوية من 360 تعطينا طول القوس')?.data.mode ?? 'arc', 'arc');
+  assert.equal(step('خلفون خل العجلة تدور دورة وحدة عشان يشوفوا المحيط كم قطر يساوي')?.data.mode, 'circumference');
+});
+test('his own word is the way, and which tool to use when is seen side by side', () => {
+  for (const [t, way] of [['خلفون خبرهم قصة عن واحد من نزوى يحسب بعد الشمس', 'story'], ['خلفون قارن لهم بين طريقتين في تبسيط جذر 48', 'compare'], ['خلفون باغي طالبين يطلعوا قدام ويمثلوا مستقيمين متعامدين', 'act'], ['متى نستخدم القانون العام', 'compare'], ['ايش يعني عدد غير نسبي', 'compare'], ['كيف نرجع السعر الأصلي بعد الخصم', 'reverse']]) assert.equal(rightWay(t)?.way, way, t);
+  assert.equal(rightWay('متى نستخدم القانون العام').step, null);
 });

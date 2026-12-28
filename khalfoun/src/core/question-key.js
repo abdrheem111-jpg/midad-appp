@@ -28,7 +28,9 @@ const HEARD = new Map('جذر جذور جذرين مميز ساين كوساين
 const mend = (t) => t.replace(/[\u0621-\u064a]{3,}/g, (x) => { const al = /^(?:وال|بال|لل|ال|و|ب|ل)(?=[\u0621-\u064a]{3})/.exec(x)?.[0] || ''; for (const cut of al ? [al, ''] : ['']) { const b = x.slice(cut.length); const y = HEARD.get(soundOf(b)); if (y) return y === b ? x : cut + y; } return x; });
 
 /** One way of asking for what every corner of Oman says its own way («موه», «هيش»), and «حال» for «ل». */
-const LOCAL = [[/(?<=^| )(?:و)?(?:موه|موهو|موهي|موهم|هيش|هيشو|شنهو|شنهي|ايشو|ويشو|وشو|وشهو|ماهو|ماهي)(?= |$)/g, 'ايش'], [/(?<=^| )(?:باغنك|باغينك|باغنكم|ابغيك|بغيتك|باغي منك|اباك)(?= |$)/g, 'ابغاك'], [/(?<=^| )(?:كيه|كذيه|كذاك|جيه|هكذا)(?= |$)/g, 'كذا'], [/(?<=^| )(?:ال)?فرق بين (?:ال)?مربعين(?= |$)/g, 'فرق مربعين']];
+const LOCAL = [[/(?<=^| )(?:و)?(?:موه|موهو|موهي|موهم|هيش|هيشو|شنهو|شنهي|ايشو|ويشو|وشو|وشهو|ماهو|ماهي)(?= |$)/g, 'ايش'], [/(?<=^| )(?:باغنك|باغينك|باغنكم|ابغيك|بغيتك|باغي منك|اباك)(?= |$)/g, 'ابغاك'], [/(?<=^| )(?:كيه|كذيه|كذاك|جيه|هكذا)(?= |$)/g, 'كذا'], [/(?<=^| )(?:ال)?فرق بين (?:ال)?مربعين(?= |$)/g, 'فرق مربعين'],
+  [/(?<=^| )(ال)?ضا(?= |$)/g, '$1ظا'], [/(?<=^| )(?:اصغر|اقل) من (?:ال)?صفر(?= |$)/g, 'سالب'], [/(?<=^| )(?:اكبر|اعلي) من (?:ال)?صفر(?= |$)/g, 'موجب'], [/احتمال (?:ان |انه )?(?:(?:ال)?(?:شي|حدث) )?ما (?:يصير|يحدث|يقع|يحصل|يصيرش)(?: (?:اذا|لما|يوم) (?:نعرف|عرفنا|عندنا) احتمال (?:ان |انه )?(?:\S+ )?(?:يصير|يحدث|يقع|يحصل))?(?= |$)/g, 'احتمال الحدث المتمم'],
+  [/(?<=^| )(?:ي|ت)(?:مشي|صلح|زبط|ضبط)(?= (?:علي |في |ل)?(?:ال)?(?:اي|كل)(?= |$))/g, 'ينفع']];
 export const plainOmani = (t) => LOCAL.reduce((x, [re, to]) => x.replace(re, to), t);
 
 const ASKS = [
@@ -69,7 +71,8 @@ const IDEAS = [
   ['nosolution', '(?:ما|بدون|ليس) (?:يكون |يصير |فيه |في |عنده |عندها )?(?:له |لها |لهم )?(?:حل|حلول|جذور)(?: (?:حقيقي\\S*|ابدا|نهاييا))?'],
   ['infinite', '(?:عدد )?(?:لا ?نهاي\\S*|ما (?:لا )?نهايه|حلول كثيره|ما (?:له|لها) نهايه)(?: من ال?حلول)?'],
   ['endless', 'ما (?:تخلص|يخلص|تنتهي|ينتهي)'],
-  ['system', '(?:نظام|انظمه) (?:ال)?(?:معادلات|معادلتين)|(?:معادلات|معادلتين) (?:ال)?(?:انيه|انيتين|خطيه انيه)|معادلتين|معادلتان'],
+  ['enlarge', '(?:نكبر|كبرنا|كبر|ضاعفنا|نضاعف|يكبر) (?:ال)?(?:شكل|مجسم|ابعاد|اطوال|اضلاع|صوره)\\S*(?: (?:ال)?(?:شكل|مجسم))?(?: (?:مرتين|(?:ال)?ضعف))?'],
+  ['system', '(?:ال)?نظام(?= |$)(?! (?:ال)?(?:معادل|عشري|مدرس))|(?:نظام|انظمه) (?:ال)?(?:معادلات|معادلتين)|(?:معادلات|معادلتين) (?:ال)?(?:انيه|انيتين|خطيه انيه)|معادلتين|معادلتان'],
   ['halfdiameter', '(?:نصف|نص) (?:ال)?قطر\\S*|نق'],
   ['cuberoot', '(?:جذر|جذور) (?:ال)?تكعيبي\\S*'], ['root', '(?:جذر|جذور|جذرين) (?:ال)?تربيعي\\S*'],
   ['quadformula', '(?:(?:ال)?قانون (?:ال)?عام|صيغه تربيعيه|الصيغه التربيعيه)'],
@@ -110,6 +113,7 @@ const IDEAS = [
   ['cosinerule', '(?:قانون|قاعده) (?:ال)?(?:جيب (?:ال)?تمام|كوساين|كوسين)'], ['sinerule', '(?:قانون|قاعده) (?:ال)?(?:جيب|ساين)'],
   ['sine', 'جيب(?! (?:ال)?تمام)|جا|ساين|sin'],
   ['cosine', 'جيب (?:ال)?تمام|جتا|كوساين|كوسين|cos'],
+  ['tangentline', 'مماس\\S*'],
   ['tangent', '(?:ال)?ظل|ظا|تان|tan'],
   ['trig', '(?:نسب|نسبه|دوال) (?:ال)?مثلثي(?:ه|ات)?|مثلثي(?:ه|ات)|حساب (?:ال)?مثلثات'],
   ['similar', '(?:م)?تشابه\\S*|مثلثات متشابهه'],
@@ -171,6 +175,7 @@ const IDEAS = [
   ['sequence', '(?:متتابع|متتالي|متسلسل)\\S*'], ['set', 'مجموع(?:ه|ات|تين)'], ['union', 'اتحاد'], ['intersection', 'تقاطع\\S*'], ['matrix', 'مصفوف\\S*'], ['vector', 'متجه\\S*'],
   ['transformation', '(?:تحويل|تحويلات) (?:ال)?هندسي\\S*|تحويلات'], ['interest', 'ربح|فايده (?:ال)?(?:مركبه|بسيطه)'], ['compound', 'مركب\\S*'],
   ['speed', /(?:^|(?<= ))(?:و)?(?:ال|لل)?سرعه(?= |$)/g], ['density', 'كثاف\\S*'], ['absolute', 'قيمه (?:ال)?مطلقه|مطلقه'], ['subject', '(?:موضوع|محور) (?:ال)?قانون'], ['member', 'ينتمي|[يت]حتوي|احتواء|انتماء'],
+  ['arithseq', '(?:(?:متتابعه|متتاليه|متسلسله) )?(?:ال)?حسابيه'], ['geoseq', '(?:(?:متتابعه|متتاليه|متسلسله) )?(?:ال)?هندسيه'],
   ['reflection', 'انعكاس\\S*'], ['rotation', 'دوران\\S*'], ['translation', 'انسحاب\\S*|ازاحه'], ['enlargement', 'تكبير|تصغير'], ['symmetry', 'تماثل\\S*'],
   ['equalsign', '(?:علامه |اشاره )?(?:ال)?(?:يساوي|مساواه)|(?:ن|ا|ت)ساوي\\S*'], ['sign', '(?:اشار|علام)\\S*'], ['atleast', 'علي (?:ال)?اقل'], ['atmost', 'علي (?:ال)?اكثر'], ['symbol', 'رمز\\S*|رموز'],
   ['solution', 'حل(?:ول|ها|ين|ي|نا|هم)?|حليت|(?:ن|ا|ي)حل\\S*'], ['unit', 'وحد(?:ه|ات)(?: (?:ال)?(?:قياس|مساحه))?'],
@@ -190,13 +195,13 @@ const SURE = [['oneside', 'otherside'], ['worksteps', '?why'], ['distribute'], [
 
 /** Words that change nothing in what is asked. A word that may change it stays, and keeps two questions apart. */
 const EMPTY = new Set(normalize(`يا طيب زين اوكي تمام يعني الحين تو توا شوي بس لو سمحت ترى ترا هو هي هم اصلا بالضبط بالظبط بعد كمان برضو هذا هذي هذه ذا ذي هذاك ذاك هذيك الشي شي حاجه لما يوم اذا لين عشان لاجل حال مال مالت حق ان انه انها اني انا نحن احنا
-  نقول يقول تقول قلنا نسوي اسوي يسوي تسوي سوينا نعمل يكون تكون يصير تصير صار كان كانت لازم دايم دايما ممكن نقدر اقدر يقدر نحتاج في من على الى عن مع عند عندي عندنا لنا لي لهم له لها فيه فيها اللي الي كذا هني هنا هناك بها به وفي وعلي ومن ببعض ببعضهم ابغاك دوم روحنا روحهم بروحهم بروحنا بروحه اساسا عاد جالس قاعد قاعدين عندهم عنده تركناه خلينا نسوي كيه حاد واحد وحده بعض الاول هم هما وهو وهي و او ثم
+  نقول يقول تقول قلنا نسوي اسوي يسوي تسوي سوينا نعمل يكون تكون يصير تصير صار كان كانت لازم دايم دايما ممكن نقدر اقدر يقدر نحتاج في من على الى عن مع عند عندي عندنا لنا لي لهم له لها فيه فيها اللي الي كذا هني هنا هناك يخبرنا خبره يصلح نقصد تقصد يقصدوا قصدهم مراجعه سريعه ابغي ابغى نبغى نبغي اريد نريد يحسبوهم يحسبوه مالته بينهن بينهما لاي يبدوا نبدا رقمين بها به وفي وعلي ومن ببعض ببعضهم ابغاك دوم روحنا روحهم بروحهم بروحنا بروحه اساسا عاد جالس قاعد قاعدين عندهم عنده تركناه خلينا نسوي كيه حاد واحد وحده بعض الاول هم هما وهو وهي و او ثم
   اكتبها اكتبه نكتبها نكتبه تمثل يمثل كانوا كانت نستخدم استخدم نستعمل استعمل نستخدمها نستخدمه نحط احط نكتب اكتب نشوف اشوف نجيب اجيب نطلع اطلع يطلع تطلع طلع طلعت نحسب احسب نوجد يا شباب الشباب الطلاب طالب الطالب بنات بسيط بسيطه بكلام كلام نفسه وايد واجد جدا مره اي معنى معني تعريف حتى بحيث ناخذ اخذ يطلعوا نلقى القى معلوم معلومه معطي معطى عرفت عرفنا اعرف نعرف يعرف مساله المساله يبغى تبغى يبغي تبغي قيمه يعطينا يعطي تعطي عطوني اعطوني عطانا عطاني ولا سوال السوال سالني`).split(' ').filter(Boolean));
 /** Kept as they are: they turn a question round. */
 const NOT = new Set(['ما', 'وما', 'لا', 'مب', 'مو', 'مش', 'غير', 'بدون', 'ليس', 'مافي', 'مايصير', 'ممنوع', 'مستحيل']);
 /** …and these name another thing about the same subject. A word that is not here, not known, and only talk («يفهمه», «يا جماعه») may differ between two sayings of one question. */
 const HEAVY = /^(?:ال)?(?:تركيب\S*|[ينا]?ركب\S*|اصل|كلم[هات]\S*|[ينا]?كتشف\S*|[ينا]?خترع\S*|مهم\S*|اهمي\S*|تاريخ|انواع|نوع\S*|اسم\S*|اسماء|صعب\S*|سهل\S*|اسهل|اسرع|[ينتا]?حفظ\S*|حيل\S*|حاسب\S*|اله|شفت|زر|كتاب|خط[اي]\S*|غلط\S*|علاق\S*|زوجي\S*|فردي\S*|كامل\S*|ثاني\S*|ثالث\S*|رابع\S*|داخل|خارج|برا|بره|يمين|يسار|يمين|بين|نفس\S*|مختلف\S*|متشابه\S*|مشترك\S*|اكثر|اقل|اصغر|اكبر|اعلي|ادني|اخر|ربع|ثلث|نصف|نص|مرتين|مرات|بعض|ابدا|[ينتا]?رسم\S*|شكل\S*|لون\S*|اتجاه\S*|[يتنا]?فتح\S*|لفوق|لتحت|بدل|حقيقي|وهمي|خاص\S*|قاعد\S*|حال(?:ه|ات)|شرط|شروط|برهان|[ينتا]?ثبت\S*|اثبات|[ينتا]?ستنتج\S*|طريق\S*|طرق|خطو\S*|تقريب\S*|بالضبط|موجود\S*|ممكن\S*|عالم|علماء|عمان|لغه|خواص|خاصيه|انجليزي\S*|رمز)$/;
-const SAME_WORD = new Map(Object.entries({ جوا: 'داخل', جواه: 'داخل', داخله: 'داخل', قدامه: 'قبل', قدام: 'قبل', قبله: 'قبل', نفسها: 'نفس', نفسهم: 'نفس', اكبر: 'اكبر', جيم: 'ج', زاد: 'زاد', زادت: 'زاد', يزيد: 'زاد', تزيد: 'زاد', نزيد: 'زاد', زدنا: 'زاد', زياده: 'زاد', يقل: 'قل', تقل: 'قل', ينقص: 'قل', ضاعفنا: 'ضعف', الضعف: 'ضعف', ضعفين: 'ضعف', نضاعف: 'ضعف', يتضاعف: 'ضعف', فوق: 'فوق', تحت: 'تحت', قبل: 'قبل', اول: 'اول', اخر: 'اخر', الاخير: 'اخر', كل: 'كل' }));
+const SAME_WORD = new Map(Object.entries({ جوا: 'داخل', جواه: 'داخل', داخله: 'داخل', قدامه: 'قبل', قدام: 'قبل', قبله: 'قبل', نفسها: 'نفس', نفسهم: 'نفس', اكبر: 'اكبر', جيم: 'ج', زاد: 'زاد', زادت: 'زاد', يزيد: 'زاد', تزيد: 'زاد', نزيد: 'زاد', زدنا: 'زاد', زياده: 'زاد', يقل: 'قل', تقل: 'قل', ينقص: 'قل', ضاعفنا: 'ضعف', الضعف: 'ضعف', ضعفين: 'ضعف', نضاعف: 'ضعف', يتضاعف: 'ضعف', فوق: 'فوق', تحت: 'تحت', قبل: 'قبل', اول: 'اول', اخر: 'اخر', الاخير: 'اخر', كل: 'كل', مجموعهم: 'مجموع', مجموعهن: 'مجموع', مجموعها: 'مجموع', مجموعه: 'مجموع', مجموعهما: 'مجموع' }));
 
 /** One word, lightly stemmed, so «نقلب», «تنقلب», «اقلب» are one word. */
 function stem(x) {
@@ -307,6 +312,7 @@ export function meaningOf(text, { wish = false } = {}) {
     if (!SAME_WORD.has(bare) && !HEAVY.test(bare) && !next && !/^(?:و|ب|ل)?ال/.test(bare) && !/^(?:لل)/.test(bare)) talk.push(s);
   }
   if (asks.some((x) => x !== 'whether')) { const i = rest.indexOf('نفع'); if (i >= 0) rest.splice(i, 1); } // «ليش ما ينفع نقسم» = «ليش ما نقسم»
+  if (asks.includes('diff')) { const i = rest.indexOf('نفس'); if (i >= 0) rest.splice(i, 1); }
   tidy(ideas, rest);
   const own = ideas.filter((x) => MATHS.has(x.replace(/^by:/, '')));
   // «ايش معنى معادلة», «عرف المتباينة»: what a word means is asked on any day; «ايش معنى الإشارة هذي» is about the board
@@ -317,7 +323,7 @@ export function meaningOf(text, { wish = false } = {}) {
 }
 
 /** Ideas that another idea beside them already says, and those that say nothing of their own. */
-const SOFT = [[/^(?:number|equalsign|data|symbol|expression)$/, /./], [/^(?:triangle|rightangle)$/, /^(?:hypotenuse|sine|cosine|tangent|trig|pythagoras|similar|congruent|opposite|adjacent)$/], [/^angle$/, /^(?:sine|cosine|tangent|trig)$/], [/^(?:equation|function|graph)$/, /^(?:parabola|vertex|symmetryaxis|domain)$/], [/^base$/, /^power$/], [/^solution$/, /^(?:discriminant|quadratic|quadformula|system|inequality)$/], [/^zero$/, /^powzero$/], [/^quadratic$/, /^(?:quadformula|discriminant)$/], [/^point$/, /^(?:slope|openclosed)$/], [/^set$/, /^(?:union|intersection|complementset|subset|member|emptyset|venn)$/], [/^(?:circle|inequality|numberline)$/, /^openclosed$/], [/^inequality$/, /^flipsign$/], [/^event$/, /^(?:complement|independent|probability)$/], [/^(?:graph|quadratic|function|parabola|equation|symbol|sign)$/, /^opens$/], [/^function$/, /^(?:range|codomain|domain)$/], [/^(?:line|point)$/, /^(?:midpoint|distance|perpendicular|parallel)$/], [/^slope$/, /^(?:perpendicular|parallel)$/], [/^term$/, /^nthterm$/], [/^sequence$/, /^nthterm$/], [/^plane$/, /^(?:point|midpoint|distance)$/]];
+const SOFT = [[/^(?:number|equalsign|data|symbol|expression)$/, /./], [/^(?:triangle|rightangle)$/, /^(?:hypotenuse|sine|cosine|tangent|trig|pythagoras|similar|congruent|opposite|adjacent)$/], [/^angle$/, /^(?:sine|cosine|tangent|trig)$/], [/^(?:equation|function|graph)$/, /^(?:parabola|vertex|symmetryaxis|domain)$/], [/^base$/, /^power$/], [/^solution$/, /^(?:discriminant|quadratic|quadformula|system|inequality)$/], [/^zero$/, /^powzero$/], [/^quadratic$/, /^(?:quadformula|discriminant)$/], [/^point$/, /^(?:slope|openclosed)$/], [/^set$/, /^(?:union|intersection|complementset|subset|member|emptyset|venn)$/], [/^(?:circle|inequality|numberline)$/, /^openclosed$/], [/^inequality$/, /^flipsign$/], [/^event$/, /^(?:complement|independent|probability)$/], [/^(?:graph|quadratic|function|parabola|equation|symbol|sign)$/, /^opens$/], [/^function$/, /^(?:range|codomain|domain)$/], [/^(?:line|point)$/, /^(?:midpoint|distance|perpendicular|parallel)$/], [/^slope$/, /^(?:perpendicular|parallel)$/], [/^term$/, /^nthterm$/], [/^sequence$/, /^(?:arithseq|geoseq)$/], [/^sequence$/, /^nthterm$/], [/^plane$/, /^(?:point|midpoint|distance)$/]];
 
 /** The ideas that say something of their own (without «الأعداد» beside «غير نسبي», «المثلث» beside «الوتر»…). */
 export const ownIdeas = (ideas) => ideas.filter((x) => !SOFT.some(([a, b]) => a.test(x) && ideas.some((y) => y !== x && b.test(y))));
@@ -356,6 +362,11 @@ function tidy(ideas, rest) {
     if (rest.length < n || has('reflection')) { drop('sign'); drop('reflection'); ideas.push('flipsign'); drop('number'); }
   }
   if (has('power') && has('zero') && !has('base') && !has('negative')) { drop('power'); drop('zero'); ideas.push('powzero'); }
+  if (has('area') && has('circumference')) drop('circle');
+  if (has('bracket') && (has('chord') || has('circle') || has('sector') || has('halfdiameter'))) { drop('bracket'); if (!has('arc')) ideas.push('arc'); }
+  if (has('longest') && (has('probability') || has('sine') || has('cosine'))) { drop('longest'); if (!rest.includes('زاد')) rest.push('زاد'); }
+  if (has('polygon')) dropRest(/^داخلي$/);
+  if (has('similar') || has('congruent')) dropRest(/^(?:شكل|شكال|اشكال)$/);
   if (has('opens')) { dropRest(/^(?:ل?فوق|ل?تحت|لتح|اعلي|اسفل|علي|شكل|اتجاه)$/); }
   if (has('undefined') || has('nosolution') || has('infinite')) drop('solution');
   if (has('quadratic') || has('quadformula') || has('system') || has('inequality') || has('discriminant')) drop('equation');

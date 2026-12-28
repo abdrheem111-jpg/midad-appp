@@ -66,6 +66,10 @@ export const RIGHT_WAYS = [
   { id: 'negative-add', on: ['negative', 'plus|minus'], way: 'act', step: live('numberline', { start: -3, steps: [5] }), act: 'walk_forward_back_add', also: ['number', 'numberline'] },
   { id: 'fraction-add', on: ['fraction|numerator|denominator', 'plus|denominator'], way: 'example', step: live('fraction', { n: 1, d: 4, add: 2 }), act: 'slip_add_the_bottoms', also: ['numerator', 'denominator', 'plus'] },
   { id: 'fraction', on: ['fraction'], way: 'hands', step: live('fraction', { n: 3, d: 4 }), act: 'walk_quarters_past_one', also: ['number', 'numerator', 'denominator', 'over'] },
+  { id: 'compound', on: ['interest'], way: 'table', act: 'write_marker', also: ['compound', 'percent'] },
+  { id: 'first-price', on: ['firstprice'], way: 'reverse', act: 'write_marker', also: ['price', 'percent'] },
+  { id: 'percent-price', on: ['price', 'percent'], way: 'picture', step: live('percent', { p: 25, of: 80 }), act: 'write_marker', also: [], read: 'percent' },
+  { id: 'price', on: ['price'], way: 'steps', act: 'write_marker', also: ['percent', 'number'] },
   { id: 'percent', on: ['percent'], way: 'picture', step: live('percent', { p: 25, of: 80 }), act: 'write_marker', also: ['number', 'fraction', 'ratio'] },
   { id: 'ratio', on: ['ratio|proportion'], way: 'hands', step: live('ratio', { a: 2, b: 3, k: 2 }), act: 'two_hands_ratio', also: ['proportion', 'fraction'] },
   { id: 'prime', on: ['prime|gcf|lcm'], way: 'picture', step: live('factors', { n: 60 }), act: 'split_wedge_primes', also: ['number', 'factorise', 'gcf', 'lcm'] },
@@ -87,33 +91,40 @@ export const RIGHT_WAYS = [
   { id: 'distance', on: ['distance|midpoint', 'point|pythagoras|midpoint'], way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker', also: ['point', 'pythagoras', 'plane'] },
   // triangles
   { id: 'trig', on: ['trig|sine|cosine|tangent'], way: 'picture', step: live('triangle', { mode: 'trig', a: 3, b: 4, fn: 'sin' }), act: 'write_marker', also: ['trig', 'sine', 'cosine', 'tangent', 'triangle', 'opposite', 'adjacent', 'hypotenuse', 'angle', 'rightangle'], read: 'trig' },
-  { id: 'pyth-leg', on: ['pythagoras|hypotenuse|rightangle', 'side'], ask: ['find', 'how'], way: 'picture', step: live('triangle', { mode: 'leg', a: 3, c: 5 }), act: 'write_marker', also: ['triangle', 'pythagoras', 'hypotenuse', 'rightangle', 'minus', 'side'], no: ['longest'] },
+  { id: 'pyth-leg', on: ['pythagoras|hypotenuse|rightangle', 'side'], ask: ['find', 'how'], way: 'steps', step: live('triangle', { mode: 'leg', a: 3, c: 5 }), act: 'write_marker', also: ['triangle', 'pythagoras', 'hypotenuse', 'rightangle', 'minus', 'side'], no: ['longest'] },
   { id: 'pyth-converse', on: ['triangle|rightangle', 'rightangle'], ask: ['tell', 'whether'], way: 'reverse', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker', also: ['triangle', 'side', 'length', 'pythagoras', 'angle'] },
   { id: 'hypotenuse', on: ['hypotenuse'], ask: ['what', 'tell', 'why', 'which', 'whether', 'how'], way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker', also: ['side', 'longest', 'triangle', 'rightangle', 'pythagoras'] },
   { id: 'pythagoras', on: ['pythagoras|hypotenuse'], way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker', also: ['triangle', 'side', 'rightangle', 'squared', 'hypotenuse', 'length'] },
   { id: 'pyth-squares', on: ['rightangle|triangle', 'squared'], way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker', also: ['side', 'triangle', 'rightangle'] },
   { id: 'similar', on: ['similar|congruent|scale'], way: 'compare', step: live('transform', { points: [[1, 1], [3, 1], [1, 2]], t: { kind: 'dilate', k: 2 } }), act: 'write_marker', also: ['triangle', 'congruent', 'similar', 'side', 'angle', 'area'] },
+  { id: 'tangent-line', on: ['tangentline'], way: 'picture', act: 'write_marker', also: ['circle', 'halfdiameter', 'angle', 'rightangle', 'point'] },
+  { id: 'any-triangle', on: ['sinerule|cosinerule'], way: 'steps', act: 'write_marker', also: ['triangle', 'side', 'angle', 'sinerule', 'cosinerule'] },
+  { id: 'polygon-angles', on: ['polygon', 'angle'], way: 'picture', act: 'top_angle_arms', also: ['side', 'triangle', 'degree', 'number'] },
   { id: 'triangle-sum', on: ['triangle', 'angle|degree'], way: 'hands', step: live('triangle', { mode: 'sum', A: 50, B: 60 }), act: 'top_angle_arms', also: ['angle', 'degree', 'plus', 'set'] },
   { id: 'triangle-area', on: ['triangle', 'area'], way: 'picture', step: live('area', { shape: 'triangle', b: 6, h: 4 }), act: 'write_marker', also: ['height', 'base', 'rectangle'] },
   { id: 'angle', on: ['angle|degree|radian'], way: 'act', step: live('angle', { deg: 60, mode: 'measure' }), act: 'top_angle_arms', also: ['line', 'rightangle', 'degree', 'parallel'] },
   // circles
   { id: 'arc', on: ['arc|sector'], way: 'picture', step: live('circle', { r: 5, mode: 'arc', deg: 90 }), act: 'write_marker', also: ['angle', 'circle', 'halfdiameter', 'area', 'length', 'circumference', 'sector', 'degree', 'ratio'] },
   { id: 'area-perimeter', on: ['area', 'circumference'], way: 'compare', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel', also: ['circle', 'unit', 'halfdiameter', 'diameter', 'rectangle', 'pi'] },
-  { id: 'pi', on: ['pi'], way: 'act', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel', also: ['circle', 'circumference', 'diameter', 'irrational', 'infinite', 'number', 'decimal', 'endless'], no: ['area'] },
+  { id: 'pi', on: ['pi'], way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel', also: ['circle', 'circumference', 'diameter', 'irrational', 'infinite', 'number', 'decimal', 'endless'], no: ['area'] },
   { id: 'circle-area', on: ['circle|halfdiameter|pi|diameter', 'area'], way: 'picture', step: live('circle', { r: 3, mode: 'area' }), act: 'roll_out_the_wheel', also: ['pi', 'halfdiameter', 'squared', 'diameter', 'rectangle', 'circle'], read: 'circle' },
-  { id: 'circle-round', on: ['circumference'], way: 'act', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel', also: ['circle', 'diameter', 'halfdiameter', 'pi', 'length'], read: 'circle' },
+  { id: 'circle-round', on: ['circumference'], way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel', also: ['circle', 'diameter', 'halfdiameter', 'pi', 'length'], read: 'circle' },
   { id: 'circle-parts', on: ['circle|halfdiameter|diameter|chord'], way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'write_marker', also: ['circle', 'halfdiameter', 'diameter', 'chord', 'point'] },
   // solids, areas
+  { id: 'solid', on: ['cylinder|cone|sphere|pyramid|prism'], way: 'picture', step: { name: 'solid_3d', input: { op: 'show', solid: 'cylinder' } }, act: 'lean_the_board_stack', also: ['volume', 'surface', 'lateral', 'height', 'halfdiameter', 'area', 'base', 'cylinder', 'cone'], read: 'solid' },
   { id: 'volume', on: ['volume|cuboid|prism|cylinder|cone|pyramid|sphere'], way: 'hands', step: live('volume', { l: 4, w: 3, h: 2 }), act: 'lean_the_board_stack', also: ['area', 'height', 'cube', 'cylinder', 'cone', 'prism', 'pyramid', 'surface', 'cuboid', 'base'] },
   { id: 'area', on: ['area|surface'], way: 'picture', step: live('area', { shape: 'rect', b: 6, h: 4 }), act: 'write_marker', also: ['rectangle', 'parallelogram', 'unit', 'length'] },
   { id: 'transform', on: ['reflection|rotation|translation|enlargement|symmetry'], way: 'act', step: live('transform', { points: [[1, 1], [3, 1], [1, 2]], t: { kind: 'reflect', line: 'y' } }), act: 'write_marker', also: ['point', 'triangle', 'axis', 'yaxis', 'xaxis'], read: 'transform' },
   // chance and data
   { id: 'coin-memory', on: ['probability|coin|dice', 'coin|dice|independent'], way: 'act', step: live('chance', { mode: 'coins', n: 2, heads: 2 }), act: 'write_marker', also: ['probability', 'coin', 'dice', 'event', 'independent', 'sum'], read: 'chance' },
   { id: 'chance-range', on: ['probability', 'zero|negative|number|percent|fraction|theoretical|experimental'], way: 'picture', step: live('chance', { mode: 'spinner', parts: [3, 1], target: 0 }), act: 'write_marker', also: ['number', 'zero', 'negative', 'theoretical', 'experimental', 'percent', 'fraction', 'integer'] },
-  { id: 'chance', on: ['probability|samplespace|event|complement'], way: 'act', step: live('chance', { mode: 'spinner', parts: [3, 1], target: 0 }), act: 'write_marker', also: ['event', 'samplespace', 'complement'] },
+  { id: 'chance', on: ['probability|samplespace|event|complement'], way: 'hands', step: live('chance', { mode: 'spinner', parts: [3, 1], target: 0 }), act: 'write_marker', also: ['event', 'samplespace', 'complement'] },
   { id: 'mean', on: ['mean|median|mode|range|iqr|quartile|outlier|standarddev'], way: 'hands', step: live('meanbeam', { values: [2, 4, 9] }), act: 'compare_level_cup', also: ['mean', 'median', 'mode', 'range', 'data', 'outlier', 'number', 'order'] },
   { id: 'charts', on: ['boxplot|histogram|frequency'], way: 'picture', step: live('chart', { mode: 'bar', values: [4, 7, 3, 6] }), act: 'write_marker', also: ['data', 'range', 'median', 'quartile'] },
   // sequences, sets, matrices, functions of later grades
+  { id: 'nth-term', on: ['nthterm|arithseq'], way: 'table', step: live('pattern', { mode: 'arith', a: 3, d: 4, n: 5 }), act: 'slip_count_the_posts', also: ['sequence', 'arithseq', 'minus', 'times', 'number', 'term'], no: ['geoseq'] },
+  { id: 'geo-term', on: ['geoseq'], way: 'table', step: live('pattern', { mode: 'geo', a: 3, r: 2, n: 5 }), act: 'write_marker', also: ['sequence', 'nthterm', 'term'], no: ['arithseq'] },
+  { id: 'arith-geo', on: ['arithseq', 'geoseq'], way: 'compare', act: 'write_marker', also: ['sequence'] },
   { id: 'sequence', on: ['sequence'], way: 'table', step: live('pattern', { mode: 'arith', a: 3, d: 4, n: 5 }), act: 'slip_count_the_posts', also: ['term', 'number', 'order'] },
   { id: 'empty-set', on: ['emptyset'], way: 'hands', act: 'write_marker', also: ['set', 'zero', 'number'] },
   { id: 'sets', on: ['venn|union|intersection|complementset|subset'], way: 'picture', step: live('venn', { a: 8, b: 6, both: 3, A: 'كرة', B: 'سباحة' }), act: 'write_marker', also: ['union', 'intersection', 'set', 'complement', 'complementset', 'venn', 'subset', 'member'], no: ['line', 'point', 'graph', 'xaxis', 'yaxis', 'system', 'slope'] },
@@ -127,7 +138,10 @@ const SEEN = [
   { id: 'pythagoras', re: /مربع\S* (?:\S+ ){0,2}?(?:علي|فوق) (?:\S+ )?(?:ال)?(?:ضلع|اضلاع)|مربع\S* (?:ال)?(?:صغار|صغيره|صغيرين) .*مربع (?:ال)?كبير|فيثا ?غور\S* (?:\S+ ){0,2}?بال?(?:مربعات|مربع)/, way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker' },
   { id: 'pythagoras', re: /(?:ال)?سلم (?:\S+ ){0,2}?(?:(?:علي|عند|جنب) (?:ال)?|و(?:ال)?)(?:جدار|حايط|طوفه|بيت)/, way: 'story', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker' },
   { id: 'circle-area', re: /(?=.*(?:داير|بيتزا|كيك))(?=.*(?:شرايح|شريحه|قطع|قص))(?=.*مستطيل)/, way: 'picture', step: live('circle', { r: 3, mode: 'area' }), act: 'write_marker' },
-  { id: 'circle-round', re: /(?:خيط|حبل|شريط) (?:\S+ ){0,2}?(?:حول|حوالي|علي) (?:ال)?(?:داير|عجل|تاير|علب|كوب)|(?:دحرج|تتدحرج|يتدحرج|حرك\S*|لف) (?:ال)?(?:عجل|تاير|داير|دولاب)\S*(?=.*(?:محيط|لفه|طول|خط))|(?:عجل|تاير|دولاب)\S* (?:ي|ت)(?:مشي|لف|تدحرج|دور|دحرج)/, way: 'act', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel' },
+  { id: 'circle-round', re: /(?:خيط|حبل|شريط) (?:\S+ ){0,2}?(?:حول|حوالي|علي) (?:ال)?(?:داير|عجل|تاير|علب|كوب)|(?:دحرج|تتدحرج|يتدحرج|حرك\S*|لف) (?:ال)?(?:عجل|تاير|داير|دولاب)\S*(?=.*(?:محيط|لفه|طول|خط))|(?:عجل|تاير|دولاب)\S* (?:ي|ت)(?:مشي|لف|تدحرج|دور|دحرج|كمل)\S*/, way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel' },
+  { id: 'arc', re: /(?=.*(?:بيتزا|كيك|فطيره))(?=.*(?:قطاع|قوس|360|زاوي))/, way: 'picture', step: live('circle', { r: 5, mode: 'arc', deg: 90 }), act: 'write_marker' },
+  { id: 'chance-coins', re: /(?=.*(?:قطعتين|قطعتي|عملتين) ?(?:ال)?(?:نقد|نقود|معدنيه|عمله)?)(?=.*(?:شجر|نواتج|احتمال|ارم|رمي))/, way: 'picture', step: live('chance', { mode: 'coins', n: 2, heads: 2 }), act: 'write_marker' },
+  { id: 'triangle-sum', re: /(?=.*زوايا (?:ال)?مثلث)(?=.*(?:خط مستقيم|جنب بعض|نص داير|180))/, way: 'hands', step: live('triangle', { mode: 'sum', A: 50, B: 60 }), act: 'top_angle_arms' },
   { id: 'parabola-root', re: /(?:منحني|قطع (?:ال)?مكاف\S*|دال\S* (?:ال)?تربيعي\S*) (?:\S+ ){0,3}?(?:يقطع|يقص|يلمس|تقاطع\S*) (?:مع )?(?:محور )?(?:ال)?سينات/, way: 'picture', step: live('graph', { mode: 'quad', a: 1, b: -5, c: 6 }), act: 'write_marker' },
   { id: 'slope', re: /(?:درج|جبل|منحدر|رامب|طلعه|سلم درج)(?= |$).*(?:ميل|يميل)|(?:ميل).* (?:درج|جبل|منحدر|رامب)(?= |$)/, way: 'picture', step: live('graph', { mode: 'line', m: 2, c: 1 }), act: 'one_across_then_climb' },
   { id: 'trig', re: /(?=.*مثلث)(?=.*مقابل)(?=.*مجاور)(?=.*وتر)/, way: 'picture', step: live('triangle', { mode: 'trig', a: 3, b: 4, fn: 'sin' }), act: 'write_marker' },
@@ -138,7 +152,7 @@ const SEEN = [
   { id: 'arc', re: /(?:زاوي\S*)(?: \S+){0,4}? (?:ال)?(?:قوس|قطاع)(?: \S+){0,3}? (?:يكبر|يزيد|يطول|يصغر|يتغير)|(?:قوس|قطاع)(?: \S+){0,3}? (?:يكبر|يزيد|يطول)(?: \S+){0,3}? زاوي/, way: 'picture', step: live('circle', { r: 5, mode: 'arc', deg: 90 }), act: 'write_marker' },
 ];
 /** «قص …», «لف …», «دحرج …», «سو حركه …»: he wants to see it, as «ارسم» does. */
-const SEEN_WISH = /^(?:(?:ممكن|يلا|تعال|ابغاك|اريدك|ابيك) )?(?:ارسم|رسم|وري\S*|ور(?:هم|نا)|بين|وضح|مثل|حرك|قص|قطع|قسم|لف|دحرج|سو|سوي|عيد|اعرض|فرج|حط|افرد|افرش)(?= |$)/;
+const SEEN_WISH = /^(?:(?:ممكن|يلا|تعال|ابغاك|اريدك|ابيك) )?(?:ارسم|رسم|وري\S*|ور(?:هم|نا)|بين|وضح|مثل|حرك|قص|قطع|قسم|لف|لفف|لفوا|دحرج|سو|سوي|عيد|اعرض|فرج|حط|افرد|افرش|خل|خلي|اقطع|ركب|كبر|ارمي|نبغي|باغي)(?= |$)/;
 /** «افتح الأسطوانة وخلها تنبسط»: opening it is showing it. */
 const OPEN_SHAPE = /^افتح (?:لنا |لهم )?(?:ال)?(?:اسطوان|مكعب|هرم|منشور)/;
 const PROGRAMS = /(?:ملف|صفحه|سلايد|شريحه رقم|بوربوينت|وورد|اكسل|متصفح)/;
@@ -149,10 +163,30 @@ function curveIn(t) {
   const [a, b, c] = [hit.f.a, hit.f.b, hit.f.c].map((x) => x.v); if (![a, b, c].every((x) => Number.isInteger(x) && Math.abs(x) <= 40)) return null;
   return { id: 'parabola-root', way: 'picture', step: live('graph', { mode: 'quad', a, b, c }), act: 'write_marker' };
 }
+const SOLID_SAID = [['triangular_prism', 'منشور (?:ال)?ثلاثي'], ['hexagonal_prism', 'منشور (?:ال)?سداسي'], ['cuboid', 'متوازي (?:ال)?مستطيلات'], ['cube', 'مكعب'], ['square_pyramid', 'هرم(?: (?:ال)?رباعي)?'], ['triangular_pyramid', 'هرم (?:ال)?ثلاثي'], ['cylinder', 'اسطوان\\S*'], ['cone', 'مخروط']];
+/** «لف لهم المنشور الثلاثي وافتحه عشان يشوفوا الشبكة» */
+function netIn(t) {
+  if (!SEEN_WISH.test(t) && !OPEN_SHAPE.test(t) || !/(?:شبك|افتحه|افتحها|افرد|تنفتح|ينفتح|تنفرد|ينفرد|تنبسط|ينبسط)/.test(t) || PROGRAMS.test(t) || /\d/.test(t)) return null;
+  const k = [...SOLID_SAID].reverse().find(([, re]) => new RegExp(`(?:^| )(?:و|ل|لل)?(?:ال)?${re}(?= |$)`).test(t)) || null; const kind = /منشور (?:ال)?ثلاثي/.test(t) ? 'triangular_prism' : /هرم (?:ال)?ثلاثي/.test(t) ? 'triangular_pyramid' : k?.[0];
+  return kind ? { id: 'net', way: 'picture', step: { name: 'solid_3d', input: { op: 'show', solid: kind, animate: 'unfold' } }, act: 'write_marker' } : null;
+}
+/** «كبر لهم المثلث بمعامل ٣ من نقطة الأصل» */
+function biggerIn(t) {
+  const m = /^(?:كبر|كبروا|تكبير|ارسم تكبير)(?: (?:لهم|لنا|حالهم))? (?:ال)?(?:مثلث|شكل) (?:ب|ب ?(?:ال)?)?معامل(?: تكبير)? (2|3|4|اثنين|ثلاثه|اربعه)(?: (?:من|حول|مركزه) (?:(?:ال)?نقطه )?(?:ال)?(?:اصل|صفر))?(?: و?(?:وري|ور|بين)\S*(?: \S+){0,2})?$/.exec(t); if (!m) return null;
+  return { id: 'enlarge', way: 'picture', step: live('transform', { points: [[1, 1], [3, 1], [1, 2]], t: { kind: 'dilate', k: { اثنين: 2, ثلاثه: 3, اربعه: 4 }[m[1]] || Number(m[1]) } }), act: 'write_marker' };
+}
+/** «متتالية تتضاعف ٣ و ٦ و ١٢ و ٢٤ في جدول»: his own pattern. */
+function patternIn(t) {
+  if (!SEEN_WISH.test(t) || !/(?:متتالي|متتابع|متسلسل|نمط|جدول)/.test(t)) return null;
+  const m = /(?:^| )(\d+) و ?(\d+) و ?(\d+)(?: و ?(\d+))?(?= |$)/.exec(t); if (!m || /\d/.test(t.replace(m[0], ' '))) return null;
+  const x = m.slice(1).filter((v) => v !== undefined).map(Number); const d = x[1] - x[0]; const r = x[1] / x[0];
+  if (x.every((v, i) => !i || v - x[i - 1] === d) && d) return { id: 'sequence', way: 'table', step: live('pattern', { mode: 'arith', a: x[0], d, n: 5 }), act: 'slip_count_the_posts' };
+  return Number.isInteger(r) && r > 1 && r <= 5 && x[0] * r ** 4 < 10000 && x.every((v, i) => !i || v === x[i - 1] * r) ? { id: 'sequence', way: 'table', step: live('pattern', { mode: 'geo', a: x[0], r, n: 5 }), act: 'write_marker' } : null;
+}
 /** @returns {object|null} the scene he described, when nothing in the sentence asks for other numbers */
 function seenScene(text) {
   const t = normalize(text).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
-  const own = curveIn(t); if (own) return own;
+  const own = curveIn(t) || netIn(t) || biggerIn(t) || patternIn(t); if (own) return own;
   if (!(SEEN_WISH.test(t) || OPEN_SHAPE.test(t)) || PROGRAMS.test(t) || meaningOf(t)?.nums.length || /\d/.test(t.replace(/\b90\b/g, ''))) return null;
   return SEEN.find((x) => x.re.test(t)) || null;
 }
@@ -160,13 +194,16 @@ function seenScene(text) {
 /** The way he names himself, however he says it: «خبرهم قصة عن …», «سو لهم جدول», «قارن بين …», «خل طالبين يمثلوا …». */
 const HIS_WORD = [
   ['story', /(?:^| )(?:ب)?(?:ال)?(?:قصه|حكايه|سالفه)(?= |$)/], ['act', /(?:^| )(?:ي|و)?(?:مثلو\S*|بالتمثيل)(?= |$)|(?:طالب|طالبين|طلاب|شباب) (?:\S+ ){0,2}?(?:يطلع\S*|يوقف\S*|يقوم\S*) قدام/],
-  ['compare', /(?:^| )(?:قارن\S*|يقارن\S*|مقارنه|بالمقارنه|جنب بعض)(?= |$)/], ['table', /(?:^| )(?:ب|في )?(?:ال)?جدول(?= |$)(?! تكراري)/],
+  ['compare', /(?:^| )(?:قارن\S*|يقارن\S*|مقارنه|بالمقارنه|(?:الاثنين|الحلين|الطريقتين|الشكلين)(?: \S+)? جنب بعض)(?= |$)/], ['table', /(?:^| )(?:ب|في )?(?:ال)?جدول(?= |$)(?! تكراري)/],
   ['steps', /(?:^| )(?:خطوه (?:ب)?خطوه|بالخطوات|وحده وحده)(?= |$)/], ['question', /(?:^| )(?:اسالهم|بالاسيله|(?:لا|بدون ما) تعط\S* (?:ال)?(?:جواب|حل))(?= |$)/],
   ['picture', /(?:^| )(?:ارسم\S*|بالرسم|برسمه?|بالبلاطات|شكل فن)(?= |$)/],
 ];
 const hisWord = (text) => { const t = normalize(text); return HIS_WORD.find(([, re]) => re.test(t))?.[0] || wayFromWords(text); };
 
 /** How he asks can matter more than what about: a difference is seen side by side, a use is a story, a mistake is shown and broken. */
+/** «متى نستخدم …»: which tool fits is seen best with two examples side by side. */
+const METHOD = /^(?:pythagoras|quadformula|sinerule|cosinerule|elimination|substitution|factorise|trig|sine|cosine|tangent|mean|median|mode|tree|enlarge)$/;
+const byAsk = (m) => (m.ask === 'when' && m.ideas.some((x) => METHOD.test(x)) ? 'compare' : m.ideas.includes('discriminant') ? 'compare' : BY_ASK[m.ask] || null);
 const BY_ASK = { diff: 'compare', use: 'story', mistake: 'example', who: 'story' };
 
 /** Words in a wish that ask for the drawing itself, or point at a part of it: they change nothing. */
@@ -206,6 +243,8 @@ function withHisNumbers(r, text, m, own) {
     if (r.read === 'equation') { const e = own.expr.replace(/\s+/g, '').replace(/س/g, 'x'); return /^[-+\dx().*/]+=[-+\dx().*/]+$/.test(e) && /^[^x]*x[^x]*=?[^x]*x?[^x]*$/.test(e) ? { name: 'live_explain', input: { kind: 'equation', equation: e } } : null; }
     return null;
   }
+  if (r.read === 'solid') { const kind = ['cylinder', 'cone', 'sphere', 'pyramid', 'prism'].find((x) => m.ideas.includes(x)); return { name: 'solid_3d', input: { op: 'show', solid: { pyramid: 'square_pyramid', prism: 'triangular_prism' }[kind] || kind, ...(m.ideas.includes('surface') || m.ideas.includes('lateral') ? { animate: 'unfold' } : {}) } }; }
+  if (r.read === 'percent') { const n = nums.map(Number); return n.length === 1 && n[0] > 0 && n[0] <= 100 ? live('percent', { p: n[0] }) : n.length ? null : r.step; }
   if (r.read === 'circle') { const x = /(?:نصف (?:ال)?قطر\S*|نص (?:ال)?قطر\S*|نق) (\d+)/.exec(said); if (x && Number(x[1]) <= 20) return live('circle', { ...r.step.input.data, r: Number(x[1]) }); }
   if (r.read === 'trig') { const fn = m.ideas.includes('cosine') ? 'cos' : m.ideas.includes('tangent') ? 'tan' : 'sin'; if (!nums.length) return live('triangle', { ...r.step.input.data, fn }); }
   if (r.read === 'chance' && !nums.length) return m.ideas.includes('dice') ? live('chance', { mode: 'dice', faces: [2, 4, 6], label: 'عدد زوجي' }) : r.step;
@@ -238,8 +277,10 @@ export function rightWay(text, { rank = null, lessonWay = null } = {}) {
   const r = RIGHT_WAYS.find((x) => fits(x, m, Boolean(wish)));
   const known = rank?.best(kind, r?.way) || null;
   if (!r && !known && !lessonWay?.way) return named;
-  const step = r?.step ? withHisNumbers(r, text, m, own) : null;
-  const way = asked || known?.way || (lessonWay?.way && wayById(lessonWay.way) ? lessonWay.way : null) || BY_ASK[m.ask] || r?.way || 'picture';
+  // (which tool to use when, and where life needs it: a drawing of the thing itself does not show that)
+  const bare = m.ask === 'use' || (m.ask === 'when' && m.ideas.some((x) => METHOD.test(x) && x !== 'pythagoras'));
+  const step = r?.step && !(bare && !m.ideas.includes('discriminant')) ? withHisNumbers(r, text, m, own) : null;
+  const way = asked || known?.way || (lessonWay?.way && wayById(lessonWay.way) ? lessonWay.way : null) || byAsk(m) || r?.way || 'picture';
   const extra = r ? ownIdeas(m.ideas).filter((x) => !r.on.some((alt) => alt.split('|').includes(x)) && !r.also.includes(x)) : ['?'];
   const odd = m.rest.filter((x) => !SHOW_WORDS.has(x) && !(r?.rest || []).includes(x));
   const same = !asked || way === r?.way || way === 'picture' || way === 'steps';

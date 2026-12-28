@@ -153,6 +153,9 @@ function percent(t) {
   if (m) { const a = Q.of(m[1] || m[3]); const b = Q.of(m[2] || m[4]); if (b.v <= 0) return null; const v = a.div(b).mul(q(100)); return out('percent', `${near(v.v)}%`, `${Number.isInteger(v.v * 100) ? '' : 'تقريباً '}${near(v.v)} بالمية: نقسم ${a} على ${b} ونضرب في مية.`, [`${a}/${b} × 100`, `= ${near(v.v)}%`]); }
   m = new RegExp(`^(?:\\S+ ){0,3}?(زاد|ارتفع|طلع|كبر|نقص|نزل|انخفض|قل|صغر|تغير)ت? (?:(?:ال)?سعر\\S* |(?:ال)?عدد\\S* )?من ${N}${RIYAL} (?:الي|ل|لين|حتي) ?${N}${RIYAL} (?:(?:ايش|كم) )?(?:ال)?نسبه(?: (?:ال)?(?:ميويه|زياده|نقص|نقصان|تغير|خصم|التخفيض|ميويه للزياده|ميويه للتغير))*$`).exec(t);
   if (m) { const a = Q.of(m[2]); const b = Q.of(m[3]); if (a.v <= 0 || b.v < 0 || a.v === b.v) return null; const v = b.sub(a).div(a).mul(q(100)); const up = v.v > 0; return out('percent', `${near(Math.abs(v.v))}%`, `${up ? 'زيادة' : 'نقص'} ${near(Math.abs(v.v))} بالمية: الفرق ${near(Math.abs(b.v - a.v))} على الأصل ${a}.`, [`(${b} - ${a})/${a} × 100`, `= ${near(v.v)}%`]); }
+  // «تلفون صار ٢٤٠ ريال بعد خصم ٢٠ بالمية كم كان سعره»
+  m = new RegExp(`^(?:\\S+ ){0,3}?(?:صار|اصبح|سعره|سعرها|سعر) (?:سعره |سعرها )?${N}${RIYAL} بعد (?:ال)?(خصم|تخفيض|زياده|ضريبه)(?: نسبته| ب)? ?${N} ${PC} (?:ايش )?(?:كان |كانت |السعر|سعره|سعرها|الاصلي|الاصل|قبل|الخصم| )+$`).exec(t);
+  if (m && /(?:كان|اصلي|اصل|قبل)/.test(t)) { const up = /زياده|ضريبه/.test(m[2]); const k = up ? q(100).add(Q.of(m[3])) : q(100).sub(Q.of(m[3])); if (k.v <= 0) return null; const v = Q.of(m[1]).mul(q(100)).div(k); return out('percent', near(v.v), `كان ${near(v.v)}. السعر الجديد ${near(k.v)} بالمية من الأصلي، فنقسم عليها.`, [`x × ${near(k.v / 100, 4)} = ${m[1]}`, `x = ${m[1]} ÷ ${near(k.v / 100, 4)}`, `x = ${near(v.v)}`]); }
   m = new RegExp(`^(?:(?:استثمرنا|حطينا|اودعنا|مبلغ|قرض) )?${N}${RIYAL} (?:ب|في )?(?:ال)?(?:فايده|ربح|نسبه)? ?(بسيط\\S*|مركب\\S*)? ?(?:ب|نسبته |نسبتها )?${N} ${PC}( سنويا| في السنه)? (?:لمده|مده|خلال|بعد|في) (?:(\\d+) (?:سنوات|سنين|سنه)|(سنتين)|(سنه))(?: (?:ب|في )?(?:ال)?(?:فايده|ربح)?(?: ?(?:ال)?(بسيط\\S*|مركب\\S*))?)?(?: (?:يصير|تصير|يطلع|المبلغ|كله|ال?ربح|ال?فايده))*$`).exec(t);
   if (m && (m[2] || m[8])) { const kind = m[2] || m[8]; const p = Q.of(m[1]); const r = Q.of(m[3]).div(q(100)); const n = Number(m[5] || (m[6] ? 2 : 1)); if (n > 30 || p.v <= 0) return null; if (/بسيط/.test(kind)) { const i = p.mul(r).mul(q(n)); return out('percent', near(p.add(i).v), `الربح ${near(i.v)}، والمبلغ كله ${near(p.add(i).v)}.`, ['I = P × r × n', `I = ${p} × ${r} × ${n} = ${near(i.v)}`, `${p} + ${near(i.v)} = ${near(p.add(i).v)}`]); } const v = p.v * (1 + r.v) ** n; return out('percent', near(v), `يصير ${Number.isInteger(Math.round(v * 1e6) / 1e4) ? '' : 'تقريباً '}${near(v)}. كل سنة نضرب في ${near(1 + r.v, 4)}.`, ['A = P(1 + r)^n', `A = ${p} × ${near(1 + r.v, 4)}^${n}`, `= ${near(v)}`]); }
   return null;
@@ -168,13 +171,16 @@ const COLOUR = { حمر: 'حمر', احمر: 'حمر', حمرا: 'حمر', حم�
 const chanceOf = (good, all, why, lines) => { const v = new Q(good, all); return out('chance', v, `${`${v}` === '1/2' ? 'نص' : v.zero ? 'صفر، مستحيل' : v.v === 1 ? 'واحد، يعني أكيد' : `${v.n} على ${v.d}`}. ${why}`, [...lines, `P = ${good}/${all}`, `${good}/${all}` === `${v}` ? '' : `= ${v}`]); };
 function chance(t) {
   if (!/احتمال|فرصه/.test(t)) return null;
+  // «احتمال المطر ٠٫٣ كم احتمال ما تمطر»
+  const not = new RegExp(`^(?:(?:ال)?احتمال) (?:ان )?(?:(?:ال|ي|ت)?\\S+ ){1,3}?(?:يساوي |هو )?${N}( ${PC})? (?:و )?(?:كم )?(?:(?:ال)?احتمال) (?:ان |انه |انها )?(?:ما|لا|عدم) \\S+(?: \\S+)?$`).exec(t);
+  if (not) { const all = not[2] ? 100 : 1; const p = Q.of(not[1]); if (p.v < 0 || p.v > all) return null; const v = q(all).sub(p); const show = not[2] ? `${near(v.v)} بالمية` : /\./.test(not[1]) ? near(v.v, 4) : `${v}`; return out('chance', not[2] ? `${near(v.v)}%` : /\./.test(not[1]) ? near(v.v, 4) : v, `${show}، لأن الاحتمالين مجموعهم ${all === 100 ? 'مية بالمية' : 'واحد'}.`, [`${all} - ${not[1]}`, `= ${not[2] ? `${near(v.v)}%` : /\./.test(not[1]) ? near(v.v, 4) : v}`]); }
   const s = t.replace(/(?:^| )(?:(?:رمينا|نرمي|ارمي|رمي|عند رمي|لما نرمي|يوم نرمي|في|من|علي) )?(?:ال)?(?:حجر )?(?:ال)?(?:نرد|زهر)(?: (?:مره|مره وحده|مره واحده|منتظم|عادي))?(?= |$)/, ' § ');
   if (s !== t) {
     const w = s.replace(/§/, ' ').replace(/\s+/g, ' ').trim(); const m = /^(?:ال)?(?:احتمال|فرصه)(?: (?:ان|انه|انا|نحصل علي|يطلع|تطلع|يطلع لنا|ظهور|يكون|طلوع|نجيب|الحصول علي|العدد|الرقم|لنا|عدد|رقم))* (?:(?:عدد|رقم) )?(زوجي|فردي|اولي|(?:اكبر من|اقل من|اصغر من) \d|\d(?: او \d)?)(?: (?:في|علي|لما|يوم))?$/.exec(w); if (!m) return null;
     const all = [1, 2, 3, 4, 5, 6]; const x = m[1]; const n = Number(/\d/.exec(x)?.[0]); const good = all.filter((i) => (x === 'زوجي' ? i % 2 === 0 : x === 'فردي' ? i % 2 : x === 'اولي' ? [2, 3, 5].includes(i) : /اكبر/.test(x) ? i > n : /اقل|اصغر/.test(x) ? i < n : x.split(' او ').map(Number).includes(i)));
     return chanceOf(good.length, 6, good.length ? `المطلوب ${good.join('، ')} من ستة.` : 'ما فيه ولا رقم كذا في النرد.', ['{1, 2, 3, 4, 5, 6}', good.length ? `{${good.join(', ')}}` : '']);
   }
-  const m = /^(?:(?:ال)?(?:كيس|صندوق|علبه|شنطه|سله|جره)) (?:فيه|فيها) (.+?) (?:سحبنا|نسحب|اخذنا|ناخذ|طلعنا)?(?: ?(?:كره|كوره|حبه|وحده|واحده|بطاقه|منه|منها|عشوايي|عشوايا|بدون ما نشوف))* ?(?:و )?(?:ال)?(?:احتمال|فرصه)(?: (?:ان|انها|انه|نسحب|يسحب|ناخذ|تطلع|يطلع|تكون|يكون|نطلع|لنا|سحب|كره|كوره|حبه))* (?:(ما|مب|مو|ليست) (?:تكون |تطلع )?)?(\S+)$/.exec(t); if (!m) return null;
+  const m = /^(?:(?:ال)?(?:كيس|صندوق|علبه|شنطه|سله|جره)) (?:فيه|فيها) (.+?) (?:سحبنا|نسحب|اسحب|اخذنا|ناخذ|طلعنا)?(?: ?(?:كره|كوره|حبه|وحده|واحده|بطاقه|منه|منها|عشوايي|عشوايا|بدون ما نشوف))* ?(?:و )?(?:ال)?(?:احتمال|فرصه)(?: (?:ان|انها|انه|نسحب|يسحب|اسحب|اخذ|ناخذ|تطلع|يطلع|تكون|يكون|نطلع|لنا|سحب|كره|كوره|حبه))* (?:(ما|مب|مو|ليست) (?:تكون |تطلع )?)?(\S+)$/.exec(t); if (!m) return null;
   const parts = [...m[1].matchAll(/(?:^| )(?:و ?)?(\d+)(?: (?:كور|كرات|كره|حبات|حبه|بطاقات|اقلام|قلم))? (\S+)(?= |$)/g)].map((x) => [Number(x[1]), COLOUR[x[2]]]); if (parts.length < 2 || parts.some((x) => !x[1]) || m[1].replace(/(?:^| )(?:و ?)?\d+(?: (?:كور|كرات|كره|حبات|حبه|بطاقات|اقلام|قلم))? \S+(?= |$)/g, '').trim()) return null;
   const want = COLOUR[m[3].replace(/^ال/, '')]; const all = parts.reduce((a, x) => a + x[0], 0); const have = parts.filter((x) => x[1] === want).reduce((a, x) => a + x[0], 0); if (!want || !have || !all) return null; const good = m[2] ? all - have : have;
   return chanceOf(good, all, `${good} من ${all} في الكيس.`, [`${parts.map((x) => x[0]).join(' + ')} = ${all}`]);
@@ -194,6 +200,46 @@ function small1(t) {
   if (m) { const n = SHAPE[m[2]]; const o = q(360).div(q(n)); const v = m[1] === 'داخليه' ? q(180).sub(o) : o; return out('angle', v, `${whole(v) ? '' : 'تقريباً '}${near(v.v)} درجة${m[1] === 'داخليه' ? `: الخارجية ${near(o.v)}، ومعها الداخلية تكمل 180` : `: 360 على ${n}`}.`, [`360 ÷ ${n} = ${near(o.v)}`, m[1] === 'داخليه' ? `180 - ${near(o.v)} = ${near(v.v)}` : '']); }
   m = new RegExp(`^(?:(?:ال)?\\S+ )?كتلت[هه]?ا? ${N}(?: (?:جرام|غرام|كيلو|كيلوجرام))? و ?حجم[هه]?ا? ${N}(?: (?:سم|متر|لتر)(?: (?:مكعب|تكعيب))?)? (?:ال)?كثافت?[هه]?ا?$`).exec(t);
   if (m) { const v = Q.of(m[1]).div(Q.of(m[2])); return v.v > 0 ? out('density', v, `الكثافة ${dec(v)}: الكتلة على الحجم.`, ['d = m/V', `d = ${m[1]}/${m[2]}`, `= ${v}`]) : null; }
+  return null;
+}
+
+// ---------------------------------------------------------------- a point moved, a polygon by its angles, a total from a mean
+
+const signed = (neg, n) => (neg ? q(0).sub(Q.of(n)) : Q.of(n));
+const P = '(سالب )?(-?\\d+(?:\\.\\d+)?) و ?(سالب )?(-?\\d+(?:\\.\\d+)?)';
+function moved(t) {
+  const m = new RegExp(`^(?:(?:ال)?(?:صوره|صورت) )?(?:ال)?نقطه ${P} (?:لما (?:ن|ت)|اذا |بعد |ب|ل|تحت |ن|ت)?(?:ال)?(انعكاس|انعكست|نعكسها|نعكس|عكس|انعكاسها|دوران|دورانها|درناها|ندورها|انسحاب|ازاحه)(?:ها)? ?(.+)$`).exec(t); if (!m) return null;
+  const x = signed(m[1], m[2]); const y = signed(m[3], m[4]); const how = m[5]; const rest = m[6].trim(); let r = null; let why = '';
+  const no = (k) => q(0).sub(k);
+  if (/عكس|انعكا/.test(how)) {
+    const about = /^(?:علي|حول|في|عن) (?:ال)?(?:محور (?:ال)?)?(سينات|صادات|س|ص|نقطه (?:ال)?اصل|مستقيم ص يساوي س)$/.exec(rest)?.[1]; if (!about) return null;
+    if (/^س/.test(about)) [r, why] = [[x, no(y)], 'على محور السينات ص بس تغير إشارتها']; else if (/^ص/.test(about)) [r, why] = [[no(x), y], 'على محور الصادات س بس تغير إشارتها']; else if (/اصل/.test(about)) [r, why] = [[no(x), no(y)], 'حول الأصل الاثنين يغيروا إشارتهم']; else [r, why] = [[y, x], 'نبدل س وص'];
+  } else if (/دور|درنا/.test(how)) {
+    const d = /^(?:ب ?)?(?:زاويه )?(90|180|270)(?: درجه)?(?: (عكس|مع|باتجاه|ضد) (?:ال)?(?:عقارب )?(?:ال)?ساعه)?(?: (?:حول|عن) (?:نقطه )?(?:ال)?(?:نقطه (?:ال)?)?(?:ال)?اصل)?$/.exec(rest); if (!d || (d[1] !== '180' && !d[2])) return null;
+    const anti = /عكس|ضد/.test(d[2] || ''); const turn = d[1] === '180' ? 2 : (d[1] === '90') === anti ? 1 : 3; r = turn === 2 ? [no(x), no(y)] : turn === 1 ? [no(y), x] : [y, no(x)]; why = turn === 2 ? 'نص لفة تغير الإشارتين' : `ربع لفة ${turn === 1 ? 'عكس' : 'مع'} الساعة تبدل س وص، ${turn === 1 ? 'وإشارة الأول تنعكس' : 'وإشارة الثاني تنعكس'}`;
+  } else return null;
+  return out('transform', `(${r[0]}, ${r[1]})`, `${r[0]} و ${r[1]}. ${why}.`, [`(${x}, ${y}) → (${r[0]}, ${r[1]})`]);
+}
+function polygon(t) {
+  let m = /^(?:ال)?(?:مضلع|شكل) (?:ال)?منتظم (?:له |عنده |فيه |عدد اضلاعه )?(\d+)(?: (?:ضلع|اضلاع))? (?:قياس )?(?:كل )?(?:ال)?زاوي[هت]\S*(?: (?:ال)?(داخليه|خارجيه))?(?: (?:فيه|منه|له))?$/.exec(t);
+  if (m) { const n = Number(m[1]); if (n < 3 || n > 100) return null; const o = q(360).div(q(n)); const v = m[2] === 'خارجيه' ? o : q(180).sub(o); return out('angle', v, `${whole(v) ? '' : 'تقريباً '}${near(v.v)} درجة${m[2] === 'خارجيه' ? `: 360 على ${n}` : `. الخارجية ${near(o.v)}، ومعها تكمل 180`}.`, [`360 ÷ ${n} = ${near(o.v)}`, m[2] === 'خارجيه' ? '' : `180 - ${near(o.v)} = ${near(v.v)}`]); }
+  m = /^(?:عدد )?(?:ال)?(?:ضلع|اضلاع)(?: (?:ل|لل|في ?(?:ال)?|(?:ال)?)?)? ?(?:ال)?(?:مضلع|شكل) (?:اللي |الذي )?(?:مجموع زواياه|زواياه مجموعها)(?: (?:ال)?داخليه)? (\d+)(?: درجه)?$/.exec(t);
+  if (m) { const v = Number(m[1]) / 180 + 2; return Number.isInteger(v) && v >= 3 ? out('angle', v, `${v} أضلاع: نقسم ${m[1]} على 180 ونزيد 2.`, [`(n - 2) × 180 = ${m[1]}`, `n - 2 = ${v - 2}`, `n = ${v}`]) : null; }
+  m = new RegExp(`^(?:ال)?متوسط(?: (?:درجات|اعمار|اطوال))? (\\d+) (?:طلاب|طالب|اعداد|قيم|لاعبين|اشخاص|درجات|عدد) (?:هو |يساوي )?${N}(?: درجه)? (?:ال)?مجموع\\S*(?: \\S+)?$`).exec(t);
+  if (m) { const v = Q.of(m[2]).mul(q(Number(m[1]))); return out('data', v, `المجموع ${dec(v)}: المتوسط في عددهم.`, [`${m[2]} × ${m[1]}`, `= ${v}`]); }
+  return null;
+}
+const DEG = Math.PI / 180;
+/** The laws of sines and cosines, when each number says what it is. */
+function anyTriangle(t) {
+  let m = new RegExp(`^(?:(?:ال)?مثلث )?(?:فيه |له )?(?:ال)?ضلعين (?:هم |طولهم )?${N} و ?${N} و ?(?:ال)?زاويه (?:اللي )?بينهم ${N}(?: درجه)? (?:طول )?(?:ال)?ضلع (?:ال)?ثالث$`).exec(t);
+  if (m) { const [a, b, d] = [m[1], m[2], m[3]].map(Number); if (!(a > 0 && b > 0 && d > 0 && d < 180)) return null; const c2 = a * a + b * b - 2 * a * b * Math.cos(d * DEG); return out('trig', near(Math.sqrt(c2)), `${Number.isInteger(Math.round(Math.sqrt(c2) * 1e6) / 1e6) ? '' : 'تقريباً '}${near(Math.sqrt(c2))}. استخدمنا قانون جيب التمام، لأن عندنا ضلعين والزاوية بينهم.`, ['c^2 = a^2 + b^2 - 2ab cos C', `c^2 = ${a}^2 + ${b}^2 - 2×${a}×${b} cos ${d}°`, `c^2 = ${near(c2)}`, `c = ${near(Math.sqrt(c2))}`]); }
+  m = new RegExp(`^(?:(?:ال)?مثلث (?:فيه )?)?(?:ال)?زاويه ${N}(?: درجه)? (?:و ?)?(?:ال)?(?:ضلع (?:ال)?)?مقابل(?:ها| لها) ${N}(?: \\S{2,3})? و ?(?:ال)?زاويه (?:ثانيه )?${N}(?: درجه)? (?:طول )?(?:ال)?(?:ضلع )?(?:ال)?مقابل(?:ها| لها)$`).exec(t);
+  if (m) { const [A, a, B] = [m[1], m[2], m[3]].map(Number); if (!(A > 0 && B > 0 && A + B < 180 && a > 0)) return null; const v = (a * Math.sin(B * DEG)) / Math.sin(A * DEG); return out('trig', near(v), `تقريباً ${near(v)}. استخدمنا قانون الجيب.`, ['a/sin A = b/sin B', `${a}/sin ${A}° = x/sin ${B}°`, `x = ${near(v)}`]); }
+  m = new RegExp(`^(?:(?:ال)?مثلث (?:ال)?قايم )?(?:ال)?(?:ضلعين|ضلعي|ضلعيه|اضلاع)(?: (?:ال)?(?:زاويه (?:ال)?)?قايمه)? ${N}(?: \\S{2,3})? و ?${N}(?: \\S{2,3})? (?:طول )?(?:ال)?وتر(?:ه)?$`).exec(t);
+  if (m) { const [a, b] = [m[1], m[2]].map(Q.of); if (a.v <= 0 || b.v <= 0) return null; const c2 = a.mul(a).add(b.mul(b)); const r = root(c2); return out('hypotenuse', r.t, r.exact ? `الوتر ${r.t}. جمعنا المربعين وخذينا الجذر.` : `الوتر جذر ${c2}، يعني تقريباً ${r.about}.`, ['c^2 = a^2 + b^2', `c^2 = ${a}^2 + ${b}^2 = ${c2}`, `c = ${r.t}`]); }
+  m = new RegExp(`^(?:ال)?مثلثين (?:ال)?متشابهين (?:اضلاع )?(?:ال)?اول ${N} و ?${N} و ?(?:ال)?(?:اضلاع )?(?:ال)?ثاني ${N} و ?س س$`).exec(t);
+  if (m) { const [a, b, c] = [m[1], m[2], m[3]].map(Q.of); if (a.v <= 0 || b.v <= 0 || c.v <= 0) return null; const v = c.mul(b).div(a); return out('similar', v, `س تساوي ${dec(v)}. معامل التكبير ${dec(c.div(a))}.`, [`${a}/${c} = ${b}/x`, `x = ${v}`]); }
   return null;
 }
 
@@ -220,6 +266,6 @@ function flat(t) {
 export function numberSum(t, apart = t) {
   // («٣ أس ٥ على ٣ أس ٢»: the five and the three are not a fraction)
   const s = (/ اس |جذر/.test(t) ? apart : t).replace(ASK_AT_FRONT, ''); const e = s.replace(ASK_AT_END, '');
-  for (const x of new Set([e, s])) { const r = powers(x) || scientific(x) || roots(x) || factors(x) || percent(x) || shares(x) || chance(x) || small1(x) || flat(x); if (r) return r; }
+  for (const x of new Set([e, s])) { const r = powers(x) || scientific(x) || roots(x) || factors(x) || percent(x) || shares(x) || chance(x) || small1(x) || flat(x) || moved(x) || polygon(x) || anyTriangle(x); if (r) return r; }
   return sets(s) || sets(e) || null;
 }
