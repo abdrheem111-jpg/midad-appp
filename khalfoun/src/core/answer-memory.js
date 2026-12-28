@@ -299,15 +299,16 @@ export class AnswerMemory {
   addBank(list = []) {
     let n = 0;
     for (const b of list) {
-      const keys = [...new Set((b.q || []).map((q) => askedFor(q)?.key).filter(Boolean))].filter((k) => !this.byKey.has(k) && !this.entries.some((e) => e.gone && e.keys?.includes(k)));
+      const read = (b.q || []).map((q) => askedFor(q)).filter(Boolean);
+      const keys = [...new Set(read.map((m) => m.key))].filter((k) => !this.byKey.has(k) && !this.entries.some((e) => e.gone && e.keys?.includes(k)));
       if (!keys.length || !b.say?.length) continue;
       const e = cleanEntry({ id: `b${clip(b.id, 38)}`, at: 0, t: 0, q: b.q[0], keys, says: b.say.map((t) => ({ t, by: 'bank' })), band: bandOf(b.grade), state: 'checked', by: 'bank', way: b.way });
       if (!e) continue;
       e.bank = true; this.bank = [...(this.bank || []), e]; for (const k of keys) this.byKey.set(k, e); n += 1;
       // the same question with other talk around it, and asked in the other ways this answer serves (b.asks)
       this.bankTalk ??= new Map();
-      for (const q of b.q) {
-        const l = askedFor(q)?.loose; if (!l) continue;
+      for (const { loose: l } of read) {
+        if (!l) continue;
         for (const how of [l.slice(0, l.indexOf('|')), ...(b.asks || [])]) { const k = how + l.slice(l.indexOf('|')); this.bankTalk.set(k, this.bankTalk.has(k) && this.bankTalk.get(k) !== e ? null : e); }
       }
     }

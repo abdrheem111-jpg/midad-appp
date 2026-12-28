@@ -22,3 +22,12 @@ test('«غلط» on one of them takes it away for good', () => {
   const m = new AnswerMemory({}, { now: () => 1e12 }); m.addBank(LESSON_ANSWERS); const f = m.find('ايش هو الوتر'); m.used(f.entry, f.say); m.wrong(); assert.equal(m.find('ايش هو الوتر').entry, null);
   const again = new AnswerMemory(m.toJSON(), { now: () => 1e12 }); again.addBank(LESSON_ANSWERS); assert.equal(again.find('ايش هو الوتر').entry, null);
 });
+
+test('reading them all at his start never holds the program: other work gets its turn all along, and a question in that moment waits for its answer', async () => {
+  const { createLearner } = await import('../src/main/learn/learner.js');
+  const learner = createLearner({ store: { read: async () => ({}), write: async () => {} }, bank: LESSON_ANSWERS });
+  let turns = 0; let over = false; const tick = () => { turns += 1; if (!over) setImmediate(tick); }; setImmediate(tick);
+  const r = await learner.answer('ايش معنى الميل', { via: 'typed' }, {}); over = true;
+  assert.equal(r?.kind, 'answer');
+  assert.ok(turns >= LESSON_ANSWERS.length / 8, `${turns} turns for others`);
+});
