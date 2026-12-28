@@ -89,7 +89,10 @@ export function createClaudeMind(deps) {
   }
 
   // 5.3: a finished block of a mind's words is said at once by the page: a raw program error in it is dropped here
+  let firstWordAt = 0; let leadWords = ''; // 5.13: when the mind's first word of this turn came, and what it said before it showed anything
   const emit = (e) => {
+    if (!firstWordAt && (e?.type === 'delta' || e?.type === 'text')) firstWordAt = Date.now();
+    if (e?.type === 'text' && !turnSteps?.length) leadWords += `${leadWords ? ' ' : ''}${e.text}`;
     if (e?.type === 'text' && looksLikeRawError(e.text)) {
       const kept = dropRawErrors(e.text);
       if (!kept) return;
@@ -246,6 +249,8 @@ export function createClaudeMind(deps) {
   async function planOrder(o, onStep) {
     const gen = stopGen;
     if (checkRequest(o.text).verdict === 'block') return { ok: false, end: 'mind', steps: 0 };
+    // 5.13: a question, a drawing wish, a sum or a greeting is no order for the computer: straight on, one trip to Claude less
+    if (!o.look && deps.learner?.()?.skipsPlan(o.text)) { log('quick plan skipped: not an order', `«${String(o.text).slice(0, 60)}»`); return { ok: false, end: 'mind', steps: 0 }; }
     const { look = false, ...order } = o;
     if (look) await new Promise((r) => { setTimeout(r, LOOK_MS); }); // what the last step brought up is still coming
     const upTo = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => { setTimeout(() => r(null), ms).unref?.(); })]);
@@ -532,6 +537,31 @@ export function createClaudeMind(deps) {
     return { ok: true, say: speakable(line), ms: Date.now() - t0, habit: true };
   }
 
+  /** 5.13: what he learned to do without the mind (main/learn/learner.js). null: it did not work out, the mind takes it. */
+  async function byHimself(mine, text, tag, stopped, learner) {
+    const t0 = Date.now();
+    const words = (t) => { if (plainWords(t)) emit({ type: 'text', text: t, ...(Number.isInteger(tag) ? { turn: tag } : {}) }); };
+    const show = async () => {
+      for (const step of mine.plan || []) {
+        if (stopped()) return false;
+        const r = await toolByName.get(step.name)?.handler(step.input).catch(() => null);
+        if (!r || r.isError) { log('by himself: the show failed', step.name); return false; }
+      }
+      return true;
+    };
+    if (mine.soft || !mine.plan?.length) { words(mine.say); if (mine.soft) show().catch(() => {}); } else {
+      if (mine.lead) words(mine.lead);
+      if (!(await show())) return stopped() ? { ok: false, error: 'stopped' } : null;
+      const rest = mine.lead && mine.say.startsWith(mine.lead) ? mine.say.slice(mine.lead.length).trim() : mine.say;
+      words(rest);
+    }
+    const ms = Date.now() - t0;
+    mine.done?.(); learner.count(mine.kind, ms); vibe.noteReply(mine.say);
+    log('by himself', mine.kind, `«${String(text).slice(0, 60)}»`, `${ms} ms`);
+    return { ok: true, say: speakable(extractActs(mine.say).text), ms, self: mine.kind };
+  }
+  const plainWords = (t) => extractActs(String(t || '')).text.replace(/\[[^\]]*\]/g, '').trim();
+
   async function ask(text, ctx0 = {}, image = null) {
     // 5.3: the page's turn id goes with Claude's events, never into the sentence
     const { turn: tag, ...rest } = ctx0 || {};
@@ -583,6 +613,11 @@ export function createClaudeMind(deps) {
       vibe.noteReply(studied.say);
       return { ok: true, say: speakable(studied.say), ms: 0, study: studied.line || 'command' };
     }
+    // 5.13 «يتعلم من استعمالك»: small talk, a sum, a question he learned the answer of, an explanation he already drew
+    const learner = image ? null : deps.learner?.() || null;
+    const mine = learner ? await learner.answer(text, ctx, { playful: humorNow > 0 && vibe.humorLeft() > 0 && !['hurry', 'tense', 'scolding'].includes(vibe.tempo()), name: deps.getSettings().teacherTitle || '' }).catch((err) => { log('learner failed', String(err?.message || err).slice(0, 120)); return null; }) : null;
+    if (stopped()) return { ok: false, error: 'stopped' };
+    if (mine) { const r = await byHimself(mine, text, tag, stopped, learner); if (r) return r; }
     const t0 = Date.now();
     setNames(ctx.students, ctx.hideNames);
     // «اكتب هنا», «كمل وراي», «حل هذي»: the screen goes with the sentence (one round trip less).
@@ -609,6 +644,8 @@ export function createClaudeMind(deps) {
     const lately = flown.filter((f) => Date.now() - f.at < 10 * 60000).map((f) => f.line); // 5.13
     flown = [];
     if (lately.length) turn = `[سويتها بنفسي على الجهاز قبل شوي، لا تعيدها: ${gateText(lately.join('، '), gated())}]\n${turn}`;
+    const fits = learner?.hint(text, ctx) || ''; // 5.13: what he answered himself just now, the way and the scene that fit, and how the teacher talks
+    if (fits) turn = `${fits}\n${turn}`;
     let pic = image;
     const ready = early && Date.now() - early.at < 15000 ? early : null;
     early = null;
@@ -646,7 +683,7 @@ export function createClaudeMind(deps) {
       if (want !== autoModel) { log('claude route', autoModel, '→', want); autoModel = want; switchModel(want); }
     }
     if (stopped()) return { ok: false, error: 'stopped' }; // «وقف» while the screen was being read
-    turnSteps = [];
+    turnSteps = []; firstWordAt = 0; leadWords = '';
     turn = gateText(turn, gated()); // the last word on names: whatever joined the turn on the way (the lesson so far, what «هذا» is, a window's title, his habits)
     // 5.3: the tool that fits a plain request («افتح موقع…», «اقرا الشاشة»), for the small minds that pick worst
     const hint = toolHint(text);
@@ -669,6 +706,7 @@ export function createClaudeMind(deps) {
     }
     const said = restoreNames(spokenGuard(speakable(extractActs(res.text).text)), gated()); // (without the tags for his body: the page has played them as they streamed)
     // 5.9: an answer to something the studied lesson did not have joins it (spoken answers only)
+    learner?.learn({ text, reply: restoreNames(String(res.text || ''), gated()), steps: steps || [], ctx, picture: Boolean(pic), ms: (firstWordAt || Date.now()) - t0, lead: leadWords }).catch(() => {});
     if (!steps?.length && !pic && ctx.session !== true) Promise.resolve(deps.study?.()?.learn?.(text, said, ctx.period || '')).catch(() => {});
     return { ok: true, say: said, ms: Date.now() - t0, brain: res.brain };
   }

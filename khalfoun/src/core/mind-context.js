@@ -19,6 +19,7 @@ export function mindContext(c = {}, front = null) {
     period: text(c.period, 80),
     deixis: String(c.deixis || '').replace(/[<>]/g, ' ').slice(0, 400), // 3.20 what «هذا» was resolved to on the PC
     humor: [0, 1, 2].includes(c.humor) ? c.humor : 1, // 3.24 the teacher's humour setting (the joke budget)
+    ...(c.serious === true ? { serious: true } : {}), // 5.13: a quiz, a religion lesson, «وضع جاد»: no playful line of his own
     window: front?.ok ? front.data.title : '', app: front?.ok ? front.data.process : '',
     ...(Number.isInteger(c.turn) && c.turn > 0 ? { turn: c.turn } : {}), // 5.3: the page's turn id (its events carry it back)
   };

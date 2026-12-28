@@ -31,6 +31,8 @@ export const WRONG_MS = 60 * 1000;
 export const SHOW_TOOLS = Object.freeze(new Set(['live_explain', 'stage', 'maths_lesson', 'solid_3d', 'coordinate_plane', 'graph', 'geometry', 'body_math', 'steps', 'sign', 'move', 'body_motion', 'feel']));
 /** Of these, the ones that are the explanation itself (a wave of the hand alone is not). */
 const REAL_SHOW = new Set(['live_explain', 'stage', 'maths_lesson', 'solid_3d', 'coordinate_plane', 'graph', 'geometry', 'body_math', 'steps']);
+/** Tools that only told the mind something: the answer stands without them. */
+const TOLD_ONLY = (s) => ['feel', 'move', 'body_motion', 'sign', 'explain_another_way', 'curriculum'].includes(s.name) || (s.name === 'math' && s.input?.show === 'none');
 
 // ---------------------------------------------------------------- what may be kept
 
@@ -111,10 +113,10 @@ export function keepable({ text, reply, names = [], steps = [], picture = false 
   if (!asked) return { ok: false, why: 'not a question of its own' };
   const q = normalize(asked.text || text);
   if (HERE.test(q) || q.split(' ').some((x) => DAY_WORDS.has(x))) return { ok: false, why: 'of the day' };
-  const real = steps.filter((s) => !['feel', 'move', 'body_motion', 'sign'].includes(s.name));
+  const real = steps.filter((s) => !TOLD_ONLY(s));
   if (steps.some((s) => s.ok === false)) return { ok: false, why: 'a step failed' };
   if (real.some((s) => !SHOW_TOOLS.has(s.name))) return { ok: false, why: 'tools' };
-  const plan = real.map((s) => ({ name: s.name, input: s.input || {} }));
+  const plan = real.some((s) => REAL_SHOW.has(s.name)) ? real.map((s) => ({ name: s.name, input: s.input || {} })) : [];
   if (plan.some((s) => s.input?.on_book || s.input?.near) || JSON.stringify(plan).length > LIMITS.planBytes) return { ok: false, why: 'tied to the page' };
   if (asked.show && !plan.length) return { ok: false, why: 'nothing was shown' };
   // his pupils' names stay out: «سؤال حلو يا مازن» is kept without the name, any other mention is not kept
@@ -145,7 +147,7 @@ function cleanEntry(e) {
   const plan = Array.isArray(e.plan) ? e.plan.filter((s) => SHOW_TOOLS.has(s?.name) && s.input && typeof s.input === 'object').map((s) => ({ name: s.name, input: s.input })) : [];
   if (!keys.length || (!says.length && !plan.length)) return null;
   return { ...base, q: clip(e.q, 220), keys, ways: (Array.isArray(e.ways) ? e.ways : []).map((x) => clip(x, 220)).filter(Boolean).slice(0, LIMITS.ways), says, ...(plan.length ? { plan } : {}),
-    band: ['a', 'b', 'c'].includes(e.band) ? e.band : '', state: ['fresh', 'checked', 'held'].includes(e.state) ? e.state : 'fresh', by: clip(e.by || 'claude', 12), uses: num(e.uses), asked: Math.max(1, num(e.asked, 1)), last: num(e.last), ...(e.way ? { way: clip(e.way, 20) } : {}), ...(e.pinned === true ? { pinned: true } : {}) };
+    band: ['a', 'b', 'c'].includes(e.band) ? e.band : '', state: ['fresh', 'checked', 'held'].includes(e.state) ? e.state : 'fresh', by: clip(e.by || 'claude', 12), uses: num(e.uses), asked: Math.max(1, num(e.asked, 1)), last: num(e.last), ...(e.way ? { way: clip(e.way, 20) } : {}), ...(e.lead ? { lead: clip(e.lead, 300) } : {}), ...(num(e.reviewed) ? { reviewed: num(e.reviewed) } : {}), ...(e.pinned === true ? { pinned: true } : {}) };
 }
 
 export class AnswerMemory {
@@ -356,7 +358,7 @@ export class AnswerMemory {
       if (m.gone || e.gone) { if ((e.gone || e.at) > (m.gone || m.at)) { this.entries[this.entries.indexOf(m)] = e; mine.set(e.id, e); n += 1; } continue; }
       const later = e.t > m.t ? e : m; const other = later === e ? m : e;
       const joined = cleanEntry({ ...later, keys: [...new Set([...later.keys, ...other.keys])], ways: [...new Set([...later.ways, ...other.ways])], uses: Math.max(m.uses, e.uses), asked: Math.max(m.asked, e.asked), says: [...later.says, ...(later.by === 'teacher' ? [] : other.says.filter((s) => !later.says.some((x) => x.t === s.t)))].slice(0, LIMITS.says) });
-      if (JSON.stringify(joined) !== JSON.stringify(cleanEntry(m))) { if (raw.reviewed || m.reviewed) joined.reviewed = Math.max(raw.reviewed || 0, m.reviewed || 0); this.entries[this.entries.indexOf(m)] = joined; mine.set(e.id, joined); n += 1; }
+      if (JSON.stringify(joined) !== JSON.stringify(cleanEntry(m))) { this.entries[this.entries.indexOf(m)] = joined; mine.set(e.id, joined); n += 1; }
     }
     if (n) { this.reindex(); this.trim(); }
     return n;
