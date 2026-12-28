@@ -117,6 +117,7 @@ import { createHash } from 'node:crypto';
 import { normalize as plainArabic } from '../core/arabic.js';
 import { createLearner } from './learn/learner.js'; // 5.13 «يتعلم من استعمالك»
 import { createCloudCopy, oneDriveFolder } from './learn/cloud-copy.js';
+import { LESSON_ANSWERS } from '../core/lesson-answers.js';
 import { parseStudyCommand } from '../core/study-pack.js';
 import { voiceChunks } from '../core/voice-text.js';
 import { teacherMath } from '../core/teacher-math.js';
@@ -3085,7 +3086,7 @@ function setupLearner(stores) {
   learner = createLearner({
     store: new JsonStore(userData, 'khalfoon-learned.json', {}, { log: (...a) => diag.write(...a), failed: notSaved }),
     oneShot: (system, prompt, o) => mind?.oneShot(system, prompt, o) ?? Promise.resolve(null),
-    math: mathEngine, dev, orders,
+    math: mathEngine, dev, orders, bank: LESSON_ANSWERS,
     ...(SMOKE ? {} : { cloud: createCloudCopy({ folder: () => (process.platform === 'win32' ? oneDriveFolder() : { dir: null, why: 'none' }), dev, log: (...a) => diag.write(...a) }) }),
     busy: () => Date.now() - voiceBusyAt < 60000,
     log: (...a) => diag.write(...a),

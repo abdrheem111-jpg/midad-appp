@@ -1,0 +1,24 @@
+// 5.13: the answers that came with him: every question is read, none is two questions, every sum in them is right.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LESSON_ANSWERS } from '../src/core/lesson-answers.js';
+import { AnswerMemory, askedFor, openNumbers } from '../src/core/answer-memory.js';
+
+test('every question of the bank is a question he reads, and belongs to one answer', () => {
+  const owner = new Map(); const bad = [];
+  for (const e of LESSON_ANSWERS) { let n = 0; for (const q of e.q) { const k = askedFor(q)?.key; if (!k) { bad.push(`not read: ${e.id}: ${q}`); continue; } n += 1; if (owner.has(k) && owner.get(k) !== e.id) bad.push(`two answers: ${q} (${e.id}, ${owner.get(k)})`); owner.set(k, e.id); } if (!n) bad.push(`never: ${e.id}`); }
+  assert.deepEqual(bad, []); assert.equal(new Set(LESSON_ANSWERS.map((e) => e.id)).size, LESSON_ANSWERS.length);
+});
+test('no sum in an answer is wrong; each is short, with a feeling, in light Omani', () => {
+  for (const e of LESSON_ANSWERS) { assert.ok(e.say.length >= 2, e.id); for (const s of e.say) { assert.notDeepEqual(openNumbers(s), ['wrong'], `${e.id}: ${s}`); assert.match(s, /^\[[a-z]+\] /, e.id); assert.ok(s.split(' ').length <= 36, `${e.id}: ${s.split(' ').length}`); assert.ok(!/(?:^| )(?:وش|مو|تبي|شلون|شنو)(?= |[.،؟!]|$)/.test(s), `${e.id}: ${s}`); } }
+});
+test('it answers from the first day, in other words too, and what he learned comes first', () => {
+  const m = new AnswerMemory({}, { now: () => 1e12 }); assert.ok(m.addBank(LESSON_ANSWERS) >= LESSON_ANSWERS.length - 2);
+  assert.match(m.find('خلفون واحد من الشباب يسأل ليش الإشارة تنعكس لما نضرب المتباينة في سالب').say, /يقلب|انقلب/);
+  assert.equal(m.toJSON().entries.length, 0); // (not copied into his file)
+  m.teach('ليش ما نقسم على صفر', 'جربوا بالآلة الحاسبة وشوفوا بنفسكم'); assert.match(m.find('ليش ما نقسم على صفر').say, /بالآلة/);
+});
+test('«غلط» on one of them takes it away for good', () => {
+  const m = new AnswerMemory({}, { now: () => 1e12 }); m.addBank(LESSON_ANSWERS); const f = m.find('ايش هو الوتر'); m.used(f.entry, f.say); m.wrong(); assert.equal(m.find('ايش هو الوتر').entry, null);
+  const again = new AnswerMemory(m.toJSON(), { now: () => 1e12 }); again.addBank(LESSON_ANSWERS); assert.equal(again.find('ايش هو الوتر').entry, null);
+});

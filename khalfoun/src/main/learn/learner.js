@@ -29,6 +29,8 @@ const PROGRAM = /(?:باوربوينت|بوربوينت|وورد|اكسل|الس
 /** «كم تعلمت», «ايش تعلمت مني», «وريني اللي تعلمته» */
 const HOW_MUCH = /^(?:كم (?:سوال |شي |حاجه )?(?:تعلمت|حفظت|صرت تعرف)|(?:ايش|شو|وش|ويش) (?:اللي )?تعلمت(?: مني| اليوم)?|كم صرفت من كلود|كم (?:وفرت|قللت)(?: من كلود)?)(?: (?:مني|اليوم|لين الحين))*$/;
 const FORGET_IT = /^(?:انس|انسي|امسح|احذف) (?:(?:ال|هال|هذا ال)جواب(?: هذا)?|جوابك(?: هذا)?)$/;
+/** «ارسمها لهم», «وريهم بالرسم»: the question answered just now, drawn. */
+const DRAW_IT = /^(?:(?:ممكن|يلا|زين|طيب|تمام|الحين) )?(?:(?:ارسم|رسم|وضح)(?:ها|ه)|ارسم(?= لهم|$)|وري(?:هم|نا)?(?:ها| اياها)?|ور(?:هم|نا)(?: اياها)?|وضح(?= لهم بال)|اشرحها(?= (?:لهم )?بال))(?: (?:لهم|لنا|لي|للشباب|للطلاب|للصف|ياها|الحين|بالرسم|برسمه|بالرسمه|بالحركه|بحركه|علي الشاشه|علي السبوره|قدامهم))*$/;
 const strip = (t) => normalize(t).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
 const ar = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 
@@ -43,6 +45,7 @@ export function createLearner(d) {
   let stats = { days: {} }; let ready = null; let timer = null; let lastWord = 0; let reviewing = false; let restUntil = 0; let on = true; let othersOrders = [];
   let told = []; // what he answered by himself since Claude's last turn
   let shown = null; // {text, way, at}: the last way of explaining, for «فهموا / ما فهموا»
+  let asked = null; // {text, at}: the question answered just now, for «ارسمها لهم»
   let fixing = ''; // «غلط» just now: what was wrong, for Claude
 
   function load() {
@@ -130,6 +133,11 @@ export function createLearner(d) {
     // small talk: like a person, at once
     const hi = talk.answer(text, { at: now(), name: name || 'أستاذ', playful: playful && ctx.serious !== true && style.jokesWelcome() });
     if (hi) { save(); return { say: style.own(hi.say), kind: 'talk', done: () => told.push(`«${t.slice(0, 60)}» → «${plain(hi.say)}»`) }; }
+    // «ارسمها لهم» right after an answer: the scene that fits that question, at once
+    if (DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000) {
+      const about = asked.text; const w = rightWay(about, { rank: ways, lessonWay: d.lessonWay?.(about, gradeOf(ctx)) || null });
+      if (w?.step && (w.fits || w.learned)) return { say: '', kind: 'show', plan: [w.step], done: () => { shown = { text: about, way: w.way, at: now() }; asked = { text: about, at: now() }; told.push(`عرضت رسم «${strip(about).slice(0, 80)}» (${w.step.name} ${w.step.input.kind || w.step.input.template || ''})`); } };
+    }
     // a sum he knows how to do
     const sum = knownSum(text);
     if (sum) return { say: `[proud] ${sum.say}`, kind: 'sum', plan: [{ name: 'body_math', input: { move: 'point', lines: sum.lines.slice(-5) } }], soft: true, done: () => told.push(`حسبت بروحي «${t.slice(0, 60)}»: ${sum.answer}`) };
@@ -138,7 +146,7 @@ export function createLearner(d) {
     if (f.entry) {
       const say = f.entry.by === 'teacher' ? f.say : style.own(f.say);
       return { say, kind: f.plan.length ? 'show' : 'answer', plan: f.plan, lead: f.entry.lead || '', done: () => {
-        answers.used(f.entry, f.say, text); save();
+        answers.used(f.entry, f.say, text); save(); asked = { text, at: now() };
         if (f.plan.length) shown = { text, way: f.entry.way || rightWay(text, { rank: ways })?.way || 'picture', at: now(), id: f.entry.id };
         told.push(`«${t.slice(0, 80)}» → ${f.plan.length ? 'عرضت شرحها المرسوم' : `«${plain(say).slice(0, 160)}»`}`);
       } };
@@ -174,6 +182,7 @@ export function createLearner(d) {
     count('claude', ms); style.said(reply, { names });
     if (!on) { save(); return null; }
     if (smallTalk(text)) { if (!steps.some((s) => !['feel', 'move'].includes(s.name)) && forHim(text, ctx)) talk.keep(text, reply, { names }); save(); return null; }
+    if (isKnowledgeAsk(text)) asked = { text, at: now() };
     const way = rightWay(text, { rank: ways });
     const k = answers.keep({ text, reply, names, steps, picture, grade: gradeOf(ctx), way: way?.way });
     if (k?.entry?.plan && lead) k.entry.lead = plain(lead) ? lead.slice(0, 300) : '';
@@ -187,7 +196,7 @@ export function createLearner(d) {
   /** The quick plan is only for orders: a question, a wish, a sum or small talk goes straight on. */
   function skipsPlan(text) {
     const t = strip(text); if (PROGRAM.test(t)) return false;
-    return Boolean(smallTalk(text) || isKnowledgeAsk(text) || knownSum(text) || (mathCommand(text) && !mathCommand(text).bare) || (wishOf(text) && askedFor(text)) || HOW_MUCH.test(t) || parseTeach(text) || saysKeep(text) || /^(?:قول|قل)(?: (?:لهم|لنا|لي))? نكته/.test(t));
+    return Boolean(DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000 || smallTalk(text) || isKnowledgeAsk(text) || knownSum(text) || (mathCommand(text) && !mathCommand(text).bare) || (wishOf(text) && askedFor(text)) || HOW_MUCH.test(t) || parseTeach(text) || saysKeep(text) || /^(?:قول|قل)(?: (?:لهم|لنا|لي))? نكته/.test(t));
   }
 
   /** The new answers read again in a quiet minute, in one small request. @returns {Promise<object|null>} */
@@ -240,7 +249,7 @@ export function createLearner(d) {
     forget: (id) => { const ok = answers.forget(String(id)); if (ok) save(); return ok; },
     approve: (id) => { const e = answers.approve(String(id)); if (e) save(); return Boolean(e); },
     forgetWords: (text) => { const n = answers.forgetWords(text); if (n) save(); return n; },
-    async clear() { await load(); answers.clear(); ways = new WayMemory({}, { now }); style = new HisWay({}, { now }); talk = new SmallTalk(); stats = { days: {} }; told = []; fixing = ''; shown = null; othersOrders = []; await flush(); },
+    async clear() { await load(); answers.clear(); ways = new WayMemory({}, { now }); style = new HisWay({}, { now }); talk = new SmallTalk(); stats = { days: {} }; told = []; fixing = ''; asked = null; shown = null; othersOrders = []; await flush(); },
     setOn: async (v) => { await load(); on = v !== false; await flush(); }, isOn: () => on,
     others: async () => { await load(); return othersOrders; },
     cloud: () => d.cloud?.state?.() || { on: false },

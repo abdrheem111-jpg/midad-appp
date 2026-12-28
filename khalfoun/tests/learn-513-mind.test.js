@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { createClaudeMind } from '../src/main/brain/index.js';
 import { createLearner, QUIET_MS } from '../src/main/learn/learner.js';
 import { screenMap, PICTURE_MAX } from '../src/main/brain/eyes.js';
+import { LESSON_ANSWERS } from '../src/core/lesson-answers.js';
 
 const Q = 'خلفون ليش ما نقسم على صفر'; const A = '[happy] لأن القسمة توزيع، وما نقدر نوزع على لا أحد.';
 const MIN = 60000;
 
-function world({ reply = () => 'تم', review = null, data = {}, others = [], math = null, ui = null } = {}) {
+function world({ reply = () => 'تم', review = null, data = {}, others = [], math = null, ui = null, bank = [] } = {}) {
   const W = { clock: Date.parse('2026-12-27T05:00:00Z'), claude: [], events: [], shown: [], saved: null, reviews: [], pushed: null, logs: [] };
   const sdk = {
     tool: (name, description, schema, handler) => ({ name, description, schema, handler }),
@@ -37,7 +38,7 @@ function world({ reply = () => 'تم', review = null, data = {}, others = [], ma
   const eyes = { look: async () => ({ ok: false }), find: async () => ({ ok: true, boxes: [] }), changed() {}, screen: screenMap({ bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0 }, scaleFactor: 1 }, PICTURE_MAX, Infinity) };
   let mind = null;
   W.learner = createLearner({ store: { read: async () => data, write: async (x) => { W.saved = JSON.parse(JSON.stringify(x)); } }, now: () => W.clock, log: (...a) => W.logs.push(a.join(' ')),
-    oneShot: async (s, p) => { W.reviews.push(p); return review ? review(p) : null; }, math, cloud: { push: (x) => { W.pushed = JSON.parse(JSON.stringify(x)); }, pull: async () => others } });
+    oneShot: async (s, p) => { W.reviews.push(p); return review ? review(p) : null; }, math, bank, cloud: { push: (x) => { W.pushed = JSON.parse(JSON.stringify(x)); }, pull: async () => others } });
   mind = createClaudeMind({ userData: '/tmp/kh-learn', exePath: '/tmp/claude.exe', platform: 'linux', sdk, eyes, learner: () => W.learner, run: async () => ({ ok: true }), hideWhile: (fn) => fn(), log: (...a) => W.logs.push(a.join(' ')),
     send: (ch, e) => { if (ch === 'mind:event') W.events.push(e); else if (e?.id) { W.shown.push([e.kind, e.payload]); setImmediate(() => mind.uiReply(e.id, ui ? ui(e) : { ok: true, beats: 5 })); } }, getSettings: () => ({ level: 3, mind: 'claude' }) });
   W.mind = mind; W.ask = async (t, ctx = {}) => { const r = await mind.ask(t, { via: 'voice', turn: 7, period: 'رياضيات تاسع ١', ...ctx }); await new Promise((ok) => { setTimeout(ok, 5); }); return r; };
@@ -119,4 +120,20 @@ test('«كم تعلمت» tells the truth in numbers', async () => {
 });
 test('his own answer is taken in his own words', async () => {
   const W = world(); await W.ask('خلفون إذا سألوك ليش ما نقسم على صفر قول: جربوا تقسموا كيكة على ولا واحد'); const r = await W.ask(Q); assert.match(r.say, /كيكة على ولا واحد/); assert.equal(W.claude.length, 0); W.mind.close();
+});
+
+test('the known questions of grade 9–10 are answered on the first day, and «ارسمها لهم» after one shows the scene that fits it', async () => {
+  const W = world({ bank: LESSON_ANSWERS });
+  const r = await W.ask('خلفون الطالب يسأل ليش نقلب الإشارة لما نقسم على سالب'); assert.equal(r.self, 'answer'); assert.equal(W.claude.length, 0); assert.match(r.say, /انقلب|يقلب/);
+  W.clock += 20000; const d = await W.ask('ارسمها لهم'); assert.equal(d.self, 'show'); assert.equal(W.claude.length, 0); assert.match(JSON.stringify(W.shown), /inequality_flip_negative/);
+  assert.match(W.learner.howMuch(), /بعدني في البداية/); // (what came with him is not what he learned)
+  W.clock += 10 * MIN; await W.ask('خلفون ارسمها لهم'); assert.equal(W.claude.length, 1); W.mind.close(); // (nothing just said to draw: Claude's)
+});
+test('in class «ارسمها» without his name is for the pupils', async () => {
+  const W = world({ bank: LESSON_ANSWERS }); await W.ask('خلفون ايش هو الميل', { session: true }); W.clock += 9000;
+  const r = await W.ask('ارسمها', { session: true }); assert.notEqual(r.self, 'show'); W.mind.close();
+});
+test('after Claude answered a question, «وريهم بالرسم» is shown at once too', async () => {
+  const W = world({ reply: () => '[happy] لأن الخط الواقف ما يمشي يمين.' }); await W.ask('خلفون ايش هو الميل'); W.clock += 9000;
+  const r = await W.ask('وريهم بالرسم'); assert.equal(r.self, 'show'); assert.equal(W.claude.length, 1); assert.equal(W.shown.at(-1)[1].kind, 'graph'); W.mind.close();
 });

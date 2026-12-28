@@ -23,7 +23,7 @@ const ASKS = [
   ['why', /(?:^| )(?:ليش|ليه|لماذا|علاش|عشان ايش|لويش)(?= |$)|(?:^| )(?:ايش|وش|ويش|شو|ما) (?:ال)?(?:سبب|سالفه)(?: ان| في ان)?(?= )/],
   ['when', /(?:^| )(?:متى|متي)(?= |$)|(?:^| )(?:في )?اي حاله(?= )|(?:^| )(?:في )?اي وقت(?= )/],
   ['tell', /(?:^| )(?:كيف|شلون|من وين)(?: ممكن)? (?:[ناتي])?(?:عرف|تاكد|كتشف|ميز|تحقق)\S*(?= |$)/],
-  ['find', /(?:^| )(?:كيف|شلون)(?: ممكن)? (?:[ناتي])?(?:حسب|طلع|جيب|يب|وجد|لقي|لقا|حصل|ستخرج)\S*(?= |$)|(?:^| )(?:ايش|وش|ويش|شو|ما|ما هو|ما هي)? ?(?:ال)?(?:قانون|قوانين|صيغه)\S*(?= |$)|(?:^| )طريقه (?:حساب|ايجاد)(?= )|(?:^| )(?:ايش|وش|ويش|شو) (?:ت|ي)قول(?= )/],
+  ['find', /(?:^| )(?:كيف|شلون)(?: ممكن)? (?:[ناتي])?(?:حسب|طلع|جيب|يب|وجد|لقي|لقا|حصل|ستخرج)\S*(?= |$)|(?:^| )(?:ايش|وش|ويش|شو|ما|ما هو|ما هي)? ?(?!(?:ال)?(?:قانون|صيغه) (?:ال)?(?:عام|علميه|تربيعيه))(?:ال)?(?:قانون|قوانين|صيغه)\S*(?= |$)|(?:^| )طريقه (?:حساب|ايجاد)(?= )|(?:^| )(?:ايش|وش|ويش|شو) (?:ت|ي)قول(?= )/],
   ['how', /(?:^| )(?:كيف|شلون)(?= |$)|(?:^| )(?:ايش|وش|ويش|شو|ما) (?:ال)?(?:طريقه|خطوات)(?: عشان)?(?= )/],
   ['origin', /(?:^| )من وين (?:جا|جت|جات|طلع|طلعت|اجا|اجت)\S*(?= |$)/],
   ['many', /(?:^| )كم(?= |$)/],
@@ -89,7 +89,7 @@ const IDEAS = [
   ['relation', 'علاقه رياضيه'],
   ['vline', 'اختبار (?:ال)?خط (?:ال)?(?:راسي|عمودي)'],
   ['inverse', 'معكوس\\S*|نظير\\S*'],
-  ['sine', 'جيب(?! تمام)|جا|ساين|sin'],
+  ['sine', 'جيب(?! (?:ال)?تمام)|جا|ساين|sin'],
   ['cosine', 'جيب (?:ال)?تمام|جتا|كوساين|كوسين|cos'],
   ['tangent', '(?:ال)?ظل|ظا|تان|tan'],
   ['trig', '(?:نسب|نسبه|دوال) (?:ال)?مثلثي\\S*|مثلثي\\S*|حساب (?:ال)?مثلثات'],
@@ -131,6 +131,7 @@ const IDEAS = [
   ['equation', 'معادل(?:ه|ات|تنا)'],
   ['expression', '(?:مقدار|مقادير|عباره|عبارات|تعبير) (?:ال)?(?:جبري\\S*|رياضي\\S*)'],
   ['openclosed', '(?:دايره |نقطه )?(?:ال)?(?:مفتوح\\S*|مغلق\\S*|مسكر\\S*|مفرغ\\S*|مظلل\\S*)'],
+  ['nthterm', '(?:حد|حدود) (?:ال)?(?:نوني|عام|نون)|قاعده (?:ال)?(?:متتابع|متتالي|متسلسل)\\S*'], ['algebra', 'جبر'],
   ['variable', 'متغير(?:ات|ين)?|مجهول\\S*|مجاهيل'], ['constant', 'ثابت(?:ه)?|ثوابت'], ['coefficient', 'معامل(?:ات)?'], ['term', '(?:حد|حدود|حدين)(?: متشابهه)?'],
   ['bracket', 'قوس(?:ين)?|اقواس'],
   ['substitution', '(?:ن|ا|ت)?عوض\\S*|تعويض'], ['elimination', '(?:ن|ا|ت)?حذف\\S*'],
@@ -148,7 +149,7 @@ const IDEAS = [
   ['sequence', '(?:متتابع|متتالي|متسلسل)\\S*'], ['set', 'مجموع(?:ه|ات)'], ['union', 'اتحاد'], ['intersection', 'تقاطع\\S*'], ['matrix', 'مصفوف\\S*'], ['vector', 'متجه\\S*'],
   ['reflection', 'انعكاس\\S*'], ['rotation', 'دوران\\S*'], ['translation', 'انسحاب\\S*|ازاحه'], ['enlargement', 'تكبير|تصغير'], ['symmetry', 'تماثل\\S*'],
   ['equalsign', '(?:علامه |اشاره )?(?:ال)?(?:يساوي|مساواه)|(?:ن|ا|ت)ساوي\\S*'], ['sign', '(?:اشار|علام)\\S*'], ['symbol', 'رمز\\S*|رموز'],
-  ['solution', 'حل(?:ول|ها|ين)?|حليت|(?:ن|ا|ي)حل\\S*'], ['unit', 'وحد(?:ه|ات)(?: (?:ال)?(?:قياس|مساحه))?'],
+  ['solution', 'حل(?:ول|ها|ين|ي|نا|هم)?|حليت|(?:ن|ا|ي)حل\\S*'], ['unit', 'وحد(?:ه|ات)(?: (?:ال)?(?:قياس|مساحه))?'],
   ['data', 'بيانات|قيم'], ['graph', 'رسم (?:ال)?بياني|تمثيل (?:ال)?بياني|بياني\\S*|منحني\\S*'], ['maths', 'رياضيات'], ['zero', 'صفر\\S*|سفر|0'],
   ['negative', 'سالب\\S*|سوالب'], ['positive', 'موجب\\S*'],
   ['times', '(?:ن|ا|ت|ي|ان)?ضرب(?:نا|ه|ها|ت|هم|نها)?|مضروب\\S*'], ['over', '(?:ن|ا|ت|ي|ان)?قسم(?:نا|ه|ها|ت|هم|نها)?|تقسيم|مقسوم\\S*'],
@@ -161,7 +162,7 @@ const MATHS = new Set(IDEAS.map(([n]) => n));
 const WEAK = new Set(['solution', 'number', 'sign', 'zero', 'negative', 'positive', 'times', 'over', 'plus', 'minus', 'oneside', 'bothsides', 'order', 'length', 'point', 'line', 'symbol', 'data', 'longest', 'move', 'steep', 'term', 'coin', 'xs', 'ys', 'equation', 'graph', 'openclosed', 'unit']);
 
 /** …but these together are a question of their own on any day («ليش ما نقسم على صفر»). */
-const SURE = [['over', 'by:zero'], ['negtimesneg'], ['bothsides', 'نفس'], ['solution', 'صح'], ['flipsign', 'negative'], ['flipsign', 'otherside'], ['flipsign', 'by:negative']];
+const SURE = [['over', 'by:zero'], ['negtimesneg'], ['bothsides', 'نفس'], ['solution', 'صح'], ['flipsign', 'negative'], ['flipsign', 'otherside'], ['flipsign', 'by:negative'], ['flipsign', 'move'], ['flipsign', 'bothsides'], ['order', 'عملي'], ['ys', 'فوق'], ['?tell', 'line', 'point']];
 
 /** Words that change nothing in what is asked. A word that may change it stays, and keeps two questions apart. */
 const EMPTY = new Set(normalize(`يا طيب زين اوكي تمام يعني الحين تو توا شوي بس لو سمحت ترى ترا هو هي هم اصلا بالضبط بالظبط بعد كمان برضو هذا هذي هذه ذا ذي هذاك ذاك هذيك الشي شي حاجه لما يوم اذا لين عشان لاجل حال مال مالت حق ان انه انها اني انا نحن احنا
@@ -250,7 +251,9 @@ export function meaningOf(text, { wish = false } = {}) {
   if (asks.some((x) => x !== 'whether')) { const i = rest.indexOf('نفع'); if (i >= 0) rest.splice(i, 1); } // «ليش ما ينفع نقسم» = «ليش ما نقسم»
   tidy(ideas, rest);
   const own = ideas.filter((x) => MATHS.has(x.replace(/^by:/, '')));
-  const strong = SURE.some((k) => k.every((x) => ideas.includes(x) || rest.includes(x))) || own.some((x) => !WEAK.has(x.replace(/^by:/, ''))) || own.length + rest.filter((x) => x !== '!').length >= 3 && own.length >= 1;
+  // «ايش معنى معادلة», «عرف المتباينة»: what a word means is asked on any day; «ايش معنى الإشارة هذي» is about the board
+  const defines = asks[0] === 'what' && !rest.length && !nums.length && ideas.length === 1 && own.length === 1 && / (?:معني|معناه|معناها|تعريف|عرف|عرفي|المقصود|يعني (?:ايش|وش|شو)|(?:ايش|وش|شو) يعني) /.test(` ${t} `) && !/ (?:هذا|هذي|هذه|ذا|ذي|هذاك|هذيك|هال\S+) /.test(` ${t} `);
+  const strong = defines || SURE.some((k) => k.every((x) => ideas.includes(x) || rest.includes(x) || x === `?${asks[0]}`)) || own.some((x) => !WEAK.has(x.replace(/^by:/, ''))) || own.length + rest.filter((x) => x !== '!').length >= 3 && own.length >= 1;
   const key = `${[...asks].sort().join('+')}|${[...ideas].sort().join(',')}|${[...rest].sort().join(',')}|${nums.join(' ')}`;
   return { key, ask: asks[0], ideas, rest, nums, strong, text: t };
 }
