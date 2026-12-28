@@ -211,6 +211,8 @@ contextBridge.exposeInMainWorld('khalfoun', {
     orders: () => ipcRenderer.invoke('learn:orders'),
     laugh: (ok) => ipcRenderer.send('learn:laugh', ok === true),
     plan: (p) => ipcRenderer.send('learn:plan', p && typeof p === 'object' ? { lesson: String(p.lesson || ''), way: String(p.way || '') } : null),
+    // the same plans of a lesson, the way that worked with his classes first
+    rank: async (key, plans) => { const list = Array.isArray(plans) ? plans : []; const first = await ipcRenderer.invoke('learn:rank', String(key || ''), list.map((p) => String(p?.way || ''))).catch(() => null); const at = list.findIndex((p) => p?.way === first); return at > 0 ? [list[at], ...list.filter((_, i) => i !== at)] : list; },
     result: (p, ok) => ipcRenderer.send('learn:result', p && typeof p === 'object' ? { lesson: String(p.lesson || ''), way: String(p.way || '') } : null, ok),
   },
   // 3.14: the long memory (main/memory-ipc.js)

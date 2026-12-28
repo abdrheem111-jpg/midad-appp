@@ -141,3 +141,10 @@ test('a scene asked for by what is seen in it starts without the quick plan and 
   const W = world(); assert.equal(W.learner.skipsPlan('خلفون قص الدائرة شرايح ورصهم مستطيل'), true);
   const r = await W.ask('خلفون قص الدائرة شرايح ورصهم مستطيل'); assert.equal(r.self, 'show'); assert.equal(W.claude.length, 0); assert.equal(W.shown.at(-1)[1].kind, 'circle'); W.mind.close();
 });
+
+test('a lesson\'s plan that did not work goes down, the one that worked comes first', async () => {
+  const W = world(); await W.learner.load(); const plans = [{ way: 'picture' }, { way: 'table' }, { way: 'story' }];
+  assert.deepEqual(W.learner.rank('om9-1-2-4', plans), plans);
+  for (let i = 0; i < 3; i += 1) { W.learner.result({ lesson: 'om9-1-2-4', way: 'picture' }, false); W.learner.result({ lesson: 'om9-1-2-4', way: 'table' }, true); }
+  assert.deepEqual(W.learner.rank('om9-1-2-4', plans).map((p) => p.way), ['table', 'picture', 'story']); assert.deepEqual(W.learner.rank('om9-1-2-5', plans), plans); W.mind.close();
+});

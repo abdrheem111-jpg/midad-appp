@@ -3099,6 +3099,7 @@ function setupLearner(stores) {
   ipcMain.handle('learn:orders', async (event) => (fromApp(event) ? (await learner.others()).slice(-400) : []));
   ipcMain.on('learn:laugh', (event, ok) => { if (fromApp(event)) learner.laughed(ok === true); });
   ipcMain.on('learn:plan', (event, p) => { if (fromApp(event)) learner.plan(plan(p)); });
+  ipcMain.handle('learn:rank', async (event, key, ways) => (fromApp(event) && Array.isArray(ways) ? (await learner.load(), learner.rank(String(key || '').slice(0, 40), ways.slice(0, 20).map((way) => ({ way: String(way).slice(0, 20) })))[0]?.way ?? null) : null));
   ipcMain.on('learn:result', (event, p, ok) => { if (fromApp(event)) learner.result(plan(p), ok); });
 }
 
