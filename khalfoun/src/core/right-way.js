@@ -113,7 +113,7 @@ const SHOW_WORDS = new Set(normalize('مار تقاطع بدا بدايه شوي
 
 const fits = (r, m, shown) => {
   if (r.asks === 'show' && !shown) return false;
-  if (r.ask && !shown && !r.ask.includes(m.ask)) return false;
+  if (r.ask && (shown ? !r.ask.some((x) => ['what', 'how', 'find'].includes(x)) : !r.ask.includes(m.ask))) return false;
   if (r.no?.some((x) => m.ideas.includes(x))) return false;
   if (r.rest && !r.rest.some((x) => m.rest.includes(x))) return false;
   if (r.on.length === 2 && r.on[0] === r.on[1]) return r.on[0].split('|').some((x) => m.ideas.includes(x));
