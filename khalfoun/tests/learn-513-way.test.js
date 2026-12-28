@@ -1,0 +1,58 @@
+// 5.13 «يعرف يستخدم الاستراتيجيات والحركات»: the kind of question picks the way, the scene and the move.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { rightWay, wayLine, RIGHT_WAYS, WayMemory } from '../src/core/right-way.js';
+import { wayById } from '../src/core/explain-ways.js';
+import { SCENE_KINDS, buildScene } from '../src/core/live-scenes.js';
+import { entryById } from '../src/core/anim-catalog.js';
+import { MOVES } from '../src/core/alive/moves/index.js';
+import { lessonById, searchLessons } from '../src/core/maths-lessons.js';
+
+test('every rule names a real way, a scene that builds and a move he knows', () => {
+  const moves = new Set(MOVES.map((m) => m.id));
+  for (const r of RIGHT_WAYS) {
+    assert.ok(wayById(r.way), `${r.id}: way ${r.way}`);
+    if (r.act) assert.ok(moves.has(r.act), `${r.id}: act ${r.act}`);
+    const s = r.step; if (!s) continue;
+    if (s.name === 'live_explain') { assert.ok(SCENE_KINDS.includes(s.input.kind), r.id); assert.equal(buildScene(s.input.kind, s.input.data, {}).ok, true, `${r.id}: the scene builds`); }
+    else if (s.name === 'stage') assert.ok(entryById(s.input.template), r.id);
+    else if (s.name === 'maths_lesson') assert.ok(searchLessons({ text: s.input.text }).length, r.id);
+    else assert.fail(`${r.id}: ${s.name}`);
+  }
+});
+
+const PICKS = [
+  ['خلفون ليش نقلب الاشاره اذا قسمنا على سالب', 'example'],
+  ['ليش ما نقسم على صفر', 'story'],
+  ['كيف نحسب الوتر بفيثاغورس', 'picture'],
+  ['ايش الفرق بين المحيط والمساحة', 'compare'],
+  ['خلفون اشرح لهم كيف نجيب ميل المستقيم من نقطتين', 'picture'],
+  ['كيف نحل نظام معادلتين بالحذف', 'steps'],
+  ['كيف اعرف اني حليت المعادله صح', 'reverse'],
+];
+for (const [t, way] of PICKS) test(`«${t}» → ${way}`, () => { assert.equal(rightWay(t)?.way, way); });
+
+test('his own numbers go into the scene', () => {
+  assert.deepEqual(rightWay('خلفون مثل حل المتباينه س اصغر من او يساوي سالب 2 على خط الاعداد').step.input.data, { mode: 'ray', at: -2, op: '<=' });
+  const line = rightWay('ارسم لهم المستقيم ص يساوي 2 س زائد 3'); assert.deepEqual(line.step.input.data, { mode: 'line', m: 2, c: 3 });
+  assert.equal(rightWay('اشرح لهم حل المعادله 2 س زائد 3 يساوي 11').step.input.equation, '2x+3=11');
+});
+test('a wish he knows can start at once; one with a condition he did not understand waits for the mind', () => {
+  assert.equal(rightWay('خلفون اشرح مساحه الدائره من وين طلعت بالرسم').sure, true);
+  assert.equal(rightWay('ارسم مساحة الدائرة وقارنها بمزرعة جدي').sure, false);
+});
+test('what is not maths has no way', () => { for (const t of ['افتح الباوربوينت', 'صباح الخير', 'كم الساعة']) assert.equal(rightWay(t), null); });
+
+test('after two misses with a way he takes another for that question, on every PC', () => {
+  const m = new WayMemory({}, { now: () => 5 }); const q = 'ليش ما نقسم على صفر'; const first = rightWay(q).way;
+  m.note(q, first, false); m.note(q, first, false);
+  const next = rightWay(q, { rank: m }); assert.notEqual(next.way, first); assert.equal(next.learned, true);
+  const other = new WayMemory(); other.merge(m.toJSON()); assert.equal(rightWay(q, { rank: other }).way, next.way);
+});
+test('a way that worked for a question his rules do not know is used the next time', () => {
+  const m = new WayMemory({}, { now: () => 5 }); const q = 'ايش هي المصفوفه الصفريه'; m.note(q, 'table', true);
+  assert.equal(rightWay(q, { rank: m }).way, 'table');
+});
+test('the line for the mind is one short line', () => {
+  const l = wayLine(rightWay('ليش نقلب الاشاره اذا قسمنا على سالب')); assert.ok(l.length < 260); assert.match(l, /^\[/); assert.ok(!l.includes('\n'));
+});

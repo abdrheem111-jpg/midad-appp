@@ -13,7 +13,7 @@
 // forgotten there too. Pure: main/learn/learner.js keeps the file and asks the mind.
 
 import { normalize } from './arabic.js';
-import { meaningOf, wishOf, nearness } from './question-key.js';
+import { meaningOf, wishOf, nearness, firmWhich } from './question-key.js';
 import { saidList, hasNumber } from './study-same.js';
 import { extractBodyTags } from './gesture-cues.js';
 
@@ -34,9 +34,9 @@ const REAL_SHOW = new Set(['live_explain', 'stage', 'maths_lesson', 'solid_3d', 
 
 // ---------------------------------------------------------------- what may be kept
 
-const DAY_WORDS = new Set(normalize(`اليوم امس بكره باكر باجر غدا الحين قبل_شوي جاي جايه ماضي ماضيه قادم قادمه حصه الحصه اختبار الاختبار امتحان واجب الواجب غايب غايبين متاخر عندكم درجه_سالم مدرسه المدير جرس الجرس صفحه الصفحه تمرين التمرين`).split(' '));
+const DAY_WORDS = new Set(normalize(`اليوم امس بكره باكر باجر غدا الحين جاي جايه ماضي ماضيه قادم قادمه حصه الحصه اختبار الاختبار امتحان واجب الواجب غايب غايبين متاخر عندكم مدرسه المدير جرس الجرس صفحه الصفحه تمرين التمرين`).split(' '));
 /** In a question: it hangs on what is in front of them. */
-const HERE = /(?:^| )(?:هال\S{2,}|هذا (?:ال)?(?:سوال|مثال|شكل|رسم\S*|حل)|هذي (?:ال)?(?:مساله|رسمه|معادله|خطوه)|اللي (?:قدام\S*|هني|هنا|فوق|تحت|قبله|قبلها|كتبت\S*|رسمت\S*|في (?:الشاشه|السبوره|الصوره|الكتاب))|(?:في|علي) (?:ال)?(?:شاشه|سبوره|صوره|صفحه|تمرين)|السوال (?:الاول|الثاني|الثالث|الرابع|الخامس|رقم \S+)|(?:رقم|سوال|تمرين) \d+)(?= |$)/;
+const HERE = /(?:^| )(?:هال(?!طرف|جهه|قانون|نظريه|قاعده|موضوع|درس|طريقه|علاقه)\S{2,}|قبل شوي|هذا (?:ال)?(?:سوال|مثال|شكل|رسم\S*|حل)|هذي (?:ال)?(?:مساله|رسمه|معادله|خطوه)|اللي (?:قدام\S*|هني|هنا|فوق|تحت|قبله|قبلها|كتبت\S*|رسمت\S*|في (?:الشاشه|السبوره|الصوره|الكتاب))|(?:في|علي) (?:ال)?(?:شاشه|سبوره|صوره|صفحه|تمرين)|السوال (?:الاول|الثاني|الثالث|الرابع|الخامس|رقم \S+)|(?:رقم|سوال|تمرين) \d+)(?= |$)/;
 /** In an answer: it points at the screen, at an earlier word, or at one person. */
 const ANSWER_HERE = /(?:^| )(?:هال(?:رسم\S*|سوال|مثال|شكل|مساله|معادله|خطوه|حصه|صف)|(?:مثل|زي) ما (?:قلنا|قلت|شفنا|شرحنا|سوينا)|قبل شوي|تو[هّ]? ?(?:قلنا|شفنا)|قدامكم|قدامك|علي (?:الشاشه|السبوره)|في (?:الشاشه|السبوره|الصوره|الرسمه)|(?:سوال|تمرين|صفحه) \d+|ما سمعت\S*|ما فهمت\S*|ما عندي|ما اقدر|سامح\S*|اسف|عيد السوال)(?= |$)/;
 /** Constants everyone knows: an answer that holds only these needs no proof. */
@@ -55,22 +55,47 @@ export function askedFor(text) {
   const wish = wishOf(text);
   if (wish) return { ...wish, show: true };
   const m = meaningOf(text);
-  if (!m?.strong || m.ask === 'which') return null;
+  if (!m || (m.ask === 'which' ? !firmWhich(m) : !m.strong)) return null;
   if (m.ask === 'many' && m.nums.length) return null; // a sum with its numbers: the engine's or Claude's
   return m;
 }
 
-/** The numbers an answer says that nothing vouches for (not in the question, not known to all, not in a true sum it says). */
+const isNumber = (x) => /^\d+(?:\.\d+)?$/.test(x || '');
+/** «٣ × ٤ + ٢» as a number, or null when it is not a plain sum. */
+function sumOf(tokens) {
+  if (!tokens.length || !isNumber(tokens[0]) || !isNumber(tokens.at(-1)) || tokens.some((x, i) => (i % 2 ? !/^[+×/^-]$/.test(x) : !isNumber(x)))) return null;
+  let list = tokens.map((x, i) => (i % 2 ? x : Number(x)));
+  for (const ops of ['^', '×/', '+-']) {
+    const out = [list[0]];
+    for (let i = 1; i < list.length; i += 2) {
+      const op = list[i]; const b = list[i + 1];
+      if (!ops.includes(op)) { out.push(op, b); continue; }
+      const a = out.pop();
+      out.push({ '^': a ** b, '×': a * b, '/': a / b, '+': a + b, '-': a - b }[op]);
+    }
+    list = out;
+  }
+  return Number.isFinite(list[0]) ? list[0] : null;
+}
+
+/** The numbers an answer says that nothing vouches for (not in the question, not known to all, not in a true sum it says); ['wrong'] when a sum in it is wrong. */
 export function openNumbers(answer, question = '') {
   const list = saidList(plain(answer));
   const inQ = new Set(saidList(question).filter((x) => /^\d/.test(x)));
   const vouched = new Set();
-  for (let i = 0; i < list.length; i += 1) { // «٦ على ٣ يساوي ٢»
-    const [a, op, b, eq, c] = list.slice(i, i + 5);
-    if (!/^[+×/^-]$/.test(op || '') || eq !== '=' || ![a, b, c].every((x) => /^\d+(?:\.\d+)?$/.test(x || ''))) continue;
-    const v = { '+': a * 1 + b * 1, '-': a - b, '×': a * b, '/': a / b, '^': a ** b }[op];
-    if (Math.abs(v - Number(c)) < 1e-9 && !/^[+×/^-]$/.test(list[i - 1] || '') && !/^[+×/^-]$/.test(list[i + 5] || '')) for (let k = i; k < i + 5; k += 1) vouched.add(k);
-    else return ['wrong'];
+  const part = (x) => isNumber(x) || /^[+×/^-]$/.test(x || '');
+  for (let i = 0; i < list.length; i += 1) { // each «يساوي»: the sum before it and the one after
+    if (list[i] !== '=') continue;
+    let a = i; while (a > 0 && part(list[a - 1])) a -= 1;
+    let b = i; while (b < list.length - 1 && part(list[b + 1])) b += 1;
+    if (/^[xyz√(]$/.test(list[a - 1] || '') || /^[xyz√(]$/.test(list[b + 1] || '')) continue; // a letter in it: not a plain sum
+    const left = sumOf(list.slice(a, i)); const right = list.slice(i + 1, b + 1);
+    if (left === null || !right.length || (i - a < 2 && right.length < 2)) continue;
+    const same = (v) => v !== null && Math.abs(v - left) < 1e-9;
+    const whole = sumOf(right); const first = isNumber(right[0]) ? Number(right[0]) : null; // «٣ في ٤ يساوي ١٢ زائد ٢ …»
+    if (same(whole)) for (let k = a; k <= b; k += 1) vouched.add(k);
+    else if (same(first)) for (let k = a; k <= i + 1; k += 1) vouched.add(k);
+    else if (whole !== null) return ['wrong'];
   }
   return list.filter((x, i) => /^\d/.test(x) && !vouched.has(i) && !inQ.has(x) && !KNOWN.has(x) && !/^[xy]$/.test(list[i - 1] || ''));
 }

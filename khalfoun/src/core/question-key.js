@@ -201,7 +201,10 @@ export function meaningOf(text, { wish = false } = {}) {
   // «قائم ولا مب قائم», «صح ولا لا»: the other half says nothing new
   let left = ` ${t} `.replace(/ ولا (?:لا|(?:مب|مو|ما|مش|لا) \S+)(?= )/g, ' ');
   if (left.trim() !== t && !ASK_WORD.test(left)) left = ` هل${left}`;
+  // «ينفع … في أي مثلث»: he asks whether; «أي» only says «every»
+  const may = /^ ?(?:هل|ينفع|يصير|نقدر|يجوز|ممكن|يضبط|لازم)(?= )/.test(left);
   for (const [name, re] of ASKS) {
+    if (may && name === 'which') continue;
     if (asks.length && ['which', 'what', 'whether', 'use', 'mistake', 'example'].includes(name)) continue;
     if (asks.includes('diff') && ['tell', 'find', 'how', 'when'].includes(name) && !/ متي /.test(left)) continue;
     if (!re.test(left)) continue;
@@ -241,6 +244,7 @@ export function meaningOf(text, { wish = false } = {}) {
     const s = SAME_WORD.get(bare) || SAME_WORD.get(bare.replace(/^ال/, '')) || stem(bare);
     if (!rest.includes(s)) rest.push(s);
   }
+  if (asks.some((x) => x !== 'whether')) { const i = rest.indexOf('نفع'); if (i >= 0) rest.splice(i, 1); } // «ليش ما ينفع نقسم» = «ليش ما نقسم»
   tidy(ideas, rest);
   const own = ideas.filter((x) => MATHS.has(x.replace(/^by:/, '')));
   const strong = SURE.some((k) => k.every((x) => ideas.includes(x) || rest.includes(x))) || own.some((x) => !WEAK.has(x.replace(/^by:/, ''))) || own.length + rest.filter((x) => x !== '!').length >= 3 && own.length >= 1;
@@ -253,6 +257,7 @@ function tidy(ideas, rest) {
   const has = (x) => ideas.includes(x);
   const drop = (x) => { const i = ideas.indexOf(x); if (i >= 0) ideas.splice(i, 1); };
   const dropRest = (re) => { for (let i = rest.length - 1; i >= 0; i -= 1) if (re.test(rest[i])) rest.splice(i, 1); };
+  for (const side of ['negative', 'positive', 'zero']) if (has('by:number') && has(side) && !has(`by:${side}`)) { drop('by:number'); drop(side); ideas.push(`by:${side}`); } // «على عدد سالب» = «على سالب»
   if (has('equation') && has('line')) { drop('equation'); drop('line'); if (!has('lineform')) ideas.push('lineform'); }
   if (has('zero') || has('by:zero')) drop('equalsign');
   if (has('slope') || has('vertical') || has('horizontal') || has('parallel') || has('perpendicular') || has('yintercept') || has('xintercept')) drop('line');
@@ -275,10 +280,13 @@ function tidy(ideas, rest) {
   if (has('zero') || has('negative') || has('by:zero') || has('by:negative') || has('prime') || has('integer') || has('pi')) drop('number');
 }
 
+/** «أي رمز نستخدم في المتباينة…» is a question of any day; «أي معادلة أسهل» hangs on what is on the board. */
+export const firmWhich = (m) => Boolean(m && m.ask === 'which' && m.ideas.length >= 2 && m.ideas.some((x) => MATHS.has(x) && !WEAK.has(x)));
+
 /** Whether a sentence is a question to be answered in words (not an order, not «كم الساعة»). */
 export function isKnowledgeAsk(text) {
   const m = meaningOf(text);
-  return Boolean(m && m.strong && !['which'].includes(m.ask));
+  return Boolean(m && m.strong && m.ask !== 'which' || m && firmWhich(m));
 }
 /** What he wants shown («ارسم ميزان ووضح كيف المعادلة تتوازن»), in the same shape as a question, or null. */
 export function wishOf(text) {
