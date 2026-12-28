@@ -16,6 +16,7 @@
 
 import { mathPlain } from './math-layout.js';
 import { MATHS_KINDS, MATHS_NAMES, buildMathsScene } from './maths-scenes.js';
+import { buildFigureScene } from './figure-scene.js';
 import { TEACH_KINDS, TEACH_NAMES, buildTeachScene } from './teach-scenes.js';
 
 // 3.18: the maths lesson library adds thirteen more kinds (core/maths-scenes.js) after the first eight
@@ -577,6 +578,7 @@ export function buildScene(kind, data = {}, o = {}) {
     case 'percent': return percentScene(data, o);
     case 'area': return areaScene(data, o);
     case 'story': return storyScene(data, o);
+    case 'figure': return buildFigureScene(data, o); // 5.13: the lessons' own drawings (not offered to Claude: his stage has figures)
     default: return MATHS_KINDS.includes(kind) ? buildMathsScene(kind, data, o) : TEACH_KINDS.includes(kind) ? buildTeachScene(kind, data, o) : fail('ما أعرف هالنوع من الشرح.');
   }
 }

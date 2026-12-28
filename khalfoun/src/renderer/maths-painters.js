@@ -8,6 +8,7 @@ import { SAFE, SAFE_SERIES } from '../core/safe-colors.js';
 import { drawHelper } from './live-explain.js';
 import { graphValue, graphText, termOf, matrixResult, CHANCE_COLORS } from '../core/maths-scenes.js';
 import { tween as tweenT } from '../core/transform2d.js';
+import { F as FIGURE } from './figure-painter.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
@@ -1060,9 +1061,9 @@ function rngLite(seed) { let a = seed >>> 0; return () => { a = (a * 1664525 + 1
 
 /** The painter for each lesson op and each new kind. */
 export const LESSON_OPS = { intro: 'drawIntro', worked: 'drawWorked', quiz: 'drawQuiz', reveal: 'drawQuiz' };
-export const MATHS_PAINTERS = { angle: 'drawAngle', triangle: 'drawTriangle', circle: 'drawCircle', graph: 'drawGraph', chance: 'drawChance', chart: 'drawChart', pattern: 'drawPattern', transform: 'drawTransform', volume: 'drawVolume', ratio: 'drawRatio', tiles: 'drawTiles', venn: 'drawVenn', matrix: 'drawMatrix' };
+export const MATHS_PAINTERS = { angle: 'drawAngle', triangle: 'drawTriangle', circle: 'drawCircle', graph: 'drawGraph', chance: 'drawChance', chart: 'drawChart', pattern: 'drawPattern', transform: 'drawTransform', volume: 'drawVolume', ratio: 'drawRatio', tiles: 'drawTiles', venn: 'drawVenn', matrix: 'drawMatrix', figure: 'drawFigure' };
 
 /** Adds the painters to LiveExplain's prototype (once). */
 export function installMathsPainters(Cls) {
-  for (const [name, f] of Object.entries(M)) if (!Cls.prototype[name]) Cls.prototype[name] = f;
+  for (const [name, f] of Object.entries({ ...M, ...FIGURE })) if (!Cls.prototype[name]) Cls.prototype[name] = f;
 }
