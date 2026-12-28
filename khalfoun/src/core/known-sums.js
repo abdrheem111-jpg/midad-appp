@@ -123,6 +123,42 @@ function hypAbs(dx, dy) {
   return { kind: 'distance', answer: r.t, say: `المسافة ${r.exact ? r.t : `جذر ${s}، يعني تقريباً ${r.about}`}.`, lines: [`d^2 = ${squareText(dx)} + ${squareText(dy)}`, `d^2 = ${s}`, `d = ${r.t}`] };
 }
 
+// ---------------------------------------------------------------- the same sums in any order of words
+
+/** What each number is («نصف قطرها ٥», «الوتر ١٠») and what he asks for. */
+const IS = '(?: (?:طوله|طولها|هو|هي|يساوي|تساوي|كان|كانت|بعيد))?';
+const ROLES = [['r', RAD], ['d', DIA], ['hyp', '(?:ال)?(?:وتر|وتره)'], ['leg', '(?:ال)?ضلع(?:ه|ها)?(?: (?:ال)?(?:ثاني|اول|قايم|معلوم))?'], ['deg', '(?:ال)?زاوي(?:ه|ته|تها)(?: (?:ال)?(?:مركزيه|قطاع))?']];
+const ASKED = [['hyp', '(?:طول )?(?:ال)?(?:وتر|وتره)'], ['leg', '(?:طول )?(?:ال)?ضلع(?: (?:ال)?(?:ثاني|ناقص|مجهول|اخر|باقي|قايم))?'], ['arc', '(?:طول )?(?:ال)?قوس'], ['sector', '(?:مساحه )?(?:ال)?قطاع(?: (?:ال)?(?:دايري|دائري))?|مساحته'], ['area', '(?:ال)?مساح(?:ه|تها)'], ['round', '(?:ال)?محيط(?:ها|ه)?']];
+const FILL = /^(?:و|في|من|الي|ل|علي|عن|هو|هي|اللي|عنده|عندها|فيه|يكون|كان|طول|طوله|طولها|(?:ال)?(?:مثلث|قايم|قائم|قايمه|القايم|دايره|دائره|بيتزا|دايري|دائري|قطاع|قرص|مستقيم|خط|نقطه|نقطتين|احداثيات|مار|يمر|تمر)|بالنقطتين|بالنقطه|بين|متر|سم|سنتي|درجه|الضلعين|ضلعين|ضلعيه|ضلعينه)$/;
+const allFill = (t) => t.split(' ').every((w) => !w || FILL.test(w) || FILL.test(w.replace(/^[وبلف]/, '')));
+
+function byRoles(t) {
+  // four numbers and «ميل» or «مسافه», every other word a plain one
+  const four = t.match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || [];
+  if (four.length === 4 && /(?:^| )(?:ال)?(?:ميل|مسافه)(?= |$)/.test(t) && allFill(t.replace(/-?\d+(?:\.\d+)?(?:\/\d+)?/g, ' ').replace(/(?:^| )(?:ال)?(?:ميل|مسافه)(?= |$)/, ' ').replace(/\s+/g, ' ').trim())) {
+    if (/ميل/.test(t)) return slope(four);
+    const { dx, dy } = slopeOf(four); return dx.zero && dy.zero ? null : hypAbs(dx, dy);
+  }
+  const ladder = new RegExp(`^(?:ال)?سلم(?: طوله)? ${N}${U} و ?(?:بعيد|بعده|يبعد|مسافته)(?: عن)?(?: (?:ال)?(?:جدار|حايط))? ${N}${U} (?:طول )?(?:ال)?ارتفاع(?:ه)?$`.replace(' و ?(?:بعيد', ' (?:و ?)?(?:بعيد')).exec(t);
+  if (ladder) return leg(ladder[1], ladder[2], 'الارتفاع');
+  const chanceOf = /^(?:(?:ال)?نرد |حجر (?:ال)?نرد )?احتمال (?:نحصل |نجيب |يطلع |ظهور |ما يطلع )?(.+?)(?: (?:في|ب|علي) ?(?:حجر )?(?:ال)?نرد)?$/.exec(t);
+  if (chanceOf && /نرد/.test(t)) { const r = SUMS.find(([re]) => re.source.includes('نرد')); const m = r[0].exec(`احتمال ${/ما يطلع/.test(t) ? 'ما يطلع ' : ''}${chanceOf[1]} في النرد`); return m ? r[1](m[1]) : null; }
+  const has = {}; let left = ` ${t} `;
+  const two = new RegExp(` و?(?:(?:ال)?ضلعين|ضلعيه|ضلعينه|(?:ال)?ساقين) ${N}${U} و ?${N}${U}(?= )`).exec(left);
+  if (two) { has.leg = [two[1], two[2]]; left = left.replace(two[0], ' '); }
+  for (const [name, re] of ROLES) for (;;) { const m = new RegExp(` و?${re}${IS} ${N}${U}(?= )`).exec(left); if (!m) break; (has[name] ||= []).push(m[1]); left = left.replace(m[0], ' '); }
+  const asked = ASKED.filter(([, re]) => { const m = new RegExp(` و?(?:${re})(?= )`).exec(left); if (!m) return false; left = left.replace(m[0], ' '); return true; }).map(([n]) => n);
+  if (asked.length !== 1 || !allFill(left.replace(/\s+/g, ' ').trim())) return null;
+  const n = (k) => has[k]?.length || 0; const only = (o) => ['r', 'd', 'hyp', 'leg', 'deg'].every((k) => n(k) === (o[k] || 0));
+  const want = asked[0];
+  if (want === 'hyp' && only({ leg: 2 })) return hyp(...has.leg);
+  if (want === 'leg' && only({ hyp: 1, leg: 1 })) return leg(has.hyp[0], has.leg[0]);
+  const R = n('r') ? has.r[0] : n('d') ? `${Q.of(has.d[0]).div(q(2))}` : null;
+  if ((want === 'area' || want === 'round') && (only({ r: 1 }) || only({ d: 1 }))) return circle(want, Q.of(R));
+  if ((want === 'arc' || want === 'sector') && (only({ r: 1, deg: 1 }) || only({ d: 1, deg: 1 }))) return piece(want, has.deg[0], R);
+  return null;
+}
+
 /**
  * @param {string} text what he said
  * @returns {{kind: string, answer: string, say: string, lines: string[]}|null} null: not one of these, or a word in it was not read
@@ -135,5 +171,5 @@ export function knownSum(text) {
   const cut = /^(?:وين يقطع|نقطه تقاطع) (?:ال)?(?:مستقيم|خط) (ص .+?) (?:مع )?محور (?:ال)?(سينات|صادات)$/.exec(t);
   if (cut) { const l = readLine(cut[1]); if (!l || (cut[2] === 'سينات' && l.m.zero)) return null; if (cut[2] === 'صادات') return { kind: 'line', answer: `(0, ${l.c})`, say: `يقطع محور الصادات عند ${l.c}.`, lines: [lineText(l.m, l.c), `x = 0 → y = ${l.c}`] }; const x = q(0).sub(l.c).div(l.m); return { kind: 'line', answer: `(${x}, 0)`, say: `يقطع محور السينات عند س تساوي ${x}، لأن ص هناك صفر.`, lines: [`0 = ${lineText(l.m, l.c).slice(4)}`, `x = ${x}`] }; }
   for (const [re, fn] of SUMS) { const m = re.exec(t); if (m) { const r = fn(...m.slice(1)); if (r?.answer) return r; } }
-  return null;
+  const r = byRoles(t); return r?.answer ? r : null;
 }

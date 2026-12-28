@@ -40,6 +40,7 @@ test('his own numbers go into the scene', () => {
 test('a wish he knows can start at once; one with a condition he did not understand waits for the mind', () => {
   assert.equal(rightWay('خلفون اشرح مساحه الدائره من وين طلعت بالرسم').sure, true);
   assert.equal(rightWay('ارسم مساحة الدائرة وقارنها بمزرعة جدي').sure, false);
+  for (const t of ['خلفون ارسم حل المتباينه س اصغر من 3 على خط الاعداد', 'ارسم لهم المستقيم ص يساوي 2 س زائد 3', 'اشرح لهم حل المعادله 2 س زائد 3 يساوي 11', 'خلفون اشرح فيثاغورس من البدايه بالرسم']) assert.equal(rightWay(t).sure, true, t);
 });
 test('what is not maths has no way', () => { for (const t of ['افتح الباوربوينت', 'صباح الخير', 'كم الساعة']) assert.equal(rightWay(t), null); });
 
