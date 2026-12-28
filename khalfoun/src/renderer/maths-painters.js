@@ -1001,9 +1001,10 @@ const M = {
       const final = i === n - 1;
       // maths with Arabic words inside go as words; plain maths is typeset. Book letters in Arabic.
       st = { ...st, expr: arabicLetters(st.expr) };
-      if (/[؀-ۿ]/.test(st.expr.replace(/هـ/g, ''))) this.text(ctx, st.expr, mathX, ly, size * 0.9, final ? '#ffe08a' : '#ffffff', { weight: 800 });
-      else this.maths(ctx, st.expr, mathX, ly, size, final ? '#ffe08a' : '#ffffff', { halo: false });
-      if (st.why) this.text(ctx, st.why, whyX, ly, size * 0.55, '#bfe3cf', { weight: 700 });
+      const wide = (t, z, f) => Math.min(1, f / (this.wordsW(ctx, arabicText(t, this.digits()), z) || 1)); // 5.13: a long line is written smaller, never over the reason beside it
+      if (/[؀-ۿ]/.test(st.expr.replace(/هـ/g, ''))) this.text(ctx, st.expr, mathX, ly, size * 0.9 * wide(st.expr, size * 0.9, w * 0.52), final ? '#ffe08a' : '#ffffff', { weight: 800 });
+      else this.maths(ctx, st.expr, mathX, ly, size * Math.min(1, (w * 0.52) / (this.mathW(st.expr, size) || 1)), final ? '#ffe08a' : '#ffffff', { halo: false });
+      if (st.why) this.text(ctx, st.why, whyX, ly, size * 0.55 * wide(st.why, size * 0.55, w * 0.34), '#bfe3cf', { weight: 700 });
       ctx.restore();
       if (isNew) last = { x: mathX, y: ly };
     }

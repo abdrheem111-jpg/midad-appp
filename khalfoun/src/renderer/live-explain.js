@@ -758,6 +758,8 @@ export class LiveExplain {
     ctx.fillStyle = color; ctx.fillText(text, x, y);
     ctx.restore();
   }
+  /** How wide these words come out at this size (as words() writes them). */
+  wordsW(ctx, text, size, weight = 800) { ctx.save(); ctx.font = `${weight} ${Math.round(size)}px ${FONT}`; const w = ctx.measureText(text).width; ctx.restore(); return w; }
   num(v) {
     const s = Number.isInteger(v) ? String(Math.abs(v)) : String(Math.round(Math.abs(v) * 10) / 10);
     const t = this.digits() === 'latin' ? s : s.replace('.', '٫').replace(/[0-9]/g, (dg) => AR[dg]);

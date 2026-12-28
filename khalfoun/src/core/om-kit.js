@@ -77,7 +77,7 @@ export const ratioOf = (q) => { const m = /(\d+(?:\.\d+)?)\s*(?::|الي|الى)
 /** The question's other numbers, once these ones are used. */
 export const without = (q, L) => { const o = [...L]; return q.n.filter((v) => { const i = o.indexOf(v); if (i >= 0) { o.splice(i, 1); return false; } return true; }); };
 /** The real roots of c0 + c1·x + c2·x², smallest first. */
-export const rootsOf = (c) => { if (!c[2]) return c[1] ? [-c[0] / c[1]] : []; const D = c[1] * c[1] - 4 * c[2] * c[0]; if (D < -1e-9) return []; const s = Math.sqrt(Math.max(0, D)); return [...new Set([(-c[1] - s) / (2 * c[2]), (-c[1] + s) / (2 * c[2])].map((v) => { const r = Math.round(v * 1e9) / 1e9; return r === 0 ? 0 : r; }))].sort((a, b) => a - b); };
+export const rootsOf = (c) => { if (!c[2]) return c[1] ? [-c[0] / c[1]] : []; const D = c[1] * c[1] - 4 * c[2] * c[0]; if (D < -1e-9) return []; const s = Math.sqrt(Math.max(0, D)); return [...new Set([(-c[1] - s) / (2 * c[2]), (-c[1] + s) / (2 * c[2])].map((v) => { const r = Math.round(v * 1e12) / 1e12; return r === 0 ? 0 : r; }))].sort((a, b) => a - b); };
 export const point = (p) => `(${show(p[0])}، ${show(p[1])})`;
 export const pointDec = (p) => `(${dec(p[0])}، ${dec(p[1])})`;
 

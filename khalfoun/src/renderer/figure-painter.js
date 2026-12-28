@@ -15,7 +15,7 @@ const arabic = (s) => /[؀-ۿ]/.test(String(s).replace(/هـ/g, ''));
 export const F = {
   /** A label: words in Arabic, or typeset maths. */
   figText(ctx, s, x, y, size, c, { halo = true } = {}) {
-    if (arabic(s)) this.text(ctx, String(s), x, y, size, c, { weight: 800, halo });
+    if (arabic(s) || /^\d{1,2}:\d\d$/.test(s)) this.text(ctx, String(s), x, y, size, c, { weight: 800, halo });
     else this.maths(ctx, String(s), x, y, size, c, { halo });
   },
 
