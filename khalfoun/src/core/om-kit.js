@@ -62,6 +62,25 @@ export function solid(kind, { n = 3, c = 'blue', cx = 6, y0 = 1.7, h = 4.4, r = 
 
 /** A figure scene (core/figure-scene.js). */
 export const fig = (title, view, items, beats, axes) => ({ kind: 'figure', data: { title, view, items, beats, ...(axes ? { axes } : {}) } });
+/** A bar cut into parts [weight, label, colour] at height y (percentages, ratios, shares). */
+export function strip(y, h, parts, { x0 = 1, x1 = 11 } = {}) {
+  const W = parts.reduce((s, q) => s + q[0], 0); let x = x0; const out = [];
+  for (const [w, s, c, o] of parts) { const e = x + ((x1 - x0) * w) / W; out.push({ t: 'poly', p: [[x, y], [e, y], [e, y + h], [x, y + h]], c: c || 'blue', ...(o || {}) }); if (s) out.push({ t: 'txt', p: [(x + e) / 2, y + h / 2], s, c: c === 'dim' ? 'ink' : c || 'blue', size: 22 }); x = e; }
+  return out;
+}
+/** The points of y = f(x), left to right. */
+export const curve = (f, x0, x1, c = 'blue', n = 60) => ({ t: 'curve', p: range(0, n).map((i) => { const x = x0 + ((x1 - x0) * i) / n; return [x, f(x)]; }).filter((q) => Number.isFinite(q[1]) && Math.abs(q[1]) < 1e6), c });
+/** The frame that holds these points, with some air. */
+export const frame = (P, air = 0.12) => { const X = P.map((p) => p[0]); const Y = P.map((p) => p[1]); const [a, b, c, d] = [Math.min(...X), Math.max(...X), Math.min(...Y), Math.max(...Y)]; const w = (b - a || 1) * air; const h = (d - c || 1) * air; return [a - w, b + w, c - h, d + h]; };
+/** «2:3», «2 إلى 3», «1:2:3» in a question → [2, 3], or null. */
+export const ratioOf = (q) => { const m = /(\d+(?:\.\d+)?)\s*(?::|الي|الى)\s*(\d+(?:\.\d+)?)(?:\s*(?::|الي|الى)\s*(\d+(?:\.\d+)?))?/.exec(q.t); return m ? [m[1], m[2], m[3]].filter((v) => v !== undefined).map(Number) : null; };
+/** The question's other numbers, once these ones are used. */
+export const without = (q, L) => { const o = [...L]; return q.n.filter((v) => { const i = o.indexOf(v); if (i >= 0) { o.splice(i, 1); return false; } return true; }); };
+/** The real roots of c0 + c1·x + c2·x², smallest first. */
+export const rootsOf = (c) => { if (!c[2]) return c[1] ? [-c[0] / c[1]] : []; const D = c[1] * c[1] - 4 * c[2] * c[0]; if (D < -1e-9) return []; const s = Math.sqrt(Math.max(0, D)); return [...new Set([(-c[1] - s) / (2 * c[2]), (-c[1] + s) / (2 * c[2])].map((v) => { const r = Math.round(v * 1e9) / 1e9; return r === 0 ? 0 : r; }))].sort((a, b) => a - b); };
+export const point = (p) => `(${show(p[0])}، ${show(p[1])})`;
+export const pointDec = (p) => `(${dec(p[0])}، ${dec(p[1])})`;
+
 /** A scene of maths lines only, one under the other: [maths, what we did, colour]. The class is asked before the last. */
 export function lines(title, rows) {
   const L = rows.filter(Boolean).slice(0, 7); const n = L.length; const H = 10; const gap = (H - 1.4) / Math.max(n, 2); const items = [];
@@ -84,4 +103,4 @@ export function mk({ T, G, S, q, s, v, a, ck, slip, back, cmp, table, hook, stag
   };
 }
 
-export const KIT = { range, gcd, r2, mod, show, dec, neg, sgn, ev, primesOf, fmtPoly, fmtLin, plug, expandLin, polar, ring, solid, fig, lines, mk, evalExpr, linearOf, polyOf, reduceSteps };
+export const KIT = { range, gcd, r2, mod, show, dec, neg, sgn, ev, primesOf, fmtPoly, fmtLin, plug, expandLin, polar, ring, solid, strip, curve, frame, ratioOf, without, rootsOf, point, pointDec, fig, lines, mk, evalExpr, linearOf, polyOf, reduceSteps };

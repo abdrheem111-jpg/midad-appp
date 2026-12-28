@@ -16,6 +16,7 @@ import { apply as applyT } from './transform2d.js';
 import { KIT } from './om-kit.js';
 import { om9a } from './maths-lessons-om9a.js';
 import { om9b } from './maths-lessons-om9b.js';
+import { om9c } from './maths-lessons-om9c.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 export const GRADE_NAMES = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
@@ -948,7 +949,7 @@ add({
 });
 
 // ---------- 5.13: Oman's grades 9 and 10, lesson by lesson (one file per half year)
-for (const file of [om9a, om9b]) file(add, KIT);
+for (const file of [om9a, om9b, om9c]) file(add, KIT);
 
 export const TEMPLATES = T;
 
