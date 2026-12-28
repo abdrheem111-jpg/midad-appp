@@ -14,6 +14,7 @@ import { linearSteps } from './live-scenes.js';
 import { graphText, graphValue, termOf, matrixResult, CHANCE_COLORS, fracText } from './maths-scenes.js';
 import { apply as applyT } from './transform2d.js';
 import { KIT } from './om-kit.js';
+import { lessonOfTopic } from './curriculum-om-9-10.js';
 import { om9a } from './maths-lessons-om9a.js';
 import { om9b } from './maths-lessons-om9b.js';
 import { om9c } from './maths-lessons-om9c.js';
@@ -954,6 +955,8 @@ add({
 
 // ---------- 5.13: Oman's grades 9 and 10, lesson by lesson (one file per half year)
 for (const file of [om9a, om9b, om9c, om9d, om10a, om10b, om10c]) file(add, KIT);
+// the Omani books say which grade and unit a topic is in (seven older topics stood in the wrong grade)
+for (const t of T) { const l = lessonOfTopic(t.id); if (l) { t.grade = l.grade; t.unit = l.unitTitle; t.lesson = l.key; delete t.uncertain; } }
 
 export const TEMPLATES = T;
 

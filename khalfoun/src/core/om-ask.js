@@ -1,0 +1,55 @@
+// Khalfoun 5.13: what the teacher says about a grade 9 / 10 lesson, understood on the PC:
+//   «اشرح قانون الجيب», «اشرح لهم الميل بالرسم», «درس فيثاغورث»       → the lesson by its name
+//   «اشرح كيف نحلل س² + ٥س + ٦», «مماس من نقطة تبعد ١٣ ونصف القطر ٥»   → his own question
+//   while a lesson is on the card: «ما فهموا», «بطريقة ثانية», «بقصة», «فهموا», «مثال ثاني»
+// Pure: it only reads; core/om-teach.js teaches.
+
+import { askOwn, findLesson } from './om-teach.js';
+import { wayFromWords, wantsAnotherWay } from './explain-ways.js';
+
+const AR = '٠١٢٣٤٥٦٧٨٩';
+const prep = (s) => String(s || '').replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[؟?!،,.:]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:يا )?(?:خلفون|خلفان)\s+/, '').replace(/\s+يا (?:خلفون|خلفان)$/, '');
+const WAY_WORDS = /(?:^|\s)(?:بقصه|بحكايه|بالقصه|بالاشياء|بالتمر|بالتمثيل|بالرسم|برسم|برسمه|بجدول|بالجدول|بالنمط|بالمقارنه|خطوه (?:ب)?خطوه|بالخطوات|بالعكس|من الجواب|بمثال مضاد|بالاسيله|بالاسئله|باسئله|بطريقه (?:سهله|حلوه|جديده|بسيطه))(?=\s|$)/g;
+const GRADE_WORDS = /(?:^|\s)(?:(?:لل|ل|ال|حق |في )?صف(?:ي)?\s+(?:ال)?(?:تاسع|عاشر|9|10)|(?:لل|ل|ال|حق )?(?:تاسع|عاشر))(?=\s|$)/g;
+const gradeSaid = (t) => (/(?:^|\s)(?:لل|ل|ال)?تاسع(?=\s|$)|صف(?:ي)?\s+(?:ال)?9(?=\s|$)/.test(t) ? 9 : /(?:^|\s)(?:لل|ل|ال)?عاشر(?=\s|$)|صف(?:ي)?\s+(?:ال)?10(?=\s|$)/.test(t) ? 10 : null);
+/** The way he names in words, the normalized text too («بالأسئلة», «بأسئلة», «بالقصة»). */
+export const waySaid = (text) => { const t = prep(text); return wayFromWords(String(text)) || wayFromWords(t) || (/(?:^|\s)بالقصه(?=\s|$)/.test(t) ? 'story' : /(?:^|\s)باسئله(?=\s|$)/.test(t) ? 'question' : /(?:^|\s)(?:وين|ابي|ورهم|وريهم) الغلط(?=\s|$)/.test(t) ? 'example' : null); };
+
+/** While a lesson is on the card (or was a moment ago). @returns {{op: 'another', way: string|null}|{op: 'got'}|{op: 'example'}|null} */
+export function lessonControl(text) {
+  const t = prep(text); if (!t || t.split(' ').length > 7) return null;
+  if (/^(?:مثال ثاني|مثال غيره|مثال اخر|غير المثال|سوال ثاني عليها|(?:عطني|اعطني|عطهم|ابي|ابغي|هات|سو|حط) (?:لي |لهم )?(?:مثال|مثالا) (?:ثاني|غيره|اخر|جديد)|(?:مثال|سوال) (?:ثاني )?(?:بارقام|بالارقام) (?:ثانيه|غيرها))$/.test(t)) return { op: 'example' };
+  if (/^(?:تمام |ممتاز |حلو |ايوه |ايه |خلاص )?(?:فهموا|فهموها|فهمو|فهمناها|فهمنا|وضحت|واضحه|صارت واضحه|الحين فهموا|كلهم فهموا|فهموا كلهم)(?: خلاص| تمام| الحين)?$/.test(t)) return { op: 'got' };
+  const way = waySaid(text);
+  if (way && /^(?:(?:اشرح|اشرحها|اشرحه|اعد|اعدها|عيد|عيدها|وضح|وضحها|جرب|جربها|سوها|حلها|وريهم|ورهم|وريني|ممكن|ابيها|ابغيها|الحين|طيب|زين|لهم|لي|لنا|تشرحها|الشرح|شرح|ها|ياها|اياها|الغلط|وين)\s*)*(?:بقصه|بحكايه|بالقصه|بالاشياء|بالتمر|بالتمثيل|مثلها|بالرسم|برسم|ارسمها|بجدول|بالجدول|بالنمط|بالمقارنه|قارن|خطوه (?:ب)?خطوه|بالخطوات|بالعكس|من الجواب|بمثال مضاد|بالاسيله|بالاسئله|باسئله|اسالهم|الغلط)(?:\s+(?:لهم|لو سمحت|الحين|احسن))?$/.test(t)) return { op: 'another', way };
+  if (wantsAnotherWay(t) || /^(?:(?:لا )?ما (?:فهموا|فهمو|فهموها|فهمنا|فهمناها|وضحت|وصلتهم|وصلت)(?: (?:لهم|لين الحين|للحين|عليهم|زين))?|(?:اشرحها|عيدها|اعدها|عيد الشرح|اشرح)(?: لهم)? (?:مره ثانيه|من جديد|بطريقه ثانيه|بطريقه غير|باسلوب ثاني|بشكل ثاني|ابسط|اسهل)|(?:طريقه|اسلوب) (?:ثاني|ثانيه|غير|غيرها|ابسط|اسهل)|بسطها(?: لهم)?|غير الطريقه|جرب طريقه ثانيه)$/.test(t)) return { op: 'another', way: null };
+  return null;
+}
+
+const TEACH = /^(?:(?:ممكن|تقدر|لو سمحت|ابيك|ابغيك|ابي|ابغي|ابغا|اليوم|الحين|يلا|خلنا|خلينا|نبدا|نبدا ب|بنبدا|ناخذ|بناخذ|خذ لهم|تعال)\s+)*(?:اشرح|تشرح|نشرح|اشرحلي|اشرحلهم|وضح|توضح|فهم|تفهم|فهمهم|علم|تعلم|علمهم|درس|درسهم|تدرس|شرح|افتح|ابدا|سو شرح|سوي شرح)(?:هم|ني|نا)?(?:\s+(?:لي|لنا|لهم|للطلاب|للطلبه|للصف|الطلاب|درس|الدرس|شرح|موضوع|الموضوع|عن|في|مثال علي|مثال عن))*\s+(.+)$/;
+const NOUN = /^(?:درس|موضوع|شرح)\s+(.+)$/;
+/**
+ * A lesson of the books by its name. The hour's own grade first; a name that is only in the other grade is found there.
+ * @returns {{op: 'lesson', key: string, topic: string|null, way: string|null, score: number}|null}
+ */
+export function lessonByName(text, { grade = null } = {}) {
+  const t = prep(text); if (!t || t.length > 90) return null; const m = TEACH.exec(t) || NOUN.exec(t); if (!m) return null;
+  const said = gradeSaid(t); const rest = m[1].replace(GRADE_WORDS, ' ').replace(WAY_WORDS, ' ').replace(/(?:^|\s)(?:للصف|من الكتاب|من المنهج|حق المنهج|الحين|اليوم|بسرعه|لو سمحت|مع امثله|مع مثال)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!rest || /[\dxy=]/.test(rest.replace(/90|180/g, '')) || /(?:^|\s)[سص](?=\s|$)/.test(rest)) return null;
+  const f = (said && findLesson(rest, { grade: said })) || (!said && grade && findLesson(rest, { grade })) || (!said && findLesson(rest)) || null; if (!f) return null;
+  return { op: 'lesson', key: f.lesson.key, topic: f.topic, way: waySaid(text), score: f.score };
+}
+
+const EXPLAIN = /(?:^|\s)(?:اشرح\S*|وضح\S*|شرح|كيف|شلون|خطوات|خطوه (?:ب)?خطوه|علم(?:ني|هم|نا)|فهم(?:ني|هم|نا)|وري(?:ني|هم|نا)|ورهم|بين (?:لي|لهم|لنا)|مثل(?:ها)? لهم|ارسم لهم)(?=\s|$)/;
+const ASK = /(?:^|\s)(?:حل|حلل|حللي|حلها|اوجد|جد|احسب|حسب|كم|بسط|فك|اختصر|اكتب|قرب|حول|ارسم|مثل|عوض|رتب|قسم|وزع|طلع|جيب|عطني|هات|وش|ايش|شو|ما هو|ما هي|ما قيمه|ما احتمال|هل|قارن|اثبت|تحقق|حدد|صنف|انشي|نظم|ظلل|عين|اجمع|اطرح|اضرب|قدر|اجعل|خل|نقص|زد|زيد|اكمل|كمل|احتمال|لقي|نلقي|نوجد|نحسب|نحل|اعكس|دور|كبر|ازح)(?:\s|$)/;
+/**
+ * His own question on his own numbers, when a topic of the two books reads it.
+ * o.explain: only when he asks for it to be explained (the quick engines take a bare sum) · o.sure: said in class without his name
+ * @returns {{op: 'own', topic, params, lesson, key, plan, answer, explain: boolean}|null}
+ */
+export function ownQuestion(text, { grade = null, explain = false, sure = false } = {}) {
+  const t = prep(text); if (!t || t.length > 240) return null; const way = waySaid(text); const ex = EXPLAIN.test(t) || Boolean(way);
+  if (explain && !ex) return null; if (!ex && !ASK.test(t)) return null;
+  if (sure && !/^(?:(?:ممكن|يلا|الحين|طيب)\s+)?(?:اشرح|وضح|حل|حلل|بسط|اوجد|احسب|ارسم|فك|عوض|قرب|وريهم|ورهم|وريني|حول|قسم|اكتب)/.test(t)) return null;
+  const r = askOwn(text, { grade: gradeSaid(t) || grade, way }); return r ? { op: 'own', explain: ex, ...r } : null;
+}

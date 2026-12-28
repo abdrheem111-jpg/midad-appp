@@ -85,7 +85,7 @@ export const pointDec = (p) => `(${dec(p[0])}، ${dec(p[1])})`;
 export function lines(title, rows) {
   const L = rows.filter(Boolean).slice(0, 7); const n = L.length; const H = 10; const gap = (H - 1.4) / Math.max(n, 2); const items = [];
   L.forEach(([m, w, c], i) => { const y = H - 0.9 - gap * (i + 0.35); const big = String(m).length; items.push({ t: 'txt', p: [8, y], s: String(m), c: c || 'ink', size: Math.max(17, Math.min(34, big > 14 ? 34 - (big - 14) * 0.62 : 34)) }); if (i < n - 1) items.push({ t: 'seg', p: [[8, y - gap * 0.3], [8, y - gap * 0.62]], c: 'dim', w: 3, arrow: true }); });
-  return fig(title, [0, 16, 0, H], items, L.map(([, w], i) => ({ say: w, upto: Math.min(items.length, i * 2 + 1), ...(i === n - 1 && n > 1 ? { ask: 'كم الجواب؟ 🤔' } : {}) })));
+  const F = fig(title, [0, 16, 0, H], items, L.map(([, w], i) => ({ say: w, upto: Math.min(items.length, i * 2 + 1), ...(i === n - 1 && n > 1 ? { ask: 'كم الجواب؟ 🤔' } : {}) }))); F.data.lines = true; return F; // (nothing to see but the lines the board writes anyway)
 }
 
 /**
