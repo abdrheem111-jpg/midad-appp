@@ -1057,6 +1057,7 @@ const roomLoop = createRoomEarLoop({
     const serious = Boolean(seriousNow());
     roomLoop.policy.setSerious(serious);
     bridge.note?.(`room ear: ${a.do}`);
+    if (a.do === 'laugh') bridge.learn?.laugh?.(true); else if (a.do === 'less_humor') bridge.learn?.laugh?.(false); // 5.13: what makes this class laugh is remembered
     if (a.do === 'laugh' && !serious) setTimeout(() => { sounds.effect('giggle'); character.setEmotion({ emotion: 'happy', intensity: 2 }); }, a.delayMs);
     else if (a.do === 'protect' || a.do === 'settle') { showBubble(a.say, 'calm'); if (voiceOut.enabled && !voiceOut.speaking) voiceOut.speak(a.say); }
     else if (a.do === 'bow' && !voiceOut.speaking) animator.play('bow');
@@ -4091,6 +4092,12 @@ async function start() {
     },
   });
 
+  // 5.13: the orders he taught on his other PC, through his OneDrive (each step is checked again before it is done)
+  bridge.learn?.orders?.().then((theirs) => {
+    const own = brain.memory.data.orders || []; const have = new Set(own.map((o) => o.key));
+    const more = (Array.isArray(theirs) ? theirs : []).filter((o) => typeof o?.key === 'string' && Array.isArray(o.parts) && Array.isArray(o.steps) && !have.has(o.key));
+    if (more.length) brain.memory.set({ orders: [...more, ...own].slice(-200) });
+  }).catch(() => {});
   voiceOut.setEnabled(!!brain.memory.data.speak);
   setBubbleHidden(brain.memory.data.bubbleOff === true, { persist: false, via: 'start' }); // 5.8: kept across restarts
   character.use(avatarWanted(brain.memory.data));

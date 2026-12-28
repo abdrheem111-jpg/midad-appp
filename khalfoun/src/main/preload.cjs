@@ -203,6 +203,16 @@ contextBridge.exposeInMainWorld('khalfoun', {
     off: (v) => ipcRenderer.invoke('study:off', v !== false),
     remove: (id) => ipcRenderer.invoke('study:remove', String(id)),
   },
+  // 5.13 «يتعلم من استعمالك» (main/learn/learner.js)
+  learn: {
+    list: () => ipcRenderer.invoke('learn:list'),
+    forget: (id) => ipcRenderer.invoke('learn:forget', String(id)),
+    approve: (id) => ipcRenderer.invoke('learn:approve', String(id)),
+    orders: () => ipcRenderer.invoke('learn:orders'),
+    laugh: (ok) => ipcRenderer.send('learn:laugh', ok === true),
+    plan: (p) => ipcRenderer.send('learn:plan', p && typeof p === 'object' ? { lesson: String(p.lesson || ''), way: String(p.way || '') } : null),
+    result: (p, ok) => ipcRenderer.send('learn:result', p && typeof p === 'object' ? { lesson: String(p.lesson || ''), way: String(p.way || '') } : null, ok),
+  },
   // 3.14: the long memory (main/memory-ipc.js)
   memory: {
     list: () => ipcRenderer.invoke('memory:list'),

@@ -17,7 +17,7 @@ export class MemoryPanel {
     this.close();
     this.root = el('section', 'memory-panel fx-ui');
     const head = el('div', 'mp-head');
-    const tabs = [['memory', '🧠 الذاكرة'], ...(this.d.bridge.memory ? [['long', '🗂 اللي يتذكره']] : []), ...(this.d.bridge.study ? [['study', '🎓 المذاكرة']] : []), ...(this.d.bridge.books ? [['books', '📚 الكتب']] : []), ['log', '📜 السجل']];
+    const tabs = [['memory', '🧠 الذاكرة'], ...(this.d.bridge.learn ? [['learned', '🌱 تعلمها منك']] : []), ...(this.d.bridge.memory ? [['long', '🗂 اللي يتذكره']] : []), ...(this.d.bridge.study ? [['study', '🎓 المذاكرة']] : []), ...(this.d.bridge.books ? [['books', '📚 الكتب']] : []), ['log', '📜 السجل']];
     for (const [id, label] of tabs) {
       const b = el('button', id === tab ? 'on' : '', label); b.type = 'button';
       b.addEventListener('click', () => this.show(id));
@@ -29,7 +29,7 @@ export class MemoryPanel {
     this.root.append(head, this.body);
     this.parent.append(this.root);
     this.d.onOpen?.();
-    if (tab === 'log') await this.renderLog(); else if (tab === 'long') await this.renderLong(); else if (tab === 'books') await this.renderBooks(); else if (tab === 'study') await this.renderStudy(); else await this.renderMemory();
+    if (tab === 'log') await this.renderLog(); else if (tab === 'long') await this.renderLong(); else if (tab === 'books') await this.renderBooks(); else if (tab === 'study') await this.renderStudy(); else if (tab === 'learned') await this.renderLearned(); else await this.renderMemory();
   }
 
   section(title, rows, empty) {
@@ -85,6 +85,25 @@ export class MemoryPanel {
     }, (r) => this.edit(r, `«${from}» يعني:`, to, (v) => {
       this.d.setData({ dictionary: { ...(this.d.getData().dictionary || {}), [from]: v.slice(0, 40) } }); this.show('memory');
     }))), 'فاضي. قل «لما أقول … أقصد …».');
+  }
+
+  // ----- 5.13 «يتعلم من استعمالك»: how much he answers by himself, the copy in OneDrive, and every answer (✓ keep it as it is, 🗑)
+  async renderLearned() {
+    const l = await this.d.bridge.learn.list().catch(() => null); if (!this.root) return;
+    this.body.textContent = ''; this.body.dataset.tab = 'learned';
+    if (!l) { this.body.append(el('p', 'mp-empty', 'ما قدرت أفتحها الحين.')); return; }
+    const n = (x) => Number(x || 0).toLocaleString('ar-EG'); const t = l.totals || {}; const all = (t.self || 0) + (t.claude || 0);
+    const info = el('div', 'mp-info');
+    info.append(el('span', '', all ? `رديت بروحي ${n(t.self)} مرة من ${n(all)}${t.self && t.claude ? `، وبداية ردي ${n(Math.round(t.selfMs / 100) / 10)} ثانية بدل ${n(Math.round(t.claudeMs / 100) / 10)} مع Claude` : ''}.` : 'كل سؤال تسألني عنه في الحصة أحفظ جوابه، والمرة الجاية أرد بروحي.'));
+    const c = l.cloud || {};
+    info.append(el('p', 'mp-empty', c.on ? (c.why === 'full' ? '☁️ OneDrive ممتلئ: آخر نسخة ما انحفظت.' : c.at ? '☁️ لها نسخة في OneDrive حقك.' : '☁️ OneDrive موجود، والنسخة تنحفظ أول ما أتعلم شي.') : c.why === 'work_only' ? '☁️ لقيت OneDrive المدرسة بس. سجل في OneDrive بحسابك الشخصي عشان أحفظ نسخة.' : '☁️ ما لقيت OneDrive شغال. افتحه من قائمة ابدأ وسجل بحسابك الشخصي.'));
+    this.body.append(info);
+    const rows = (l.items || []).map((x) => {
+      const r = this.row(`${x.pinned ? '⭐ ' : ''}${x.q}: ${x.drawn ? '🎬 شرح مرسوم' : x.say}${x.state === 'held' ? ' (أتأكد من أرقامه)' : ''}`, () => this.d.bridge.learn.forget(x.id));
+      if (!x.pinned) { const ok = el('button', '', '✓'); ok.type = 'button'; ok.title = 'اعتمد هالجواب'; ok.addEventListener('click', async () => { if (await this.d.bridge.learn.approve(x.id)) this.renderLearned(); }); r.insertBefore(ok, r.lastChild); }
+      return r;
+    });
+    this.section('الأجوبة والشروحات', rows, 'ما تعلمت شي بعد.');
   }
 
   // ----- 5.9 «خلفون يذاكر الدرس قبل الحصة»: pick a PDF (or a lesson of a book already added) and
