@@ -4,29 +4,9 @@
 // one word left over («وبعدين رجعت ٣») and the live mind takes it. Exact fractions, never rounded inside. Pure.
 
 import { withDigits, spokenToMath } from './spoken-math.js';
+import { Q, q, near, root, pi, squareText } from './exact.js';
+import { moreSum } from './more-sums.js';
 
-const gcd = (a, b) => { let x = Math.abs(a); let y = Math.abs(b); while (y) [x, y] = [y, x % y]; return x || 1; };
-/** An exact number: a fraction of whole numbers (decimals he says become one). */
-class Q {
-  constructor(n, d = 1) { let a = n; let b = d; while (!Number.isInteger(a) || !Number.isInteger(b)) { a = Math.round(a * 10 * 1e6) / 1e6; b *= 10; if (b > 1e9) break; } if (b < 0) { a = -a; b = -b; } const g = gcd(a, b); this.n = a / g; this.d = b / g; }
-  static of(s) { const [a, b = '1'] = String(s).split('/'); return new Q(Number(a), Number(b)); }
-  add(o) { return new Q(this.n * o.d + o.n * this.d, this.d * o.d); }
-  sub(o) { return new Q(this.n * o.d - o.n * this.d, this.d * o.d); }
-  mul(o) { return new Q(this.n * o.n, this.d * o.d); }
-  div(o) { return new Q(this.n * o.d, this.d * o.n); }
-  get v() { return this.n / this.d; }
-  get zero() { return this.n === 0; }
-  toString() { return this.d === 1 ? `${this.n}` : `${this.n}/${this.d}`; }
-}
-const q = (x) => (x instanceof Q ? x : new Q(x));
-const near = (v, n = 2) => { const s = (Math.round(v * 10 ** n) / 10 ** n).toFixed(n); return s.replace(/0$/, ''); };
-/** √ of an exact number: whole when it is, else «√41» and about how much. */
-function root(x) {
-  const r = Math.sqrt(x.v);
-  if (Number.isInteger(Math.sqrt(x.n)) && Number.isInteger(Math.sqrt(x.d))) return { t: `${new Q(Math.sqrt(x.n), Math.sqrt(x.d))}`, exact: true, v: r };
-  return { t: `√${x.d === 1 ? x.n : `(${x})`}`, exact: false, v: r, about: near(r) };
-}
-const squareText = (x) => (x.n < 0 || x.d > 1 ? `(${x})^2` : `${x}^2`);
 const minus = (a, b) => `${a}-${b.n < 0 ? `(${b})` : b}`;
 /** y = mx + c, as it is written. */
 function lineText(m, c) {
@@ -59,8 +39,6 @@ function leg(c, a, what = 'الضلع الثاني') {
   const s = x.mul(x).sub(y.mul(y)); const r = root(s);
   return { kind: 'pythagoras', answer: r.t, say: `${what} ${r.exact ? r.t : `جذر ${s}، يعني تقريباً ${r.about}`}. هني نطرح، لأن الوتر عندنا.`, lines: [`b^2 = ${squareText(x)} - ${squareText(y)}`, `b^2 = ${s}`, `b = ${r.t}`] };
 }
-/** k × π, exact and about. */
-const pi = (k) => ({ t: `${k.n === 1 && k.d === 1 ? '' : k.d === 1 ? k.n : `(${k})`}π`, about: near(k.v * Math.PI) });
 function circle(what, r) {
   if (r.v <= 0) return null;
   const k = what === 'area' ? r.mul(r) : r.mul(q(2)); const p = pi(k);
@@ -164,6 +142,9 @@ function byRoles(t) {
  * @returns {{kind: string, answer: string, say: string, lines: string[]}|null} null: not one of these, or a word in it was not read
  */
 export function knownSum(text) {
+  const r = readSum(text); return r ? { ...r, say: r.say.replace(/(^|[ (])-(?=\d)/g, '$1سالب ') } : null; // («-٤» is said «سالب ٤»)
+}
+function readSum(text) {
   const t = withDigits(text).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/(?:^| )(?:احسب|اوجد|جيب|طلع|عطني|عطنا|اكتب|خلنا|لنا|لهم|لي|يلا|طيب|زين|كم|اذا|لو|عندنا|عندي|بسرعه)(?= |$)/g, ' ').replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/ل(?=(?:ال)?بطاقات)/g, '').replace(/\s+/g, ' ').trim();
   if (!/\d/.test(t) && !/احتمال/.test(t) || t.length > 140) return null;
   const on = /^هل (?:ال)?نقطه (-?\d+(?:\.\d+)?) و ?(-?\d+(?:\.\d+)?) (?:تقع|تنتمي|تكون|موجوده) (?:علي |ل)(?:(?:ال)?(?:مستقيم|خط) )?(ص .+)$/.exec(t);
@@ -171,5 +152,5 @@ export function knownSum(text) {
   const cut = /^(?:وين يقطع|نقطه تقاطع) (?:ال)?(?:مستقيم|خط) (ص .+?) (?:مع )?محور (?:ال)?(سينات|صادات)$/.exec(t);
   if (cut) { const l = readLine(cut[1]); if (!l || (cut[2] === 'سينات' && l.m.zero)) return null; if (cut[2] === 'صادات') return { kind: 'line', answer: `(0, ${l.c})`, say: `يقطع محور الصادات عند ${l.c}.`, lines: [lineText(l.m, l.c), `x = 0 → y = ${l.c}`] }; const x = q(0).sub(l.c).div(l.m); return { kind: 'line', answer: `(${x}, 0)`, say: `يقطع محور السينات عند س تساوي ${x}، لأن ص هناك صفر.`, lines: [`0 = ${lineText(l.m, l.c).slice(4)}`, `x = ${x}`] }; }
   for (const [re, fn] of SUMS) { const m = re.exec(t); if (m) { const r = fn(...m.slice(1)); if (r?.answer) return r; } }
-  const r = byRoles(t); return r?.answer ? r : null;
+  const r = byRoles(t) || moreSum(text); return r?.answer ? r : null;
 }

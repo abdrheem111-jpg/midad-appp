@@ -162,6 +162,15 @@ export class AnswerMemory {
 
   /** What he learned first, then what came with him. */
   reindex() { this.byKey = new Map(); for (const e of [...this.entries, ...(this.bank || [])]) if (!e.gone) for (const k of e.keys) if (!this.byKey.has(k)) this.byKey.set(k, e); }
+  /** What answers a question that came with other talk around it (its loose key, core/question-key.js): one answer only, or none. */
+  byTalk(m) {
+    if (!m?.loose || m.show) return null;
+    this.looseOf ??= new Map(); const read = (t) => { if (!this.looseOf.has(t)) this.looseOf.set(t, askedFor(t)?.loose || ''); return this.looseOf.get(t); };
+    const hits = new Set();
+    for (const e of this.entries) if (!e.gone && !e.plan && [e.q, ...(e.ways || [])].some((q) => q && read(q) === m.loose)) hits.add(e);
+    if (hits.size) return hits.size === 1 ? [...hits][0] : null;
+    return this.bankTalk?.get(m.loose) || null;
+  }
   toJSON() { return { v: ANSWERS_VERSION, entries: this.entries }; }
   live() { return this.entries.filter((e) => !e.gone); }
   get(id) { return this.entries.find((e) => e.id === id && !e.gone) || (this.bank || []).find((e) => e.id === id) || null; }
@@ -178,7 +187,7 @@ export class AnswerMemory {
     const m = askedFor(text);
     if (!m) return { entry: null, why: 'not a question of its own' };
     if (HERE.test(normalize(m.text || text))) return { entry: null, why: 'about the screen' };
-    const e = this.byKey.get(m.key);
+    const e = this.byKey.get(m.key) || this.byTalk(m);
     if (!e) return { entry: null, why: 'new', asked: m };
     e.asked += 1;
     if (e.state === 'held') return { entry: null, why: 'waits for its check', asked: m, known: e };
@@ -190,7 +199,7 @@ export class AnswerMemory {
   }
 
   /** Whether find() would answer, without counting anything (for the roads before Claude's). */
-  knows(text, { grade = '' } = {}) { const m = askedFor(text); const e = m && this.byKey.get(m.key); return Boolean(e && e.state !== 'held' && fits(e.band, bandOf(grade))); }
+  knows(text, { grade = '' } = {}) { const m = askedFor(text); const e = m && (this.byKey.get(m.key) || this.byTalk(m)); return Boolean(e && e.state !== 'held' && fits(e.band, bandOf(grade))); }
 
   /** The words he says this time: the ones said least, never the same twice in a row. */
   pick(e) {
@@ -265,7 +274,7 @@ export class AnswerMemory {
   forget(id) {
     const at = this.now();
     const b = (this.bank || []).find((e) => e.id === id); // one that came with him: gone from here on, too
-    if (b) { this.bank = this.bank.filter((e) => e !== b); this.entries.push({ id, at, t: at, gone: at, keys: b.keys }); this.reindex(); return true; }
+    if (b) { this.bank = this.bank.filter((e) => e !== b); for (const [k, e] of this.bankTalk || []) if (e === b) this.bankTalk.delete(k); this.entries.push({ id, at, t: at, gone: at, keys: b.keys }); this.reindex(); return true; }
     const i = this.entries.findIndex((e) => e.id === id && !e.gone); if (i < 0) return false;
     this.entries[i] = { id, at: this.entries[i].at, t: at, gone: at, keys: this.entries[i].keys }; this.reindex();
     return true;
@@ -295,6 +304,12 @@ export class AnswerMemory {
       const e = cleanEntry({ id: `b${clip(b.id, 38)}`, at: 0, t: 0, q: b.q[0], keys, says: b.say.map((t) => ({ t, by: 'bank' })), band: bandOf(b.grade), state: 'checked', by: 'bank', way: b.way });
       if (!e) continue;
       e.bank = true; this.bank = [...(this.bank || []), e]; for (const k of keys) this.byKey.set(k, e); n += 1;
+      // the same question with other talk around it, and asked in the other ways this answer serves (b.asks)
+      this.bankTalk ??= new Map();
+      for (const q of b.q) {
+        const l = askedFor(q)?.loose; if (!l) continue;
+        for (const how of [l.slice(0, l.indexOf('|')), ...(b.asks || [])]) { const k = how + l.slice(l.indexOf('|')); this.bankTalk.set(k, this.bankTalk.has(k) && this.bankTalk.get(k) !== e ? null : e); }
+      }
     }
     return n;
   }

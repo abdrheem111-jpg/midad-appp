@@ -86,3 +86,9 @@ test('what he says about an answer', () => {
   assert.ok(saysKeep('خلفون احفظ هالجواب')); assert.ok(!saysKeep('احفظ الملف'));
 });
 test('a second look that is not JSON changes nothing', () => { assert.equal(parseReview('ما فهمت'), null); assert.equal(parseReview('{"items": 3}'), null); });
+test('talk around a question he learned changes nothing; a word that may change it does', () => {
+  const m = new AnswerMemory({}, { now: () => 1e12 }); m.keep({ text: 'خلفون ليش أي عدد أس صفر يساوي واحد', reply: 'لأننا نقسم العدد على نفسه.' });
+  for (const t of ['واحد من الشباب مستغرب ليش 5 أس صفر يساوي واحد ممكن توضح له السبب', 'عندي طالب يقول ليش العدد اسس صفر يطلع واحد']) assert.match(m.find(t).say || t, /على نفسه/);
+  assert.equal(m.find('ليش أي عدد أس صفر ما يساوي صفر').entry, null); assert.equal(m.find('متى العدد أس صفر يكون غير معرف').entry, null);
+  m.keep({ text: 'ايش هو المتوسط', reply: 'نجمع ونقسم على العدد.' }); assert.equal(m.find('ايش هو المتوسط المتحرك').entry, null); assert.equal(m.find('ايش أصل كلمة المتوسط').entry, null);
+});
