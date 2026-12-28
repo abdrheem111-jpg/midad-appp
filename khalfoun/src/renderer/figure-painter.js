@@ -15,6 +15,8 @@ const arabic = (s) => /[؀-ۿ]/.test(String(s).replace(/هـ/g, ''));
 export const F = {
   /** A label: words in Arabic, or typeset maths. */
   figText(ctx, s, x, y, size, c, { halo = true } = {}) {
+    const v = /^\[([^|\]]+)\|([^|\]]+)\]$/.exec(String(s)); // «[3|-2]»: a column vector
+    if (v) { const w = size * (0.42 + 0.3 * Math.max(...[v[1], v[2]].map((q) => q.length))); this.figText(ctx, v[1], x, y - size * 0.62, size, c, { halo }); this.figText(ctx, v[2], x, y + size * 0.62, size, c, { halo }); ctx.save(); ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.5, size * 0.09); for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + d * w * 0.72, y - size * 1.12); ctx.quadraticCurveTo(x + d * w * 1.12, y, x + d * w * 0.72, y + size * 1.12); ctx.stroke(); } ctx.restore(); return; }
     if (arabic(s) || /^\d{1,2}:\d\d$/.test(s)) this.text(ctx, String(s), x, y, size, c, { weight: 800, halo });
     else this.maths(ctx, String(s), x, y, size, c, { halo });
   },
@@ -68,7 +70,7 @@ export const F = {
       case 'seg': {
         const [p, q] = it.p.map(P); const e = pen([p, q]);
         if (it.arrow && a > 0.9) { const g = Math.atan2(q[1] - p[1], q[0] - p[0]); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(q[0], q[1]); for (const s of [-1, 1]) { ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] - Math.cos(g + s * 0.42) * 15 * k, q[1] - Math.sin(g + s * 0.42) * 15 * k); } ctx.stroke(); }
-        if (it.s) { const nx = -(q[1] - p[1]); const ny = q[0] - p[0]; const n = Math.hypot(nx, ny) || 1; const side = it.side || 1; ctx.globalAlpha = a; this.figText(ctx, it.s, (p[0] + q[0]) / 2 + (nx / n) * 20 * k * side, (p[1] + q[1]) / 2 + (ny / n) * 20 * k * side, size, c); }
+        if (it.s) { const nx = -(q[1] - p[1]); const ny = q[0] - p[0]; const n = Math.hypot(nx, ny) || 1; const side = it.side || 1; const far = (20 * k + Math.abs(nx / n) * size * 0.27 * Math.max(0, String(it.s).length - 2)) * side; ctx.globalAlpha = a; this.figText(ctx, it.s, (p[0] + q[0]) / 2 + (nx / n) * far, (p[1] + q[1]) / 2 + (ny / n) * far, size, c); }
         return e;
       }
       case 'poly': {

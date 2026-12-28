@@ -20,6 +20,7 @@ import { om9c } from './maths-lessons-om9c.js';
 import { om9d } from './maths-lessons-om9d.js';
 import { om10a } from './maths-lessons-om10a.js';
 import { om10b } from './maths-lessons-om10b.js';
+import { om10c } from './maths-lessons-om10c.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 export const GRADE_NAMES = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
@@ -952,7 +953,7 @@ add({
 });
 
 // ---------- 5.13: Oman's grades 9 and 10, lesson by lesson (one file per half year)
-for (const file of [om9a, om9b, om9c, om9d, om10a, om10b]) file(add, KIT);
+for (const file of [om9a, om9b, om9c, om9d, om10a, om10b, om10c]) file(add, KIT);
 
 export const TEMPLATES = T;
 
