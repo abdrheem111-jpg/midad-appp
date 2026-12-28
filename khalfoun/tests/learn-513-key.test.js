@@ -33,7 +33,7 @@ test('«أي رمز نستخدم …» names its subject, so it is a question of
   assert.equal(isKnowledgeAsk('خلفون اي رمز نستخدم في المتباينه اذا كانت الدائره مفتوحه'), true);
 });
 test('orders, greetings and the clock are not maths questions of their own', () => {
-  for (const t of ['افتح الباوربوينت', 'كم الساعة', 'خلفون كيف حالك', 'اي واحد من الطلاب غايب', 'ارفع الصوت', 'ايش هذا']) assert.equal(isKnowledgeAsk(t), false, t);
+  for (const t of ['افتح الباوربوينت', 'كم الساعة', 'خلفون كيف حالك', 'اي واحد من الطلاب غايب', 'ارفع الصوت', 'ايش هذا', 'ابحث عن قانون المساحة', 'خلفون افتح درس مساحة الدائرة', 'اكتب قانون المحيط في الشريحة']) assert.equal(isKnowledgeAsk(t), false, t);
 });
 test('a wish to see it is kept apart from the question in words', () => {
   const w = wishOf('ارسم لهم ميزان ووضح كيف المعادلة تتوازن');

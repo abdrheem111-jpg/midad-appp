@@ -96,6 +96,9 @@ import { seriousReason, seriousCommand } from '../core/serious-guard.js';
 import { colorsCommand } from '../core/safe-colors.js';
 import { useSafeColors } from './maths-painters.js';
 import { mathCommand } from '../core/spoken-math.js';
+import { knownSum } from '../core/known-sums.js'; // 5.13
+import { classSaid } from '../core/class-said.js'; // 5.13
+import { isKnowledgeAsk } from '../core/question-key.js'; // 5.13
 import { presentCommand } from '../core/present.js';
 import { mathDeck } from '../core/math-deck.js';
 import { cleanSketch, mathText } from '../core/math-sketch.js';
@@ -1784,6 +1787,9 @@ function hearNow(text, opts = {}) {
     const fixed = applyDictionary(t, dict);
     if (fixed !== t) { bridge.note?.(`dictionary: «${t}» → «${fixed}»`); hear(fixed, { ...opts, dictDone: true }); return; }
   }
+  // 5.13: «عطهم دقيقتين», «قسمهم ثنائيات», «اختر واحد»: the class order he already does at once, in looser words (his own dictionary comes first)
+  const loose = !opts.dictDone && !mind?.question && (!opts.session || opts.typed || /خلفون|خلفان/.test(nt)) ? classSaid(t) : null;
+  if (loose) { bridge.note?.(`heard «${t}» → «${loose}»`); hear(loose, { ...opts, dictDone: true }); return; }
   // routines: «سجل روتين ابدأ الحصة» … «خلاص الروتين», then «ابدأ الحصة»
   const rc = routineCommand(t, brain.memory.data.voiceRoutines || {});
   if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [], at: Date.now() }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
@@ -2012,9 +2018,11 @@ function hearNow(text, opts = {}) {
   if (/^(صدر |جهز |سو |طلع )?(تقرير المشاركه|التقرير الاسبوعي|تقرير الاسبوع)( في اكسل)?$/.test(nt)) { exportWeeklyReport(); return; }
   // «حل ٢س + ٣ = ١١» / «حلل س تربيع ناقص تسعة»: SymPy on this PC solves it step by step, no Claude needed
   const mc = !opts.noMath ? mathCommand(t) : null;
-  if (mc && bridge.math) { localMath(mc, t, opts); return; }
+  if (mc && bridge.math && !(mc.bare && opts.session && !opts.typed)) { localMath(mc, t, opts); return; } // (an equation alone, in class without his name: his talk to the pupils)
+  // 5.13: a sum in words, a question about maths or «كم مرة طلع السبورة» is no order for the computer («اكتب معادلة مستقيم ميله ٢…» was typed, «كم مرة طلع» scrolled the page)
+  const asks = Boolean(mind?.on) && (Boolean(knownSum(t)) || isKnowledgeAsk(t) || /(?:^| )كم مره(?= |$)/.test(nt));
   // 5.13: one step he is sure of («صغر النافذة», «اضغط على إدراج»): here, at once
-  if (flyOrder(t, opts, g, false)) return;
+  if (!asks && flyOrder(t, opts, g, false)) return;
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);
   // «اشرح الشريحه» goes to Claude when it is on (it reads the slide itself)
   const pres = presentCommand(t);
@@ -2043,7 +2051,7 @@ function hearNow(text, opts = {}) {
       withMind = opts.quietIfUnknown ? t : '';
       if (!withMind) followUntil = Date.now() + 9000; else if (!(mind.question && yesNo(t))) cameOfIt = 'mind'; // (known to be for him when he answers it)
       // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
-      if (!mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
+      if (!asks && !mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
       bridge.note?.(`heard «${t}» → claude`);
       // Claude will click and type on the screen: Khalfoun's window must let the mouse through,
       // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
