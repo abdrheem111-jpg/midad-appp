@@ -68,7 +68,7 @@ export function om9c(add0, h) {
   });
   add({
     id: 'g9-direct-prop', unit: U10, name: 'التناسب الطردي بالوحدة', aliases: ['التناسب', 'التناسب الطردي', 'طريقه الوحده', 'سعر الوحده'], ways: ['story', 'table', 'steps'],
-    read: (q) => { if (q.n.length !== 3 || q.has(/%|:|عكسي|عمال|عامل|حنفي|مضخ|سرعه|شبه|متشابه|تشابه|فائده|الي|نسبه|[xy]|حجم|مساح|محيط|زاوي|متتالي|عمر|مثلث/)) return null; const [a, b, c] = q.n; return q.has(/طردي/) || (q.has(/كم|بكم/) && q.has(/سعر|ثمن|ريال|بيسه|لتر|جرام|كيلو|كوب|صفح/)) ? { a, b, c } : null; },
+    read: (q) => { if (q.n.length !== 3 || q.has(/%|:|عكسي|عمال|عامل|حنفي|مضخ|سرعه|شبه|متشابه|تشابه|فائده|الي|نسبه|[xy]|حجم|مساح|محيط|زاوي|متتالي|عمر|مثلث|(?:^|\s)و[ء-ي]{3,}ين(?=\s|$)/)) return null; const [a, b, c] = q.n; return q.has(/طردي/) || (q.has(/كم|بكم/) && q.has(/سعر|ثمن|ريال|بيسه|لتر|جرام|كيلو|كوب|صفح/)) ? { a, b, c } : null; },
     params: () => [[5, 2, 8], [3, 4.5, 10], [6, 9, 14], [4, 10, 7], [8, 12, 5], [10, 3, 25], [2, 7, 9], [12, 18, 20], [9, 13.5, 4], [15, 6, 40]].map(([a, b, c]) => ({ a, b, c })),
     build: ({ a, b, c }) => {
       const u = b / a; const v = u * c;
@@ -111,7 +111,7 @@ export function om9c(add0, h) {
   };
   add({
     id: 'g9-expand-double', unit: U11, name: 'فك أكثر من مجموعتي أقواس', aliases: ['ضرب قوسين', 'فك القوسين', 'مربع كامل', 'فك اكثر من مجموعتي اقواس', 'ضرب ذات الحدين'], ways: ['picture', 'steps', 'example'],
-    read: (q) => { const e = q.runs.find((r) => /\(/.test(r) && !/[=<>y/]/.test(r)); if (!e || q.has(/حل |بيان|رسم/)) return null; const s = e.replace(/\s+/g, ''); if (!/^(?:\([^()]+\)(?:\^[23])?\*?){1,3}$/.test(s)) return null; const g = brk(s); if (g.length < 2 || g.length > 3 || g.some((p) => !p || p[2] || p[3] || !p[1])) return null; return { e: s.replace(/\*/g, '').replace(/([+-])/g, (m, c, i) => (s.replace(/\*/g, '')[i - 1] === '(' ? m : ` ${m} `)) }; },
+    read: (q) => { const e = q.runs.find((r) => /\(/.test(r) && !/[=<>y/]/.test(r)); if (!e || q.has(/حل |حلل|تحليل|بيان|رسم/)) return null; const s = e.replace(/\s+/g, ''); if (!/^(?:\([^()]+\)(?:\^[23])?\*?){1,3}$/.test(s)) return null; const g = brk(s); if (g.length < 2 || g.length > 3 || g.some((p) => !p || p[2] || p[3] || !p[1])) return null; return { e: s.replace(/\*/g, '').replace(/([+-])/g, (m, c, i) => (s.replace(/\*/g, '')[i - 1] === '(' ? m : ` ${m} `)) }; },
     params: () => ['(x + 2)(x + 3)', '(x - 4)(x + 6)', '(x + 5)^2', '(2x + 1)(x - 3)', '(x - 7)(x - 2)', '(3x - 2)(2x + 5)', '(x - 6)^2', '(x + 9)(x - 9)', '(4x + 3)(x + 1)', '(x + 1)(x + 2)(x + 3)', '(x - 1)(x + 4)(x + 2)'].map((e) => ({ e })),
     build: ({ e }) => {
       const g = brk(e); const [A, B, C] = g; const P = polyOf(e); const a = fmtPoly(P); const m = fmtPoly(polyOf(`(${fmtPoly(A)})*(${fmtPoly(B)})`)); const four = [[0, 0, A[1] * B[1]], [0, A[1] * B[0]], [0, A[0] * B[1]], [A[0] * B[0]]].map((c) => fmtPoly(c)); const join = four.map((t, i) => (i ? (t.startsWith('-') ? ` - ${t.slice(1)}` : ` + ${t}`) : t)).join(''); const bad = C ? fmtPoly([P[0], 0, 0, P[3]]) : fmtPoly([A[0] * B[0], 0, A[1] * B[1]]);

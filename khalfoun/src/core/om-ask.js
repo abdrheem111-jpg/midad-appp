@@ -4,7 +4,7 @@
 //   while a lesson is on the card: «ما فهموا», «بطريقة ثانية», «بقصة», «فهموا», «مثال ثاني»
 // Pure: it only reads; core/om-teach.js teaches.
 
-import { askOwn, findLesson } from './om-teach.js';
+import { askOwn, choosePlan, findLesson } from './om-teach.js';
 import { wayFromWords, wantsAnotherWay } from './explain-ways.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
@@ -26,7 +26,8 @@ export function lessonControl(text) {
   return null;
 }
 
-const TEACH = /^(?:(?:ممكن|تقدر|لو سمحت|ابيك|ابغيك|ابي|ابغي|ابغا|اليوم|الحين|يلا|خلنا|خلينا|نبدا|نبدا ب|بنبدا|ناخذ|بناخذ|خذ لهم|تعال)\s+)*(?:اشرح|تشرح|نشرح|اشرحلي|اشرحلهم|وضح|توضح|فهم|تفهم|فهمهم|علم|تعلم|علمهم|درس|درسهم|تدرس|شرح|افتح|ابدا|سو شرح|سوي شرح)(?:هم|ني|نا)?(?:\s+(?:لي|لنا|لهم|للطلاب|للطلبه|للصف|الطلاب|درس|الدرس|شرح|موضوع|الموضوع|عن|في|مثال علي|مثال عن))*\s+(.+)$/;
+const TEACH = /^(?:(?:ممكن|تقدر|لو سمحت|ابيك|ابغيك|ابي|ابغي|ابغا|اليوم|الحين|يلا|خلنا|خلينا|نبدا|نبدا ب|بنبدا|ناخذ|بناخذ|خذ لهم|تعال|عيد|اعد)\s+)*(?:اشرح|تشرح|نشرح|اشرحلي|اشرحلهم|وضح|توضح|فهم|تفهم|فهمهم|علم|تعلم|علمهم|درس|درسهم|تدرس|شرح|افتح|ابدا|سو شرح|سوي شرح)(?:هم|ني|نا)?(?:\s+(?:لي|لنا|لهم|للطلاب|للطلبه|للصف|الطلاب|درس|الدرس|شرح|موضوع|الموضوع|عن|في|مثال علي|مثال عن))*\s+(.+)$/;
+const EXTRA = /(?:^|\s)(?:للصف|من الكتاب|من المنهج|حق المنهج|الحين|اليوم|بسرعه|بسرعة|لو سمحت|مع امثله|مع مثال|بمثال|بامثله|من البدايه|من الاول|من جديد|مره ثانيه|شوي شوي|قدامهم|قدام الطلاب|علي الشاشه|علي السبوره|مع التمثيل|كيف|زين|بالتفصيل|باختصار)(?=\s|$)/g;
 const NOUN = /^(?:درس|موضوع|شرح)\s+(.+)$/;
 /**
  * A lesson of the books by its name. The hour's own grade first; a name that is only in the other grade is found there.
@@ -34,22 +35,34 @@ const NOUN = /^(?:درس|موضوع|شرح)\s+(.+)$/;
  */
 export function lessonByName(text, { grade = null } = {}) {
   const t = prep(text); if (!t || t.length > 90) return null; const m = TEACH.exec(t) || NOUN.exec(t); if (!m) return null;
-  const said = gradeSaid(t); const rest = m[1].replace(GRADE_WORDS, ' ').replace(WAY_WORDS, ' ').replace(/(?:^|\s)(?:للصف|من الكتاب|من المنهج|حق المنهج|الحين|اليوم|بسرعه|لو سمحت|مع امثله|مع مثال)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; // this hour's class is in another grade
+  const rest = m[1].replace(GRADE_WORDS, ' ').replace(WAY_WORDS, ' ').replace(EXTRA, ' ').replace(EXTRA, ' ').replace(/\s+/g, ' ').trim();
   if (!rest || /[\dxy=]/.test(rest.replace(/90|180/g, '')) || /(?:^|\s)[سص](?=\s|$)/.test(rest)) return null;
   const f = (said && findLesson(rest, { grade: said })) || (!said && grade && findLesson(rest, { grade })) || (!said && findLesson(rest)) || null; if (!f) return null;
   return { op: 'lesson', key: f.lesson.key, topic: f.topic, way: waySaid(text), score: f.score };
 }
 
 const EXPLAIN = /(?:^|\s)(?:اشرح\S*|وضح\S*|شرح|كيف|شلون|خطوات|خطوه (?:ب)?خطوه|علم(?:ني|هم|نا)|فهم(?:ني|هم|نا)|وري(?:ني|هم|نا)|ورهم|بين (?:لي|لهم|لنا)|مثل(?:ها)? لهم|ارسم لهم)(?=\s|$)/;
-const ASK = /(?:^|\s)(?:حل|حلل|حللي|حلها|اوجد|جد|احسب|حسب|كم|بسط|فك|اختصر|اكتب|قرب|حول|ارسم|مثل|عوض|رتب|قسم|وزع|طلع|جيب|عطني|هات|وش|ايش|شو|ما هو|ما هي|ما قيمه|ما احتمال|هل|قارن|اثبت|تحقق|حدد|صنف|انشي|نظم|ظلل|عين|اجمع|اطرح|اضرب|قدر|اجعل|خل|نقص|زد|زيد|اكمل|كمل|احتمال|لقي|نلقي|نوجد|نحسب|نحل|اعكس|دور|كبر|ازح)(?:\s|$)/;
+// a question («كم …», «وش …», «احسب …» anywhere) or an order that starts with maths; «اكتب» only for a form of a number or a rule, never for typing
+const ASKS = /(?:^|\s)(?:كم|وش|ايش|شو|هل|ولا لا|ما (?:هو|هي|قيمه|قياس|احتمال|طول|مساحه|ميل|محيط|حجم|ناتج|عدد|نسبه|معادله)|قيمه|اوجد\S*|احسب\S*|حسب|جد|طلع|طلعوا|لقي|استنتج|حلها|حله|ابي|ابغي|نبي|عطني|اعطني)(?=\s|$)/;
+const ORDER = /^(?:(?:ممكن|يلا|الحين|طيب|زين|خلنا|خلينا|نبي|ابيك|ابغيك|ابي|ابغي|ابغا|تقدر|لو سمحت|عطني|اعطني|هات|سوال سريع)\s+)*(?:حل|حلل|حللي|نحل|نحلل|بسط|فك|فكك|اختصر|قرب|حول|ارسم|مثل|عوض|رتب|قسم|وزع|قدر|اجعل|خل|نقص|زد|زيد|اكمل|كمل|نظم|ظلل|صنف|انشي|اثبت|تحقق|قارن|نوجد|نحسب|احتمال|اجمع|اطرح|اضرب|اعد|انقص|كون|مثلوا|جزء|وضح|اكتب(?=\s.*(?:صوره|صيغه|علمي|كسر|عشري|نسبه|معادله (?:ال)?(?:مستقيم|خط|محور)|بدلاله|عباره|مربع|متجه|ابسط|الحد|حد|عوامل)))(?=\s|:|$)/;
+const MATHS = /[=<>]|(?:^|\s)(?:ال)?(?:يساوي|اكبر من|اصغر من|ميل|محيط|مساحه|حجم|احتمال|جذر|وتر|زاويه|تربيع|بالميه|متوسط|وسيط|منوال|ميله)(?=\s|$)/;
+const PC = /(?:^|\s)(?:ال)?(?:وورد|بوربوينت|قوقل|جوجل|google|اكسل|مفكره|شاشه|يوتيوب|متصفح|ملف|موقع|رابط|بالاخضر|بالاحمر|بالازرق)(?=\s|$)|^(?:اكتب|خلاص|ابحث|افتح|سكر|شغل|الصق|انسخ|حدد|اعكس|دور|ازح|انقل|كبر|صغر)\S*(?:\s+\S+)*\s+(?:السبوره|سبوره|حول|لليمين|لليسار)(?=\s|$)|^(?:خلاص|ابحث|افتح|سكر|شغل|الصق|انسخ|اعكس|دور)\S*\s|\[\S+\]/;
 /**
  * His own question on his own numbers, when a topic of the two books reads it.
  * o.explain: only when he asks for it to be explained (the quick engines take a bare sum) · o.sure: said in class without his name
+ * · o.bare: surely said to Khalfoon (typed, or with his name), so «محيط دائرة قطرها ١٤» needs no «كم»
  * @returns {{op: 'own', topic, params, lesson, key, plan, answer, explain: boolean}|null}
  */
-export function ownQuestion(text, { grade = null, explain = false, sure = false } = {}) {
+export function ownQuestion(text, { grade = null, explain = false, sure = false, bare = false } = {}) {
   const t = prep(text); if (!t || t.length > 240) return null; const way = waySaid(text); const ex = EXPLAIN.test(t) || Boolean(way);
-  if (explain && !ex) return null; if (!ex && !ASK.test(t)) return null;
+  if (explain && !ex) return null; if (!ex && !ASKS.test(t) && !ORDER.test(t) && !(bare && MATHS.test(t))) return null; if (PC.test(t) || /(?:^|\s)(?:ال)?درس\s+(?:رقم\s+)?\d/.test(t) || /(?:^|\s)(?:ال)?(?:اسئله|اسيله|تمارين|فقرات|صفحات)\s+\d/.test(t) || /\n/.test(String(text).trim())) return null;
   if (sure && !/^(?:(?:ممكن|يلا|الحين|طيب)\s+)?(?:اشرح|وضح|حل|حلل|بسط|اوجد|احسب|ارسم|فك|عوض|قرب|وريهم|ورهم|وريني|حول|قسم|اكتب)/.test(t)) return null;
   const r = askOwn(text, { grade: gradeSaid(t) || grade, way }); return r ? { op: 'own', explain: ex, ...r } : null;
+}
+
+/** For the memory of use (main/learn): the way and the move that fit the lesson this sentence is about, or null when it is not sure. */
+export function lessonWay(text, grade = null) {
+  const own = ownQuestion(text, { grade, bare: true }); if (own) return { way: own.plan.way, act: own.plan.act, lesson: own.key };
+  const by = lessonByName(text, { grade }); const plan = by && choosePlan(by.key, { topic: by.topic, way: by.way }); return plan ? { way: plan.way, act: plan.act, lesson: by.key } : null;
 }

@@ -23,11 +23,11 @@ export function om10c(add0, h) {
     }
     return it;
   };
-  const TIMES = { مرتين: 2, مرتان: 2 };
+  const TIMES = { مرتين: 2, مرتان: 2, رميتين: 2, عملتين: 2, قطعتين: 2 };
   add({
     id: 'g10-tree-outcomes', unit: U12, name: 'مخطط الشجرة لعرض النواتج الممكنة', aliases: ['مخطط الشجره', 'الشجره البيانيه', 'عدد النواتج الممكنه', 'مخططات الشجره'], ways: ['picture', 'hands', 'table'],
     read: (q) => {
-      if (q.has(/عمله|قطعه نقود|قطعه نقديه|درهم/)) { const n = q.before(/مرات|رميات/) ?? Object.entries(TIMES).find(([w]) => q.t.includes(w))?.[1]; if (!(n >= 2 && n <= 4)) return null; const k = q.before(/صور\S*/) ?? (q.has(/صورتين|صورتان/) ? 2 : q.has(/صوره واحده|صوره وحده/) ? 1 : null); return k !== null && k <= n ? { n, k } : q.has(/نواتج|ناتج|شجره/) ? { n, k: 1 } : null; }
+      if (q.has(/عمله|عملتين|عملات|قطعه نقود|قطعتين نقد|قطعه نقديه|درهم|صورتين|صورتان/)) { const n = q.before(/مرات|رميات/) ?? Object.entries(TIMES).find(([w]) => q.t.includes(w))?.[1]; if (!(n >= 2 && n <= 4)) return null; const k = q.before(/صور\S*/) ?? (q.has(/صورتين|صورتان/) ? 2 : q.has(/صوره واحده|صوره وحده/) ? 1 : null); return k !== null && k <= n ? { n, k } : q.has(/نواتج|ناتج|شجره/) ? { n, k: 1 } : null; }
       if (q.has(/شجره|كم (?:طريقه|خيار|اختيار|ناتج)|عدد (?:النواتج|الخيارات|الطرق)/) && !q.has(/كيس|احتمال|كره|كرات/) && q.n.length === 2 && q.n.every((v) => v >= 2 && v <= 5)) return { a: q.n[0], b: q.n[1] };
       return null;
     },

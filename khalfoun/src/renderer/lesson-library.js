@@ -7,6 +7,8 @@
 import { allLessons, curriculum, searchLessons, randomLesson, lessonById, lessonScene, GRADE_NAMES, findTopics, sayMaths } from '../core/maths-lessons.js';
 import { buildScene } from '../core/live-scenes.js';
 import { engineAgrees, engineRequest } from '../core/maths-verify.js';
+import { OM_LESSONS, omLesson, lessonOfTopic } from '../core/curriculum-om-9-10.js';
+import { choosePlan, exampleOf, nextWay, plansFor, teachScene } from '../core/om-teach.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -15,9 +17,11 @@ export class LessonLibrary {
   /**
    * @param {{liveExplain: object, parent?: HTMLElement, digits?: () => string, calm?: () => boolean,
    *   say?: (t: string, mood?: string) => void, note?: (t: string) => void,
-   *   solve?: (task: string, expr: string) => Promise<object>}} d
+   *   solve?: (task: string, expr: string) => Promise<object>,
+   *   learn?: {plan?: Function, result?: Function, rank?: (key: string, plans: object[]) => Promise<object[]>}}} d
+   *   learn: what worked with his classes (the memory of use), when the PC has it
    */
-  constructor(d = {}) { this.d = d; this.root = null; this.current = null; this.grade = 0; this.topic = null; this.query = ''; }
+  constructor(d = {}) { this.d = d; this.root = null; this.current = null; this.grade = 0; this.topic = null; this.query = ''; this.taught = null; this.ranks = new Map(); }
 
   get open() { return Boolean(this.root); }
   digits() { return this.d.digits?.() === 'latin' ? 'latin' : 'arabic'; }
@@ -115,20 +119,89 @@ export class LessonLibrary {
 
   // ------------------------------------------------------------------ playing a lesson
 
-  /** Plays a lesson (object or id) in the live card. */
+  /** Plays a lesson (object or id) in the live card. A lesson of the grade 9 / 10 books is taught by the strategy that fits it (core/om-teach.js). */
   openLesson(lesson, o = {}) {
     const l = typeof lesson === 'string' ? lessonById(lesson) : lesson;
     if (!l) return { ok: false, error: 'ما لقيت الدرس.' };
-    const scene = lessonScene(l, buildScene, { digits: this.digits(), calm: Boolean(this.d.calm?.()) });
+    const key = o.key || lessonOfTopic(l.topic)?.key;
+    if (key) return this.teach(l, choosePlan(key, { topic: l.topic, way: o.way, rank: this.rankOf(key) }), { key, n: this.numberOf(l) });
+    return this.play(l, lessonScene(l, buildScene, this.look()), { key: null, way: 'picture', tried: ['picture'], n: this.numberOf(l), mine: false }, o);
+  }
+
+  look() { return { digits: this.digits(), calm: Boolean(this.d.calm?.()) }; }
+  numberOf(l) { return Math.max(0, (Number(/-(\d+)$/.exec(l.id)?.[1]) || 1) - 1); }
+
+  /** One scene on the card, remembered as what is being taught now. */
+  play(l, scene, taught, o = {}) {
     if (!scene.ok) return scene;
     this.closePanel();
     const out = this.d.liveExplain.show(scene, { place: o.place || 'center' });
     if (!out.ok) return out;
-    this.current = l;
-    this.d.note?.(`lesson open ${l.id}: ${scene.beats.length} beats`);
+    this.current = l; this.taught = { ...taught, lesson: l, scene, at: Date.now() };
+    this.d.note?.(`lesson open ${l.id}: ${scene.beats.length} beats${taught.key ? `, ${taught.key} by ${taught.way}` : ''}`);
     this.verify(l, scene);
-    return { ok: true, id: l.id, title: l.title, grade: l.grade, topic: l.topicName, beats: scene.beats.length };
+    return { ok: true, id: l.id, title: l.title, grade: l.grade, topic: l.topicName, beats: scene.beats.length, way: taught.way, ...(taught.key ? { lesson: taught.key } : {}) };
   }
+
+  // ------------------------------------------------------------------ 5.13: the strategies
+
+  /** Is his lesson what the class is looking at (on the card, or closed a moment ago)? */
+  get teaching() { const t = this.taught; const live = this.d.liveExplain; return Boolean(t) && (live.open ? live.scene === t.scene : Date.now() - t.at < 6 * 60000); }
+
+  /** An example by a plan ({way, act…}): his lesson's, or his own question (o.mine). */
+  teach(l, plan, { key = null, tried = [], n = 0, mine = false } = {}) {
+    const scene = teachScene(plan || { way: 'picture' }, l, buildScene, { ...this.look(), mine, ...(mine ? { quiz: false } : {}) });
+    const r = this.play(l, scene, { key, way: scene.way, tried: [...tried, scene.way], n, mine });
+    if (r.ok && key) this.tell('plan', { lesson: key, way: scene.way, act: plan?.act || null });
+    return r;
+  }
+  tell(what, ...args) { try { this.d.learn?.[what]?.(...args); } catch { /* the lesson goes on without the memory */ } }
+
+  /** What worked with his classes for this lesson, if the memory answers at once (it never holds the lesson back). */
+  rankOf(key) { const r = this.ranks.get(key); return r ? () => r : null; }
+  async ask(key) {
+    if (!this.d.learn?.rank) return;
+    const r = await Promise.race([Promise.resolve().then(() => this.d.learn.rank(key, plansFor(key))).catch(() => null), new Promise((done) => { setTimeout(() => done(null), 150); })]);
+    if (Array.isArray(r) && r.length) this.ranks.set(key, r); else this.ranks.delete(key);
+  }
+
+  /** A lesson of the books by its key («om9-1-4-2»). o: topic (a part of it) · way (he named one). */
+  openKey(key, { topic = null, way = null } = {}) {
+    const plan = choosePlan(key, { topic, way, rank: this.rankOf(key) });
+    if (!plan) return { ok: false, error: 'هذا الدرس ما عندي له شرح جاهز.' };
+    return this.teach(exampleOf(plan.topic, 0), plan, { key });
+  }
+  /** The same, asking first what worked with his classes (150 ms at most). */
+  async openKeyRanked(key, o = {}) { await this.ask(key); return this.openKey(key, o); }
+
+  /** His own question, worked out on his numbers (core/om-ask.js ownQuestion). */
+  openOwn(q) { return this.teach(q.lesson, q.plan, { key: q.key, mine: true }); }
+
+  /** «ما فهموا» / «بطريقة ثانية» / «بقصة»: the same example, another strategy. */
+  another(way = null) {
+    const t = this.taught; if (!t) return { ok: false, error: 'ما فيه درس مفتوح.' };
+    if (t.key && !way) this.tell('result', { lesson: t.key, way: t.way }, false);
+    const next = nextWay(t.lesson, t.tried, way); return this.teach(t.lesson, { way: next }, t);
+  }
+  /** «فهموا»: this way worked with this class. */
+  got() { const t = this.taught; if (!t) return { ok: false }; if (t.key) this.tell('result', { lesson: t.key, way: t.way }, true); return { ok: true, way: t.way, ...this.where() }; }
+
+  /** «مثال ثاني»: the next numbers of the same idea, the same way. */
+  example() {
+    const t = this.taught; if (!t) return this.next();
+    if (!t.key) return this.next();
+    const n = t.mine ? 0 : t.n + 1; const l = exampleOf(t.lesson.topic, n);
+    return this.teach(l, choosePlan(t.key, { topic: l.topic, way: t.way }), { key: t.key, n });
+  }
+
+  /** Where the class is: the lesson, its parts, and the lesson after it. */
+  where() {
+    const L = omLesson(this.taught?.key); if (!L) return { parts: 0, part: 0, next: null };
+    const topics = [...new Set(plansFor(L.key).map((p) => p.topic))]; const i = OM_LESSONS.indexOf(L); const after = OM_LESSONS[i + 1];
+    return { lesson: L, parts: topics.length, part: topics.indexOf(this.taught.lesson.topic) + 1, topics, next: after && after.grade === L.grade ? after : null };
+  }
+  /** «الجزء التالي»: the next idea of the same lesson (null when that was the last). */
+  part() { const w = this.where(); const topic = w.topics?.[w.part]; return topic ? this.openKey(w.lesson.key, { topic }) : { ok: false, error: w.lesson ? 'هذا آخر جزء من الدرس. قول «الدرس التالي».' : 'ما فيه درس مفتوح.' }; }
 
   /** The maths engine checks the lesson's worked answers in the background; the board shows it once it agreed. */
   async verify(l, scene) {
@@ -158,9 +231,10 @@ export class LessonLibrary {
     return l ? this.openLesson(l) : { ok: false, error: `ما لقيت درس «${text}».` };
   }
 
-  /** «الدرس التالي»: the next lesson of the same topic (round). */
+  /** «الدرس التالي»: the next lesson of the book (grades 9 and 10), else the next lesson of the same topic (round). */
   next() {
     if (!this.current) return { ok: false, error: 'ما فيه درس مفتوح.' };
+    if (this.taught?.key) { const n = this.where().next; return n ? this.openKey(n.key) : { ok: false, error: 'هذا آخر درس في الكتاب 👏' }; }
     const pool = allLessons().filter((x) => x.topic === this.current.topic);
     const i = pool.findIndex((x) => x.id === this.current.id);
     return this.openLesson(pool[(i + 1) % pool.length]);
@@ -172,8 +246,13 @@ export class LessonLibrary {
       case 'browse': return this.browse({ grade: p.grade || 0, text: p.text || '' });
       case 'open': return p.id ? this.openLesson(p.id) : this.openTopic(p.text || '', p.grade || null);
       case 'random': return this.random({ text: p.text || '', grade: p.grade || null });
+      case 'lesson': return this.openKey(p.key, { topic: p.topic || null, way: p.way || null });
+      case 'another': return this.another(p.way || null);
+      case 'example': return this.example();
+      case 'part': return this.part();
+      case 'got': return this.got();
       case 'next': return this.next();
-      case 'close': { this.closePanel(); if (this.current) this.d.liveExplain.close(); this.current = null; return { ok: true }; }
+      case 'close': { this.closePanel(); if (this.current) this.d.liveExplain.close(); this.current = null; this.taught = null; return { ok: true }; }
       default: return { ok: false, error: 'unknown op' };
     }
   }

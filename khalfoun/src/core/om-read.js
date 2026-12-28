@@ -11,7 +11,7 @@ const NUM = String.raw`-?\d+(?:\.\d+)?`;
 /** Letters made comparable, signs and digits made plain, the unknowns س and ص made x and y. */
 export function plainAsk(text) {
   let t = light(text).replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[؟?!؛]/g, ' ').replace(/ئ/g, 'ئ')
-    .replace(/[−–—⁻]/g, '-').replace(/[×✕·]/g, '*').replace(/÷/g, '/').replace(/⁰/g, '^0').replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4').replace(/⁵/g, '^5')
+    .replace(/[−–—⁻]/g, '-').replace(/[×✕·]/g, '*').replace(/÷/g, ' / ').replace(/π/g, ' pi ').replace(/⁰/g, '^0').replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4').replace(/⁵/g, '^5')
     .replace(/½/g, ' 1/2').replace(/¼/g, ' 1/4').replace(/¾/g, ' 3/4').replace(/√/g, ' sqrt ').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/٪/g, '%').replace(/٫/g, '.').replace(/٬/g, '').replace(/[:]/g, ' : ');
   t = t.replace(/\(\s*(-?\d+(?:\.\d+)?)\s*[,،]\s*(-?\d+(?:\.\d+)?)\s*\)/g, ' ($1; $2) '); // a point
   t = t.replace(/(\d),(\d{3})(?!\d)/g, (m, a, b) => (/^0/.test(a) ? `${a}.${b}` : `${a}${b}`)).replace(/(\d),(\d)/g, '$1.$2').replace(/[,،]/g, ' , ');
@@ -24,16 +24,28 @@ export function plainAsk(text) {
   } }
   t = ` ${out.join(' ')} `;
   for (const [re, sym] of [[/\s(?:زائد|زايد)\s/g, ' + '], [/\s(?:ناقص)\s/g, ' - '], [/\s(?:مضروب في|ضرب)\s/g, ' * '], [/\s(?:تقسيم|مقسوم على|مقسوم علي)\s/g, ' / '], [/\s(?:تربيع)(?=\s)/g, '^2'], [/\s(?:تكعيب)(?=\s)/g, '^3'], [/\s(?:يساوي|تساوي)\s/g, ' = '], [/\sسالب\s+(?=[\dسص])/g, ' -'], [/\s(?:اس|للقوه)\s+(?=-?\d|\()/g, '^'], [/\sالجذر التربيعي (?:ل|لل|للعدد |للرقم )\s*(?=\d)/g, ' sqrt '], [/\sجذر\s+(?=\d)/g, ' sqrt ']]) t = t.replace(re, sym).replace(re, sym);
+  t = t.replace(/(?<=[\dسص)]) علي (?=[\dسص(])/g, ' / ');
+  // half, a third… of the unknown («نص س»), or a slope said as a fraction («الميل ثلثين»)
+  t = t.replace(/\s(?:ثلاث|ثلاثه|3) (?:ا)?رباع\s/g, ' 3/4 ').replace(/\sثلثين\s/g, ' 2/3 ').replace(/\s(نص|نصف|ثلث|ربع)(?= (?:س|ص|سين|صاد)\s)/g, (m, w) => ` (${{ نص: '1/2', نصف: '1/2', ثلث: '1/3', ربع: '1/4' }[w]})`)
+    .replace(/((?:ال)?ميل(?:ه|ها)?(?: (?:هو|يساوي|=))?) (نص|نصف|ثلث|ربع)(?=\s)/g, (m, a, w) => `${a} ${{ نص: '1/2', نصف: '1/2', ثلث: '1/3', ربع: '1/4' }[w]}`);
+  t = t.replace(/\s(?:ال)?سين(?=\s)/g, ' س').replace(/\sصاد(?=\s)/g, ' ص');
   // س and ص standing as unknowns (not inside a word)
   const L = 'ء-ي'; const un = (ar, la) => { t = t.replace(new RegExp(`(?<![${L}])${ar}(?![${L}])`, 'g'), la); };
   un('س', 'x'); un('ص', 'y');
-  t = t.replace(/(\d)\s+(?=[xy](?![a-z]))/g, '$1').replace(/([xy])\s*\^\s*/g, '$1^').replace(/([xy])(\d)(?=\s*(?:[-+=)<>]|$|\s))/g, '$1^$2').replace(/\)\s*\^\s*/g, ')^').replace(/\s+/g, ' ');
+  if (/[xy]/.test(t) && !/احتمال/.test(t)) for (const [re, sym] of [[/\s(?:اكبر|اكثر) من (?:او )?(?:يساوي|=)\s/g, ' >= '], [/\s(?:اصغر|اقل) من (?:او )?(?:يساوي|=)\s/g, ' <= '], [/\s(?:اكبر|اكثر) من\s(?=-?[\dxy(])/g, ' > '], [/\s(?:اصغر|اقل) من\s(?=-?[\dxy(])/g, ' < ']]) t = t.replace(re, sym);
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:\* )?(?:في )?قوس (-?\d*\s*[xy]\s*[+-]\s*\d+)(?: (?:سكر|قفل|اقفل|نهايه) (?:ال)?قوس)?(?=\s*(?:=|<|>|$))/g, '$1($2)').replace(/(?:^|\s)((?:\d+)?[xy]\s*[+-]\s*\d+)\s+(?:الكل|كله|كلها)\s*(?:\^\s*2|تربيع)/g, ' ($1)^2');
+  t = t.replace(/(\d)\s+(?=[xy](?![a-z]))/g, '$1').replace(/(\d\/\d\))\s+(?=[xy](?![a-z]))/g, '$1').replace(/([xy])\s*\^\s*/g, '$1^').replace(/([xy])(\d)(?=\s*(?:[-+=)<>]|$|\s))/g, '$1^$2').replace(/\)\s*\^\s*/g, ')^').replace(/\s+/g, ' ');
   return t.trim();
 }
 
+/** «3 1/2» is 7/2, and «1/2 ÷ 1/4» divides one fraction by the other: written so that a sum cannot be read another way. */
+export function soundFractions(t) {
+  const u = t.replace(/(?<![\d./])(\d+)\s+(\d+)\/(\d+)(?![\d./])/g, (m, w, a, b) => (Number(a) < Number(b) ? `(${Number(w) * Number(b) + Number(a)}/${b})` : m));
+  return /\s\/\s/.test(u) ? u.replace(/(?<![\d./(])(\d+)\/(\d+)(?![\d./)])/g, '($1/$2)') : u;
+}
 /** The runs of the text that are only maths («x^2 + 5x + 6», «3/4 + 1/2»), longest first. */
-export function mathRuns(t) {
-  const runs = t.match(/(?:sqrt|pi|[0-9.xy+\-*/^()=<>\s]){1,}/g) || [];
+export function mathRuns(text) {
+  const t = soundFractions(text); const runs = t.match(/(?:sqrt|pi|[0-9.xy+\-*/^()=<>\s]){1,}/g) || [];
   return runs.map((r) => r.trim().replace(/^[+*/=)]+|[+\-*/^(=]+$/g, '').trim()).filter((r) => /[0-9xy]/.test(r)).sort((a, b) => b.length - a.length);
 }
 
@@ -62,7 +74,13 @@ export function linearOf(expr) {
  * @returns {{t: string, n: number[], points: number[][], runs: string[], has: (re: RegExp) => boolean, after: (re: RegExp) => number|null, before: (re: RegExp) => number|null}}
  */
 export function readAsk(text) {
-  const t = plainAsk(text); const points = [...t.matchAll(new RegExp(String.raw`\((${NUM}); (${NUM})\)`, 'g'))].map((m) => [Number(m[1]), Number(m[2])]);
+  let t = plainAsk(text);
+  // points as they are said: «النقطتين ٢ و٣ و٥ و٩», «النقطة ١ و٥»
+  if (!/; /.test(t) && /نقط|ميل|مسافه|منتصف|مستقيم/.test(t)) {
+    const N = `(${NUM})`; t = t.replace(new RegExp(`${N} و ?${N} و ?${N} و ?${N}(?![\\d.])`), '($1; $2) و ($3; $4)');
+    if (!/; /.test(t)) t = t.replace(new RegExp(`((?:ال|بال|لل)?نقطه) ${N} و ?${N}(?![\\d.])`), '$1 ($2; $3)');
+  }
+  const points = [...t.matchAll(new RegExp(String.raw`\((${NUM}); (${NUM})\)`, 'g'))].map((m) => [Number(m[1]), Number(m[2])]);
   const n = [...t.replace(/\^\s*\(?-?\d+(?:\/\d+)?\)?/g, ' ').matchAll(new RegExp(String.raw`(?<![\d.a-z])${NUM}`, 'g'))].map((m) => Number(m[0]));
   const num = (m, i) => (m ? Number(m[i]) : null);
   return {
@@ -70,6 +88,22 @@ export function readAsk(text) {
     after: (re) => num(new RegExp(String.raw`(?:${re.source})[^\d-]{0,28}(${NUM})`).exec(t), t.match(new RegExp(String.raw`(?:${re.source})[^\d-]{0,28}(${NUM})`))?.length - 1),
     before: (re) => num(new RegExp(String.raw`(${NUM})\s*(?:${re.source})`).exec(t), 1),
   };
+}
+
+const nums = (s) => (String(s).match(/\d+(?:\.\d+)?/g) || []).map(Number);
+const LABEL = /(?:^|\s)(?:لاقرب|ل اقرب|الصف|صف|تمرين|التمرين|سوال|السوال|سؤال|السؤال|مثال|فقره|صفحه|الصفحه|رقم) (?:جزء من )?\d+(?=\s|$)/g;
+const BEYOND = /(?:^|\s)(?:ال)?(?:لوغاريتم\S*|تكامل|كامل|اشتق\S*|مشتقه|نهايه الداله|مصفوف\S*|مركب(?:ه)? الجذور|تباديل|توافيق|مضروب العدد|القيمه المطلقه)(?=\s|$)|(?:^|\s)[xy] (?:سالب|موجب|عدد)|(?:^|\s)(?:لو|بشرط|حيث) (?:ان )?[xy] [^=]{0,3}(?:سالب|موجب)/;
+/**
+ * Did the topic take in the WHOLE question? Every number he gave is in the worked lesson, and a root, a π, a ratio of an angle or a
+ * bracket he said is there too. When something was left out, the answer would be to another question: not sure.
+ */
+export function tookAll(q, params, lesson) {
+  if (BEYOND.test(q.t)) return false; const made = `${JSON.stringify(params)} ${lesson.example.q} ${lesson.title || ''}`;
+  const have = new Set(nums(made)); for (const v of nums(soundFractions(q.t.replace(LABEL, ' ')).replace(/\^/g, ' '))) if (!have.has(v) && !(v === 90 && /قائم/.test(q.t)) && !(v === 10 && /\* 10 \d|\*10 /.test(q.t))) return false;
+  const all = `${made} ${lesson.goal} ${lesson.ans} ${lesson.topicName}`; if (/sqrt|جذر/.test(q.t) && !/sqrt|√|جذر/.test(all) && !/sqrt|√|جذر/.test(JSON.stringify(lesson.example.steps))) return false;
+  if (/(?:^|\s)pi(?=\s|$)/.test(q.t) && !/pi|π|دائر|قطاع|أسطوان|مخروط|كرة|قوس/.test(all)) return false;
+  if (/(?:^|[\s\d])(?:جا|جتا|ظا|sin|cos|tan)(?=[\s\d(])/.test(q.t) && !/جا|جتا|ظا|sin|cos|tan|جيب|ظل|مثلثي/.test(all)) return false;
+  return !(/(?:^|\s)قوس(?=\s|$)/.test(q.t) && !/قوس|دائر|قطاع/.test(all));
 }
 
 /** A sum of numbers worked out one operation at a time, brackets first, then powers, × ÷, + −: every line of it. */

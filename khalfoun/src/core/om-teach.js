@@ -11,7 +11,7 @@ import { OM_LESSONS, omLesson, lessonOfTopic } from './curriculum-om-9-10.js';
 import { TEMPLATES, makeLesson, sayMaths } from './maths-lessons.js';
 import { WAYS, wayById } from './explain-ways.js';
 import { ideaMove, slipMove, stepMoves, storyMove } from './om-moves.js';
-import { readAsk } from './om-read.js';
+import { readAsk, tookAll } from './om-read.js';
 
 const T = new Map(TEMPLATES.map((t) => [t.id, t]));
 const LETTERS = ['أ', 'ب', 'ج', 'د'];
@@ -159,11 +159,11 @@ const READERS = TEMPLATES.filter((t) => t.read && t.lesson);
  * null when no topic is sure. @param {{grade?: number|null, way?: string|null}} [o]
  */
 export function askOwn(text, { grade = null, way = null } = {}) {
-  if (!text || String(text).length > 260) return null; let q; try { q = readAsk(text); } catch { return null; } if (!q.t || !/[\dxy]/.test(q.t)) return null;
+  if (!text || String(text).length > 260) return null; let q; try { q = readAsk(text); } catch { return null; } if (!q.t || !/[\dxy]|احتمال/.test(q.t)) return null;
   const order = grade ? [...READERS.filter((t) => t.grade === grade), ...READERS.filter((t) => t.grade !== grade)] : READERS;
   for (const t of order) {
     let p = null; try { p = t.read(q); } catch { p = null; } if (!p) continue;
-    let lesson; try { lesson = makeLesson(t, p); if (/undefined|NaN|Infinity/.test(JSON.stringify(lesson))) continue; } catch { continue; }
+    let lesson; try { lesson = makeLesson(t, p); if (/undefined|NaN|Infinity/.test(JSON.stringify(lesson)) || !tookAll(q, p, lesson)) continue; } catch { continue; }
     const w = way && waysOf(lesson).includes(way) ? way : waysOf(lesson)[0]; const key = t.lesson;
     return { topic: t.id, params: p, lesson, key, plan: planOf(lesson, w, key), answer: lesson.ans };
   }
