@@ -56,3 +56,7 @@ test('Claude\'s own small talk joins his lines, without a pupil\'s name', () => 
 test('every ready line is short, Omani and has a feeling', () => {
   for (const [k, list] of Object.entries(TALK_LINES)) for (const l of list) { assert.match(l.t, /^\[[a-z]+\] /, `${k}: ${l.t}`); assert.ok(l.t.split(' ').length <= 18, l.t); assert.ok(!/(?:^| )(?:وش|مو|تبي|شلون)(?= |$)/.test(l.t), l.t); }
 });
+test('a longer thank-you or goodbye that says nothing of its own is still answered at once; one that does is not', () => {
+  for (const t of ['ألف شكر لك يا خلفون', 'مع السلامة يا خلفون نشوفك الأسبوع الجاي إن شاء الله', 'مشكور يا خلفون ما قصرت اليوم إجازة سعيدة', 'خلفون صباح الخير أسبوع جديد وهمة جديدة']) assert.ok(smallTalk(t), t);
+  for (const t of ['صباح الخير خلفون كيف كانت إجازتك', 'تسلم يا خلفون الخميس ونعسانين', 'خلفون الشباب يقولون لك مساء الخير']) assert.equal(smallTalk(t), null, t);
+});

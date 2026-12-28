@@ -169,7 +169,7 @@ export function readQuad(words) {
   return !a.zero && `${f(2)}` === `${t}` && `${f(5)}` === `${u}` ? { a, b, c, e: e.replace(/س/g, 'x') } : null;
 }
 /** The longest run of words that is a quadratic, and what is left of the sentence. */
-function quadIn(t) {
+export function quadIn(t) {
   const w = t.split(' ');
   for (let size = w.length; size >= 2; size -= 1) for (let i = 0; i + size <= w.length; i += 1) {
     const part = w.slice(i, i + size); if (!/^(?:س|سين|سالب|ناقص|\d.*س?|[\u0621-\u064a]{2,8})$/.test(part[0]) || /^(?:و|زائد|زايد|يساوي)$/.test(part.at(-1))) continue;

@@ -9,6 +9,7 @@ import { normalize } from './arabic.js';
 import { meaningOf, wishOf } from './question-key.js';
 import { spokenToMath } from './spoken-math.js';
 import { readLine } from './known-sums.js';
+import { quadIn } from './more-sums.js';
 import { WAYS, wayById, wayFromWords } from './explain-ways.js';
 
 const live = (kind, data) => ({ name: 'live_explain', input: { kind, data } });
@@ -108,19 +109,35 @@ void lesson;
 /** His own scenes, asked for by what is seen in them («قص الدائرة شرايح ورصهم مستطيل»): no name of an idea needed. */
 const SEEN = [
   { id: 'pythagoras', re: /مربع\S* (?:\S+ ){0,2}?(?:علي|فوق) (?:\S+ )?(?:ال)?(?:ضلع|اضلاع)|مربع\S* (?:ال)?(?:صغار|صغيره|صغيرين) .*مربع (?:ال)?كبير|فيثا ?غور\S* (?:\S+ ){0,2}?بال?(?:مربعات|مربع)/, way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker' },
-  { id: 'pythagoras', re: /(?:ال)?سلم (?:\S+ ){0,2}?(?:علي|عند|جنب) (?:ال)?(?:جدار|حايط|طوفه|بيت)/, way: 'story', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker' },
+  { id: 'pythagoras', re: /(?:ال)?سلم (?:\S+ ){0,2}?(?:(?:علي|عند|جنب) (?:ال)?|و(?:ال)?)(?:جدار|حايط|طوفه|بيت)/, way: 'story', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker' },
   { id: 'circle-area', re: /(?=.*(?:داير|بيتزا|كيك))(?=.*(?:شرايح|شريحه|قطع|قص))(?=.*مستطيل)/, way: 'picture', step: live('circle', { r: 3, mode: 'area' }), act: 'write_marker' },
   { id: 'circle-round', re: /(?:خيط|حبل|شريط) (?:\S+ ){0,2}?(?:حول|حوالي|علي) (?:ال)?(?:داير|عجل|تاير|علب|كوب)|(?:دحرج|تتدحرج|يتدحرج|حرك\S*|لف) (?:ال)?(?:عجل|تاير|داير|دولاب)\S*(?=.*(?:محيط|لفه|طول|خط))|(?:عجل|تاير|دولاب)\S* (?:ي|ت)(?:مشي|لف|تدحرج|دور|دحرج)/, way: 'act', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel' },
   { id: 'parabola-root', re: /(?:منحني|قطع (?:ال)?مكاف\S*|دال\S* (?:ال)?تربيعي\S*) (?:\S+ ){0,3}?(?:يقطع|يقص|يلمس|تقاطع\S*) (?:مع )?(?:محور )?(?:ال)?سينات/, way: 'picture', step: live('graph', { mode: 'quad', a: 1, b: -5, c: 6 }), act: 'write_marker' },
+  { id: 'slope', re: /(?:درج|جبل|منحدر|رامب|طلعه|سلم درج)(?= |$).*(?:ميل|يميل)|(?:ميل).* (?:درج|جبل|منحدر|رامب)(?= |$)/, way: 'picture', step: live('graph', { mode: 'line', m: 2, c: 1 }), act: 'one_across_then_climb' },
+  { id: 'trig', re: /(?=.*مثلث)(?=.*مقابل)(?=.*مجاور)(?=.*وتر)/, way: 'picture', step: live('triangle', { mode: 'trig', a: 3, b: 4, fn: 'sin' }), act: 'write_marker' },
+  { id: 'mean', re: /(?=.*ميزان)(?=.*(?:متوسط|وسط حسابي|معدل))/, way: 'hands', step: live('meanbeam', { values: [2, 4, 9] }), act: 'compare_level_cup' },
+  { id: 'similar', re: /مثلث\S* (?:\S+ ){0,4}?و?(?:كبر|صغر|كبره|كبرهم|نكبر)(?= |$)/, way: 'compare', step: live('transform', { points: [[1, 1], [3, 1], [1, 2]], t: { kind: 'dilate', k: 2 } }), act: 'write_marker' },
+  { id: 'cylinder', re: /اسطوان\S* .*(?:تنبسط|تنفرد|تنفتح|تنفرش|مستطيل)|(?:افرد|افرش) (?:ال)?اسطوان/, way: 'picture', step: { name: 'solid_3d', input: { op: 'show', solid: 'cylinder', animate: 'unfold' } }, act: 'write_marker' },
+  { id: 'cylinder', re: /اسطوان\S* .*(?:لفف|لفها|دورها|يدور|تدور|من كل جهه)/, way: 'picture', step: { name: 'solid_3d', input: { op: 'show', solid: 'cylinder', animate: 'spin' } }, act: 'write_marker' },
   { id: 'arc', re: /(?:زاوي\S*)(?: \S+){0,4}? (?:ال)?(?:قوس|قطاع)(?: \S+){0,3}? (?:يكبر|يزيد|يطول|يصغر|يتغير)|(?:قوس|قطاع)(?: \S+){0,3}? (?:يكبر|يزيد|يطول)(?: \S+){0,3}? زاوي/, way: 'picture', step: live('circle', { r: 5, mode: 'arc', deg: 90 }), act: 'write_marker' },
 ];
 /** «قص …», «لف …», «دحرج …», «سو حركه …»: he wants to see it, as «ارسم» does. */
-const SEEN_WISH = /^(?:(?:ممكن|يلا|تعال|ابغاك|اريدك|ابيك) )?(?:ارسم|رسم|وري\S*|ور(?:هم|نا)|بين|وضح|مثل|حرك|قص|قطع|قسم|لف|دحرج|سو|سوي|عيد|اعرض|فرج|حط)(?= |$)/;
+const SEEN_WISH = /^(?:(?:ممكن|يلا|تعال|ابغاك|اريدك|ابيك) )?(?:ارسم|رسم|وري\S*|ور(?:هم|نا)|بين|وضح|مثل|حرك|قص|قطع|قسم|لف|دحرج|سو|سوي|عيد|اعرض|فرج|حط|افرد|افرش)(?= |$)/;
+/** «افتح الأسطوانة وخلها تنبسط»: opening it is showing it. */
+const OPEN_SHAPE = /^افتح (?:لنا |لهم )?(?:ال)?(?:اسطوان|مكعب|هرم|منشور)/;
 const PROGRAMS = /(?:ملف|صفحه|سلايد|شريحه رقم|بوربوينت|وورد|اكسل|متصفح)/;
+/** «ارسم منحنى س تربيع ناقص ٤س زائد ٣ وبين وين يقطع محور السينات»: his own curve. */
+function curveIn(t) {
+  if (!/تربيع/.test(t) || !/^(?:ارسم|رسم|وري\S*|ور(?:هم|نا)|مثل)(?= )/.test(t)) return null;
+  const hit = quadIn(t.replace(/^\S+ /, '')); if (!hit || !/^(?:(?:لنا|لهم|لي|للشباب|للطلاب|للصف|(?:ال)?منحني|(?:ال)?داله|(?:ال)?داله التربيعيه|(?:ال)?قطع|(?:ال)?مكافي|بياني\S*|علي|(?:ال)?شبكه|(?:ال)?سبوره|(?:ال)?شاشه|و?بين|و?وضح|و?وري|عليه|عليها|وين|يقطع|تقطع|محور|(?:ال)?سينات|(?:ال)?راس|راسه|راسها|نقطه|نقاط|(?:ال)?تقاطع|قدامهم|لو|سمحت|ل) ?)*$/.test(hit.rest.trim())) return null;
+  const [a, b, c] = [hit.f.a, hit.f.b, hit.f.c].map((x) => x.v); if (![a, b, c].every((x) => Number.isInteger(x) && Math.abs(x) <= 40)) return null;
+  return { id: 'parabola-root', way: 'picture', step: live('graph', { mode: 'quad', a, b, c }), act: 'write_marker' };
+}
 /** @returns {object|null} the scene he described, when nothing in the sentence asks for other numbers */
 function seenScene(text) {
   const t = normalize(text).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!SEEN_WISH.test(t) || PROGRAMS.test(t) || meaningOf(t)?.nums.length || /\d/.test(t.replace(/\b90\b/g, ''))) return null;
+  const own = curveIn(t); if (own) return own;
+  if (!(SEEN_WISH.test(t) || OPEN_SHAPE.test(t)) || PROGRAMS.test(t) || meaningOf(t)?.nums.length || /\d/.test(t.replace(/\b90\b/g, ''))) return null;
   return SEEN.find((x) => x.re.test(t)) || null;
 }
 
