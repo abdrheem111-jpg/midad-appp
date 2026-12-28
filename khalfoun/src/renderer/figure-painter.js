@@ -45,7 +45,7 @@ export const F = {
     const sx = ax.sx || nice(x1 - x0, 10); const sy = ax.sy || nice(y1 - y0, 8); const Ox = X(Math.max(x0, Math.min(x1, 0))); const Oy = Y(Math.max(y0, Math.min(y1, 0)));
     ctx.save(); ctx.strokeStyle = 'rgba(23,50,87,0.09)'; ctx.lineWidth = 1;
     if (ax.grid !== false) { ctx.beginPath(); for (let x = Math.ceil(x0 / sx) * sx; x <= x1 + 1e-9; x += sx) { ctx.moveTo(X(x), T); ctx.lineTo(X(x), B); } for (let y = Math.ceil(y0 / sy) * sy; y <= y1 + 1e-9; y += sy) { ctx.moveTo(L, Y(y)); ctx.lineTo(R, Y(y)); } ctx.stroke(); }
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.moveTo(L, Oy); ctx.lineTo(R, Oy); ctx.moveTo(Ox, T); ctx.lineTo(Ox, B); ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.moveTo(L, Oy); ctx.lineTo(R, Oy); if (ax.ys !== false) { ctx.moveTo(Ox, T); ctx.lineTo(Ox, B); } ctx.stroke();
     const small = 13 * k; const grey = 'rgba(23,50,87,0.75)';
     if (ax.xs) for (const [x, s] of ax.xs) this.figText(ctx, s, X(x), Oy + 16 * k, small, grey, { halo: false });
     else for (let x = Math.ceil(x0 / sx) * sx; x <= x1 + 1e-9; x += sx) if (Math.abs(x) > 1e-9) this.words(ctx, this.num(Math.round(x * 100) / 100), X(x), Oy + 15 * k, small, grey, { weight: 700 });
