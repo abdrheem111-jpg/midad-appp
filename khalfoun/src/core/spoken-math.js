@@ -94,6 +94,10 @@ function exprOf(words) {
   return null;
 }
 
+/** Talk round a sum: «طيب …», «عندنا …», «تأكد لنا …», «… بالقانون العام», «… عشان نتأكد من حل الطالب». */
+const AROUND_BEFORE = /^(?:(?:طيب|زين|عيل|الحين|تو|يلا|عندنا|عندي|اذا|لو|شوف|شوفوا|هاك|خلنا نشوف|تاكد|تاكدوا|نبا|نبغي|اريد)(?: (?:لنا|لهم|لي|معنا|من))? )+/;
+const AROUND_AFTER = / (?:بالقانون العام|بالصيغه التربيعيه|بالتحليل|باكمال المربع|بالجذور|بالخطوات|خطوه خطوه|خطوه بخطوه|بسرعه|لو سمحت|من فضلك|عشان .{3,60})$/;
+
 /**
  * «حل …», «حلل …», «بسط …», «احسب …», «اشتق …»: which task, and the maths after the verb. 5.13: his name
  * may stand anywhere, the request may come after the sum («٤س ناقص ٦ يساوي ١٠ كم س», «… حلها»), and an
@@ -101,8 +105,9 @@ function exprOf(words) {
  */
 export function mathCommand(text) {
   const said = light(text);
-  const src0 = said.replace(/(?:^|\s)(?:يا\s+)?خلفون(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
-  const named = src0 !== said;
+  const src1 = said.replace(/[؟?!،]/g, ' ').replace(/(?:^|\s)(?:يا\s+)?خلفون(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  const src0 = src1.replace(AROUND_BEFORE, '').replace(AROUND_AFTER, '').trim();
+  const named = /(?:^|\s)(?:يا\s+)?خلفون(?=\s|[؟?!،]|$)/.test(said);
   const explain = /^اشرح(?:\s+لي)?(?:\s+كيف)?\s+/.test(src0);
   const src = src0.replace(/^اشرح(?:\s+لي)?(?:\s+كيف)?\s+(?:نحل\s+|حل\s+)?/, 'حل ');
   const m = /^(حل|حلها|حللي|حلل|فكك|بسط|اختصر|احسب|اشتق|كامل|تحقق من)(?:\s+(?:لنا|لهم))?(?:\s+(?:بالتعويض|بالحذف))?\s+(?:المعادله|المتباينه|المساله|العباره|الكسر|النظام|نظام المعادلات|المعادلتين|الداله)?\s*(.+)$/.exec(src);
@@ -113,8 +118,8 @@ export function mathCommand(text) {
     return expr ? { task, expr, explain } : null;
   }
   // no verb first: the sum itself, and maybe what he wants of it after or before
-  const asks = /\s+(?:حلها|حله|كم (?:قيمه )?(?:س|سين)|كم (?:تطلع|يطلع|الجواب|الناتج)|ايش الجواب|كم)$/.exec(src);
-  const before = /^كم (?:يساوي |ناتج |حاصل )?/.exec(src);
+  const asks = /\s+(?:حلها|حله|كم (?:تطلع |يطلع |تساوي )?(?:قيمه |قيم )?(?:س|سين)|كم (?:تطلع|يطلع|الجواب|الناتج)|(?:ايش|كم|شو|وش) (?:هي )?(?:الجواب|حلولها|حلها|الحلول|الحل|جذورها|قيم س|قيمه س)|(?:عطنا|عطني|جيب|نبا) (?:لنا )?(?:الحل|الحلول|حلولها|حلها)|كم)$/.exec(src);
+  const before = /^(?:كم (?:يساوي |يطلع |ناتج |حاصل |حل |حلول )?|(?:ايش|شو|وش|ما) (?:هي |هو )?(?:حلول|حل|جذور|ناتج)(?: (?:ال)?(?:معادله|المعادله))? |(?:حلول|جذور) (?:المعادله )?)/.exec(src);
   const expr = exprOf(src.slice(before?.[0].length || 0, asks ? asks.index : undefined));
   if (!expr) return null;
   const letters = new Set(expr.match(/[سصxy]/g) || []);

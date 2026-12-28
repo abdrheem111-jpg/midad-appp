@@ -148,3 +148,6 @@ test('a lesson\'s plan that did not work goes down, the one that worked comes fi
   for (let i = 0; i < 3; i += 1) { W.learner.result({ lesson: 'om9-1-2-4', way: 'picture' }, false); W.learner.result({ lesson: 'om9-1-2-4', way: 'table' }, true); }
   assert.deepEqual(W.learner.rank('om9-1-2-4', plans).map((p) => p.way), ['table', 'picture', 'story']); assert.deepEqual(W.learner.rank('om9-1-2-5', plans), plans); W.mind.close();
 });
+test('the volume of a cylinder: the answer is said and the solid turns on its card', async () => {
+  const W = world(); const r = await W.ask('خلفون أسطوانة نصف قطرها 3 وارتفاعها 10 كم حجمها'); assert.equal(r.self, 'sum'); assert.match(r.say, /90/); assert.equal(W.claude.length, 0); assert.match(JSON.stringify(W.shown), /cylinder/); W.mind.close();
+});

@@ -140,7 +140,7 @@ export function createLearner(d) {
     }
     // a sum he knows how to do
     const sum = knownSum(text);
-    if (sum) return { say: `[proud] ${sum.say}`, kind: 'sum', plan: [{ name: 'body_math', input: { move: 'point', lines: sum.lines.slice(-5) } }], soft: true, done: () => told.push(`حسبت بروحي «${t.slice(0, 60)}»: ${sum.answer}`) };
+    if (sum) return { say: `[proud] ${sum.say}`, kind: 'sum', plan: [sum.show || { name: 'body_math', input: { move: 'point', lines: sum.lines.slice(-5) } }], soft: true, done: () => told.push(`حسبت بروحي «${t.slice(0, 60)}»: ${sum.answer}`) };
     // a question he learned
     const f = answers.find(text, { grade: gradeOf(ctx) });
     if (f.entry) {

@@ -32,7 +32,13 @@ const only = (has, ...names) => Object.keys(has).length === names.length && name
 
 const RAD = '(?:نصف|نص) (?:ال)?قطر\\S*|نق\\S*'; const DIA = '(?:ال)?قطر\\S*'; const HIGH = '(?:ال)?ارتفاع\\S*';
 const SOLID = [['cylinder', '(?:ال)?(?:اسطوانه|علبه|علبه اسطوانيه)'], ['cone', '(?:ال)?مخروط'], ['sphere', '(?:ال)?(?:كره|كوره)'], ['pyramid', '(?:ال)?هرم'], ['cube', '(?:ال)?مكعب'], ['box', '(?:ال)?(?:متوازي (?:ال)?مستطيلات|صندوق)']];
+const CARD = { cylinder: 'cylinder', cone: 'cone', sphere: 'sphere', pyramid: 'square_pyramid', cube: 'cube', box: 'cuboid' };
+/** A solid's volume or surface; with its 3D card when its own measures were all said. */
 function solid(t) {
+  const r = solidSum(t); if (!r) return null; const { spec, ask, ...sum } = r;
+  return spec && (ask === 'volume' || ask === 'surface') ? { ...sum, show: { name: 'solid_3d', input: { ...spec, formula: ask === 'volume' ? 'volume' : 'area' } } } : sum;
+}
+function solidSum(t) {
   const kind = SOLID.find(([, re]) => new RegExp(`(?:^| )(?:ل|ب|ال|لل)?(?:${re})(?= |$)`).test(t)); if (!kind) return null;
   let left = t.replace(new RegExp(`(?:^| )(?:ل|ب|لل)?(?:${kind[1]})(?= |$)`), ' ').replace(/\s+/g, ' ').trim();
   const sizes = kind[0] === 'box' ? new RegExp(`(?:^| )(?:ابعاده|ابعادها) ${N} (?:و|في) ?${N} (?:و|في) ?${N}${U}(?= |$)`).exec(left) : null;
@@ -44,9 +50,11 @@ function solid(t) {
   for (const [name, re] of [['surface', '(?:ال)?(?:مساحه|مساحته|مساحتها) (?:ال)?(?:سطحيه|سطح|سطحها|سطحه|كليه)(?: الكليه)?'], ['side', '(?:ال)?(?:مساحه|مساحته|مساحتها) (?:ال)?جانبيه'], ['slant', '(?:ال)?ارتفاع\\S* (?:ال)?(?:جانبي|مايل)'], ['volume', '(?:ال)?(?:حجم|حجمه|حجمها|يسع|سعته|سعتها)']]) { const x = without(more, re); if (x !== null) { ask = name; more = x; break; } }
   if (!ask || !plain(more.replace(/ (?:مربعه|مربع|قاعدته)(?= |$)/g, ''))) return null;
   const { r, h, l, a, w, len } = has; const R2 = r?.mul(r); const s = kind[0];
-  const V = (k, lines) => { const p = p$(k); return out('solid', p.t, `الحجم ${p.say}.`, [...lines, `V = ${p.t}`]); };
-  const S = (k, lines, what = 'المساحة السطحية') => { const p = p$(k); return out('solid', p.t, `${what} ${p.say}.`, [...lines, `A = ${p.t}`]); };
-  const whole = (what, v, lines) => out('solid', v, `${what} ${dec(v)}.`, lines);
+  const V = (k, lines) => { const p = p$(k); return { ...out('solid', p.t, `الحجم ${p.say}.`, [...lines, `V = ${p.t}`]), spec, ask }; };
+  const S = (k, lines, what = 'المساحة السطحية') => { const p = p$(k); return { ...out('solid', p.t, `${what} ${p.say}.`, [...lines, `A = ${p.t}`]), spec, ask }; };
+  const dims = Object.fromEntries(Object.entries({ a: s === 'box' ? len : a || (s === 'cube' ? len : null), b: s === 'box' ? w : null, c: s === 'box' ? h : null, r, h: s === 'box' ? null : h }).filter(([, x]) => x).map(([k, x]) => [k, x.v]));
+  const spec = l ? null : { solid: CARD[s], dims };
+  const whole = (what, v, lines) => ({ ...out('solid', v, `${what} ${dec(v)}.`, lines), spec, ask });
   if (s === 'cylinder' && only(has, 'r', 'h')) {
     if (ask === 'volume') return V(R2.mul(h), ['V = πr^2 h', `V = π × ${squareText(r)} × ${h}`]);
     if (ask === 'surface') return S(R2.mul(q(2)).add(r.mul(h).mul(q(2))), ['A = 2πr^2 + 2πrh', `A = 2π × ${squareText(r)} + 2π × ${r} × ${h}`]);
@@ -253,6 +261,14 @@ function machine(t) {
   return n && !rest.trim() ? out('function', v, `يطلع ${dec(v)}.`, lines) : null;
 }
 
+/** «الجذر التكعيبي حال ١٢٥», «١٠ أس سالب ٢» */
+function plainPower(t, l) {
+  const cube = /^(?:(?:ايش|هو) )*(?:ال)?جذر (?:ال)?تكعيبي (?:حال |ل |لل|ل)?(-|سالب )?(\d+)(?: (?:يساوي|يطلع))*$/.exec(t);
+  if (cube) { const k = Math.round(Math.cbrt(Number(cube[2]))); if (k ** 3 !== Number(cube[2])) return null; const v = cube[1] ? -k : k; const x = cube[1] ? -Number(cube[2]) : Number(cube[2]); return out('power', v, `${v}، لأن ${v} تكعيب ${x}.`, [`${v < 0 ? `(${v})` : v}^3 = ${x}`, `∛${x} = ${v}`]); }
+  const e = spokenToMath(l.replace(/^(?:يطلع|يساوي|ناتج) /, ''))?.replace(/\s+/g, ''); if (!e || !/\^-\d/.test(e) || /[سxصy=<>√]/.test(e)) return null;
+  const v = valueAt(e, null); return v ? out('power', v, `${dec(v)}.`, [e.replace(/\*/g, '×'), `= ${v}`]) : null;
+}
+
 /** @param {string} text his sentence @returns {{kind: string, answer: string, say: string, lines: string[]}|null} */
 export function moreSum(text) {
   const clean = (s) => s.replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/(?:^| )(?:احسب|احسبوا|اوجد|جيب(?! (?:ال)?(?:تمام|زاويه|\d|[ا-ي]+ين))|عطني|عطنا|خلنا|لنا|لهم|لي|يلا|طيب|زين|كم|اذا|لو|عندنا|عندي|بسرعه|لو سمحت|من فضلك)(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -262,5 +278,5 @@ export function moreSum(text) {
   if (!/\d/.test(t)) return domain(l) || quadratic(l);
   const own = t.replace(/^(?:(?:ايش|شو|وش|ويش|ما|هي|هو|قيمه) )+/, '');
   for (const [re, fn] of OTHERS) { const m = re.exec(own); if (m) { const r = fn(...m.slice(1)); if (r) return r; } }
-  return solid(t) || machine(t) || trig(t) || measure(t) || domain(l) || quadratic(l) || null;
+  return solid(t) || plainPower(t, l) || machine(t) || trig(t) || measure(t) || domain(l) || quadratic(l) || null;
 }
