@@ -5,6 +5,7 @@
 
 import { withDigits, spokenToMath, light } from './spoken-math.js';
 import { Q, q, near, root, pi, squareText } from './exact.js';
+import { numberSum } from './number-sums.js';
 
 const N = '(-?\\d+(?:\\.\\d+)?(?:/\\d+)?)';
 const U = '(?: (?:متر|امتار|سم|سنتي|سنتيمتر|سنتيمترات|كيلو|كيلومتر|كم|وحده|وحدات|درجه|درجات|ريال|ريالات)(?= |$))?';
@@ -184,6 +185,17 @@ function rootsOf({ a, b, c }) {
   if (r.exact) { const k = Q.of(r.t); const x = [k, q(0).sub(k)].map((z) => q(0).sub(b).add(z).div(a.mul(q(2)))); return { D, list: D.zero ? [x[0]] : x }; }
   return { D, list: null };
 }
+/** Brackets opened: a number or two short sums multiplied, or one squared. */
+function opened(words) {
+  const line = (s) => { const n = withDigits(s.replace(/^قوس /, '').trim()); const e = /^\d+$/.test(n) ? n : spokenToMath(n)?.replace(/\s+/g, ''); if (!e || /[=<>√صy^/]/.test(e)) return null; const c = valueAt(e, q(0)); const m = valueAt(e, q(1)); const t = valueAt(e, q(3)); if (!c || !m || !t) return null; const a = m.sub(c); return `${a.mul(q(3)).add(c)}` === `${t}` ? { a, c, e: e.replace(/س/g, 'x') } : null; };
+  const sq = /^(.+?) (?:الكل |كله |كلها )?تربيع$/.exec(words); const two = sq ? null : [...words.matchAll(/ (?:في|ضرب)(?: قوس)? /g)].map((m) => [words.slice(0, m.index), words.slice(m.index + m[0].length)]).map(([x, y]) => [line(x), line(y)]).find(([x, y]) => x && y && (!x.a.zero || !y.a.zero) && (x.a.zero || !x.c.zero));
+  const f = sq ? line(sq[1]) : null; const [x, y] = sq ? [f, f] : two || []; if (!x || !y || (sq && (f.a.zero || f.c.zero))) return null;
+  const a = x.a.mul(y.a); const b = x.a.mul(y.c).add(x.c.mul(y.a)); const c = x.c.mul(y.c);
+  const term = (k, v, first) => (k.zero ? '' : `${first ? (k.n < 0 ? '-' : '') : k.n < 0 ? ' - ' : ' + '}${`${k.n < 0 ? q(0).sub(k) : k}` === '1' && v ? '' : k.n < 0 ? q(0).sub(k) : k}${v}`);
+  const text = [[a, 'x^2'], [b, 'x'], [c, '']].reduce((s, [k, v]) => s + term(k, v, !s), '') || '0';
+  const said = text.replace(/x\^2/g, 'س تربيع').replace(/x/g, 'س').replace(/ \+ /g, ' زائد ').replace(/ - /g, ' ناقص ').replace(/^-/, 'سالب '); const br = (z) => (z.a.zero || z.c.zero ? z.e : `(${z.e})`);
+  return out('quadratic', text, `${said}.${sq ? ' ولا تنسوا الحد الأوسط، مرتين الأول في الثاني.' : ''}`, [sq ? `(${x.e})^2` : `${br(x)}${br(y).startsWith('(') ? '' : ' × '}${br(y)}`, x.a.zero || y.a.zero || a.zero ? '' : [[x.a.mul(y.a), 'x^2'], [x.a.mul(y.c), 'x'], [x.c.mul(y.a), 'x'], [c, '']].reduce((s, [k, v]) => s + term(k, v, !s), '= ').replace('=  + ', '= '), `= ${text}`]);
+}
 const QUAD_ASK = [['vertex', '(?:احداثيات )?(?:ال)?(?:راس|الراس)(?: (?:ال)?(?:داله|منحني|قطع|قطع (?:ال)?مكافي))?'], ['disc', '(?:ال)?مميز(?: (?:ال)?(?:معادله|داله))?'], ['many', '(?:عدد (?:ال)?(?:حلول|جذور)|حل(?: لها)?)(?: (?:ال)?(?:حقيقيه|معادله))?'], ['axis', '(?:معادله )?(?:محور )(?:ال)?تماثل(?: (?:ال)?(?:داله|منحني))?'], ['cut', '(?:(?:عند|في) )?(?:(?:اي|ايش) )?(?:(?:ال)?(?:قيم|نقاط|نقط|مكان) )?(?:(?:ال)?تقاطع|يقطع|تقطع)'], ['open', '(?:تفتح|يفتح|مفتوح|مفتوحه|فتحته|اتجاه (?:ال)?فتحه)(?: (?:لفوق|فوق))?(?: ولا (?:لتحت|تحت))?']];
 const QUAD_TALK = /^(?:وين|الداله|داله|المعادله|معادله|المنحني|منحني|القطع|المكافي|محور|السينات|سينات|هال|هالمعادله|احداثيات|الاحداثيات|عند|اي|ايش|لنا|هي|هو)$/;
 function quadratic(l) {
@@ -196,6 +208,12 @@ function quadratic(l) {
     if (!n || !e || /[=<>√صy]/.test(e) || !/[سx]/.test(e)) return null; const x = neg ? q(0).sub(n) : n; const v = valueAt(e, x); if (!v) return null;
     return out('function', v, `الجواب ${dec(v)}. عوضنا عن س بـ ${x.n < 0 ? `سالب ${q(0).sub(x)}` : x}.`, [`f(x) = ${e.replace(/س/g, 'x').replace(/\*/g, '×')}`, `f(${x}) = ${e.replace(/س/g, 'x').replace(/(\d)x/g, `$1 × ${sgn(x)}`).replace(/x/g, sgn(x)).replace(/\*/g, '×')}`.slice(0, 40), `f(${x}) = ${v}`]);
   }
+  // «قيمة ٣س زائد ٢ إذا س يساوي ٤»
+  const at = new RegExp(`^(?:قيمه|عوض في|ناتج) (?:(?:ال)?(?:عباره|مقدار|داله) )?(.+?) (?:عند |لما |عندما |يوم )?(?:ال)?(?:س|سين) (?:=|ت?ي?ساوي|ب) ${val}$`).exec(l);
+  if (at) { const n = withDigits(at[3]); const e = spokenToMath(at[1])?.replace(/\s+/g, ''); if (!/^-?\d+(?:\.\d+)?$/.test(n) || !e || /[=<>√صy]/.test(e) || !/[سx]/.test(e)) return null; const x = at[2] ? q(0).sub(Q.of(n)) : Q.of(n); const v = valueAt(e, x); return v ? out('function', v, `يطلع ${dec(v)}. حطينا ${x.n < 0 ? `سالب ${q(0).sub(x)}` : x} مكان س.`, [e.replace(/س/g, 'x'), `x = ${x}`, `= ${v}`]) : null; }
+  // «فك س زائد ٢ في س زائد ٣», «فك س زائد ٥ الكل تربيع»
+  const open = /^(?:فك|فكوا|نفك|افك|انشر|افتح|وزع)(?: (?:لهم|لنا|لي))?(?: (?:ال)?(?:قوس|قوسين|اقواس))? (?:قوس )?(.+)$/.exec(l);
+  if (open) return opened(open[1]);
   if (!/تربيع|\^2|²/.test(l)) return null;
   // «ب تربيع ناقص ٤أج إذا كان أ ١ وب ٦ وج ٥»
   if (/ب تربيع ناقص (?:4|اربعه|اربع) ?(?:ا|أ) ?ج/.test(l)) {
@@ -234,8 +252,9 @@ const OTHERS = [
   [`(?:ال)?معامل (?:ال)?(?:تشابه|تكبير)(?: بينهم)? ${N} و ?(?:ال)?مساحه (?:ال)?(?:صغير|اصغر|اول)${''} ${N}${U} (?:ال)?مساحه (?:ال)?(?:كبير|اكبر|ثاني)`, (k, a) => { const [x, y] = [k, a].map(Q.of); if (x.v <= 0) return null; const v = y.mul(x.mul(x)); return out('similar', v, `مساحة الكبير ${dec(v)}. نضرب في مربع معامل التشابه، ${x.mul(x)}.`, [`${y} × ${squareText(x)}`, `= ${v}`]); }],
   [`(?:ال)?مثلث (?:اضلاعه|ابعاده) ${N} و ?${N} و ?${N} و ?(?:ال)?(?:مشابه|شبيه)(?: له)? (?:(?:ال)?(اصغر|اكبر) ضلع(?: فيه)?) ${N}${U} (?:باقي (?:ال)?اضلاع|(?:ال)?ضلعين (?:ال)?باقيين)`, (a, b, c, which, k) => { const s = [a, b, c].map(Q.of).sort((x, y) => x.v - y.v); const f = Q.of(k).div(which === 'اصغر' ? s[0] : s[2]); const r = (which === 'اصغر' ? s.slice(1) : s.slice(0, 2)).map((x) => x.mul(f)); return out('similar', r.join(', '), `الباقي ${dec(r[0])} و ${dec(r[1])}. معامل التشابه ${f}.`, [`k = ${f}`, `${r[0]} , ${r[1]}`]); }],
   [`(?:ال)?(\\S+) ظله?ا? ${N}${U} و ?(?:ال)?(?:\\S+) طوله?ا? ${N}${U} (?:و ?)?ظله?ا? ${N}${U} (?:طول|ارتفاع) (?:ال)?(\\S+)`, (w, s, h, z, w2) => { if (w !== w2) return null; const v = Q.of(s).mul(Q.of(h)).div(Q.of(z)); return out('similar', v, `الطول ${dec(v)}. مثلثين متشابهين: الطول على الظل نفسه في الاثنين.`, [`x/${s} = ${h}/${z}`, `x = ${v}`]); }],
-  [`(?:ال)?ميل (?:(?:ال)?مستقيم )?${N}(?: و)? ميل (?:ال)?(?:عمودي|متعامد)(?: عليه)?`, (m) => { const x = Q.of(m); if (x.zero) return null; const p = q(-1).div(x); return out('line', p, `ميل العمودي ${p}: نقلب الكسر ونغير الإشارة.`, [`m = ${x}`, `m' = ${p}`]); }],
-  [`(?:ال)?(?:نقطه (?:ال)?)?(?:ال)?منتصف (?:بين )?(?:(?:ال)?نقطتين )?${N} و ?${N} و ?${N} و ?${N}`, (...z) => { const [a, b, c, d] = z.map(Q.of); const x = a.add(c).div(q(2)); const y = b.add(d).div(q(2)); return out('line', `(${x}, ${y})`, `المنتصف ${dec(x)} و ${dec(y)}: متوسط السينات ومتوسط الصادات.`, [`(${a} + ${sgn(c)})/2 = ${x}`, `(${b} + ${sgn(d)})/2 = ${y}`, `(${x}, ${y})`]); }],
+  [`(?:(?:ال)?ميل (?:(?:ال)?(?:مستقيم|خط) )?|(?:ال)?(?:مستقيم|خط) (?:اللي )?ميله )${N}(?: (?:و ?)?(?:ايش|يكون|يصير))*(?: و)? (?:ال)?ميل (?:ال)?(?:مستقيم |خط )?(?:ال)?(?:عمودي|متعامد)(?: (?:عليه|معه))?`, (m) => { const x = Q.of(m); if (x.zero) return null; const p = q(-1).div(x); return out('line', p, `ميل العمودي ${p}: نقلب الكسر ونغير الإشارة.`, [`m = ${x}`, `m' = ${p}`]); }],
+  [`(?:(?:ال)?ميل (?:(?:ال)?(?:مستقيم|خط) )?|(?:ال)?(?:مستقيم|خط) (?:اللي )?ميله )${N}(?: (?:و ?)?(?:ايش|يكون|يصير))*(?: و)? (?:ال)?ميل (?:ال)?(?:مستقيم |خط )?(?:ال)?(?:موازي|متوازي)(?: (?:له|معه))?`, (m) => out('line', m, `نفسه، ${dec(Q.of(m))}. المتوازيين لهم نفس الميل.`, [`m = ${m}`])],
+  [`(?:ال)?(?:نقطه (?:ال)?)?(?:ال)?منتصف (?:بين )?(?:(?:ال)?نقطتين |(?:ال)?نقطه )?${N} و ?${N} و ?(?:بين |(?:ال)?نقطه )?${N} و ?${N}`, (...z) => { const [a, b, c, d] = z.map(Q.of); const x = a.add(c).div(q(2)); const y = b.add(d).div(q(2)); return out('line', `(${x}, ${y})`, `المنتصف ${dec(x)} و ${dec(y)}: متوسط السينات ومتوسط الصادات.`, [`(${a} + ${sgn(c)})/2 = ${x}`, `(${b} + ${sgn(d)})/2 = ${y}`, `(${x}, ${y})`]); }],
   [`(?:ال)?متتابعه ${N} و ?${N} و ?${N}(?: و ?${N})? (?:ال)?حد (?:ال)?(النوني|نوني|العام|عام|رقم \\d+|\\S+)`, (a, b, c, d, w) => nth([a, b, c, d], w)],
   [`(?:ال)?حد (?:ال)?(النوني|نوني|العام|عام|رقم \\d+|\\S+) (?:لل?|في (?:ال)?|من (?:ال)?)متتابعه ${N} و ?${N} و ?${N}(?: و ?${N})?`, (w, a, b, c, d) => nth([a, b, c, d], w)],
   [`${N} (?:بالميه|في الميه|%) من ${N}${U}`, (p, x) => { const v = Q.of(p).mul(Q.of(x)).div(q(100)); return out('percent', v, `${dec(v)}.`, [`${p}/100 × ${x}`, `= ${v}`]); }],
@@ -271,12 +290,13 @@ function plainPower(t, l) {
 
 /** @param {string} text his sentence @returns {{kind: string, answer: string, say: string, lines: string[]}|null} */
 export function moreSum(text) {
-  const clean = (s) => s.replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/(?:^| )(?:احسب|احسبوا|اوجد|جيب(?! (?:ال)?(?:تمام|زاويه|\d|[ا-ي]+ين))|عطني|عطنا|خلنا|لنا|لهم|لي|يلا|طيب|زين|كم|اذا|لو|عندنا|عندي|بسرعه|لو سمحت|من فضلك)(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = (s) => s.replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/(?:^| )(?:احسب|احسبوا|اوجد|جيب(?! (?:ال)?(?:تمام|زاويه|\d|[ا-ي]+ين))|عطني|عطنا|خلنا|لنا|لهم|لي|يلا|طيب|زين|كم|اذا كانت|اذا كان|لو كانت|لو كان|اذا|لو|عندنا|عندي|بسرعه|لو سمحت|من فضلك)(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
   const raw = light(text).replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/[؟?!،]/g, ' '); if (raw.length > 150) return null;
   const l = clean(raw).replace(/^و(?=(?:ال)?(?:حجم|وسيط|متوسط|مدي|مساحه|راس|مميز|ميل))/, '').replace(/([؀-ۿ])([\d])/g, '$1 $2').replace(/(\d)(?=[ا-ي]{2,})/g, '$1 ').replace(/(?<= )و (?=\d)/g, 'و ').replace(/\s+/g, ' ').trim();
-  const t = withDigits(l.replace(/(?:^| )متر ونص(?= |$)/g, ' 1.5 متر').replace(/(\d+) ونص(?= |$)/g, '$1.5')).replace(/(\d+) علي (\d+)(?= |$)/g, '$1/$2').replace(/(?<= )و(?=\d)/g, 'و ').replace(/%/g, ' % ').replace(/\s+/g, ' ').trim();
-  if (!/\d/.test(t)) return domain(l) || quadratic(l);
+  const digits = withDigits(l.replace(/(?:^| )متر ونص(?= |$)/g, ' 1.5 متر').replace(/(\d+) ونص(?= |$)/g, '$1.5')).replace(/(?<= )و(?=\d)/g, 'و ').replace(/%/g, ' % ').replace(/\s+/g, ' ').trim();
+  const t = digits.replace(/(\d+) علي (\d+)(?= |$)/g, '$1/$2');
+  if (!/\d/.test(t)) return numberSum(t) || domain(l) || quadratic(l);
   const own = t.replace(/^(?:(?:ايش|شو|وش|ويش|ما|هي|هو|قيمه) )+/, '');
   for (const [re, fn] of OTHERS) { const m = re.exec(own); if (m) { const r = fn(...m.slice(1)); if (r) return r; } }
-  return solid(t) || plainPower(t, l) || machine(t) || trig(t) || measure(t) || domain(l) || quadratic(l) || null;
+  return numberSum(t, digits) || solid(t) || plainPower(t, l) || machine(t) || trig(t) || measure(t) || domain(l) || quadratic(l) || null;
 }

@@ -6,7 +6,7 @@
 // class is remembered per kind of question (WayMemory) and wins over these rules. Pure.
 
 import { normalize } from './arabic.js';
-import { meaningOf, wishOf } from './question-key.js';
+import { meaningOf, wishOf, ownIdeas, plainOmani } from './question-key.js';
 import { spokenToMath } from './spoken-math.js';
 import { readLine } from './known-sums.js';
 import { quadIn } from './more-sums.js';
@@ -23,12 +23,15 @@ const lesson = (text) => ({ name: 'maths_lesson', input: { op: 'open', text } })
  */
 export const RIGHT_WAYS = [
   // signs, inequalities
-  { id: 'minus-bracket', on: ['bracket', 'flipsign|negative|sign|minus'], way: 'picture', step: live('tiles', { mode: 'expand', a: 2, p: 3 }), act: 'op_serve_the_bracket', also: ['term', 'expand', 'negative', 'flipsign', 'sign', 'times', 'minus'] },
+  { id: 'minus-bracket', on: ['bracket', 'flipsign|negative|sign|minus'], way: 'steps', act: 'op_serve_the_bracket', also: ['term', 'expand', 'negative', 'flipsign', 'sign', 'times', 'minus'] },
   { id: 'ineq-equation', on: ['inequality'], ask: ['diff'], way: 'compare', step: live('graph', { mode: 'ray', at: 3, op: '>' }), act: 'write_marker', also: ['solution', 'equation'] },
   { id: 'flip-sign', on: ['flipsign', 'negative|by:negative|over|times|inequality'], way: 'example', step: ready('inequality_flip_negative'), act: 'compare_sea_depth', also: ['inequality', 'over', 'times', 'negative', 'by:negative', 'bothsides'] },
+  { id: 'open-closed', on: ['openclosed'], way: 'picture', step: live('graph', { mode: 'ray', at: 3, op: '<=' }), act: 'write_marker', also: ['inequality', 'numberline', 'circle', 'point', 'solution', 'symbol'] },
   { id: 'ineq-ray', on: ['inequality|numberline', 'numberline|openclosed'], way: 'picture', step: live('graph', { mode: 'ray', at: 3, op: '<=' }), act: 'write_marker', also: ['inequality', 'solution', 'symbol'], read: 'ray' },
   { id: 'ineq-solve', on: ['inequality'], way: 'steps', step: live('graph', { mode: 'ray', at: 3, op: '<' }), act: 'op_take_from_both', also: ['solution', 'bothsides'], read: 'ray' },
   // equations
+  { id: 'move-sign', on: ['flipsign', 'move|otherside|oneside'], way: 'steps', step: live('balance', { equation: '2x+3=11' }), act: 'op_take_from_both', also: ['otherside', 'oneside', 'bothsides', 'equation', 'number', 'sign', 'flipsign', 'move', 'term'] },
+  { id: 'both-sides', on: ['bothsides|oneside', 'bothsides|otherside|minus|over|plus|times'], way: 'picture', step: live('balance', { equation: '2x+3=11' }), act: 'op_take_from_both', also: ['otherside', 'oneside', 'bothsides', 'equation', 'number', 'minus', 'plus', 'over', 'times', 'equalsign'] },
   { id: 'move-term', on: ['equation|bothsides|otherside|oneside', 'flipsign|move|bothsides|minus|over|plus'], way: 'hands', step: live('balance', { equation: '2x+3=11' }), act: 'op_take_from_both', also: ['otherside', 'oneside', 'bothsides', 'equation', 'number', 'sign', 'flipsign', 'move', 'plus', 'minus', 'over', 'equalsign'], read: 'equation' },
   { id: 'check-answer', on: ['solution'], ask: ['tell'], rest: ['صح'], way: 'reverse', act: 'seal_jump_stamp', also: ['equation', 'substitution', 'variable', 'xs'] },
   { id: 'system-substitution', on: ['system|substitution', 'substitution'], way: 'steps', step: live('graph', { mode: 'two', m: 1, c: 1, m2: -1, c2: 5 }), act: 'op_serve_the_bracket', also: ['system', 'equation', 'elimination'] },
@@ -36,10 +39,15 @@ export const RIGHT_WAYS = [
   { id: 'system-graph', on: ['system|intersection', 'graph|intersection|line|point|solution|nosolution|infinite'], way: 'picture', step: live('graph', { mode: 'two', m: 1, c: 1, m2: -1, c2: 5 }), act: 'write_marker', also: ['system', 'line', 'point', 'solution', 'nosolution', 'infinite', 'graph', 'equation', 'parallel'] },
   { id: 'system', on: ['system'], way: 'steps', step: live('graph', { mode: 'two', m: 1, c: 1, m2: -1, c2: 5 }), act: 'op_take_from_both', also: ['solution', 'variable'] },
   { id: 'quad-formula', on: ['quadformula|discriminant'], way: 'steps', step: live('graph', { mode: 'quad', a: 1, b: -5, c: 6 }), act: 'write_marker', also: ['quadratic', 'solution', 'root', 'nosolution', 'negative', 'equation'] },
-  { id: 'zero-product', on: ['bracket|times', 'zero'], way: 'question', step: live('tiles', { mode: 'factor', p: 2, q: 3 }), act: 'ask_freeze_mid_lift', also: ['times', 'bracket', 'equalsign', 'factorise', 'quadratic'] },
-  { id: 'factor', on: ['factorise|commonfactor|squarediff'], way: 'picture', step: live('tiles', { mode: 'factor', p: 2, q: 3 }), act: 'part_the_rows', also: ['quadratic', 'expression', 'area', 'rectangle', 'commonfactor', 'squarediff', 'number'] },
+  { id: 'factor-or-formula', on: ['factorise', 'quadformula'], way: 'compare', act: 'write_marker', also: ['quadratic', 'solution', 'equation'] },
+  { id: 'zero-product', on: ['bracket|times', 'zero'], way: 'question', act: 'ask_freeze_mid_lift', also: ['times', 'bracket', 'equalsign', 'factorise', 'quadratic'] },
+  { id: 'square-diff', on: ['squarediff'], way: 'steps', act: 'part_the_rows', also: ['factorise', 'squaresum'] },
+  { id: 'factor-expand', on: ['factorise', 'expand'], way: 'compare', step: live('tiles', { mode: 'expand', a: 2, p: 3 }), act: 'part_the_rows', also: ['bracket', 'quadratic'] },
+  { id: 'factor', on: ['factorise|commonfactor'], way: 'steps', step: live('tiles', { mode: 'factor', p: 2, q: 3 }), act: 'part_the_rows', also: ['quadratic', 'expression', 'area', 'rectangle', 'commonfactor', 'squarediff', 'number'] },
   { id: 'square-bracket', on: ['wholesquare'], way: 'example', step: live('tiles', { mode: 'expand', a: 2, p: 3 }), act: 'slip_second_guest', also: ['expand', 'plus', 'term', 'squaresum', 'squared', 'bracket', 'equalsign', 'minus'] },
   { id: 'expand', on: ['expand|bracket'], way: 'picture', step: live('tiles', { mode: 'expand', a: 2, p: 3 }), act: 'op_serve_the_bracket', also: ['bracket', 'times', 'expand', 'minus', 'negative', 'flipsign', 'term'] },
+  { id: 'parabola-opens', on: ['opens'], way: 'compare', step: live('graph', { mode: 'quad', a: 1, b: -4, c: 3 }), act: 'top_coffee_on_curve', also: ['parabola', 'quadratic', 'graph', 'function', 'coefficient', 'equation', 'vertex'] },
+  { id: 'equation-roots', on: ['equation|quadratic', 'root|xintercept'], no: ['cuberoot', 'squared', 'surd'], way: 'picture', step: live('graph', { mode: 'quad', a: 1, b: -5, c: 6 }), act: 'write_marker', also: ['graph', 'quadratic', 'solution', 'equation'] },
   { id: 'parabola-root', on: ['parabola|quadratic|graph', 'xintercept|xaxis|solution|root'], way: 'picture', step: live('graph', { mode: 'quad', a: 1, b: -5, c: 6 }), act: 'write_marker', also: ['parabola', 'quadratic', 'graph', 'equation', 'intersection', 'solution', 'root', 'xaxis', 'xintercept', 'function'] },
   { id: 'parabola', on: ['parabola|vertex|symmetryaxis'], way: 'picture', step: live('graph', { mode: 'quad', a: 1, b: -4, c: 3 }), act: 'top_coffee_on_curve', also: ['quadratic', 'graph', 'function', 'vertex', 'symmetryaxis', 'coefficient'] },
   { id: 'quadratic', on: ['quadratic'], way: 'steps', step: live('graph', { mode: 'quad', a: 1, b: -5, c: 6 }), act: 'write_marker', also: ['solution', 'equation', 'function'] },
@@ -49,8 +57,10 @@ export const RIGHT_WAYS = [
   { id: 'equation', on: ['equation'], way: 'hands', step: live('balance', { equation: '2x+3=11' }), act: 'op_take_from_both', also: ['solution', 'balance', 'bothsides'], read: 'equation' },
   // powers, numbers
   { id: 'zero-power', on: ['powzero'], way: 'table', step: live('pattern', { mode: 'geo', a: 1, r: 2, n: 5 }), act: 'arrive_roll_the_zeros', also: ['number', 'power'] },
-  { id: 'negative-power', on: ['negativepower|fractionpower'], way: 'table', step: live('pattern', { mode: 'geo', a: 1, r: 2, n: 5 }), act: 'write_marker', also: ['power', 'fraction', 'root'] },
-  { id: 'power', on: ['power|squared|cubed'], way: 'table', step: live('pattern', { mode: 'square', c: 0, n: 5 }), act: 'write_marker', also: ['times', 'base', 'number', 'plus', 'over', 'cube', 'squared'], no: ['area', 'circle', 'halfdiameter', 'triangle', 'rightangle', 'side', 'unit'] },
+  { id: 'fraction-power', on: ['fractionpower|power', 'root|fractionpower|fraction'], way: 'reverse', act: 'write_marker', also: ['power', 'fraction', 'root', 'number'] },
+  { id: 'negative-power', on: ['negativepower'], way: 'table', step: live('pattern', { mode: 'geo', a: 1, r: 2, n: 5 }), act: 'write_marker', also: ['power', 'fraction', 'root'] },
+  { id: 'square-number', on: ['squared'], way: 'picture', step: live('pattern', { mode: 'square', c: 0, n: 5 }), act: 'write_marker', also: ['number', 'cube'], no: ['power', 'root', 'plus', 'area', 'circle', 'halfdiameter', 'triangle', 'rightangle', 'side', 'unit'] },
+  { id: 'power', on: ['power|powpower|squared|cubed'], way: 'steps', act: 'write_marker', also: ['times', 'base', 'number', 'plus', 'over', 'cube', 'squared'], no: ['area', 'circle', 'halfdiameter', 'triangle', 'rightangle', 'side', 'unit'] },
   { id: 'divide-by-zero', on: ['by:zero'], way: 'story', act: 'split_deal_dates', also: ['over', 'number', 'undefined'] },
   { id: 'neg-times-neg', on: ['negtimesneg|negative', 'negtimesneg|positive|times'], way: 'table', step: live('pattern', { mode: 'arith', a: -6, d: 3, n: 5 }), act: 'turn_then_backstep', also: ['times', 'positive', 'negative', 'sign'] },
   { id: 'negative-add', on: ['negative', 'plus|minus'], way: 'act', step: live('numberline', { start: -3, steps: [5] }), act: 'walk_forward_back_add', also: ['number', 'numberline'] },
@@ -59,16 +69,21 @@ export const RIGHT_WAYS = [
   { id: 'percent', on: ['percent'], way: 'picture', step: live('percent', { p: 25, of: 80 }), act: 'write_marker', also: ['number', 'fraction', 'ratio'] },
   { id: 'ratio', on: ['ratio|proportion'], way: 'hands', step: live('ratio', { a: 2, b: 3, k: 2 }), act: 'two_hands_ratio', also: ['proportion', 'fraction'] },
   { id: 'prime', on: ['prime|gcf|lcm'], way: 'picture', step: live('factors', { n: 60 }), act: 'split_wedge_primes', also: ['number', 'factorise', 'gcf', 'lcm'] },
+  { id: 'root-denominator', on: ['root', 'denominator|rational'], way: 'steps', act: 'write_marker', also: ['fraction', 'number'] },
+  { id: 'root-sum', on: ['root', 'plus|distribute|minus'], way: 'example', act: 'write_marker', also: ['times', 'plus', 'minus', 'distribute'] },
   { id: 'root', on: ['root|surd|cuberoot'], way: 'reverse', act: 'write_marker', step: live('area', { shape: 'rect', b: 5, h: 5 }), also: ['squared', 'number', 'negative', 'positive', 'irrational', 'square'] },
+  { id: 'number-kinds', on: ['irrational|rational|real|integer'], way: 'compare', act: 'write_marker', also: ['number', 'root', 'pi', 'fraction', 'decimal', 'endless', 'integer', 'rational', 'irrational', 'real'] },
   { id: 'scientific', on: ['scientific'], way: 'table', act: 'arrive_roll_the_zeros', also: ['number'] },
   // lines
-  { id: 'slope-zero', on: ['slope|horizontal|vertical', 'horizontal|vertical|undefined|zero'], way: 'compare', step: live('graph', { mode: 'line', m: 0, c: 2 }), act: 'one_across_then_climb', also: ['slope', 'horizontal', 'vertical', 'undefined', 'zero', 'line'] },
-  { id: 'slope-parallel', on: ['parallel|perpendicular'], way: 'picture', step: live('graph', { mode: 'line', m: 2, c: 1 }), act: 'arms_that_cannot_meet', also: ['slope', 'line', 'nosolution', 'intersection'] },
+  { id: 'slope-zero', on: ['slope|horizontal|vertical', 'horizontal|vertical|undefined|zero'], way: 'picture', step: live('graph', { mode: 'line', m: 0, c: 2 }), act: 'one_across_then_climb', also: ['slope', 'horizontal', 'vertical', 'undefined', 'zero', 'line'] },
+  { id: 'slope-parallel', on: ['parallel|perpendicular'], way: 'picture', act: 'arms_that_cannot_meet', also: ['slope', 'line', 'nosolution', 'intersection'] },
   { id: 'intercept', on: ['yintercept|xintercept'], way: 'picture', step: live('graph', { mode: 'line', m: 2, c: 1 }), act: 'one_across_then_climb', also: ['line', 'lineform', 'slope', 'graph', 'constant', 'yaxis', 'xaxis', 'symbol'], read: 'line' },
   { id: 'line-form', on: ['lineform'], way: 'picture', step: live('graph', { mode: 'line', m: 2, c: 1 }), act: 'one_across_then_climb', also: ['line', 'slope', 'yintercept', 'graph', 'point'], read: 'line' },
   { id: 'slope', on: ['slope|steep'], way: 'picture', step: live('graph', { mode: 'line', m: 2, c: 1 }), act: 'one_across_then_climb', also: ['line', 'point', 'steep', 'distance', 'height', 'graph', 'positive', 'negative', 'equation'], read: 'line' },
   { id: 'line-draw', on: ['line|graph|ys'], asks: 'show', way: 'picture', step: live('graph', { mode: 'line', m: 1, c: 2 }), act: 'write_marker', also: ['point', 'line', 'graph', 'xs', 'ys', 'equation'], read: 'line' },
-  { id: 'function', on: ['function|vline|domain|codomain|relation'], way: 'hands', step: live('graph', { mode: 'line', m: 1, c: 0 }), act: 'write_marker', also: ['relation', 'vline', 'graph'] },
+  { id: 'function-graph', on: ['function|vline', 'graph|vline'], way: 'picture', act: 'write_marker', also: ['relation', 'vline', 'graph', 'function'] },
+  { id: 'domain', on: ['domain|codomain', 'range|codomain|function|domain'], way: 'picture', act: 'write_marker', also: ['function', 'range', 'domain', 'codomain', 'graph', 'xs', 'ys'] },
+  { id: 'function', on: ['function|vline|domain|codomain|relation'], way: 'story', act: 'write_marker', also: ['relation', 'vline', 'graph'] },
   { id: 'distance', on: ['distance|midpoint', 'point|pythagoras|midpoint'], way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker', also: ['point', 'pythagoras', 'plane'] },
   // triangles
   { id: 'trig', on: ['trig|sine|cosine|tangent'], way: 'picture', step: live('triangle', { mode: 'trig', a: 3, b: 4, fn: 'sin' }), act: 'write_marker', also: ['trig', 'sine', 'cosine', 'tangent', 'triangle', 'opposite', 'adjacent', 'hypotenuse', 'angle', 'rightangle'], read: 'trig' },
@@ -100,7 +115,8 @@ export const RIGHT_WAYS = [
   { id: 'charts', on: ['boxplot|histogram|frequency'], way: 'picture', step: live('chart', { mode: 'bar', values: [4, 7, 3, 6] }), act: 'write_marker', also: ['data', 'range', 'median', 'quartile'] },
   // sequences, sets, matrices, functions of later grades
   { id: 'sequence', on: ['sequence'], way: 'table', step: live('pattern', { mode: 'arith', a: 3, d: 4, n: 5 }), act: 'slip_count_the_posts', also: ['term', 'number', 'order'] },
-  { id: 'sets', on: ['union|intersection|set|complement', 'union|intersection|set|complement'], way: 'picture', step: live('venn', { a: 8, b: 6, both: 3, A: 'كرة', B: 'سباحة' }), act: 'write_marker', also: ['union', 'intersection', 'set', 'complement'] },
+  { id: 'empty-set', on: ['emptyset'], way: 'hands', act: 'write_marker', also: ['set', 'zero', 'number'] },
+  { id: 'sets', on: ['venn|union|intersection|complementset|subset'], way: 'picture', step: live('venn', { a: 8, b: 6, both: 3, A: 'كرة', B: 'سباحة' }), act: 'write_marker', also: ['union', 'intersection', 'set', 'complement', 'complementset', 'venn', 'subset', 'member'], no: ['line', 'point', 'graph', 'xaxis', 'yaxis', 'system', 'slope'] },
   { id: 'matrix', on: ['matrix'], way: 'steps', step: live('matrix', { A: [[1, 2], [3, 4]], B: [[2, 0], [1, 2]], op: 'mul' }), act: 'part_the_rows', also: ['times', 'plus'] },
   { id: 'vector', on: ['vector'], way: 'act', step: live('transform', { points: [[0, 0], [2, 0], [0, 1]], t: { kind: 'translate', dx: 3, dy: 2 } }), act: 'write_marker', also: ['plus', 'length', 'point'] },
 ];
@@ -129,7 +145,7 @@ const PROGRAMS = /(?:ملف|صفحه|سلايد|شريحه رقم|بوربوين
 /** «ارسم منحنى س تربيع ناقص ٤س زائد ٣ وبين وين يقطع محور السينات»: his own curve. */
 function curveIn(t) {
   if (!/تربيع/.test(t) || !/^(?:ارسم|رسم|وري\S*|ور(?:هم|نا)|مثل)(?= )/.test(t)) return null;
-  const hit = quadIn(t.replace(/^\S+ /, '')); if (!hit || !/^(?:(?:لنا|لهم|لي|للشباب|للطلاب|للصف|(?:ال)?منحني|(?:ال)?داله|(?:ال)?داله التربيعيه|(?:ال)?قطع|(?:ال)?مكافي|بياني\S*|علي|(?:ال)?شبكه|(?:ال)?سبوره|(?:ال)?شاشه|و?بين|و?وضح|و?وري|عليه|عليها|وين|يقطع|تقطع|محور|(?:ال)?سينات|(?:ال)?راس|راسه|راسها|نقطه|نقاط|(?:ال)?تقاطع|قدامهم|لو|سمحت|ل) ?)*$/.test(hit.rest.trim())) return null;
+  const hit = quadIn(t.replace(/^\S+ /, '')); if (!hit || !/^(?:(?:لنا|لهم|لي|حالهم|للشباب|للطلاب|للصف|ص|صاد|يساوي|تساوي|(?:ال)?راس|و?الراس|نقطه|وحده|(?:ال)?منحني|(?:ال)?داله|(?:ال)?داله التربيعيه|(?:ال)?قطع|(?:ال)?مكافي|بياني\S*|علي|(?:ال)?شبكه|(?:ال)?سبوره|(?:ال)?شاشه|و?بين|و?وضح|و?وري|عليه|عليها|وين|يقطع|تقطع|محور|(?:ال)?سينات|(?:ال)?راس|راسه|راسها|نقطه|نقاط|(?:ال)?تقاطع|قدامهم|لو|سمحت|ل) ?)*$/.test(hit.rest.trim())) return null;
   const [a, b, c] = [hit.f.a, hit.f.b, hit.f.c].map((x) => x.v); if (![a, b, c].every((x) => Number.isInteger(x) && Math.abs(x) <= 40)) return null;
   return { id: 'parabola-root', way: 'picture', step: live('graph', { mode: 'quad', a, b, c }), act: 'write_marker' };
 }
@@ -140,6 +156,15 @@ function seenScene(text) {
   if (!(SEEN_WISH.test(t) || OPEN_SHAPE.test(t)) || PROGRAMS.test(t) || meaningOf(t)?.nums.length || /\d/.test(t.replace(/\b90\b/g, ''))) return null;
   return SEEN.find((x) => x.re.test(t)) || null;
 }
+
+/** The way he names himself, however he says it: «خبرهم قصة عن …», «سو لهم جدول», «قارن بين …», «خل طالبين يمثلوا …». */
+const HIS_WORD = [
+  ['story', /(?:^| )(?:ب)?(?:ال)?(?:قصه|حكايه|سالفه)(?= |$)/], ['act', /(?:^| )(?:ي|و)?(?:مثلو\S*|بالتمثيل)(?= |$)|(?:طالب|طالبين|طلاب|شباب) (?:\S+ ){0,2}?(?:يطلع\S*|يوقف\S*|يقوم\S*) قدام/],
+  ['compare', /(?:^| )(?:قارن\S*|يقارن\S*|مقارنه|بالمقارنه|جنب بعض)(?= |$)/], ['table', /(?:^| )(?:ب|في )?(?:ال)?جدول(?= |$)(?! تكراري)/],
+  ['steps', /(?:^| )(?:خطوه (?:ب)?خطوه|بالخطوات|وحده وحده)(?= |$)/], ['question', /(?:^| )(?:اسالهم|بالاسيله|(?:لا|بدون ما) تعط\S* (?:ال)?(?:جواب|حل))(?= |$)/],
+  ['picture', /(?:^| )(?:ارسم\S*|بالرسم|برسمه?|بالبلاطات|شكل فن)(?= |$)/],
+];
+const hisWord = (text) => { const t = normalize(text); return HIS_WORD.find(([, re]) => re.test(t))?.[0] || wayFromWords(text); };
 
 /** How he asks can matter more than what about: a difference is seen side by side, a use is a story, a mistake is shown and broken. */
 const BY_ASK = { diff: 'compare', use: 'story', mistake: 'example', who: 'story' };
@@ -200,21 +225,22 @@ export const kindOf = (m) => `${String(m.ask).replace(/^show:.*/, 'show')}|${[..
 export function rightWay(text, { rank = null, lessonWay = null } = {}) {
   const seen = seenScene(text);
   if (seen) {
-    const kind = `seen|${seen.id}:${seen.way}`; const known = rank?.best(kind, seen.way) || null; const way = wayFromWords(text) || known?.way || seen.way;
+    const kind = `seen|${seen.id}:${seen.way}`; const known = rank?.best(kind, seen.way) || null; const way = hisWord(text) || known?.way || seen.way;
     return { id: seen.id, way, step: seen.step, act: seen.act, fits: true, sure: !known?.other, wish: true, kind, ...(known ? { learned: true } : {}) };
   }
   const own = exprIn(text); const said = own ? `${own.rest} ${own.idea}` : text;
   const w = meaningOf(said, { wish: true }); const wish = w?.ideas.length ? w : null;
   const m = wish || meaningOf(said);
-  if (!m || !m.ideas.length || (!m.strong && !wish)) return null;
+  const asked = hisWord(text); // «بقصة», «خطوة خطوة»: his own word is the way
+  const named = asked && (asked !== 'picture' || wish) ? { id: `his:${asked}`, way: asked, step: null, act: null, fits: true, sure: false, wish: true, kind: `his|${asked}` } : null;
+  if (!m || !m.ideas.length || (!m.strong && !wish)) return named;
   const kind = kindOf(m);
   const r = RIGHT_WAYS.find((x) => fits(x, m, Boolean(wish)));
   const known = rank?.best(kind, r?.way) || null;
-  if (!r && !known && !lessonWay?.way) return null;
+  if (!r && !known && !lessonWay?.way) return named;
   const step = r?.step ? withHisNumbers(r, text, m, own) : null;
-  const asked = wayFromWords(text); // «بقصة», «خطوة خطوة»: his own word is the way
   const way = asked || known?.way || (lessonWay?.way && wayById(lessonWay.way) ? lessonWay.way : null) || BY_ASK[m.ask] || r?.way || 'picture';
-  const extra = r ? m.ideas.filter((x) => !r.on.some((alt) => alt.split('|').includes(x)) && !r.also.includes(x)) : ['?'];
+  const extra = r ? ownIdeas(m.ideas).filter((x) => !r.on.some((alt) => alt.split('|').includes(x)) && !r.also.includes(x)) : ['?'];
   const odd = m.rest.filter((x) => !SHOW_WORDS.has(x) && !(r?.rest || []).includes(x));
   const same = !asked || way === r?.way || way === 'picture' || way === 'steps';
   return { id: r?.id || kind, way, step, act: (lessonWay?.act || r?.act) ?? null, fits: !extra.length, sure: Boolean(wish && step && !extra.length && !odd.length && same && !known?.other), wish: Boolean(wish), kind, ...(known ? { learned: true } : {}) };

@@ -146,7 +146,7 @@ export function knownSum(text) {
 }
 function readSum(text) {
   const t = withDigits(text).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/(?:^| )(?:احسب|اوجد|جيب|طلع|عطني|عطنا|اكتب|خلنا|لنا|لهم|لي|يلا|طيب|زين|كم|اذا|لو|عندنا|عندي|بسرعه)(?= |$)/g, ' ').replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/ل(?=(?:ال)?بطاقات)/g, '').replace(/\s+/g, ' ').trim();
-  if (!/\d/.test(t) && !/احتمال/.test(t) || t.length > 140) return null;
+  if (!/\d/.test(t) && !/احتمال|منتظم/.test(t) || t.length > 140) return null;
   const on = /^هل (?:ال)?نقطه (-?\d+(?:\.\d+)?) و ?(-?\d+(?:\.\d+)?) (?:تقع|تنتمي|تكون|موجوده) (?:علي |ل)(?:(?:ال)?(?:مستقيم|خط) )?(ص .+)$/.exec(t);
   if (on) { const l = readLine(on[3]); if (!l) return null; const [x, y] = [Q.of(on[1]), Q.of(on[2])]; const v = l.m.mul(x).add(l.c); const yes = `${v}` === `${y}`; return { kind: 'line', answer: yes ? 'نعم' : 'لا', say: yes ? `هيه، تقع عليه: لما نعوض عن س بـ ${x} تطلع ص ${v}.` : `لا، لما نعوض عن س بـ ${x} تطلع ص ${v}، مب ${y}.`, lines: [lineText(l.m, l.c), `x = ${x} → y = ${v}`] }; }
   const cut = /^(?:وين يقطع|نقطه تقاطع) (?:ال)?(?:مستقيم|خط) (ص .+?) (?:مع )?محور (?:ال)?(سينات|صادات)$/.exec(t);
