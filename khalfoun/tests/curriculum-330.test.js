@@ -52,7 +52,7 @@ test('an address finds its unit and lesson; an unclear one lists the choices; a 
   assert.match(addressOf(a.unit, a.lesson), /درس ٥-٢.*الوحدة ٥.*الثاني عشر أساسي.*الفصل الثاني/);
   const two = lookup({ unit: 5 });
   assert.equal(two.unit, null);
-  assert.deepEqual(two.candidates.map((c) => c.grade).sort(), [11, 12]);
+  assert.deepEqual(two.candidates.map((c) => c.grade).sort((x, y) => x - y), [9, 10, 11, 12], '5.13: the grade 9 and 10 books are in the index');
   assert.equal(lookup({ grade: 8, unit: 4 }).unit, null, 'grade 8 unit numbers were not in the source');
   assert.equal(lookup({ grade: 12, unit: 5, track: 'advanced' }).unit, null);
   assert.equal(findByText('المتتاليات')[0].id, 'om-m11b-1-3');
@@ -124,7 +124,7 @@ test('Claude\'s curriculum tool reads the index and never guesses a missing unit
   assert.equal(one.lesson, '5-3 إيجاد ثابت التكامل');
   assert.equal(one.verified, true);
   const both = JSON.parse((await cur.handler({ unit: 5 })).content[0].text);
-  assert.equal(both.length, 2);
+  assert.equal(both.length, 4, '5.13: grades 9, 10, 11 and 12 each have a unit 5');
   const byText = JSON.parse((await cur.handler({ text: 'الانحراف المعياري' })).content[0].text);
   assert.match(JSON.stringify(byText), /مقاييس التشتت/);
   assert.match((await cur.handler({ grade: 7, unit: 2 })).content[0].text, /لا تخمن/);

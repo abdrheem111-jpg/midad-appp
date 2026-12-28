@@ -37,7 +37,7 @@ const NOUN = /^(?:درس|موضوع|شرح)\s+(.+)$/;
  * @returns {{op: 'lesson', key: string, topic: string|null, way: string|null, score: number}|null}
  */
 export function lessonByName(text, { grade = null, sure = false } = {}) {
-  const t = prep(text); if (!t || t.length > 90) return null; const m = TEACH.exec(t) || (!sure && NOUN.exec(t)); if (!m) return null;
+  const t = prep(text); if (!t || t.length > 90) return null; if (sure && /^(?:درس|شرح|موضوع)\s/.test(t)) return null; const m = TEACH.exec(t) || NOUN.exec(t); if (!m) return null;
   const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; // this hour's class is in another grade
   const rest = m[1].replace(GRADE_WORDS, ' ').replace(WAY_WORDS, ' ').replace(EXTRA, ' ').replace(EXTRA, ' ').replace(/\s+/g, ' ').trim();
   if (!rest || /[\dxy=]/.test(rest.replace(/90|180/g, '')) || /(?:^|\s)[سص](?=\s|$)/.test(rest)) return null;

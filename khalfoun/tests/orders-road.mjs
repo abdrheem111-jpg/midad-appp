@@ -11,6 +11,8 @@ import { memoryVoice } from '../src/renderer/memory-voice.js';
 import { yesNo } from '../src/renderer/mind-ui.js';
 import { signFromWords, SIGNS } from '../src/renderer/signs.js';
 import { defaultMemory } from '../src/core/memory.js';
+import { BookTalk } from '../src/renderer/book-talk.js';
+import { LessonLibrary } from '../src/renderer/lesson-library.js';
 
 const page = fs.readFileSync(new URL('../src/renderer/overlay.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 /** The text of a function of the page, from `function name(` to its closing brace at the start of a line. */
@@ -78,6 +80,9 @@ export function road(o = {}) {
     ready() {}, perched: () => false, early: () => !gate.busy, onDone() {}, value: (t) => brain.typedValue(t, clock),
   });
   W.pilotUi = pilotUi;
+  // the grade 9 and 10 books for real (renderer/book-talk.js), on a card that only writes down what it was given
+  const lessons = new LessonLibrary({ liveExplain: { open: false, scene: null, show(sc) { this.open = true; this.scene = sc; say(`BOOK ${sc.lessonId} by ${sc.way || '-'}`); return { ok: true }; }, close() { this.open = false; this.scene = null; } } });
+  const bookTalk = new BookTalk({ lessons, bubble: (t) => bubbles.push(t), choices: (l) => say(`CHOICES ${l.length}`), note: (t) => notes.push(t), period: () => o.grade ?? null, stops: () => gate.stops });
   const scope = {
     ...core, console, String, Number, Date: Clock, Math, Object, Array, Set, Map, Boolean, Promise, RegExp, JSON,
     setTimeout: (fn) => { fn(); return 0; }, clearTimeout: () => {},
@@ -88,7 +93,7 @@ export function road(o = {}) {
     showBubble: (t) => bubbles.push(t), safety: { counting: false, cancel() {} }, screenUi: { hearHook: () => false, withDeixis: (t, go) => go(null), intent: {} }, measureSpeed() {},
     character: { setEmotion() {}, setPenColor() {} }, noteCards() {}, hisCards: () => [], cardIsIt: () => false, toCard() {}, hushCard: () => false, saveRoutine() {}, runRoutine() {}, offerSuggestion() {}, lessonWatch: { command: () => null }, rememberCommand() {}, periodNow: () => null, voiceOut: { enabled: false, speak() {} },
     lessonMem: () => ({ whereWeStopped: () => null }), lessonBoard: { results: { lastFor: () => null }, voice: () => false }, claudeOnly: true,
-    signs: { show: (n) => say(`SIGN ${n}`) }, animator: { play() {} }, remember() {}, mathsLessons: { command: () => ({ ok: true }), has: () => false },
+    signs: { show: (n) => say(`SIGN ${n}`) }, animator: { play() {} }, remember() {}, mathsLessons: { command: () => ({ ok: true }), has: () => false }, bookTalk,
     startTemplate() {}, startStage() {}, startLiveExplain() {}, startLive() {}, startGame() {}, livingBody: () => false,
     mathDigits: () => 'arabic', pickQuestion() {}, exportWeeklyReport() {}, localMath: () => say('MATH'), localPresent: (p) => say(`READS THE SCREEN ${p.op}`), smartUndo: () => { say('TAKES BACK'); }, stepsDeck: { active: false }, noteLatency() {}, politely: (r) => r, inSession: () => true,
     handle: (r) => { if (r) say(`BRAIN ${r.situation}${r.action ? ` action ${r.action.type}(${Object.values(r.action.params || {}).join(' ')})` : ''}`); },

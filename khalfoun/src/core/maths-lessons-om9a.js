@@ -197,7 +197,7 @@ export function om9a(add0, h) {
       return {
         title: q, goal: op === '*' || op === '/' ? 'الأعداد مع بعض، وقوى العشرة مع بعض' : 'لازم نفس قوة العشرة قبل الجمع والطرح', scene: hops(Number(v.toPrecision(10)), R.k),
         example: { q, steps: steps.filter((s, i, l) => !i || s.expr !== l[i - 1].expr), verify: ev(`(${a}*10^(${m}))${op}(${b}*10^(${n}))`, v) }, ans: F, slip: { wrong: op === '*' ? `= ${x} × 10^${m * n}` : op === '/' ? `= ${x} × 10^${show(m / n)}` : `= ${r2(op === '+' ? a + b : a - b)} × 10^${m + n}`, why: op === '*' ? 'الأسس نجمعها، ما نضربها' : op === '/' ? 'الأسس نطرحها، ما نقسمها' : 'ما نجمع قبل ما نوحد قوة العشرة' }, cmp: [[`10^${m} × 10^${n} = 10^${m + n}`, 'في الضرب نجمع الأسس'], [`10^${m} ÷ 10^${n} = 10^${m - n}`, 'في القسمة نطرحها']],
-        check: { q: `10^${m} × 10^2 = 10^؟`, verify: ev(`${m} + 2`, m + 2), answer: String(m + 2), wrong: [m * 2, m - 2, m + 3] },
+        check: { q: `كم الأس لما نبسط 10^${m} × 10^2؟`, verify: ev(`${m} + 2`, m + 2), answer: String(m + 2), wrong: [m * 2, m - 2, m + 3] },
       };
     },
   });

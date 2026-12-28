@@ -23,6 +23,7 @@ export function plainAsk(text) {
     if (both && !/^\d/.test(w[i].slice(1))) { out.push('و', String(both[0])); i += both[1]; } else { out.push(w[i]); i += 1; }
   } }
   t = ` ${out.join(' ')} `;
+  t = t.replace(/(^\s*|\s(?:كم|احسب|يساوي|حل|في|ضرب|قوس|\()\s)ناقص\s+(?=\d)/g, '$1-');
   for (const [re, sym] of [[/\s(?:زائد|زايد)\s/g, ' + '], [/\s(?:ناقص)\s/g, ' - '], [/\s(?:مضروب في|ضرب)\s/g, ' * '], [/\s(?:تقسيم|مقسوم على|مقسوم علي)\s/g, ' / '], [/\s(?:تربيع)(?=\s)/g, '^2'], [/\s(?:تكعيب)(?=\s)/g, '^3'], [/\s(?:يساوي|تساوي)\s/g, ' = '], [/\sسالب\s+(?=[\dسص])/g, ' -'], [/\s(?:اس|للقوه)\s+(?=-?\d|\()/g, '^'], [/\sالجذر التربيعي (?:ل|لل|للعدد |للرقم )\s*(?=\d)/g, ' sqrt '], [/\sجذر\s+(?=\d)/g, ' sqrt ']]) t = t.replace(re, sym).replace(re, sym);
   t = t.replace(/(?<=[\dسص)]) علي (?=[\dسص(])/g, ' / ');
   // half, a third… of the unknown («نص س»), or a slope said as a fraction («الميل ثلثين»)
