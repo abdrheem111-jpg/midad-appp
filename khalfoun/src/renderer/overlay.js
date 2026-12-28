@@ -57,6 +57,7 @@ import { AUDAR_CLOUD_ERRORS, AUDAR_CLOUD_STEPS } from '../core/audar-cloud.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
 import { parseLessonRequest } from '../core/lesson-intents.js';
+import { BookTalk } from './book-talk.js'; // 5.13 the grade 9 and 10 books
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
 import { createPilotUi, planDoor } from './pilot-ui.js';
@@ -1199,6 +1200,12 @@ const showcase = new ShowcasePlayer({
 const mathsLessons = new LessonLibrary({
   liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   note: (t) => bridge.note?.(t), solve: (task, expr) => (bridge.math?.solve ? bridge.math.solve(task, expr) : Promise.resolve(null)),
+  get learn() { return bridge.learn; }, // 5.13: which way worked with his classes (when this copy keeps that memory)
+});
+// 5.13 «يتعلم المنهج»: the grade 9 and 10 books by address, by name, and his own questions, at once
+const bookTalk = new BookTalk({
+  lessons: mathsLessons, bubble: (...a) => showBubble(...a), choices: (labels, pick) => showChoices(labels, pick), remember: (k, t) => remember(k, t),
+  note: (t) => bridge.note?.(t), period: () => gradeIn(periodNow()), stops: () => gate.stops, digits: () => mathDigits(),
 });
 // 3.20 the screen state: explaining on the page itself, «هذا», and knowing when to offer (renderer/screen-ui.js)
 const screenUi = createScreenUi({
@@ -1869,13 +1876,17 @@ function hearNow(text, opts = {}) {
   if (showcase.running && /^(?:يا خلفون )?(?:سكر|اقفل|وقف|خلاص|بس|طفي|كفايه) (?:ال)?عرض$/.test(nt)) { bridge.note?.(`heard «${t}» → showcase stop`); showcase.stop(); showBubble('تمام، وقفت العرض 👍', 'calm'); return; }
   if (isShowcaseAsk(nt)) { bridge.note?.(`heard «${t}» → showcase`); showcase.start(); remember('topic', 'عرض خلفون'); return; }
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); toCard(lc); return; } }
+  // 5.13 his lesson on the card: «ما فهموا»، «بقصة»، «فهموا»، «مثال ثاني»، «الدرس التالي»
+  if (!mind?.question && bookTalk.control(t)) return;
   // 3.30 «فهرس المنهج»: «اشرح درس ٥-٢ ثاني عشر أساسي»، «وش في الوحدة الخامسة للصف الثاني عشر»
   // The index knows grades 11 and 12: without a grade (said, or this hour's in his timetable) the number may be
   // his own book's lesson, so Claude takes it (he reads his books); «ذاكر درس ٢-١» is always the study's.
   const ca = parseStudyCommand(t) ? null : parseCurriculumAsk(t);
-  if (ca && !ca.grade) ca.grade = gradeIn(periodNow());
+  if (ca && !ca.grade) ca.grade = bookTalk.grade();
+  const inBook = ca?.grade ? bookTalk.address(ca, t) : false; // 5.13 grades 9 and 10: the lesson itself, by its own strategy
+  if (inBook === true) return;
   if (ca && !ca.grade && !mind?.on) { showBubble('أي صف تقصد؟ قولها مع رقم الدرس، مثل «اشرح الدرس ٥-٢ للصف الثاني عشر».', 'thinking', true); return; }
-  if (ca?.grade) {
+  if (ca?.grade && !inBook) {
     const found = curriculumLookup(ca);
     bridge.note?.(`heard «${t}» → curriculum ${ca.grade || '?'}/${ca.track || '?'} unit ${ca.unit}${ca.lesson ? ` lesson ${ca.lesson}` : ''}: ${found.unit ? found.unit.id : `${found.candidates.length} matches`}`);
     if (found.candidates.length > 1) { showBubble(`عندي أكثر من وحدة ${found.candidates[0].unit}: ${found.candidates.map((c) => addressOf(c)).join('، أو ')}. أي صف تقصد؟`, 'thinking', true); return; }
@@ -1907,6 +1918,12 @@ function hearNow(text, opts = {}) {
     if (bm.op === 'gallery') showBubble('هذي حركاتي وأنا أشتغل بيدي 💪', 'happy');
     return;
   }
+  // 5.13 a lesson of the two books by its name («اشرح قانون الجيب»), and his own question when he wants it explained
+  // («اشرح كيف نحلل س² + ٥س + ٦»); an equation he solves with his own hands keeps its way below
+  const unnamed = Boolean(opts.session && !opts.typed && !/خلفون|خلفان/.test(nt)); // in class, and not surely to him
+  if (!mind?.question && bookTalk.name(t, { sure: unnamed })) return;
+  const byHand = parseLiveRequest(t);
+  if (!mind?.question && !byHand && bookTalk.own(t, { explain: true })) return;
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
   const lq = parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) });
   // a topic the library does not have goes on to the brain (it may be the teacher's own lesson)
@@ -1919,7 +1936,7 @@ function hearNow(text, opts = {}) {
     else remember('topic', `درس: ${r.title || ''}`);
     return;
   }
-  const lr = parseLiveRequest(t);
+  const lr = byHand;
   // 5.13: an equation he cannot solve by hand here (no graphics chip, «بدون حركات», no single answer) goes on to the steps as before
   if (lr && (lr.kind !== 'equation' || liveExplain.solves(lr.equation))) { startLiveExplain(lr, t); return; }
   // 3.17 the explanation stage: built-in lessons («اشرح دورة الماء»، «أعرب ذهب الطالب إلى المدرسة»); any other lesson goes to Claude's stage
@@ -2012,6 +2029,8 @@ function hearNow(text, opts = {}) {
   // «حل ٢س + ٣ = ١١» / «حلل س تربيع ناقص تسعة»: SymPy on this PC solves it step by step, no Claude needed
   const mc = !opts.noMath ? mathCommand(t) : null;
   if (mc && bridge.math) { localMath(mc, t, opts); return; }
+  // 5.13 his own question of the two books («كم ميل المستقيم …»، «قسم ٤٥ بنسبة ٢:٣»): worked out here on his numbers
+  if (!mind?.question && bookTalk.own(t, { sure: unnamed, bare: !unnamed })) { noteLatency('local', opts); return; }
   // 5.13: one step he is sure of («صغر النافذة», «اضغط على إدراج»): here, at once
   if (flyOrder(t, opts, g, false)) return;
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);

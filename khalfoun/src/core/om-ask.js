@@ -15,9 +15,11 @@ const gradeSaid = (t) => (/(?:^|\s)(?:لل|ل|ال)?تاسع(?=\s|$)|صف(?:ي)?
 /** The way he names in words, the normalized text too («بالأسئلة», «بأسئلة», «بالقصة»). */
 export const waySaid = (text) => { const t = prep(text); return wayFromWords(String(text)) || wayFromWords(t) || (/(?:^|\s)بالقصه(?=\s|$)/.test(t) ? 'story' : /(?:^|\s)باسئله(?=\s|$)/.test(t) ? 'question' : /(?:^|\s)(?:وين|ابي|ورهم|وريهم) الغلط(?=\s|$)/.test(t) ? 'example' : null); };
 
-/** While a lesson is on the card (or was a moment ago). @returns {{op: 'another', way: string|null}|{op: 'got'}|{op: 'example'}|null} */
+/** While a lesson is on the card (or was a moment ago). @returns {{op: 'another', way: string|null}|{op: 'got'}|{op: 'example'}|{op: 'part'}|{op: 'next'}|null} */
 export function lessonControl(text) {
   const t = prep(text); if (!t || t.split(' ').length > 7) return null;
+  if (/^(?:(?:افتح|اشرح|كمل|روح|يلا|خذ|ابدا|انتقل|نبدا|ناخذ) (?:ل|لل|علي )?)?(?:ال)?(?:جزء|فكره|موضوع) (?:ال)?(?:تالي|تاليه|ثاني|ثانيه|جاي|جايه|بعده|بعدها)$|^(?:كمل|نكمل) (?:ال)?درس$|^باقي الدرس$/.test(t)) return { op: 'part' };
+  if (/^(?:(?:افتح|اشرح|كمل|روح|يلا|خذ|ابدا|انتقل|نبدا|ناخذ) (?:ل|لل|علي )?)?(?:الدرس (?:التالي|الجاي|اللي بعده)|درس (?:التالي|ثاني|غيره))$/.test(t)) return { op: 'next' };
   if (/^(?:مثال ثاني|مثال غيره|مثال اخر|غير المثال|سوال ثاني عليها|(?:عطني|اعطني|عطهم|ابي|ابغي|هات|سو|حط) (?:لي |لهم )?(?:مثال|مثالا) (?:ثاني|غيره|اخر|جديد)|(?:مثال|سوال) (?:ثاني )?(?:بارقام|بالارقام) (?:ثانيه|غيرها))$/.test(t)) return { op: 'example' };
   if (/^(?:تمام |ممتاز |حلو |ايوه |ايه |خلاص )?(?:فهموا|فهموها|فهمو|فهمناها|فهمنا|وضحت|واضحه|صارت واضحه|الحين فهموا|كلهم فهموا|فهموا كلهم)(?: خلاص| تمام| الحين)?$/.test(t)) return { op: 'got' };
   const way = waySaid(text);
@@ -26,15 +28,16 @@ export function lessonControl(text) {
   return null;
 }
 
-const TEACH = /^(?:(?:ممكن|تقدر|لو سمحت|ابيك|ابغيك|ابي|ابغي|ابغا|اليوم|الحين|يلا|خلنا|خلينا|نبدا|نبدا ب|بنبدا|ناخذ|بناخذ|خذ لهم|تعال|عيد|اعد)\s+)*(?:اشرح|تشرح|نشرح|اشرحلي|اشرحلهم|وضح|توضح|فهم|تفهم|فهمهم|علم|تعلم|علمهم|درس|درسهم|تدرس|شرح|افتح|ابدا|سو شرح|سوي شرح)(?:هم|ني|نا)?(?:\s+(?:لي|لنا|لهم|للطلاب|للطلبه|للصف|الطلاب|درس|الدرس|شرح|موضوع|الموضوع|عن|في|مثال علي|مثال عن))*\s+(.+)$/;
+const OPENER = String.raw`(?:(?:ممكن|تقدر|لو سمحت|ابيك|ابغيك|ابي|ابغي|ابغا|اليوم|الحين|يلا|خلنا|خلينا|بنبدا|ناخذ|بناخذ|نبدا|خذ لهم|تعال|عيد|اعد)\s+)*`;
+const TEACH = new RegExp(String.raw`^${OPENER}(?:(?:اشرح|تشرح|نشرح|اشرحلي|اشرحلهم|وضح|توضح|فهم|تفهم|فهمهم|علم|تعلم|علمهم|درس|درسهم|تدرس|شرح|سو شرح|سوي شرح)(?:هم|ني)?|(?:افتح|شغل|ابدا|نبدا|اعطني|عطني|عطهم|وريهم|وريني)(?:\s+(?:لي|لنا|لهم|ب))*\s+(?:ب)?(?:ال)?(?:درس|شرح|موضوع))(?:\s+(?:لي|لنا|لهم|للطلاب|للطلبه|للصف|الطلاب|درس|الدرس|شرح|موضوع|الموضوع|عن|في|مثال علي|مثال عن))*\s+(.+)$`);
 const EXTRA = /(?:^|\s)(?:للصف|من الكتاب|من المنهج|حق المنهج|الحين|اليوم|بسرعه|بسرعة|لو سمحت|مع امثله|مع مثال|بمثال|بامثله|من البدايه|من الاول|من جديد|مره ثانيه|شوي شوي|قدامهم|قدام الطلاب|علي الشاشه|علي السبوره|مع التمثيل|كيف|زين|بالتفصيل|باختصار)(?=\s|$)/g;
 const NOUN = /^(?:درس|موضوع|شرح)\s+(.+)$/;
 /**
- * A lesson of the books by its name. The hour's own grade first; a name that is only in the other grade is found there.
+ * A lesson of the books by its name (sure: said in class without his name, so «درس الزوايا» alone may be his talk to the pupils). The hour's own grade first; a name that is only in the other grade is found there.
  * @returns {{op: 'lesson', key: string, topic: string|null, way: string|null, score: number}|null}
  */
-export function lessonByName(text, { grade = null } = {}) {
-  const t = prep(text); if (!t || t.length > 90) return null; const m = TEACH.exec(t) || NOUN.exec(t); if (!m) return null;
+export function lessonByName(text, { grade = null, sure = false } = {}) {
+  const t = prep(text); if (!t || t.length > 90) return null; const m = TEACH.exec(t) || (!sure && NOUN.exec(t)); if (!m) return null;
   const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; // this hour's class is in another grade
   const rest = m[1].replace(GRADE_WORDS, ' ').replace(WAY_WORDS, ' ').replace(EXTRA, ' ').replace(EXTRA, ' ').replace(/\s+/g, ' ').trim();
   if (!rest || /[\dxy=]/.test(rest.replace(/90|180/g, '')) || /(?:^|\s)[سص](?=\s|$)/.test(rest)) return null;
@@ -65,4 +68,12 @@ export function ownQuestion(text, { grade = null, explain = false, sure = false,
 export function lessonWay(text, grade = null) {
   const own = ownQuestion(text, { grade, bare: true }); if (own) return { way: own.plan.way, act: own.plan.act, lesson: own.key };
   const by = lessonByName(text, { grade }); const plan = by && choosePlan(by.key, { topic: by.topic, way: by.way }); return plan ? { way: plan.way, act: plan.act, lesson: by.key } : null;
+}
+
+const PLACE = /(?:^|\s)(?:(?:في |من |ب)?(?:ال)?درس(?: رقم)?(?: \d{1,2}(?:\s*(?:-|\/|علي|شرطه|\s)\s*\d{1,2})?| (?:ال)?(?:اول|ثاني|ثالث|رابع|خامس|سادس|سابع|اخير))?|(?:اول|ثاني|ثالث|رابع|خامس|سادس|سابع|اخر) درس|(?:في |من |ب)?(?:ال)?وحده(?: رقم)?(?: \S+(?: عشره?)?)?|(?:في |من |ب)?(?:ال)?فصل (?:ال)?(?:اول|ثاني|1|2)|(?:من )?كتاب|(?:لل|ل|ال)?رياضيات)(?=\s|$)/g;
+const AROUND = /^(?:اشرح\S*|وضح\S*|افتح\S*|شغل|ابدا|نبدا|ناخذ|بناخذ|خلنا|خلينا|علم\S*|فهم\S*|وريني|وريهم|ورهم|عطني|عطهم|ابي|ابغي|اليوم|الحين|ممكن|تقدر|لو|سمحت|يلا|لي|لنا|لهم|للطلاب|للصف|وش|ايش|شو|كم|دروس|دروسها|في|فيها|من|عن|شرح|موضوع|عندنا|واحد|اثنين|ثلاثه|اربعه|خمسه|سته|سبعه)$/;
+/** Is the sentence only an address and a wish to see it? («اكتب العنوان: الدرس الأول، الوحدة الثانية», «سو ورقة عمل لدرس ٤-٢» are other jobs.) */
+export function onlyAddress(text) {
+  const t = prep(text).replace(/[«»"():]/g, ' ').replace(GRADE_WORDS, ' ').replace(WAY_WORDS, ' ').replace(EXTRA, ' ');
+  return t.replace(PLACE, ' ').replace(PLACE, ' ').split(/\s+/).filter((w) => w && !AROUND.test(w)).length === 0;
 }

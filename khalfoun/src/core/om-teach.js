@@ -12,6 +12,7 @@ import { TEMPLATES, makeLesson, sayMaths } from './maths-lessons.js';
 import { WAYS, wayById } from './explain-ways.js';
 import { ideaMove, slipMove, stepMoves, storyMove } from './om-moves.js';
 import { readAsk, tookAll } from './om-read.js';
+import { OM_STORIES } from './om-stories.js';
 
 const T = new Map(TEMPLATES.map((t) => [t.id, t]));
 const LETTERS = ['أ', 'ب', 'ج', 'د'];
@@ -21,11 +22,24 @@ const isLines = (l) => l.scene.kind === 'figure' && l.scene.data.lines === true;
 
 // ------------------------------------------------------------------ the plans
 
+const RICH = new WeakMap();
+/**
+ * The same example with what its topic did not write: the topic's story and activity, its slip set beside the right line (to compare),
+ * its steps in a table. What is made here comes after what the topic wrote for itself.
+ */
+export function rich(lesson) {
+  if (lesson.made) return lesson; const was = RICH.get(lesson); if (was) return was; const [story, act] = OM_STORIES[lesson.topic] || []; const made = new Set(); const out = { ...lesson, made };
+  if (!out.hook && story) { out.hook = story; made.add('story'); } if (!out.stage && act) { out.stage = act; made.add('act'); made.add('hands'); }
+  if (!out.cmp && out.slip) { out.cmp = [[String(out.slip.wrong), `غلط: ${out.slip.why}`], [String(lesson.ans), 'صح']]; made.add('compare'); }
+  const S = lesson.example.steps; if (!out.table && S.length > 1) { out.table = [['الخطوة', 'ليش'], ...S.filter((st) => st.why).slice(0, 4).map((st) => [st.expr, st.why])]; if (out.table.length > 2) made.add('table'); else delete out.table; }
+  RICH.set(lesson, out); return out;
+}
 /** Every way this one example can be taught in, the topic's best first. */
-export function waysOf(lesson) {
-  const t = T.get(lesson.topic); const want = t?.ways || OLD[lesson.topic] || ['picture', 'steps'];
+export function waysOf(L) {
+  const lesson = rich(L); const t = T.get(lesson.topic); const want = t?.ways || OLD[lesson.topic] || ['picture', 'steps'];
   const can = { hands: lesson.stage || lesson.hook, story: lesson.hook, act: lesson.stage, picture: !isLines(lesson), table: lesson.table, compare: lesson.cmp, steps: true, reverse: lesson.back, example: lesson.slip, question: true };
-  return [...new Set([...want, ...WAYS.map((w) => w.id)])].filter((w) => can[w]);
+  const own = WAYS.map((w) => w.id).filter((w) => !lesson.made.has(w));
+  return [...new Set([...want, ...own, ...['story', 'act', 'hands', 'compare', 'table']])].filter((w) => can[w]);
 }
 const planOf = (lesson, way, key) => ({ lesson: key || lessonOfTopic(lesson.topic)?.key || null, topic: lesson.topic, way, scene: isLines(lesson) ? null : lesson.scene.kind, act: actId(lesson, way) });
 function actId(l, way) { const a = way === 'example' ? slipMove(l) : way === 'story' ? storyMove(l) : ideaMove(l); return a?.id || null; }
@@ -73,8 +87,8 @@ const cut = (s, n = 138) => { const t = String(s).trim(); if (t.length <= n) ret
  * @param {(kind: string, data: object, o: object) => object} buildScene core/live-scenes.js buildScene
  * @param {{digits?: string, calm?: boolean, quiz?: boolean, mine?: boolean}} [o] mine: the teacher's own question (the answer is what he asked for)
  */
-export function teachScene(plan, lesson, buildScene, o = {}) {
-  const sc = buildScene(lesson.scene.kind, lesson.scene.data, o); if (!sc.ok) return sc;
+export function teachScene(plan, L, buildScene, o = {}) {
+  const lesson = rich(L); const sc = buildScene(lesson.scene.kind, lesson.scene.data, o); if (!sc.ok) return sc;
   const say = (s) => cut(sayMaths(s, o)); const first = sc.beats[0].state; const last = sc.beats.at(-1).state; const way = waysOf(lesson).includes(plan.way) ? plan.way : waysOf(lesson)[0];
   const info = { id: lesson.id, grade: lesson.grade, gradeName: lesson.gradeName, unit: lesson.unit, topicName: lesson.topicName, title: lesson.title, goal: lesson.goal, way, wayName: wayById(way).ar };
   const beats = []; const put = (b) => beats.push({ ms: 2300, anim: 'teacher_point', state: last, ...b });
