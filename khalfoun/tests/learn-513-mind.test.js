@@ -137,3 +137,7 @@ test('after Claude answered a question, «وريهم بالرسم» is shown at 
   const W = world({ reply: () => '[happy] لأن الخط الواقف ما يمشي يمين.' }); await W.ask('خلفون ايش هو الميل'); W.clock += 9000;
   const r = await W.ask('وريهم بالرسم'); assert.equal(r.self, 'show'); assert.equal(W.claude.length, 1); assert.equal(W.shown.at(-1)[1].kind, 'graph'); W.mind.close();
 });
+test('a scene asked for by what is seen in it starts without the quick plan and without Claude', async () => {
+  const W = world(); assert.equal(W.learner.skipsPlan('خلفون قص الدائرة شرايح ورصهم مستطيل'), true);
+  const r = await W.ask('خلفون قص الدائرة شرايح ورصهم مستطيل'); assert.equal(r.self, 'show'); assert.equal(W.claude.length, 0); assert.equal(W.shown.at(-1)[1].kind, 'circle'); W.mind.close();
+});

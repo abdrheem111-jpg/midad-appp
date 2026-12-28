@@ -57,3 +57,13 @@ test('a way that worked for a question his rules do not know is used the next ti
 test('the line for the mind is one short line', () => {
   const l = wayLine(rightWay('ليش نقلب الاشاره اذا قسمنا على سالب')); assert.ok(l.length < 260); assert.match(l, /^\[/); assert.ok(!l.includes('\n'));
 });
+test('a wish that names one of his own scenes by what is seen in it starts that scene', () => {
+  const see = (t) => { const w = rightWay(t); return w?.sure ? `${w.step.input.kind}:${w.step.input.data?.mode || ''}` : '-'; };
+  for (const [t, want] of [
+    ['خلفون ارسم مثلث قائم وارسم مربع على كل ضلع', 'triangle:pyth'], ['ورهم كيف المربعين الصغار يملوا المربع الكبير', 'triangle:pyth'], ['ارسم لهم مربعات على أضلاع المثلث', 'triangle:pyth'], ['خلفون عيد شرح فيثاغورس بالمربعات', 'triangle:pyth'],
+    ['قص الدائرة شرايح ورصهم مستطيل', 'circle:area'], ['خلفون قسم الدايرة قطع وخلها تصير مستطيل', 'circle:area'],
+    ['لف حبل على الدائرة وشوف كم قطر يطلع', 'circle:circumference'], ['خلفون دحرج عجلة وبين المحيط', 'circle:circumference'], ['سو لنا حركة تاير يلف لفة وحدة ويرسم محيطه', 'circle:circumference'],
+    ['ارسم سلم مسنود على جدار', 'triangle:pyth'], ['ارسم المنحنى وبين وين يقطع محور السينات', 'graph:quad'], ['حرك زاوية القطاع وخلهم يشوفوا القوس يكبر', 'circle:arc'],
+  ]) assert.equal(see(t), want, t);
+  for (const t of ['خلفون قسم الصف مجموعات', 'ارسم مربع وقص منه قطعة', 'ارسم سلم طوله 7 على جدار ارتفاعه 5', 'افتح ملف الدائرة وقسم الصفحة مستطيلات', 'ليش الدائرة ما فيها أضلاع', 'ارسم دائرة نق 4 وقصها 8 شرايح']) assert.equal(see(t), '-', t);
+});

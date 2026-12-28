@@ -105,6 +105,25 @@ export const RIGHT_WAYS = [
 ];
 void lesson;
 
+/** His own scenes, asked for by what is seen in them («قص الدائرة شرايح ورصهم مستطيل»): no name of an idea needed. */
+const SEEN = [
+  { id: 'pythagoras', re: /مربع\S* (?:\S+ ){0,2}?(?:علي|فوق) (?:\S+ )?(?:ال)?(?:ضلع|اضلاع)|مربع\S* (?:ال)?(?:صغار|صغيره|صغيرين) .*مربع (?:ال)?كبير|فيثا ?غور\S* (?:\S+ ){0,2}?بال?(?:مربعات|مربع)/, way: 'picture', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker' },
+  { id: 'pythagoras', re: /(?:ال)?سلم (?:\S+ ){0,2}?(?:علي|عند|جنب) (?:ال)?(?:جدار|حايط|طوفه|بيت)/, way: 'story', step: live('triangle', { mode: 'pyth', a: 3, b: 4 }), act: 'write_marker' },
+  { id: 'circle-area', re: /(?=.*(?:داير|بيتزا|كيك))(?=.*(?:شرايح|شريحه|قطع|قص))(?=.*مستطيل)/, way: 'picture', step: live('circle', { r: 3, mode: 'area' }), act: 'write_marker' },
+  { id: 'circle-round', re: /(?:خيط|حبل|شريط) (?:\S+ ){0,2}?(?:حول|حوالي|علي) (?:ال)?(?:داير|عجل|تاير|علب|كوب)|(?:دحرج|تتدحرج|يتدحرج|حرك\S*|لف) (?:ال)?(?:عجل|تاير|داير|دولاب)\S*(?=.*(?:محيط|لفه|طول|خط))|(?:عجل|تاير|دولاب)\S* (?:ي|ت)(?:مشي|لف|تدحرج|دور|دحرج)/, way: 'act', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel' },
+  { id: 'parabola-root', re: /(?:منحني|قطع (?:ال)?مكاف\S*|دال\S* (?:ال)?تربيعي\S*) (?:\S+ ){0,3}?(?:يقطع|يقص|يلمس|تقاطع\S*) (?:مع )?(?:محور )?(?:ال)?سينات/, way: 'picture', step: live('graph', { mode: 'quad', a: 1, b: -5, c: 6 }), act: 'write_marker' },
+  { id: 'arc', re: /(?:زاوي\S*)(?: \S+){0,4}? (?:ال)?(?:قوس|قطاع)(?: \S+){0,3}? (?:يكبر|يزيد|يطول|يصغر|يتغير)|(?:قوس|قطاع)(?: \S+){0,3}? (?:يكبر|يزيد|يطول)(?: \S+){0,3}? زاوي/, way: 'picture', step: live('circle', { r: 5, mode: 'arc', deg: 90 }), act: 'write_marker' },
+];
+/** «قص …», «لف …», «دحرج …», «سو حركه …»: he wants to see it, as «ارسم» does. */
+const SEEN_WISH = /^(?:(?:ممكن|يلا|تعال|ابغاك|اريدك|ابيك) )?(?:ارسم|رسم|وري\S*|ور(?:هم|نا)|بين|وضح|مثل|حرك|قص|قطع|قسم|لف|دحرج|سو|سوي|عيد|اعرض|فرج|حط)(?= |$)/;
+const PROGRAMS = /(?:ملف|صفحه|سلايد|شريحه رقم|بوربوينت|وورد|اكسل|متصفح)/;
+/** @returns {object|null} the scene he described, when nothing in the sentence asks for other numbers */
+function seenScene(text) {
+  const t = normalize(text).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!SEEN_WISH.test(t) || PROGRAMS.test(t) || meaningOf(t)?.nums.length || /\d/.test(t.replace(/\b90\b/g, ''))) return null;
+  return SEEN.find((x) => x.re.test(t)) || null;
+}
+
 /** How he asks can matter more than what about: a difference is seen side by side, a use is a story, a mistake is shown and broken. */
 const BY_ASK = { diff: 'compare', use: 'story', mistake: 'example', who: 'story' };
 
@@ -162,6 +181,11 @@ export const kindOf = (m) => `${String(m.ask).replace(/^show:.*/, 'show')}|${[..
  * @returns {{id: string, way: string, step: object|null, act: string|null, sure: boolean, wish: boolean, kind: string, learned?: boolean}|null}
  */
 export function rightWay(text, { rank = null, lessonWay = null } = {}) {
+  const seen = seenScene(text);
+  if (seen) {
+    const kind = `seen|${seen.id}:${seen.way}`; const known = rank?.best(kind, seen.way) || null; const way = wayFromWords(text) || known?.way || seen.way;
+    return { id: seen.id, way, step: seen.step, act: seen.act, fits: true, sure: !known?.other, wish: true, kind, ...(known ? { learned: true } : {}) };
+  }
   const own = exprIn(text); const said = own ? `${own.rest} ${own.idea}` : text;
   const w = meaningOf(said, { wish: true }); const wish = w?.ideas.length ? w : null;
   const m = wish || meaningOf(said);

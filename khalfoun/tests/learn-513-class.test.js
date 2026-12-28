@@ -23,7 +23,7 @@ test('in class without his name «عطهم دقيقتين» may be for somebody 
   const did = (await road().say('عطهم دقيقتين', SESSION)).join(' | '); assert.doesNotMatch(did, /timer_started/);
 });
 test('a sum in words and «كم مرة طلع» are not orders for the computer', async () => {
-  for (const t of ['خلفون اكتب معادله مستقيم ميله 2 ويمر بالنقطه 1 و 5', 'خلفون احمد كم مره طلع السبوره هالاسبوع']) { const did = (await road().say(t, NAMED)).join(' | '); assert.doesNotMatch(did, /PC |KEY/, `${t}: ${did}`); assert.match(did, /CLAUDE/); }
+  for (const t of ['خلفون اكتب معادله مستقيم ميله 2 ويمر بالنقطه 1 و 5', 'خلفون احمد كم مره طلع السبوره هالاسبوع', 'خلفون عيد شرح فيثاغورس بالمربعات', 'خلفون وضح التحليل بالمستطيلات والمساحات']) { const did = (await road().say(t, NAMED)).join(' | '); assert.doesNotMatch(did, /PC |KEY/, `${t}: ${did}`); assert.match(did, /CLAUDE/); }
 });
 test('an equation alone, said in class without his name, is not solved', async () => {
   assert.doesNotMatch((await road().say('س زائد 2 يساوي 5', SESSION)).join(' | '), /MATH/); assert.match((await road().say('خلفون س زائد 2 يساوي 5', SESSION)).join(' | '), /MATH/);

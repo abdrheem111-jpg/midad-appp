@@ -97,6 +97,7 @@ import { colorsCommand } from '../core/safe-colors.js';
 import { useSafeColors } from './maths-painters.js';
 import { mathCommand } from '../core/spoken-math.js';
 import { knownSum } from '../core/known-sums.js'; // 5.13
+import { rightWay } from '../core/right-way.js';
 import { classSaid } from '../core/class-said.js'; // 5.13
 import { isKnowledgeAsk } from '../core/question-key.js'; // 5.13
 import { presentCommand } from '../core/present.js';
@@ -2020,7 +2021,7 @@ function hearNow(text, opts = {}) {
   const mc = !opts.noMath ? mathCommand(t) : null;
   if (mc && bridge.math && !(mc.bare && opts.session && !opts.typed)) { localMath(mc, t, opts); return; } // (an equation alone, in class without his name: his talk to the pupils)
   // 5.13: a sum in words, a question about maths or «كم مرة طلع السبورة» is no order for the computer («اكتب معادلة مستقيم ميله ٢…» was typed, «كم مرة طلع» scrolled the page)
-  const asks = Boolean(mind?.on) && (Boolean(knownSum(t)) || isKnowledgeAsk(t) || /(?:^| )كم مره(?= |$)/.test(nt));
+  const asks = Boolean(mind?.on) && (Boolean(knownSum(t)) || isKnowledgeAsk(t) || Boolean(rightWay(t)?.sure) || /(?:^| )كم مره(?= |$)/.test(nt));
   // 5.13: one step he is sure of («صغر النافذة», «اضغط على إدراج»): here, at once
   if (!asks && flyOrder(t, opts, g, false)) return;
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);

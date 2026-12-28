@@ -7,7 +7,7 @@
 // The file: <userData>/khalfoon-learned.json (main/storage.js: atomic, with backups). No pupil's name, mark,
 // voice or screen is in it, so it can be copied to his own OneDrive (./cloud-copy.js).
 
-import { AnswerMemory, askedFor, saysWrong, saysKeep, parseTeach, parseReview, reviewPrompt } from '../../core/answer-memory.js';
+import { AnswerMemory, HERE, askedFor, saysWrong, saysKeep, parseTeach, parseReview, reviewPrompt } from '../../core/answer-memory.js';
 import { isKnowledgeAsk, wishOf } from '../../core/question-key.js';
 import { knownSum } from '../../core/known-sums.js';
 import { mathCommand } from '../../core/spoken-math.js';
@@ -152,7 +152,7 @@ export function createLearner(d) {
       } };
     }
     // a wish he is sure of («ارسم لهم س أصغر من ٣ على خط الأعداد»): the scene starts now, with his numbers
-    if (!PROGRAM.test(t) && f.why === 'new') {
+    if (!PROGRAM.test(t) && (f.why === 'new' || f.why === 'not a question of its own' && !HERE.test(t))) {
       const w = rightWay(text, { rank: ways, lessonWay: d.lessonWay?.(text, gradeOf(ctx)) || null });
       if (w?.sure) return { say: '', kind: 'show', plan: [w.step], done: () => { shown = { text, way: w.way, at: now() }; told.push(`عرضت بنفسي «${t.slice(0, 80)}» (${w.step.name} ${w.step.input.kind || w.step.input.template || ''})`); } };
     }
@@ -196,7 +196,7 @@ export function createLearner(d) {
   /** The quick plan is only for orders: a question, a wish, a sum or small talk goes straight on. */
   function skipsPlan(text) {
     const t = strip(text); if (PROGRAM.test(t)) return false;
-    return Boolean(DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000 || smallTalk(text) || isKnowledgeAsk(text) || knownSum(text) || (mathCommand(text) && !mathCommand(text).bare) || (wishOf(text) && askedFor(text)) || HOW_MUCH.test(t) || parseTeach(text) || saysKeep(text) || /^(?:قول|قل)(?: (?:لهم|لنا|لي))? نكته/.test(t));
+    return Boolean(DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000 || smallTalk(text) || isKnowledgeAsk(text) || knownSum(text) || (mathCommand(text) && !mathCommand(text).bare) || (wishOf(text) && askedFor(text)) || (!HERE.test(t) && rightWay(text, { rank: ways })?.sure) || HOW_MUCH.test(t) || parseTeach(text) || saysKeep(text) || /^(?:قول|قل)(?: (?:لهم|لنا|لي))? نكته/.test(t));
   }
 
   /** The new answers read again in a quiet minute, in one small request. @returns {Promise<object|null>} */
