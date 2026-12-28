@@ -63,7 +63,7 @@ export const F = {
       for (let i = 0; i < d.length && left > 0; i += 1) { const f = Math.min(1, left / (d[i] || 1)); end = [q[i][0] + (q[i + 1][0] - q[i][0]) * f, q[i][1] + (q[i + 1][1] - q[i][1]) * f]; ctx.lineTo(end[0], end[1]); left -= d[i]; }
       ctx.stroke(); return end;
     };
-    const size = (it.size || 20) * k;
+    const size = (it.size || 21) * k * 1.2;
     switch (it.t) {
       case 'seg': {
         const [p, q] = it.p.map(P); const e = pen([p, q]);
@@ -81,7 +81,7 @@ export const F = {
         if (it.s) { ctx.globalAlpha = a; this.figText(ctx, it.s, x + (it.dx || 0) * k, y + (it.dy ?? -20) * k, size, c); } return [x, y];
       }
       case 'txt': { const [x, y] = P(it.p); ctx.globalAlpha = a; this.figText(ctx, it.s, x, y, size, c); return [x, y]; }
-      case 'circle': { const [x, y] = P(it.p); const r = it.r * sx; if (it.fill) { ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = soft(it.c); ctx.beginPath(); ctx.ellipse(x, y, r, it.r * sy, 0, 0, TAU); ctx.fill(); ctx.restore(); } ctx.beginPath(); ctx.ellipse(x, y, r, it.r * sy, 0, -Math.PI / 2, -Math.PI / 2 + TAU * a); ctx.stroke(); return [x, y - r]; }
+      case 'circle': { const [x, y] = P(it.p); const r = it.r * sx; if (it.fill) { ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = soft(it.c); ctx.beginPath(); ctx.ellipse(x, y, r, it.r * sy, 0, 0, TAU); ctx.fill(); ctx.restore(); } ctx.beginPath(); ctx.ellipse(x, y, r, it.r * sy, 0, a < 1 ? -Math.PI / 2 : 0, a < 1 ? -Math.PI / 2 + TAU * a : TAU); ctx.stroke(); return [x, y - r]; }
       case 'arc': { const [x, y] = P(it.p); const g0 = (-it.a0 * Math.PI) / 180; const g1 = g0 + ((-(it.a1 - it.a0) * Math.PI) / 180) * a; if (it.fill) { ctx.save(); ctx.fillStyle = soft(it.c); ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, it.r * sx, g0, g1, it.a1 > it.a0); ctx.closePath(); ctx.fill(); ctx.restore(); } ctx.beginPath(); ctx.arc(x, y, it.r * sx, g0, g1, it.a1 > it.a0); ctx.stroke(); return [x + Math.cos(g1) * it.r * sx, y + Math.sin(g1) * it.r * sx]; }
       case 'ang': {
         const v = P(it.p); const g = [it.a, it.b].map((p) => { const q = P(p); return Math.atan2(q[1] - v[1], q[0] - v[0]); }); let d = g[1] - g[0]; while (d <= -Math.PI) d += TAU; while (d > Math.PI) d -= TAU; if (it.reflex) d -= Math.sign(d) * TAU; const r = (it.r || 26) * k; ctx.lineWidth = 3 * k;

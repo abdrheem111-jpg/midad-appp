@@ -8,7 +8,7 @@
 // Pure and deterministic. The helpers are handed in, so there is no circular import.
 
 export function om9a(add0, h) {
-  const { range, spread, show, neg, sgn, gcd, r2, ev, fig, polyOf, linearOf, reduceSteps, primesOf, evalExpr, dec, minus } = h;
+  const { range, show, neg, sgn, gcd, r2, ev, fig, polyOf, linearOf, reduceSteps, primesOf, evalExpr } = h;
   const add = (t) => add0({ grade: 9, ...t });
 
   // ==================================================== 1 numbers

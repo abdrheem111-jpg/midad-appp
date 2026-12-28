@@ -12,7 +12,7 @@ export const FIGURE_COLORS = ['blue', 'red', 'green', 'orange', 'purple', 'teal'
 const fail = (error) => ({ ok: false, error });
 /** A sentence for the bubble: Arabic digits, س and ص, a real minus. */
 function said(s, o) {
-  const t = String(s).replace(/\^2/g, '²').replace(/\^3/g, '³').replace(/\*/g, '×').replace(/(\d)x\b/g, '$1س').replace(/(\d)y\b/g, '$1ص').replace(/\bx\b/g, 'س').replace(/\by\b/g, 'ص')
+  const t = String(s).replace(/(\d|\))n\b/g, '$1ن').replace(/\bn\b/g, 'ن').replace(/xy\b/g, 'س ص').replace(/\^2/g, '²').replace(/\^3/g, '³').replace(/\*/g, '×').replace(/(\d)x\b/g, '$1س').replace(/(\d)y\b/g, '$1ص').replace(/\bx\b/g, 'س').replace(/\by\b/g, 'ص')
     .replace(/(^|[\s(،])-(?=[\dس])/g, '$1−').replace(/ - /g, ' − ');
   return o?.digits === 'latin' ? t : t.replace(/(\d)\.(\d)/g, '$1٫$2').replace(/[0-9]/g, (d) => AR[d]);
 }
