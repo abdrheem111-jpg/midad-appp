@@ -8,6 +8,8 @@ import { SAFE, SAFE_SERIES } from '../core/safe-colors.js';
 import { drawHelper } from './live-explain.js';
 import { graphValue, graphText, termOf, matrixResult, CHANCE_COLORS } from '../core/maths-scenes.js';
 import { tween as tweenT } from '../core/transform2d.js';
+import { F as FIGURE } from './figure-painter.js';
+import { WAYS_OPS, WAYS_PAINT } from './ways-painter.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
@@ -1000,9 +1002,10 @@ const M = {
       const final = i === n - 1;
       // maths with Arabic words inside go as words; plain maths is typeset. Book letters in Arabic.
       st = { ...st, expr: arabicLetters(st.expr) };
-      if (/[؀-ۿ]/.test(st.expr.replace(/هـ/g, ''))) this.text(ctx, st.expr, mathX, ly, size * 0.9, final ? '#ffe08a' : '#ffffff', { weight: 800 });
-      else this.maths(ctx, st.expr, mathX, ly, size, final ? '#ffe08a' : '#ffffff', { halo: false });
-      if (st.why) this.text(ctx, st.why, whyX, ly, size * 0.55, '#bfe3cf', { weight: 700 });
+      const wide = (t, z, f) => Math.min(1, f / (this.wordsW(ctx, arabicText(t, this.digits()), z) || 1)); // 5.13: a long line is written smaller, never over the reason beside it
+      if (/[؀-ۿ]/.test(st.expr.replace(/هـ/g, ''))) this.text(ctx, st.expr, mathX, ly, size * 0.9 * wide(st.expr, size * 0.9, w * (final ? 0.45 : 0.52)), final ? '#ffe08a' : '#ffffff', { weight: 800 });
+      else this.maths(ctx, st.expr, mathX, ly, size * Math.min(1, (w * 0.52) / (this.mathW(st.expr, size) || 1)), final ? '#ffe08a' : '#ffffff', { halo: false });
+      if (st.why) this.text(ctx, st.why, whyX, ly, size * 0.55 * wide(st.why, size * 0.55, w * 0.34), '#bfe3cf', { weight: 700 });
       ctx.restore();
       if (isNew) last = { x: mathX, y: ly };
     }
@@ -1059,10 +1062,10 @@ M.pickChoice = function pickChoice(i) {
 function rngLite(seed) { let a = seed >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
 
 /** The painter for each lesson op and each new kind. */
-export const LESSON_OPS = { intro: 'drawIntro', worked: 'drawWorked', quiz: 'drawQuiz', reveal: 'drawQuiz' };
-export const MATHS_PAINTERS = { angle: 'drawAngle', triangle: 'drawTriangle', circle: 'drawCircle', graph: 'drawGraph', chance: 'drawChance', chart: 'drawChart', pattern: 'drawPattern', transform: 'drawTransform', volume: 'drawVolume', ratio: 'drawRatio', tiles: 'drawTiles', venn: 'drawVenn', matrix: 'drawMatrix' };
+export const LESSON_OPS = { intro: 'drawIntro', worked: 'drawWorked', quiz: 'drawQuiz', reveal: 'drawQuiz', ...WAYS_OPS };
+export const MATHS_PAINTERS = { angle: 'drawAngle', triangle: 'drawTriangle', circle: 'drawCircle', graph: 'drawGraph', chance: 'drawChance', chart: 'drawChart', pattern: 'drawPattern', transform: 'drawTransform', volume: 'drawVolume', ratio: 'drawRatio', tiles: 'drawTiles', venn: 'drawVenn', matrix: 'drawMatrix', figure: 'drawFigure' };
 
 /** Adds the painters to LiveExplain's prototype (once). */
 export function installMathsPainters(Cls) {
-  for (const [name, f] of Object.entries(M)) if (!Cls.prototype[name]) Cls.prototype[name] = f;
+  for (const [name, f] of Object.entries({ ...M, ...FIGURE, ...WAYS_PAINT })) if (!Cls.prototype[name]) Cls.prototype[name] = f;
 }

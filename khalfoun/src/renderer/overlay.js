@@ -57,6 +57,7 @@ import { AUDAR_CLOUD_ERRORS, AUDAR_CLOUD_STEPS } from '../core/audar-cloud.js';
 import { LESSONS } from '../core/stage-lessons.js';
 import { LessonLibrary } from './lesson-library.js';
 import { parseLessonRequest } from '../core/lesson-intents.js';
+import { BookTalk } from './book-talk.js'; // 5.13 the grade 9 and 10 books
 import { SOLID_NAMES } from '../core/solid3d.js';
 import { SafetyUi } from './safety-ui.js';
 import { createPilotUi, planDoor } from './pilot-ui.js';
@@ -1199,6 +1200,13 @@ const showcase = new ShowcasePlayer({
 const mathsLessons = new LessonLibrary({
   liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   note: (t) => bridge.note?.(t), solve: (task, expr) => (bridge.math?.solve ? bridge.math.solve(task, expr) : Promise.resolve(null)),
+  mine: (answer, way) => bookTalk.mine(answer, way), // 5.13: his own question, once Claude's answer agrees with the one worked out here
+  get learn() { return bridge.learn; }, // 5.13: which way worked with his classes (when this copy keeps that memory)
+});
+// 5.13 «يتعلم المنهج»: the grade 9 and 10 books by address, by name, and his own questions, at once
+const bookTalk = new BookTalk({
+  lessons: mathsLessons, bubble: (...a) => showBubble(...a), choices: (labels, pick) => showChoices(labels, pick), remember: (k, t) => remember(k, t),
+  note: (t) => bridge.note?.(t), period: () => gradeIn(periodNow()), stops: () => gate.stops, digits: () => mathDigits(),
 });
 // 3.20 the screen state: explaining on the page itself, «هذا», and knowing when to offer (renderer/screen-ui.js)
 const screenUi = createScreenUi({
@@ -1869,13 +1877,17 @@ function hearNow(text, opts = {}) {
   if (showcase.running && /^(?:يا خلفون )?(?:سكر|اقفل|وقف|خلاص|بس|طفي|كفايه) (?:ال)?عرض$/.test(nt)) { bridge.note?.(`heard «${t}» → showcase stop`); showcase.stop(); showBubble('تمام، وقفت العرض 👍', 'calm'); return; }
   if (isShowcaseAsk(nt)) { bridge.note?.(`heard «${t}» → showcase`); showcase.start(); remember('topic', 'عرض خلفون'); return; }
   if (liveExplain.open) { const lc = liveControl(nt); if (lc) { bridge.note?.(`heard «${t}» → live ${lc}`); toCard(lc); return; } }
+  // 5.13 his lesson on the card: «ما فهموا»، «بقصة»، «فهموا»، «مثال ثاني»، «الدرس التالي»
+  if (!mind?.question && bookTalk.control(t)) return;
   // 3.30 «فهرس المنهج»: «اشرح درس ٥-٢ ثاني عشر أساسي»، «وش في الوحدة الخامسة للصف الثاني عشر»
   // The index knows grades 11 and 12: without a grade (said, or this hour's in his timetable) the number may be
   // his own book's lesson, so Claude takes it (he reads his books); «ذاكر درس ٢-١» is always the study's.
   const ca = parseStudyCommand(t) ? null : parseCurriculumAsk(t);
-  if (ca && !ca.grade) ca.grade = gradeIn(periodNow());
+  if (ca && !ca.grade) ca.grade = bookTalk.grade();
+  const inBook = ca?.grade ? bookTalk.address(ca, t) : false; // 5.13 grades 9 and 10: the lesson itself, by its own strategy
+  if (inBook === true) return;
   if (ca && !ca.grade && !mind?.on) { showBubble('أي صف تقصد؟ قولها مع رقم الدرس، مثل «اشرح الدرس ٥-٢ للصف الثاني عشر».', 'thinking', true); return; }
-  if (ca?.grade) {
+  if (ca?.grade && !inBook) {
     const found = curriculumLookup(ca);
     bridge.note?.(`heard «${t}» → curriculum ${ca.grade || '?'}/${ca.track || '?'} unit ${ca.unit}${ca.lesson ? ` lesson ${ca.lesson}` : ''}: ${found.unit ? found.unit.id : `${found.candidates.length} matches`}`);
     if (found.candidates.length > 1) { showBubble(`عندي أكثر من وحدة ${found.candidates[0].unit}: ${found.candidates.map((c) => addressOf(c)).join('، أو ')}. أي صف تقصد؟`, 'thinking', true); return; }
@@ -1907,6 +1919,17 @@ function hearNow(text, opts = {}) {
     if (bm.op === 'gallery') showBubble('هذي حركاتي وأنا أشتغل بيدي 💪', 'happy');
     return;
   }
+  // 5.13 a lesson of the two books by its name («اشرح قانون الجيب»); his own question goes to Claude with the idea of its lesson (below)
+  const unnamed = Boolean(opts.session && !opts.typed && !/خلفون|خلفان/.test(nt)); // in class, and not surely to him
+  const byHand = parseLiveRequest(t);
+  if (!mind?.question && bookTalk.name(t, { sure: unnamed, scene: byHand?.kind })) return;
+  // A question to work out is Claude's (or the maths engine's, below): what follows would type «اكتب ٧٥٫٢ بالصيغة العلمية» into his
+  // document, take «… بسرعة ٥٠ كم في الساعة، كم ساعة تاخذ؟» for the clock, and draw the whole cone when a piece of it was cut away
+  if (!mind?.question && !byHand && !(bridge.math && !opts.noMath && mathCommand(t)) && bookTalk.asks(t, { sure: unnamed })) {
+    if (!opts.local && mind?.on) { askMind(t, { ...opts, maths: true }, g); return; }
+    if (!opts.quietIfUnknown && !opts.silent && Date.now() - Math.max(mind?.limitSaidAt || 0, mind?.slowSaidAt || 0) >= 6000) bookTalk.offer(t); // (his Claude is off or away: no guess in its place)
+    return;
+  }
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
   const lq = parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) });
   // a topic the library does not have goes on to the brain (it may be the teacher's own lesson)
@@ -1919,7 +1942,7 @@ function hearNow(text, opts = {}) {
     else remember('topic', `درس: ${r.title || ''}`);
     return;
   }
-  const lr = parseLiveRequest(t);
+  const lr = byHand;
   // 5.13: an equation he cannot solve by hand here (no graphics chip, «بدون حركات», no single answer) goes on to the steps as before
   if (lr && (lr.kind !== 'equation' || liveExplain.solves(lr.equation))) { startLiveExplain(lr, t); return; }
   // 3.17 the explanation stage: built-in lessons («اشرح دورة الماء»، «أعرب ذهب الطالب إلى المدرسة»); any other lesson goes to Claude's stage
@@ -2039,33 +2062,40 @@ function hearNow(text, opts = {}) {
     }
     if (known && !mind.question) noteLatency('local', opts);
     if (!known || mind.question) {
-      withMind = opts.quietIfUnknown ? t : '';
-      if (!withMind) followUntil = Date.now() + 9000; else if (!(mind.question && yesNo(t))) cameOfIt = 'mind'; // (known to be for him when he answers it)
-      // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
-      if (!mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
-      bridge.note?.(`heard «${t}» → claude`);
-      // Claude will click and type on the screen: Khalfoun's window must let the mouse through,
-      // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
-      if (!els.command.hidden) closeCommand({ forceGiveBack: true });
-      if (!ink.pen && !panelsOpen()) setInteractive(false);
-      // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
-      times?.mark('route');
-      const askOpts = { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0 };
-      // 5.3: «نعم / لا» answers the question of the job that asked it (that job waits for it)
-      if (mind.question && yesNo(t)) { mind.ask(t, askOpts); return; }
-      // one job at a time: a correction (or a new order instead of answering his question) replaces
-      // the job being done; anything else waits for it
-      const supersede = g.kind === 'correction' || Boolean(mind.question);
-      const key = g.key;
-      // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
-      screenUi.withDeixis(t, gate.guard((deixis) => {
-        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true, ...(mind.explained ? { quietIfUnknown: true } : {}) }); }), { key, supersede });
-        if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
-      }), { endedAt: opts.t0 });
+      askMind(t, opts, g);
       return;
     }
   }
   localHear(t, opts);
+}
+
+/** His sentence goes to Claude (what is known here was done before this). g: the turn it belongs to (gate.read). */
+function askMind(t, opts, g) {
+  withMind = opts.quietIfUnknown ? t : '';
+  if (!withMind) followUntil = Date.now() + 9000; else if (!(mind.question && yesNo(t))) cameOfIt = 'mind'; // (known to be for him when he answers it)
+  // 5.13: a question of the grade 9 / 10 books takes the idea of its lesson with it; one that is surely to be worked out is not tried as an order for the computer first
+  const book = mind.question ? '' : bookTalk.idea(t);
+  // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
+  if (!opts.maths && !mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
+  bridge.note?.(`heard «${t}» → claude`);
+  // Claude will click and type on the screen: Khalfoun's window must let the mouse through,
+  // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
+  if (!els.command.hidden) closeCommand({ forceGiveBack: true });
+  if (!ink.pen && !panelsOpen()) setInteractive(false);
+  // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
+  times?.mark('route');
+  const askOpts = { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, ...(book ? { book } : {}) };
+  // 5.3: «نعم / لا» answers the question of the job that asked it (that job waits for it)
+  if (mind.question && yesNo(t)) { mind.ask(t, askOpts); return; }
+  // one job at a time: a correction (or a new order instead of answering his question) replaces
+  // the job being done; anything else waits for it
+  const supersede = g.kind === 'correction' || Boolean(mind.question);
+  const key = g.key;
+  // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
+  screenUi.withDeixis(t, gate.guard((deixis) => {
+    const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true, ...(mind.explained ? { quietIfUnknown: true } : {}) }); }), { key, supersede });
+    if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
+  }), { endedAt: opts.t0 });
 }
 
 /** «همسة» from the phone: never aloud, and his answer goes back to the phone (the bubble is on the class screen). */
@@ -2098,6 +2128,8 @@ function localHear(t, opts = {}) {
     if (Date.now() - Math.max(mind.limitSaidAt || 0, mind.slowSaidAt || 0) < 6000) return;
     reply = { say: 'هذي أحتاج لها Claude، وما يرد علي الحين. جرّبها بعد شوي.', situation: 'mind_away', emotion: { emotion: 'sorry', intensity: 1 }, quiet: Boolean(opts.silent) };
   }
+  // 5.13: a question of the grade 9 / 10 books while Claude is away: its ready lesson is offered (no answer by guesswork)
+  if (/^(?:not_understood|mind_away)$/.test(reply?.situation || '') && !opts.silent && bookTalk.offer(t)) return;
   handle(reply);
 }
 
@@ -4146,6 +4178,7 @@ async function start() {
       if (['click', 'drag', 'scroll', 'move_mouse'].includes(name) && !ink.pen) setInteractive(false);
     },
   });
+  setTimeout(() => bookTalk.warm(), 12000); // 5.13: the words of the 115 lessons, long before his first question
   screenUi.start(); // 3.20: the screen state, «هذا» and the proactive gate
   if (bridge.mind) mind.refresh().then(() => renderMind());
   // he chose Claude and it is not ready (the login could not be checked at the start, it was fixed elsewhere): looked at again in a while

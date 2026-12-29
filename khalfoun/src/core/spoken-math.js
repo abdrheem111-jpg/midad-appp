@@ -27,7 +27,7 @@ export function light(text) {
 }
 
 /** «خمسه وعشرين» → 25, «ثلاثه» → 3, «12» → 12 */
-function numberOf(tokens, i) {
+export function numberOf(tokens, i) {
   const t = tokens[i];
   if (/^\d+(?:\.\d+)?$/.test(t)) return [Number(t), 1];
   if (t in TENS) return [TENS[t], 1];

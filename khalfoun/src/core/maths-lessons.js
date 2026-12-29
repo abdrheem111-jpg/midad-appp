@@ -13,6 +13,19 @@
 import { linearSteps } from './live-scenes.js';
 import { graphText, graphValue, termOf, matrixResult, CHANCE_COLORS, fracText } from './maths-scenes.js';
 import { apply as applyT } from './transform2d.js';
+import { KIT } from './om-kit.js';
+import { lessonOfTopic } from './curriculum-om-9-10.js';
+import { om9a } from './maths-lessons-om9a.js';
+import { om9b } from './maths-lessons-om9b.js';
+import { om9c } from './maths-lessons-om9c.js';
+import { om9d } from './maths-lessons-om9d.js';
+import { om9e } from './maths-lessons-om9e.js';
+import { om9f } from './maths-lessons-om9f.js';
+import { om10a } from './maths-lessons-om10a.js';
+import { om10b } from './maths-lessons-om10b.js';
+import { om10c } from './maths-lessons-om10c.js';
+import { om10d } from './maths-lessons-om10d.js';
+import { om10e } from './maths-lessons-om10e.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 export const GRADE_NAMES = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
@@ -828,11 +841,17 @@ add({
 });
 add({
   id: 'g10-geometric', grade: 10, unit: 'المتتابعات', name: 'المتتابعات الهندسية', aliases: ['المتتابعه الهندسيه', 'المتتاليه الهندسيه', 'الاساس'],
+  read: (q) => {
+    if (!q.has(/متتالي|متتابع|(?:^|\s)(?:ال)?حد(?=\s|$)|الحدود/) || q.has(/عام|نوني|مجموع/)) return null; const k = /الحد (?:رقم |ال)?(\d+)/.exec(q.t); if (!k || +k[1] < 2 || +k[1] > 12) return null; const n = +k[1];
+    const m = /-?\d+(?:\s*(?:,|و)\s*-?\d+){2,}/.exec(q.t.replace(k[0], ' ')); if (m) { const L = m[0].split(/,|و/).map(Number); const r = L[1] / L[0]; return Number.isInteger(r) && r > 1 && L.every((v, i) => !i || v === L[i - 1] * r) ? { a: L[0], r, n, L } : null; }
+    const a = q.after(/(?:حدها )?(?:ال)?اول(?:ها)?/); const r = q.after(/(?:ال)?(?:نسبه|اساس)\S*|تضرب في|نضرب في|تتضاعف في/); return q.has(/هندسي/) && a > 0 && r > 1 && Number.isInteger(a) && Number.isInteger(r) ? { a, r, n } : null;
+  },
   params: () => { const o = []; for (const a of [1, 2, 3, 5]) for (const r of [2, 3, 4]) for (const n of [5, 6]) o.push({ a, r, n }); return spread(o, 22); },
   build: ({ a, r, n }) => {
     const tn = termOf({ mode: 'geo', a, r }, n);
     return {
       title: `${a}، ${a * r}، ${a * r * r}، … الحد رقم ${n}`, goal: 'نضرب في الأساس كل مرة',
+      ans: String(tn),
       scene: { kind: 'pattern', data: { mode: 'geo', a, r, n } },
       example: { q: `T(${n}) = ${a} × ${r}^(${n} - 1)`, steps: [{ expr: `T(n) = ${a} × ${r}^(n - 1)`, why: `الأساس ${r}` }, { expr: `T(${n}) = ${a} × ${r}^${n - 1}`, why: 'نعوّض' }, { expr: `T(${n}) = ${tn}`, why: 'الحد' }], verify: { task: 'evaluate', expr: `${a}*${r}^(${n} - 1)`, expect: tn } },
       check: { q: 'كم مجموع أول ٣ حدود؟', verify: { task: 'evaluate', expr: `${a} + ${a * r} + ${a * r * r}`, expect: a + a * r + a * r * r }, answer: String(a + a * r + a * r * r), wrong: [a * r * r, 3 * a * r, a + a * r] },
@@ -944,6 +963,11 @@ add({
   },
 });
 
+// ---------- 5.13: Oman's grades 9 and 10, lesson by lesson (one file per half year)
+for (const file of [om9a, om9b, om9c, om9d, om9e, om9f, om10a, om10b, om10c, om10d, om10e]) file(add, KIT);
+// the Omani books say which grade and unit a topic is in (seven older topics stood in the wrong grade)
+for (const t of T) { const l = lessonOfTopic(t.id); if (l) { t.grade = l.grade; t.unit = l.unitTitle; t.lesson = l.key; delete t.uncertain; } }
+
 export const TEMPLATES = T;
 
 // ------------------------------------------------------------------ the lessons
@@ -954,6 +978,20 @@ export function searchForm(s) {
     .replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+/** One lesson from a template and its numbers (a library lesson, or the teacher's own question: `id` then ends in «-my»). */
+export function makeLesson(t, p, id = `${t.id}-my`) {
+  const body = t.build(p); const c = choices(body.check.answer, body.check.wrong, hash(id));
+  const vx = [].concat(body.example.verify); const vc = [].concat(body.check.verify);
+  const more = Object.fromEntries(['ans', 'slip', 'back', 'cmp', 'table', 'hook', 'stage'].filter((k) => body[k]).map((k) => [k, body[k]]));
+  return {
+    id, grade: t.grade, gradeName: GRADE_NAMES[t.grade], unit: t.unit, topic: t.id, topicName: t.name, uncertain: Boolean(t.uncertain),
+    title: body.title, goal: body.goal, scene: body.scene,
+    example: { q: body.example.q, steps: body.example.steps, verify: vx },
+    check: { q: body.check.q, choices: c.choices, answer: c.answer, verify: vc },
+    verify: [...vx, ...vc], params: p, ...more, // 5.13: what the ways of explaining need (core/om-teach.js)
+  };
+}
+
 let cache = null;
 /**
  * Every lesson, built once. Each: {id, grade, gradeName, unit, topic, topicName, title, goal, scene, example,
@@ -961,23 +999,7 @@ let cache = null;
  */
 export function allLessons() {
   if (cache) return cache;
-  const out = [];
-  for (const t of T) {
-    t.params().forEach((p, i) => {
-      const body = t.build(p);
-      const id = `${t.id}-${String(i + 1).padStart(2, '0')}`;
-      const c = choices(body.check.answer, body.check.wrong, hash(id));
-      const vx = [].concat(body.example.verify); const vc = [].concat(body.check.verify);
-      out.push({
-        id, grade: t.grade, gradeName: GRADE_NAMES[t.grade], unit: t.unit, topic: t.id, topicName: t.name, uncertain: Boolean(t.uncertain),
-        title: body.title, goal: body.goal, scene: body.scene,
-        example: { q: body.example.q, steps: body.example.steps, verify: vx },
-        check: { q: body.check.q, choices: c.choices, answer: c.answer, verify: vc },
-        verify: [...vx, ...vc],
-        params: p,
-      });
-    });
-  }
+  const out = T.flatMap((t) => t.params().map((p, i) => makeLesson(t, p, `${t.id}-${String(i + 1).padStart(2, '0')}`)));
   cache = out;
   return out;
 }
@@ -1055,7 +1077,7 @@ const arDigits = (s, o) => (o?.digits === 'latin' ? String(s) : String(s).replac
 /** Maths inside an Arabic sentence: x → س, digits, a real minus. */
 const SAY_LETTERS = { a: 'أ', b: 'ب', c: 'جـ', m: 'م', n: 'ن', T: 'ح', f: 'د', V: 'ح', L: 'ل', A: 'م', C: 'مح', P: 'ل', r: 'نق', h: 'ع', l: 'ل', w: 'ض' };
 export function sayMaths(s, o) {
-  return arDigits(String(s).replace(/d\/dx\s*/g, 'مشتقة ').replace(/\b([abcmnTfVLACPrhlw])(?=\b|\d)/g, (k) => SAY_LETTERS[k]).replace(/\bx\b/g, 'س').replace(/\by\b/g, 'ص').replace(/(\d)x\b/g, '$1س').replace(/(\d)y\b/g, '$1ص')
+  return arDigits(String(s).replace(/d\/dx\s*/g, 'مشتقة ').replace(/(\d|\))n\b/g, '$1ن').replace(/xy\b/g, 'س ص').replace(/\b([abcmnTfVLACPrhlw])(?=\b|\d)/g, (k) => SAY_LETTERS[k]).replace(/\bx\b/g, 'س').replace(/\by\b/g, 'ص').replace(/(\d)x\b/g, '$1س').replace(/(\d)y\b/g, '$1ص')
     .replace(/\^2/g, '²').replace(/\^3/g, '³').replace(/\*/g, '×').replace(/(^|[\s(])-(?=\d)/g, '$1−').replace(/ - /g, ' − ').replace(/\./g, '٫'), o).replace(/(\d)٫(?!\d)/g, '$1.');
 }
 
