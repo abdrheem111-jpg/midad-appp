@@ -73,6 +73,7 @@ export class BookTalk {
   /** «اشرح قانون الجيب», «درس المتباينات للتاسع بالرسم» */
   name(text, { sure = false, scene = null } = {}) {
     const n = lessonByName(text, { grade: this.grade(), sure }); if (!n) return false;
+    if (n.told && scene) return false; // a scene he named with his own words is shown as he said it
     if (scene === 'area' && n.topic === 'g9-area-shapes') return false; // «اشرح مساحة متوازي الأضلاع»: the scene that cuts and slides the shape he named
     this.open(n.key, { topic: n.topic, way: n.way }, text); return true;
   }

@@ -6,6 +6,7 @@
 
 import { askOwn, choosePlan, findLesson } from './om-teach.js';
 import { wayFromWords, wantsAnotherWay } from './explain-ways.js';
+import { lessonByTalk } from './om-talk.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 const prep = (s) => String(s || '').replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[؟?!،,.:]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:يا )?(?:خلفون|خلفان)\s+/, '').replace(/\s+يا (?:خلفون|خلفان)$/, '');
@@ -34,9 +35,16 @@ const EXTRA = /(?:^|\s)(?:للصف|من الكتاب|من المنهج|حق ال
 const NOUN = /^(?:درس|موضوع|شرح)\s+(.+)$/;
 /**
  * A lesson of the books by its name (sure: said in class without his name, so «درس الزوايا» alone may be his talk to the pupils). The hour's own grade first; a name that is only in the other grade is found there.
- * @returns {{op: 'lesson', key: string, topic: string|null, way: string|null, score: number}|null}
+ * Or by what he says about it («اشرح لهم ليش نجمع الأسس يوم نضرب»): then `told` is true (core/om-talk.js).
+ * @returns {{op: 'lesson', key: string, topic: string|null, way: string|null, score: number, told?: boolean}|null}
  */
-export function lessonByName(text, { grade = null, sure = false } = {}) {
+export function lessonByName(text, o = {}) { return named(text, o) || told(text, o); }
+function told(text, { grade = null, sure = false } = {}) {
+  const t = prep(text); if (sure && !/(?:^|\s)(?:\S*شرح|وضح|بين|ارسم|سو|سوي|\S*عط|خبر|\S*ور|\S*ري|فهم|\S*علم|مثل|هات)(?: ?لهم|هم)(?=\s|$)/.test(t)) return null; // «لهم»: he is talking to Khalfoon about the class
+  const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; const r = !PAST.test(t) && lessonByTalk(t.replace(GRADE_WORDS, ' ').replace(/\s+/g, ' ').trim(), { grade: said || grade }); if (!r || ownQuestion(text, { grade })) return null;
+  return { op: 'lesson', key: r.key, topic: r.topic, way: waySaid(text) || r.way, score: 0.8, told: true };
+}
+function named(text, { grade = null, sure = false } = {}) {
   const t = prep(text); if (!t || t.length > 90) return null; if (sure && /^(?:درس|شرح|موضوع)\s/.test(t)) return null; const m = TEACH.exec(t) || NOUN.exec(t); if (!m) return null;
   const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; // this hour's class is in another grade
   const rest = m[1].replace(GRADE_WORDS, ' ').replace(WAY_WORDS, ' ').replace(EXTRA, ' ').replace(EXTRA, ' ').replace(/\s+/g, ' ').trim();
