@@ -53,3 +53,7 @@ for (const [t, answer] of KNOWN) test(`«${t}» = ${answer}`, () => { const k = 
 test('a sum with something he did not read is left to the mind', () => {
   for (const t of ['خلفون عجله قطرها 70 سم لفت 10 لفات وبعدين رجعت 3 كم مشت', 'كيف نحسب مساحة الدائرة', 'ايش الفرق بين المحيط والمساحة', 'دائره نصف قطرها 7 ومربع ضلعه 3 كم مساحتهم', 'احتمال المطر باكر', "ميل 3", 'دائره نصف قطرها 7 وقطرها 14 كم مساحتها', 'كم مساحه المثلث اذا الوتر 10 والضلع 6', 'مثلث وتره 10 وضلع 6 في الشكل الثاني كم الضلع', 'كيس فيه 3 حمر و 5 زرق سحبنا كرتين كم احتمال كلهم احمر']) assert.equal(knownSum(t), null, t);
 });
+test('points he types in brackets are read as he says them, and other brackets are left alone', () => {
+  for (const [t, a] of [['كم ميل المستقيم اللي يمر بالنقطتين (٢،٣) و(٤،٧)', '2'], ['احسب الميل بين (1,2) و (3,8)', '3'], ['كم المسافة بين النقطتين (1, 2) و (4, 6)', '5'], ['احسب الميل بين (-1,2) و (1,8)', '3']]) assert.equal(knownSum(t)?.answer, a, t);
+  assert.equal(knownSum('كم ٣ ضرب (٢،٥)')?.answer ?? null, null); assert.equal(knownSum('الفترة (2,5) كم عدد صحيح فيها')?.answer ?? null, null);
+});

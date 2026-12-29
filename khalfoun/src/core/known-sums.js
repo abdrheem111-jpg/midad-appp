@@ -141,8 +141,11 @@ function byRoles(t) {
  * @param {string} text what he said
  * @returns {{kind: string, answer: string, say: string, lines: string[]}|null} null: not one of these, or a word in it was not read
  */
+/** A point as he types it, «(٢،٣)», is read as he says it: «٢ و ٣». Only where points are asked about: «(٢،٥)» can be a decimal. */
+const POINT = /\(\s*([-−]?[\d٠-٩]+(?:[.٫][\d٠-٩]+)?)\s*[,،]\s*([-−]?[\d٠-٩]+(?:[.٫][\d٠-٩]+)?)\s*\)/g;
+const pointsSaid = (text) => (/نقط|ميل|مساف|منتصف|مستقيم/.test(text) ? String(text).replace(POINT, ' $1 و $2 ').replace(/ {2,}/g, ' ').trim() : text);
 export function knownSum(text) {
-  const r = readSum(text); return r ? { ...r, say: r.say.replace(/(^|[ (])-(?=\d)/g, '$1سالب ') } : null; // («-٤» is said «سالب ٤»)
+  const r = readSum(pointsSaid(text)); return r ? { ...r, say: r.say.replace(/(^|[ (])-(?=\d)/g, '$1سالب ') } : null; // («-٤» is said «سالب ٤»)
 }
 function readSum(text) {
   const t = withDigits(text).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/(?:^| )(?:احسب|اوجد|جيب|طلع|عطني|عطنا|اكتب|خلنا|لنا|لهم|لي|يلا|طيب|زين|كم|اذا|لو|عندنا|عندي|بسرعه)(?= |$)/g, ' ').replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/ل(?=(?:ال)?بطاقات)/g, '').replace(/\s+/g, ' ').trim();
