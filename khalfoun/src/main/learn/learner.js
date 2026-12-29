@@ -34,6 +34,10 @@ const DRAW_IT = /^(?:(?:ممكن|يلا|زين|طيب|تمام|الحين) )?(?:
 const strip = (t) => normalize(t).replace(/(?:^| )(?:يا )?خلفون(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
 const ar = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 
+/** «جواب واحد», «جوابين», «٣ أجوبة», «١١ جواب»: a number as people say it. */
+export const counted = (n, [one, two, few, many]) => (n === 1 ? one : n === 2 ? two : `${ar(n)} ${n % 100 >= 3 && n % 100 <= 10 ? few : many}`);
+const TIMES = ['مرة وحدة', 'مرتين', 'مرات', 'مرة'];
+
 /**
  * @param {{store: {read: () => Promise<object>, write: (d: object) => Promise<any>}, oneShot?: (system: string, prompt: string, o?: object) => Promise<string|null>,
  *   math?: {solve: (task: string, expr: string) => Promise<any>}, busy?: () => boolean, cloud?: {push: (data: object) => void, pull: () => Promise<object[]>, state?: () => object},
@@ -98,9 +102,9 @@ export function createLearner(d) {
   }
   function howMuch() {
     const s = totals();
-    if (!s.known && !s.shows) return `[calm] بعدني في البداية معك.${s.self >= 3 ? ` رديت بروحي ${ar(s.self)} مرات من اللي جيت أعرفه.` : ''} كل سؤال جديد تسألني عنه أحفظ جوابه، والمرة الجاية أرد بروحي.`;
-    const parts = [`[proud] تعلمت ${ar(s.known)} جواب${s.shows ? ` و${ar(s.shows)} شرح مرسوم` : ''}.`];
-    if (s.self) parts.push(`رديت بروحي ${ar(s.self)} مرة${s.claude ? ` من ${ar(s.self + s.claude)}` : ''}.`);
+    if (!s.known && !s.shows) return `[calm] بعدني في البداية معك.${s.self >= 3 ? ` رديت بروحي ${counted(s.self, TIMES)} من اللي جيت أعرفه.` : ''} كل سؤال جديد تسألني عنه أحفظ جوابه، والمرة الجاية أرد بروحي.`;
+    const parts = [`[proud] تعلمت ${[s.known && counted(s.known, ['جواب واحد', 'جوابين', 'أجوبة', 'جواب']), s.shows && counted(s.shows, ['شرح مرسوم واحد', 'شرحين مرسومين', 'شروحات مرسومة', 'شرح مرسوم'])].filter(Boolean).join(' و')}.`];
+    if (s.self) parts.push(`رديت بروحي ${counted(s.self, TIMES)}${s.claude ? ` من ${ar(s.self + s.claude)}` : ''}.`);
     if (s.self >= 5 && s.claude >= 5 && s.claudeMs - s.selfMs > 400) parts.push(`ردي منها أسرع بحوالي ${ar((Math.round((s.claudeMs - s.selfMs) / 100) / 10).toFixed(1).replace(/\.0$/, '')).replace('.', '٫')} ثانية.`);
     return parts.join(' ');
   }

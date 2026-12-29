@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createClaudeMind } from '../src/main/brain/index.js';
-import { createLearner, QUIET_MS } from '../src/main/learn/learner.js';
+import { createLearner, counted, QUIET_MS } from '../src/main/learn/learner.js';
 import { screenMap, PICTURE_MAX } from '../src/main/brain/eyes.js';
 import { LESSON_ANSWERS } from '../src/core/lesson-answers.js';
 
@@ -116,7 +116,7 @@ test('what his other PC learned is known here', async () => {
 });
 test('«كم تعلمت» tells the truth in numbers', async () => {
   const W = world({ reply: () => A }); assert.match((await W.ask('خلفون كم تعلمت مني')).say, /البداية/); await W.ask(Q); for (let i = 0; i < 6; i += 1) { W.clock += 60 * MIN; await W.ask(Q); }
-  const r = await W.ask('خلفون كم تعلمت'); assert.match(r.say, /تعلمت ١ جواب/); assert.match(r.say, /رديت بروحي ٦ مرة من ٧/); W.mind.close();
+  const r = await W.ask('خلفون كم تعلمت'); assert.match(r.say, /تعلمت جواب واحد\./); assert.match(r.say, /رديت بروحي ٦ مرات من ٧/); W.mind.close();
 });
 test('his own answer is taken in his own words', async () => {
   const W = world(); await W.ask('خلفون إذا سألوك ليش ما نقسم على صفر قول: جربوا تقسموا كيكة على ولا واحد'); const r = await W.ask(Q); assert.match(r.say, /كيكة على ولا واحد/); assert.equal(W.claude.length, 0); W.mind.close();
@@ -150,4 +150,7 @@ test('a lesson\'s plan that did not work goes down, the one that worked comes fi
 });
 test('the volume of a cylinder: the answer is said and the solid turns on its card', async () => {
   const W = world(); const r = await W.ask('خلفون أسطوانة نصف قطرها 3 وارتفاعها 10 كم حجمها'); assert.equal(r.self, 'sum'); assert.match(r.say, /90/); assert.equal(W.claude.length, 0); assert.match(JSON.stringify(W.shown), /cylinder/); W.mind.close();
+});
+test('his numbers are said as people say them', () => {
+  const w = ['جواب واحد', 'جوابين', 'أجوبة', 'جواب']; assert.deepEqual([1, 2, 3, 10, 11, 103, 120].map((n) => counted(n, w)), ['جواب واحد', 'جوابين', '٣ أجوبة', '١٠ أجوبة', '١١ جواب', '١٠٣ أجوبة', '١٢٠ جواب']);
 });
