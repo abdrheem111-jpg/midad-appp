@@ -181,7 +181,7 @@ export function askOwn(text, o = {}) {
   const s = readOwn(String(text).replace(/(?<![ء-ي])ص(?![ء-ي])/g, 'س'), o); if (!s) return null; const lesson = inY(s.lesson); return { ...s, lesson, answer: lesson.ans };
 }
 function readOwn(text, { grade = null, way = null } = {}) {
-  if (!text || String(text).length > 260) return null; let q; try { q = readAsk(text); } catch { return null; } if (!q.t || !/[\dxy]|احتمال|تطابق|متطابق|مماس|محيطيه|ارتباط|بيانات|متمم|اتحاد|مضلع|زوايا/.test(q.t)) return null;
+  if (!text || String(text).length > 260) return null; let q; try { q = readAsk(text); } catch { return null; } if (!q.t || !/[\dxy]|احتمال|تطابق|متطابق|مماس|محيطيه|ارتباط|بيانات|متمم|اتحاد|مضلع|زوايا|من (?:ال)?شمال|زاويه (?:ال)?اتجاه/.test(q.t)) return null;
   const order = grade ? [...READERS.filter((t) => t.grade === grade), ...READERS.filter((t) => t.grade !== grade)] : READERS;
   for (const t of order) {
     let p = null; try { p = t.read(q); } catch { p = null; } if (!p) continue;

@@ -55,3 +55,14 @@ test('the short questions a class asks beside the exercises', () => {
 test('a scene of his own beside the idea is left to Claude, however well the idea is known', () => {
   for (const s of ['وضح لهم كيف نستخدم المعادلة التربيعية في مسألة كرة مرمية لفوق وارسم مسارها', 'ارسم لهم مخطط سهمي لعلاقة تكون دالة وعلاقة ثانية ما تكون', 'ورهم كيف يتغير المتوسط لو دخل معلم عمره كبير بين الطلاب', 'بين لهم كيف نرسم المستقيم العمودي على مماس الدائرة']) assert.equal(lessonByName(s, { grade: 9 })?.told, undefined, s);
 });
+
+const EXAM = [
+  ['مثلث زاوية أ فيه 80 وزاوية ب 40 وطول أ ب 12 كم طول ب ج', 'g10-sine-rule', '≈ 13.65'], ['مثلث زاوية أ 60 وطول أ ب 8 وطول أ ج 5 كم طول ب ج', 'g10-cosine-rule', '7'], ['مثلث أ ب 7 وب ج 8 وأ ج 5 كم زاوية أ', 'g10-cosine-rule', '≈ 81.8°'], ['مساحة مثلث 30 وفيه ضلع 10 والزاوية بينه وبين الضلع الثاني 30 كم طول الضلع الثاني', 'g10-area-side', '12'],
+  ['حل 3س² + 12س - 9 = 0 بإكمال المربع', 'g10-complete-square', 'x = 0.65، x = -4.65'], ['رمينا قطعة نقود 3 مرات كم احتمال تطلع صورتين على الأقل', 'g10-tree-outcomes', '1/2'], ['احتمال ينجح سالم 0.8 واحتمال يرسب ماجد 0.4 كم احتمال ينجحوا الاثنين', 'g10-two-chances', '0.48'], ['احتمال ينجح سالم 0.8 واحتمال ينجح ماجد 0.5 كم احتمال ينجح واحد منهم على الأقل', 'g10-two-chances', '0.9'],
+  ['احتمال ينجح سالم 0.8 واحتمال ينجح ماجد 0.5 كم احتمال ينجح سالم ويرسب ماجد', 'g10-two-chances', '0.4'], ['حقيبة فيها 3 كرات زرق وكرتين حمر سحبنا كرتين مع الإرجاع كم احتمال تطلع زرقا وحدة على الأقل', 'g10-tree-prob', '21/25'], ['كم الزاوية الحادة اللي جيبها يساوي جيب 140', 'g10-same-sine', '40°'], ['كم زاوية الاتجاه من الشمال للجنوب الغربي', 'g10-compass', '225°'],
+  ['واحد فوق عمارة يشوف سيارة تبعد عن قاعدة العمارة 50 متر وزاوية الانخفاض 45 كم ارتفاع العمارة', 'g10-elevation', '50 م'],
+];
+test('what an exam asks: named corners, two chances, at least one, a side from the area, a wind as a bearing', () => {
+  const off = EXAM.map(([s, topic, ans]) => { const r = ownQuestion(s, { grade: 10, bare: true }); return r && r.topic === topic && r.answer === ans ? null : `${s} → ${r ? `${r.topic} = ${r.answer}` : 'none'}`; }).filter(Boolean); assert.deepEqual(off, []);
+  assert.equal(ownQuestion('مثلث زاوية أ 60 وطول أ ب 8 وطول ب ج 5 كم طول أ ج', { grade: 10, bare: true }), null); // the angle is not between the two sides: two triangles may fit
+});

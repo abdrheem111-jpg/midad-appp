@@ -23,7 +23,7 @@ export function plainAsk(text) {
   t = t.replace(/(?<=\s)حال (?=-?\d|(?:ال)?(?:اعداد|قيم|درجات|بيانات))/g, 'ل ').replace(/(^|\s)(متر|كيلو|لتر|ريال|سم|ساعه|طن) و(نص|نصف|ربع)(?=\s|$)/g, (m, a, u, w, at) => (/\d\s*$|(?:^|\s)(?:ال|ب)?اجر\S*$/.test(t.slice(0, at)) ? m : `${a}${w === 'ربع' ? '1.25' : '1.5'} ${u}`)); // «حال ١٢٥» is «for 125», «متر ونص»
   // numbers said as words
   const w = t.split(/\s+/).filter(Boolean); const out = [];
-  for (let i = 0; i < w.length;) { const n = /^\d/.test(w[i]) ? null : numberOf(w, i); if (n && !(w[i] === 'واحد' && (/^(?:من|طالب|ما|ثاني|يحب|يلعب|غير)$/.test(w[i + 1] || '') || /^(?:كل|ولا|وواحد|اي)$/.test(w[i - 1] || '')))) { out.push(String(n[0])); i += n[1]; } else {
+  for (let i = 0; i < w.length;) { const n = /^\d/.test(w[i]) ? null : numberOf(w, i); if (n && !(w[i] === 'واحد' && (/^(?:من|طالب|ما|ثاني|غير|فوق|واقف|علي|ي[ء-ي]{3,})$/.test(w[i + 1] || '') || /^(?:كل|ولا|وواحد|اي)$/.test(w[i - 1] || '')))) { out.push(String(n[0])); i += n[1]; } else {
     const both = /^و./.test(w[i]) ? numberOf([w[i].slice(1), ...w.slice(i + 1)], 0) : null; // «خمسين وستين»: two numbers
     if (both && !/^\d/.test(w[i].slice(1))) { out.push('و', String(both[0])); i += both[1]; } else { out.push(w[i]); i += 1; }
   } }

@@ -125,4 +125,13 @@ export function namesOf(t, n) {
 /** a/b in its lowest terms: «4/15», never 0.27. */
 export const fr = (a, b) => { if (!b) return '0'; const g = gcd(a, b) * Math.sign(b); return b / g === 1 ? String(a / g || 0) : `${a / g}/${b / g}`; };
 
-export const KIT = { bone, pairUp, namesOf, fr, range, gcd, r2, mod, show, dec, neg, sgn, ev, primesOf, fmtPoly, fmtLin, plug, expandLin, polar, ring, solid, strip, curve, frame, ratioOf, without, rootsOf, point, pointDec, fig, lines, mk, evalExpr, linearOf, polyOf, reduceSteps };
+/** «زاوية أ ٧٢ وزاوية ب ٤٥ وطول أ ب ٢٠ كم طول أ ج»: the angles {ا, ب, ج}, the sides {اب, اج, بج} and what is asked. Null when no corner is named. */
+export function triOf(q) {
+  const V = '[ابج]'; const ang = {}; const side = {}; const name = (s) => [...s].sort((x, y) => 'ابج'.indexOf(x) - 'ابج'.indexOf(y)).join(''); const at = Math.max(q.t.lastIndexOf('كم '), q.t.lastIndexOf('اوجد '), q.t.lastIndexOf('احسب ')); if (at < 0) return null; const [known, ask] = [q.t.slice(0, at), q.t.slice(at)];
+  for (const m of known.matchAll(new RegExp(`(?:زاويه|الزاويه) (${V})(?: (?:فيه|قياسها|هي|=))* (\\d+(?:\\.\\d+)?)`, 'g'))) ang[m[1]] = +m[2]; for (const m of known.matchAll(new RegExp(`(?<![ء-ي])و?(${V}) ?(${V})(?: (?:طوله|هو|=))* (\\d+(?:\\.\\d+)?)`, 'g'))) if (m[1] !== m[2]) side[name(m[1] + m[2])] = +m[3];
+  const wa = new RegExp(`زاويه (${V})(?![ء-ي])`).exec(ask); const ws = wa ? null : new RegExp(`(?<![ء-ي])(${V}) ?(${V})(?![ء-ي])`).exec(ask); if ((!wa && !ws) || /\d/.test(ask) || (ws && ws[1] === ws[2])) return null;
+  const n = Object.keys(ang).length + Object.keys(side).length; return n === 3 && q.n.length === 3 ? { ang, side, ask: wa ? wa[1] : name(ws[1] + ws[2]), given: q.n } : null;
+}
+/** The side across a corner: ا → بج. */
+export const across = { ا: 'بج', ب: 'اج', ج: 'اب', بج: 'ا', اج: 'ب', اب: 'ج' };
+export const KIT = { triOf, across, bone, pairUp, namesOf, fr, range, gcd, r2, mod, show, dec, neg, sgn, ev, primesOf, fmtPoly, fmtLin, plug, expandLin, polar, ring, solid, strip, curve, frame, ratioOf, without, rootsOf, point, pointDec, fig, lines, mk, evalExpr, linearOf, polyOf, reduceSteps };
