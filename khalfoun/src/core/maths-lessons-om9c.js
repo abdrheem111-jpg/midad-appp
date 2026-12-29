@@ -2,7 +2,7 @@
 // maths-lessons-om9a.js for what a template is and core/om-kit.js for mk() and the drawings.
 
 export function om9c(add0, h) {
-  const { range, show, dec, neg, sgn, gcd, ev, fig, lines, mk, strip, polyOf, evalExpr, fmtPoly, plug, ratioOf, without, rootsOf, curve, frame } = h;
+  const { range, show, dec, neg, sgn, gcd, ev, fig, lines, mk, strip, bone, pairUp, namesOf, polyOf, evalExpr, fmtPoly, plug, ratioOf, without, rootsOf, curve, frame } = h;
   const add = (t) => add0({ grade: 9, ...t });
 
   // ==================================================== 10 percentages, ratio, proportion
@@ -10,7 +10,8 @@ export function om9c(add0, h) {
   add({
     id: 'g9-percent-change', unit: U10, name: 'الزيادة والنقصان بنسبة مئوية', aliases: ['النسب المئويه', 'الزياده المئويه', 'النقصان المئوي', 'نسبه التغير', 'الخصم'], ways: ['story', 'picture', 'steps'],
     read: (q) => {
-      if (q.has(/قبل|الاصلي|الاول|كان سعر|فائده|سنوات|سنه|عموله|مركب|سنين|كل (?:شهر|سنه|يوم)/)) return null; const p = q.before(/%/);
+      const was = q.before(/%/) === null && q.has(/نسب\S* (?:ال)?(?:مئويه )?(?:ل|ال)?ل?(?:زياده|نقصان|نقص|تغير|انخفاض|ارتفاع|خصم|تخفيض)/) && !q.has(/ربح|خساره/) ? without(q, [q.before(/(?:سنوات|سنين|سنه|شهور|اشهر|ايام)(?=\s|$)/)].filter((v) => v !== null)) : null; if (was?.length === 2) return { k: 'find', a: was[0], b: was[1] };
+      if (q.has(/قبل|الاصلي|الاول|كان سعر|فائده|سنوات|سنه|عموله|مركب|سنين|كل (?:شهر|سنه|يوم)|قيمه (?:ال)?(?:خصم|زياده|تخفيض|ضريبه)|كم (?:ال)?(?:خصم|تخفيض|ضريبه)(?=\s|$)/)) return null; const p = q.before(/%/);
       if (p === null) return q.has(/نسبه (?:ال)?(?:زياده|نقصان|نقص|تغير|انخفاض|ارتفاع)|(?:زياده|نقصان|تغير|انخفاض) (?:ال)?مئوي/) && q.n.length === 2 ? { k: 'find', a: q.n[0], b: q.n[1] } : null;
       const a = without(q, [p])[0]; if (a === undefined || q.n.length !== 2) return null; const down = q.has(/خصم|تخفيض|نقص|انقص|انخفض|قلل|خفض|خساره/); return down || q.has(/زد|زياده|ارتفع|زاد|زود|اضف|ضريبه|ربح|اكبر/) ? { k: down ? 'down' : 'up', a, p } : null;
     },
@@ -44,13 +45,13 @@ export function om9c(add0, h) {
   });
   add({
     id: 'g9-share-ratio', unit: U10, name: 'التقسيم بنسبة معطاة', aliases: ['التعامل مع النسبه', 'تقسيم الكميه بنسبه', 'النسبه', 'توزيع بنسبه', 'تبسيط النسبه'], ways: ['hands', 'story', 'steps'],
-    read: (q) => { const r = ratioOf(q); if (!r || !q.has(/قسم|وزع|اقسم|توزيع|تقسيم|شارك|تقاسم/)) return null; const T = without(q, r)[0]; return T && r.every((v) => v > 0) ? { T, r } : null; },
+    read: (q) => { const r = ratioOf(q); if (!r || !q.has(/قسم|وزع|اقسم|توزيع|تقسيم|شارك|تقاسم|خلط|كلها|كله|المجموع|مجموعهم|كلهم/) || q.has(/مقياس|خريطه|متشابه/)) return null; const T = without(q, r)[0]; if (!T || !r.every((v) => v > 0)) return null; const who = namesOf(q.t, r.length); const ask = who && (/كم[^\d]*$/.exec(q.t)?.[0] || '').split(/\s+/).map(bone); const i = ask ? who.findIndex((w) => ask.some((z) => z.length > 1 && z === bone(w))) : -1; return { T, r, ...(i >= 0 ? { i, who: who[i] } : {}) }; },
     params: () => [[60, [2, 3]], [48, [1, 3]], [90, [4, 5]], [72, [1, 2, 3]], [350, [3, 4]], [120, [5, 7]], [54, [2, 7]], [200, [2, 3, 5]], [99, [4, 7]], [36, [5, 1]]].map(([T, r]) => ({ T, r })),
-    build: ({ T, r }) => {
+    build: ({ T, r, i: one, who }) => {
       const n = r.reduce((a, b) => a + b, 0); const u = T / n; const P = r.map((v) => v * u); const C = ['blue', 'orange', 'green']; const N = ['سالم', 'مريم', 'أحمد']; const few = r.every(Number.isInteger) && n <= 14;
       return mk({ T: `نقسم ${dec(T)} بنسبة ${r.join(':')}`, G: 'نجمع الأجزاء، نعرف الجزء الواحد، ثم نضرب',
         S: fig('التقسيم بنسبة', [0, 12, 0, 7], [...strip(4, 1.7, r.flatMap((v, i) => (few ? range(1, v).map(() => [1, '', C[i]]) : [[v, '', C[i]]]))), ...strip(1.2, 1.7, r.map((v, i) => [v, dec(P[i]), C[i]]))], [{ say: `${dec(n)} أجزاء متساوية`, upto: few ? n : r.length }, { ask: 'كم الجزء الواحد؟ 🤔', say: `${dec(T)} على ${dec(n)} = ${dec(u)}، والأنصبة ${P.map((v) => dec(v)).join(' و ')}` }]),
-        q: `${dec(T)}, ${r.join(':')}`, s: [[`${r.join(' + ')} = ${dec(n)}`, 'مجموع الأجزاء'], [`${dec(T)} ÷ ${dec(n)} = ${dec(u)}`, 'الجزء الواحد', r.length === 2 && few && r.every((v) => v <= 6) && Number.isInteger(u) && T <= 60 ? { id: 'split_falaj_turns', total: T, a: r[0], b: r[1] } : undefined], [r.map((v) => `${v} × ${dec(u)}`).join('، '), 'نضرب في كل نصيب'], [P.map((v) => dec(v)).join('، '), 'الأنصبة']], v: r.map((v, i) => ev(`${T}/(${r.join('+')})*${v}`, P[i])), a: P.map((v) => dec(v)).join(' و '),
+        q: `${dec(T)}, ${r.join(':')}`, s: [[`${r.join(' + ')} = ${dec(n)}`, 'مجموع الأجزاء'], [`${dec(T)} ÷ ${dec(n)} = ${dec(u)}`, 'الجزء الواحد', r.length === 2 && few && r.every((v) => v <= 6) && Number.isInteger(u) && T <= 60 ? { id: 'split_falaj_turns', total: T, a: r[0], b: r[1] } : undefined], [r.map((v) => `${v} × ${dec(u)}`).join('، '), 'نضرب في كل نصيب'], [P.map((v) => dec(v)).join('، '), 'الأنصبة']], v: r.map((v, i) => ev(`${T}/(${r.join('+')})*${v}`, P[i])), a: one === undefined ? P.map((v) => dec(v)).join(' و ') : `${who}: ${dec(P[one])} (الأنصبة ${P.map((v) => dec(v)).join('، ')})`,
         hook: `${N.slice(0, r.length).join(' و')} تشاركوا في مشروع بنسبة ${r.join(' إلى ')}، والربح ${dec(T)} ريال`, back: [`${P.map((v) => dec(v)).join(' + ')} = ${dec(T)}`, 'نجمعهم ونرجع للكل'], slip: [`${dec(T)} ÷ ${r[0]} = ${dec(T / r[0])}`, 'نقسم على مجموع الأجزاء، مو على جزء واحد'], ck: ['كم الفرق بين أول نصيبين؟', `${T}/(${r.join('+')})*(${r[1]}-${r[0]})`, P[1] - P[0], [P[0], u + 1, P[0] - P[1]]] });
     },
   });
@@ -68,25 +69,28 @@ export function om9c(add0, h) {
   });
   add({
     id: 'g9-direct-prop', unit: U10, name: 'التناسب الطردي بالوحدة', aliases: ['التناسب', 'التناسب الطردي', 'طريقه الوحده', 'سعر الوحده'], ways: ['story', 'table', 'steps'],
-    read: (q) => { if (q.n.length !== 3 || q.has(/%|:|عكسي|عمال|عامل|حنفي|مضخ|سرعه|شبه|متشابه|تشابه|فائده|الي|نسبه|[xy]|حجم|مساح|محيط|زاوي|متتالي|عمر|مثلث|(?:^|\s)و[ء-ي]{3,}ين(?=\s|$)/)) return null; const [a, b, c] = q.n; return q.has(/طردي/) || (q.has(/كم|بكم/) && q.has(/سعر|ثمن|ريال|بيسه|لتر|جرام|كيلو|كوب|صفح/)) ? { a, b, c } : null; },
+    read: (q) => { if (q.n.length !== 3 || q.has(/%|:|عكسي|عمال|عامل|حنفي|مضخ|سرعه|شبه|متشابه|تشابه|فائده|الي|نسبه|[xy]|حجم|مساح|محيط|زاوي|متتالي|عمر|مثلث|(?:^|\s)و[ء-ي]{3,}ين(?=\s|$)/)) return null; const [a, b, c] = q.n; if (q.has(/اضافي|ساعه ونص|ساعه ونصف|راتب|بلتر|قسط/)) return null; const w = pairUp(q); if (w) return w; return q.has(/طردي/) && !q.has(/[ء-ي]{2,}\s+\d+.*\d+\s+[ء-ي]{2,}/) ? { a, b, c } : null; },
     params: () => [[5, 2, 8], [3, 4.5, 10], [6, 9, 14], [4, 10, 7], [8, 12, 5], [10, 3, 25], [2, 7, 9], [12, 18, 20], [9, 13.5, 4], [15, 6, 40]].map(([a, b, c]) => ({ a, b, c })),
-    build: ({ a, b, c }) => {
+    build: ({ a, b, c, pre }) => {
       const u = b / a; const v = u * c;
       return mk({ T: `${dec(a)} بـ ${dec(b)}، كم ${dec(c)}؟`, G: 'نعرف الواحد أول، ثم نضرب',
         S: fig('التناسب الطردي', [0, 12, 0, 8], [{ t: 'table', p: [1.5, 7.2], w: 9, h: 3.4, rows: [['العدد', dec(a), '1', dec(c)], ['القيمة', dec(b), dec(u, 4), dec(v)]], side: true }, { t: 'txt', p: [8, 2.6], s: `÷ ${dec(a)}`, c: 'blue', size: 28 }, { t: 'txt', p: [4, 2.6], s: `× ${dec(c)}`, c: 'orange', size: 28 }, { t: 'txt', p: [6, 1], s: `= ${dec(v)}`, c: 'red', size: 32 }], [{ say: 'إذا زاد واحد زاد الثاني معه بنفس المعدل', upto: 1 }, { ask: 'كم الواحد؟ 🤔', say: `${dec(b)} على ${dec(a)} = ${dec(u, 4)}`, upto: 2 }, { say: `نضرب في ${dec(c)}: ${dec(v)}` }]),
-        q: `${dec(a)} → ${dec(b)}, ${dec(c)} → ?`, s: [[`${dec(b)} ÷ ${dec(a)} = ${dec(u, 4)}`, 'قيمة الواحد'], [`${dec(u, 4)} × ${dec(c)}`, 'نضرب في العدد المطلوب'], [dec(v), 'الجواب']], v: ev(`${b}/${a}*${c}`, v), a: dec(v), hook: `${dec(a)} كيلو تمر بـ ${dec(b)} ريال، نبي ${dec(c)} كيلو`, table: [['العدد', dec(a), dec(2 * a), dec(c)], ['القيمة', dec(b), dec(2 * b), dec(v)]], back: [`${dec(v)} ÷ ${dec(c)} = ${dec(u, 4)}`, 'نفس سعر الواحد'], slip: [dec(b + (c - a)), 'التناسب ضرب وقسمة، مو جمع الفرق'], ck: ['كم مرة تغير العدد؟', `${c}/${a}`, c / a, [c - a, u, a]] });
+        q: `${dec(a)} → ${dec(b)}, ${dec(c)} → ?`, s: [pre, [`${dec(b)} ÷ ${dec(a)} = ${dec(u, 4)}`, 'قيمة الواحد'], [`${dec(u, 4)} × ${dec(c)}`, 'نضرب في العدد المطلوب'], [dec(v), 'الجواب']], v: ev(`${b}/${a}*${c}`, v), a: dec(v), hook: `${dec(a)} كيلو تمر بـ ${dec(b)} ريال، نبي ${dec(c)} كيلو`, table: [['العدد', dec(a), dec(2 * a), dec(c)], ['القيمة', dec(b), dec(2 * b), dec(v)]], back: [`${dec(v)} ÷ ${dec(c)} = ${dec(u, 4)}`, 'نفس سعر الواحد'], slip: [dec(b + (c - a)), 'التناسب ضرب وقسمة، مو جمع الفرق'], ck: ['كم مرة تغير العدد؟', `${c}/${a}`, c / a, [c - a, u, a]] });
     },
   });
   add({
     id: 'g9-inverse-prop', unit: U10, name: 'التناسب العكسي', aliases: ['العمال والايام', 'تناسب عكسي', 'كلما زاد قل'], ways: ['story', 'compare', 'table'],
-    read: (q) => (q.n.length === 3 && !q.has(/%|:|[xy]|الجذر|تربيع|مربع/) && q.has(/عكسي|عمال|عامل|حنفي|صنابير|مضخ|طباخين|رسامين|بنائين|آلات|الات/) && q.has(/كم/) ? { a: q.n[0], b: q.n[1], c: q.n[2] } : null),
+    read: (q) => {
+      if (q.has(/%|:|[xy]|الجذر|تربيع|مربع/) || !q.has(/كم/)) return null; if (q.has(/سرع/) && q.n.length === 3 && q.has(/ساعات|ساعه/)) { const S = [...q.t.matchAll(/(?:ب|ال|لو |زادت |صارت )?سرع\S*\s*(?:الي |كانت |صارت )?(\d+(?:\.\d+)?)/g)].map((m) => +m[1]); const T = q.before(/ساعات|ساعه/); return S.length === 2 && T && without(q, S)[0] === T ? { a: S[0], b: T, c: S[1], who: ['السرعة', 'الساعات'] } : null; }
+      const n = q.n.length === 2 && q.has(/(?:^|\s)عاملين(?=\s)/) ? (q.t.search(/عاملين/) < q.t.search(/\d/) ? [2, ...q.n] : [...q.n, 2]) : q.n; if (n.length !== 3 || !q.has(/عكسي|عمال|عامل|حنفي|صنابير|مضخ|طباخين|رسامين|بنائين|آلات|الات/)) return null; const U = (v) => new RegExp(`(?<![\\d.])${v} (?:ايام|يوم|ساعات|ساعه|دقائق|دقيقه|اسابيع)`).test(q.t); const time = n.filter((v) => U(v)); return time.length === 1 && U(n[1]) ? { a: n[0], b: n[1], c: n[2] } : time.length === 1 && U(n[0]) ? { a: n[1], b: n[0], c: n[2] } : time.length ? null : { a: n[0], b: n[1], c: n[2] };
+    },
     params: () => [[4, 6, 8], [6, 10, 4], [3, 12, 9], [5, 8, 10], [8, 15, 12], [2, 9, 6], [10, 6, 4], [12, 5, 15], [9, 4, 6], [6, 14, 21]].map(([a, b, c]) => ({ a, b, c })),
-    build: ({ a, b, c }) => {
-      const W = a * b; const v = W / c; const X = (d) => 1 + 10 * (d / Math.max(b, v)); const Y = (n) => 2.5 * (n / Math.max(a, c)); const R = (y, d, n, col) => ({ t: 'poly', p: [[1, y], [X(d), y], [X(d), y + Y(n)], [1, y + Y(n)]], c: col });
-      return mk({ T: `${dec(a)} عمال في ${dec(b)} أيام، ${dec(c)} في كم؟`, G: 'الشغل نفسه: نضرب أول، ثم نقسم',
-        S: fig('التناسب العكسي', [0, 12, 0, 8], [R(4.4, b, a, 'blue'), { t: 'txt', p: [6, 7.5], s: `${dec(a)} × ${dec(b)} = ${dec(W)}`, c: 'blue', size: 24 }, R(0.6, v, c, 'orange'), { t: 'txt', p: [6, 3.7], s: `${dec(c)} × ${dec(v)} = ${dec(W)}`, c: 'orange', size: 24 }], [{ say: 'المستطيل هو الشغل كله: عمال في أيام', upto: 2 }, { ask: c > a ? 'زاد العمال، والأيام؟ 🤔' : 'قل العمال، والأيام؟ 🤔', say: `نفس المساحة: ${dec(v)} أيام` }]),
-        q: `${dec(a)} × ${dec(b)} = ${dec(c)} × ?`, s: [[`${dec(a)} × ${dec(b)} = ${dec(W)}`, 'الشغل كله'], [`${dec(W)} ÷ ${dec(c)}`, 'نقسمه على العدد الجديد'], [dec(v), 'الجواب']], v: ev(`${a}*${b}/${c}`, v), a: dec(v), hook: `${dec(a)} عمال يصبغون المدرسة في ${dec(b)} أيام، وصاروا ${dec(c)} عمال`, table: [['العمال', dec(a), dec(c)], ['الأيام', dec(b), dec(v)], ['الضرب', dec(W), dec(W)]], back: [`${dec(c)} × ${dec(v)} = ${dec(W)}`, 'نفس الشغل'],
-        slip: [dec((b / a) * c), c > a ? 'عمال أكثر يخلصون أسرع، ما يصير الأيام تزيد' : 'عمال أقل ياخذون وقت أكثر'], cmp: [['طردي: نقسم ثم نضرب', 'يزيدون مع بعض'], ['عكسي: نضرب ثم نقسم', 'واحد يزيد والثاني يقل']], ck: ['وعامل واحد كم يوم يحتاج؟', `${a}*${b}`, W, [a + b, b, v]] });
+    build: ({ a, b, c, who = ['العمال', 'الأيام'] }) => {
+      const W = a * b; const wk = who[0] === 'العمال'; const v = W / c; const X = (d) => 1 + 10 * (d / Math.max(b, v)); const Y = (n) => 2.5 * (n / Math.max(a, c)); const R = (y, d, n, col) => ({ t: 'poly', p: [[1, y], [X(d), y], [X(d), y + Y(n)], [1, y + Y(n)]], c: col });
+      return mk({ T: wk ? `${dec(a)} عمال في ${dec(b)} أيام، ${dec(c)} في كم؟` : `بسرعة ${dec(a)} في ${dec(b)} ساعات، وبسرعة ${dec(c)}؟`, G: 'الشغل نفسه: نضرب أول، ثم نقسم',
+        S: fig('التناسب العكسي', [0, 12, 0, 8], [R(4.4, b, a, 'blue'), { t: 'txt', p: [6, 7.5], s: `${dec(a)} × ${dec(b)} = ${dec(W)}`, c: 'blue', size: 24 }, R(0.6, v, c, 'orange'), { t: 'txt', p: [6, 3.7], s: `${dec(c)} × ${dec(v)} = ${dec(W)}`, c: 'orange', size: 24 }], [{ say: wk ? 'المستطيل هو الشغل كله: عمال في أيام' : 'المستطيل هو الطريق كله: سرعة في زمن', upto: 2 }, { ask: `${c > a ? (wk ? 'زاد' : 'زادت') : (wk ? 'قل' : 'قلت')} ${who[0]}، و${who[1]}؟ 🤔`, say: `نفس المساحة: ${dec(v)} ${wk ? 'أيام' : 'ساعات'}` }]),
+        q: `${dec(a)} × ${dec(b)} = ${dec(c)} × ?`, s: [[`${dec(a)} × ${dec(b)} = ${dec(W)}`, wk ? 'الشغل كله' : 'الطريق كله'], [`${dec(W)} ÷ ${dec(c)}`, 'نقسمه على العدد الجديد'], [dec(v), 'الجواب']], v: ev(`${a}*${b}/${c}`, v), a: dec(v), hook: wk ? `${dec(a)} عمال يصبغون المدرسة في ${dec(b)} أيام، وصاروا ${dec(c)} عمال` : `باص يمشي ${dec(a)} كم في الساعة ويوصل في ${dec(b)} ساعات`, table: [[who[0], dec(a), dec(c)], [who[1], dec(b), dec(v)], ['الضرب', dec(W), dec(W)]], back: [`${dec(c)} × ${dec(v)} = ${dec(W)}`, 'نفس الشغل'],
+        slip: [dec((b / a) * c), wk ? (c > a ? 'عمال أكثر يخلصون أسرع، ما يصير الأيام تزيد' : 'عمال أقل ياخذون وقت أكثر') : 'أسرع يعني وقت أقل، مو أكثر'], cmp: [['طردي: نقسم ثم نضرب', 'يزيدون مع بعض'], ['عكسي: نضرب ثم نقسم', 'واحد يزيد والثاني يقل']], ck: [wk ? 'وعامل واحد كم يوم يحتاج؟' : 'كم الطريق كله؟', `${a}*${b}`, W, [a + b, b, v]] });
     },
   });
   add({
@@ -174,12 +178,12 @@ export function om9c(add0, h) {
   });
   add({
     id: 'g9-quad-problem', unit: U11, name: 'مسائل على المعادلات التربيعية', aliases: ['مسائل تطبيقيه', 'مسائل المعادله التربيعيه', 'مستطيل مساحته معلومه'], ways: ['story', 'steps', 'reverse'],
-    read: (q) => { if (q.has(/مستطيل/) && q.has(/مساح/) && q.has(/يزيد|اطول|اكبر/) && q.n.length === 2) { const A = q.after(/مساحته|مساحه (?:ال)?مستطيل|المساحه/) ?? Math.max(...q.n); const d = without(q, [A])[0]; return Number.isInteger(Math.sqrt(d * d + 4 * A)) ? { k: 'rect', d, A } : null; } return q.has(/متتالي/) && q.has(/ضرب/) && q.n.length === 1 && Number.isInteger(Math.sqrt(1 + 4 * q.n[0])) ? { k: 'con', d: 1, A: q.n[0] } : null; },
+    read: (q) => { if (q.has(/مستطيل/) && q.has(/مساح/) && q.has(/يزيد|اطول|اكبر/) && q.n.length === 2) { const A = q.after(/مساحته|مساحه (?:ال)?مستطيل|المساحه/) ?? Math.max(...q.n); const d = without(q, [A])[0]; return Number.isInteger(Math.sqrt(d * d + 4 * A)) ? { k: 'rect', d, A, ...(q.has(/محيط/) ? { per: true } : {}) } : null; } return q.has(/متتالي/) && q.has(/ضرب/) && q.n.length === 1 && Number.isInteger(Math.sqrt(1 + 4 * q.n[0])) ? { k: 'con', d: 1, A: q.n[0] } : null; },
     params: () => [['rect', 3, 40], ['con', 1, 56], ['rect', 5, 24], ['rect', 2, 63], ['con', 1, 132], ['rect', 7, 60], ['con', 1, 72], ['rect', 4, 96], ['con', 1, 210], ['rect', 6, 55]].map(([k, d, A]) => ({ k, d, A })),
-    build: ({ k, d, A }) => {
+    build: ({ k, d, A, per }) => {
       const x = (-d + Math.sqrt(d * d + 4 * A)) / 2; const e = `x^2 + ${d === 1 ? '' : d}x - ${A} = 0`; const rect = k === 'rect'; const w = rect ? `مستطيل طوله يزيد عن عرضه ${d} ومساحته ${A}` : `عددين متتاليين حاصل ضربهم ${A}`;
-      return mk({ T: w, G: 'نسمي الأصغر س، ونكتب معادلة تربيعية', S: fig(rect ? 'المستطيل' : 'العددين', [0, 12, 0, 8], [{ t: 'poly', p: [[2, 1.6], [10, 1.6], [10, 6], [2, 6]], c: 'blue' }, { t: 'txt', p: [1, 3.8], s: 'x', c: 'red', size: 28 }, { t: 'txt', p: [6, 0.8], s: `x + ${d}`, c: 'orange', size: 28 }, { t: 'txt', p: [6, 3.8], s: `${A}`, c: 'blue', size: 32 }], [{ say: 'نرسم مستطيل: الضرب هو المساحة', upto: 2 }, { ask: 'لو العرض س، الطول كم؟ 🤔', say: `س + ${d}، والمساحة ${A}` }]),
-        q: w, s: [[`x(x + ${d}) = ${A}`, rect ? 'العرض في الطول' : 'الأول في الثاني'], [e, 'نفك ونخلي طرف صفر'], [`(x - ${x})(x + ${x + d}) = 0`, 'نحلل'], [`x = ${x} أو x = ${-(x + d)}`, 'الحلين'], [`${x} و ${x + d}`, rect ? 'السالب ما يصلح للطول' : 'الموجبين']], v: { task: 'solve', expr: e, expect: [-(x + d), x] }, a: `${x} و ${x + d}`, hook: rect ? `حوش بيت طوله يزيد عن عرضه ${d} متر ومساحته ${A}` : w, back: [`${x} × ${x + d} = ${A}`, 'نضربهم ونتأكد'],
+      return mk({ T: per ? `${w}: كم محيطه؟` : w, G: 'نسمي الأصغر س، ونكتب معادلة تربيعية', S: fig(rect ? 'المستطيل' : 'العددين', [0, 12, 0, 8], [{ t: 'poly', p: [[2, 1.6], [10, 1.6], [10, 6], [2, 6]], c: 'blue' }, { t: 'txt', p: [1, 3.8], s: 'x', c: 'red', size: 28 }, { t: 'txt', p: [6, 0.8], s: `x + ${d}`, c: 'orange', size: 28 }, { t: 'txt', p: [6, 3.8], s: `${A}`, c: 'blue', size: 32 }], [{ say: 'نرسم مستطيل: الضرب هو المساحة', upto: 2 }, { ask: 'لو العرض س، الطول كم؟ 🤔', say: `س + ${d}، والمساحة ${A}` }]),
+        q: w, s: [[`x(x + ${d}) = ${A}`, rect ? 'العرض في الطول' : 'الأول في الثاني'], [e, 'نفك ونخلي طرف صفر'], [`(x - ${x})(x + ${x + d}) = 0`, 'نحلل'], [`x = ${x} أو x = ${-(x + d)}`, 'الحلين'], [`${x} و ${x + d}`, rect ? 'السالب ما يصلح للطول' : 'الموجبين'], per ? [`2 × (${x} + ${x + d}) = ${2 * (2 * x + d)}`, 'المحيط'] : null], v: { task: 'solve', expr: e, expect: [-(x + d), x] }, a: per ? `المحيط ${2 * (2 * x + d)} (${x} و ${x + d})` : `${x} و ${x + d}`, hook: rect ? `حوش بيت طوله يزيد عن عرضه ${d} متر ومساحته ${A}` : w, back: [`${x} × ${x + d} = ${A}`, 'نضربهم ونتأكد'],
         slip: [`x = ${-(x + d)}`, rect ? 'الطول ما يصير سالب' : 'هذا حل، بس الموجبين المطلوبين هنا'], ck: [rect ? 'كم محيط المستطيل؟' : 'كم مجموعهم؟', rect ? `2*(${x}+${x + d})` : `${x}+${x + d}`, rect ? 2 * (2 * x + d) : 2 * x + d, [A, x, x + d]] });
     },
   });
@@ -219,7 +223,7 @@ export function om9c(add0, h) {
   });
   add({
     id: 'g9-similar-area-volume', unit: U12, name: 'التشابه والمساحة والحجم', aliases: ['نسبه المساحات', 'نسبه الحجوم', 'تطبيقات على التشابه', 'مساحه الاشكال المتشابهه', 'حجم المجسمات المتشابهه'], ways: ['picture', 'compare', 'steps'],
-    read: (q) => { if (!q.has(/متشابه|تشابه/) || !q.has(/مساح|حجم/)) return null; const r = ratioOf(q); if (!r || r.length !== 2) return null; const V = without(q, r)[0]; if (V === undefined) return null; const [s, b] = [Math.min(...r), Math.max(...r)]; const big = new RegExp(`(?:الكبير|الاكبر|الكبري)\\S*\\s*(?:=|هي|هو)?\\s*${V}`).test(q.t) || /كم (?:مساحه|حجم)\S* (?:ال\S+ )?(?:الصغير|الاصغر|الصغري)/.test(q.t); return { p: big ? b : s, q: big ? s : b, V, d: q.has(/حجم/) ? 3 : 2 }; },
+    read: (q) => { if (!q.has(/متشابه|تشابه/) || !q.has(/مساح|حجم/)) return null; let r = ratioOf(q); if (!r && q.n.length === 3) { const at = q.after(/(?:ال)?مساح\S*(?: السطحيه)?|(?:ال)?حجم\S*/); const L = at === null ? [] : without(q, [at]); r = L.length === 2 && L[0] !== L[1] && !q.has(/زاوي|نسبه/) ? L : null; } if (!r || r.length !== 2) return null; const V = without(q, r)[0]; if (V === undefined) return null; const [s, b] = [Math.min(...r), Math.max(...r)]; const big = new RegExp(`(?:الكبير|الاكبر|الكبري)\\S*\\s*(?:=|هي|هو)?\\s*${V}`).test(q.t) || /كم (?:مساحه|حجم)\S* (?:ال\S+ )?(?:الصغير|الاصغر|الصغري)/.test(q.t); return { p: big ? b : s, q: big ? s : b, V, d: q.has(/حجم/) ? 3 : 2 }; },
     params: () => [[2, 3, 20, 2], [1, 2, 7, 3], [3, 5, 27, 2], [2, 3, 16, 3], [1, 4, 5, 2], [3, 2, 54, 3], [5, 2, 100, 2], [1, 3, 4, 3], [4, 5, 48, 2], [5, 3, 250, 3]].map(([p, q, V, d]) => ({ p, q, V, d })),
     build: ({ p, q, V, d }) => {
       const x = V * (q / p) ** d; const nm = d === 2 ? 'المساحة' : 'الحجم'; const M = Math.max(p, q); const s1 = 1 + (2.4 * p) / M; const s2 = 1 + (2.4 * q) / M;
@@ -253,7 +257,7 @@ export function om9c(add0, h) {
   add({
     id: 'g9-speed', unit: U13, name: 'المعدلات والسرعة', aliases: ['المعدل', 'السرعه المتوسطه', 'السرعه والمسافه والزمن', 'المعدلات', 'السرعه'], ways: ['story', 'table', 'steps'],
     read: (q) => {
-      if (!q.has(/سرع|مسافه|قطع/) || q.has(/تسارع|رسم|منحن|تمثيل|:|عمال|كم (?:ال)?ميل/)) return null; const v = /(\d+(?:\.\d+)?) ?(?:كم|كيلو\S*(?: متر)?|م|متر\S*)\s*(?:\/|في|لكل)\s*(?:x|ال)?(?:ساعه|ث|ثانيه)?(?=\s|$)/.exec(q.t); const per = v && /\/|الساعه|الثانيه|لكل|في (?:ساعه|ثانيه)$/.test(v[0].trim()) ? v : null; const V = per ? +per[1] : null; const rest = per ? q.t.replace(per[0], ' ') : q.t;
+      if (!q.has(/سرع|مسافه|قطع/) || q.has(/كم .*(?:في|ب)ال?(?:ساعه|دقيقه|ثانيه).*(?:تساوي|=|يعادل).*(?:دقيقه|ساعه|ثانيه)|في (?:ال)?دقيقه|تسارع|رسم|منحن|تمثيل|:|عمال|كم (?:ال)?ميل/)) return null; const v = /(\d+(?:\.\d+)?) ?(?:كم|كيلو\S*(?: متر)?|م|متر\S*)\s*(?:\/|في|لكل)\s*(?:x|ال)?(?:ساعه|ث|ثانيه)?(?=\s|$)/.exec(q.t); const per = v && /\/|الساعه|الثانيه|لكل|في (?:ساعه|ثانيه)$/.test(v[0].trim()) ? v : null; const V = per ? +per[1] : null; const rest = per ? q.t.replace(per[0], ' ') : q.t;
       let t = Number(/(\d+(?:\.\d+)?) ?(?:ساعات|ساعه)/.exec(rest)?.[1] || 0); if (/ساعتين/.test(rest)) t = 2; else if (/ساعه/.test(rest) && !t) t = 1; if (/ونص/.test(rest)) t += 0.5; if (/وربع/.test(rest)) t += 0.25; if (/نص ساعه|نصف ساعه/.test(rest)) t = 0.5; const min = /(\d+(?:\.\d+)?) ?(?:دقيقه|دقائق)/.exec(rest); if (min) t = (/ساع/.test(rest) ? t : 0) + min[1] / 60;
       const dm = /(\d+(?:\.\d+)?) ?(?:كم|كيلو\S*|متر\S*|م)(?=\s|$)/.exec(rest); const d = dm ? +dm[1] : null; if (d !== null && t && V === null) return { k: 'v', d, t }; if (V !== null && t && d === null) return { k: 'd', v: V, t }; return V !== null && d !== null && !t ? { k: 't', d, v: V } : null;
     },

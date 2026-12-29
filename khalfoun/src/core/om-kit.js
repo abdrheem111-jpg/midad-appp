@@ -103,4 +103,26 @@ export function mk({ T, G, S, q, s, v, a, ck, slip, back, cmp, table, hook, stag
   };
 }
 
-export const KIT = { range, gcd, r2, mod, show, dec, neg, sgn, ev, primesOf, fmtPoly, fmtLin, plug, expandLin, polar, ring, solid, strip, curve, frame, ratioOf, without, rootsOf, point, pointDec, fig, lines, mk, evalExpr, linearOf, polyOf, reduceSteps };
+/** A word without what changes from one to many: «أكواب» and «كوب» are «كب», «ساعات» and «ساعة» begin alike. */
+export const bone = (w) => String(w || '').replace(/^(?:وال|بال|لل|ال|و(?=[ء-ي]{3}))/, '').replace(/كيلو ?مترات|كيلو ?متر|كيلو(?=$)/, 'كم').replace(/[اوييةهءأإآىئؤ]/g, '');
+const alike = (a, b) => { const [x, y] = [bone(a), bone(b)]; return x.length > 0 && y.length > 0 && (x === y || (Math.min(x.length, y.length) >= 2 && (x.startsWith(y) || y.startsWith(x)))); };
+const PLAIN = /^(?:كم|في|من|ب|بـ|علي|كل|لكل|مع|عن|الي|و|كان|ريال عماني|اللي|عشان|نحتاج|تقريبا|يكلف|تكلف|سعر|ثمن|بسعر)$/;
+/** The words that say what a number counts: the ones after it, and the noun just before it («قياسها 100»). */
+const about = (t, at, len) => { const tail = t.slice(at + len).split(/[,\d]|\s(?:ب|في|لكل|كل|كم|مع|و)\s/)[0].trim().split(/\s+/).slice(0, 3).filter((w) => w && !PLAIN.test(w)); return tail; };
+/** Three numbers of a proportion, matched by what they count: {a, b, c} with a → b and c counted like a. Null when that is not clear. */
+export function pairUp(q) {
+  const M = [...q.t.matchAll(/\d+(?:\.\d+)?/g)]; if (M.length !== 3 || !/كم|بكم/.test(q.t)) return null; const [A, B, C] = M.map((m) => about(q.t, m.index, m[0].length)); const v = M.map((m) => Number(m[0]));
+  const s = (P, Q) => P.filter((w) => Q.some((z) => alike(w, z))).length; const a = s(C, A); const b = s(C, B); const min = /دقيق|دقائ|دقاي/; const hr = /ساع/; const T = (P) => (P.some((w) => min.test(w)) ? 1 : P.some((w) => hr.test(w)) ? 60 : 0);
+  const [tA, tB, tC] = [A, B, C].map(T); if (tC && !a && !b && (tA || tB)) { const k = tC / (tA || tB); const c = v[2] * k; const pre = [`${dec(v[2])} ${tC === 60 ? 'ساعات' : 'دقائق'} = ${dec(c)} ${tC === 60 ? 'دقيقة' : 'ساعة'}`, 'نخلي الوقت بنفس الوحدة']; return tA ? { a: v[0], b: v[1], c, pre } : { a: v[1], b: v[0], c, pre }; }
+  return a > b ? { a: v[0], b: v[1], c: v[2] } : b > a ? { a: v[1], b: v[0], c: v[2] } : null;
+}
+/** «زبيب وجزر وتمر بنسبة …», «الإناث إلى الذكور 3:2» → the n names, in their order. */
+export function namesOf(t, n) {
+  const at = t.search(/\d+(?:\.\d+)?\s*:\s*\d/); if (at < 0) return null; const W = t.slice(0, at).trim().split(/\s+/).filter((w) => !/^(?:بنسبه|نسبه|بالنسبه|ب|هي|كانت|=|بين|عدد|اصوات|كتله|قسم\S*|نقسم|وزع\S*|خلطنا|الي|و|\d.*|ريال|علي|في)$/.test(w));
+  if (/ الي (?=[ء-ي])/.test(t.slice(0, at)) && n === 2) { const m = /([ء-ي]+) الي ([ء-ي]+)/.exec(t.slice(0, at)); return m ? [m[1], m[2]] : null; }
+  const L = W.slice(-n); return L.length === n && L.slice(1).every((w) => /^و/.test(w)) ? L.map((w, i) => (i ? w.slice(1) : w)) : null;
+}
+/** a/b in its lowest terms: «4/15», never 0.27. */
+export const fr = (a, b) => { if (!b) return '0'; const g = gcd(a, b) * Math.sign(b); return b / g === 1 ? String(a / g || 0) : `${a / g}/${b / g}`; };
+
+export const KIT = { bone, pairUp, namesOf, fr, range, gcd, r2, mod, show, dec, neg, sgn, ev, primesOf, fmtPoly, fmtLin, plug, expandLin, polar, ring, solid, strip, curve, frame, ratioOf, without, rootsOf, point, pointDec, fig, lines, mk, evalExpr, linearOf, polyOf, reduceSteps };
