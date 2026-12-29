@@ -59,7 +59,7 @@ const PC = /(?:^|\s)(?:ال)?(?:وورد|بوربوينت|قوقل|جوجل|goog
  */
 export function ownQuestion(text, { grade = null, explain = false, sure = false, bare = false } = {}) {
   const t = prep(text); if (!t || t.length > 240) return null; const way = waySaid(text); const ex = EXPLAIN.test(t) || Boolean(way);
-  if (explain && !ex) return null; if (!ex && !ASKS.test(t) && !ORDER.test(t) && !(bare && MATHS.test(t))) return null; if (PC.test(t) || /(?:^|\s)(?:ال)?درس\s+(?:رقم\s+)?\d/.test(t) || /(?:^|\s)(?:ال)?(?:اسئله|اسيله|تمارين|فقرات|صفحات)\s+\d/.test(t) || /\n/.test(String(text).trim())) return null;
+  if (explain && !ex) return null; if (!ex && !ASKS.test(t) && !ORDER.test(t) && !(bare && MATHS.test(t))) return null; if (PC.test(t) || /(?:^|\s)اكتب\S*\s+(?:لي |لهم )?(?:ال)?(?:معادله|معادلات|عباره|تمرين|سؤال|عنوان)(?=\s|$)(?!\s+(?:ال)?(?:مستقيم|خط|مماس))/.test(t) || /(?:^|\s)(?:ال)?درس\s+(?:رقم\s+)?\d/.test(t) || /(?:^|\s)(?:ال)?(?:اسئله|اسيله|تمارين|فقرات|صفحات)\s+\d/.test(t) || /\n/.test(String(text).trim())) return null;
   if (sure && !/^(?:(?:ممكن|يلا|الحين|طيب)\s+)?(?:اشرح|وضح|حل|حلل|بسط|اوجد|احسب|ارسم|فك|عوض|قرب|وريهم|ورهم|وريني|حول|قسم|اكتب)/.test(t)) return null;
   const r = askOwn(text, { grade: gradeSaid(t) || grade, way }); return r ? { op: 'own', explain: ex, ...r } : null;
 }

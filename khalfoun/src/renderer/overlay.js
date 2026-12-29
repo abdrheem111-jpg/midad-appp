@@ -1921,8 +1921,8 @@ function hearNow(text, opts = {}) {
   // 5.13 a lesson of the two books by its name («اشرح قانون الجيب»), and his own question when he wants it explained
   // («اشرح كيف نحلل س² + ٥س + ٦»); an equation he solves with his own hands keeps its way below
   const unnamed = Boolean(opts.session && !opts.typed && !/خلفون|خلفان/.test(nt)); // in class, and not surely to him
-  if (!mind?.question && bookTalk.name(t, { sure: unnamed })) return;
   const byHand = parseLiveRequest(t);
+  if (!mind?.question && bookTalk.name(t, { sure: unnamed, scene: byHand?.kind })) return;
   if (!mind?.question && !byHand && bookTalk.own(t, { explain: true })) return;
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
   const lq = parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) });

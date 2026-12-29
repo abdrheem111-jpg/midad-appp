@@ -91,15 +91,34 @@ export function readAsk(text) {
   };
 }
 
+/**
+ * Words that change what is asked: [said in the question, seen in the worked lesson]. «كم محيط ربع الدائرة» is not «كم محيط الدائرة»:
+ * when the lesson does not speak of the quarter, the question was not understood and Khalfoun does not answer it by himself.
+ */
+const SENSE = [
+  [/محيط(?!ي)/, /محيط|القوس|مجموع الأضلاع/], [/مساح/, /مساح/], [/حجم|(?:^|\s)(?:يسع|تسع|سعت)\S*/, /حجم/], [/سطح/, /سطح|جانبي/], [/(?:نصف|نص) (?:ال)?(?:دائره|كره)/, /نصف (?:ال)?(?:دائر|كر)|180|½/], [/ربع (?:ال)?(?:دائره|كره)/, /ربع|90/],
+  [/(?:^|\s)قبل(?=\s|$)|الاصلي/, /قبل|الأصل/], [/اضافي/, /إضافي/], [/\d (?:ثانيه|ثواني|ثوان)(?=\s|$)/, /ثاني|ثواني|ثوان/], [/\d (?:دقيقه|دقايق|دقائق)/, /دقي|دقائ| د(?=\s|$)/], [/مقصوص|محذوف|مفرغ|مظلل|الباقي|مقطوع منه/, /نطرح|الباقي|نشيل|مقصوص|ناقص/],
+  [/متشابه/, /متشابه|تشابه|نفس الشكل/], [/متطابق/, /متطابق|تطابق/], [/(?:^|\s)(?:ال)?مجموع(?:هم|هما|ها|هن)?(?=\s|$)/, /مجموع|\+|نجمع/], [/(?:^|\s)(?:ال)?فرق(?=\s|$)/, /فرق|نطرح| - /], [/يقطع|يتقاطع|تقاطع/, /قطع|تقاطع|∩|يقطع|عند/], [/(?:^|\s)(?:ال)?راس(?=\s|$)/, /رأس/],
+  [/كل (?:سنه|عام|شهر)|سنوي/, /سنة|سنوي|سنين|شهر|عام/], [/منوال/, /منوال/], [/وسيط/, /وسيط/], [/(?:^|\s)(?:ال)?مدي(?=\s|$)/, /المدى/], [/(?:ال)?(?:وسط|متوسط) (?:ال)?حسابي|(?:^|\s)(?:ال)?متوسط(?=\s|$)/, /متوسط|وسط|معدل/], [/ربيع/, /ربيع/],
+  [/(?:^|\s)(?:ال)?ميل(?:ه|ها)?(?=\s|$)/, /ميل/], [/مماس/, /مماس/], [/معدل (?:ال)?تغير/, /معدل|ميل/], [/عكسيه|معكوس|\^\s*\(?-1\)?\s*\(/, /عكسي|معكوس|\^\(?-1/], [/∘/, /∘|مركب/], [/(?:بدون|من غير|بلا|دون) (?:ال)?ارجاع/, /إرجاع|نرجع/], [/علي الاقل/, /الأقل/], [/مختلف/, /مختلف|غير/],
+  [/زاويه (?:ال)?اتجاه/, /اتجاه/], [/فائد|فوائد/, /فائد/], [/خسار|خسر/, /خسار|خصم|نقص|نزل/], [/(?:^|\s)(?:ب|ال)?ربح/, /ربح|زياد/], [/سرع/, /سرع|تناسب|طرد|عكس/], [/تسارع|تباط/, /تسارع|تباط/],
+  [/اسطوان/, /أسطوان/], [/مخروط/, /مخروط/], [/كره(?=\s|$)(?! (?:قدم|القدم|سله|السله|طائره|اليد))|(?:^|\s)(?:ل|ال)?كره(?= (?:قطر|نصف|نق))/, /كرة|كرات|لون|احتمال/], [/هرم/, /هرم/], [/منشور/, /منشور/], [/شبه (?:ال)?منحرف/, /شبه/], [/متوازي (?:ال)?اضلاع/, /متوازي/], [/رباعي/, /رباعي|360|180/], [/مركزي/, /مركزي/], [/(?:^|\s)(?:ال)?وتر(?=\s|$)/, /وتر|جا|فيثاغورث/],
+];
+/** What the answer must look like for what he asks: a percentage, an angle. */
+const WANTS = [[/(?:كم|ما|وش|اوجد|احسب|طلع) (?:هي )?(?:ال)?(?:نسبه (?:ال)?مئويه|نسبه (?:ال)?(?:زياده|نقصان|خصم|ربح|خساره|تخفيض|تغير))|كم بالميه|كم نسبت/, /%|:/], [/(?:كم|ما|اوجد|احسب|طلع) (?:قياس )?(?:ال)?زاويه(?=\s|$)(?! (?:اللي )?(?:في|عددها))/, /°|درجة|قائم/]];
+/** Every string of the worked lesson that says what it is about (not its warnings and stories). */
+const spoken = (l) => `${l.title || ''} ${l.goal || ''} ${l.topicName || ''} ${l.ans || ''} ${l.example.q} ${l.example.steps.map((s) => `${s.expr} ${s.why || ''}`).join(' ')} ${l.back ? `${l.back.expr} ${l.back.why}` : ''}`;
+export const senseOf = (q, lesson) => { const L = spoken(lesson); const miss = SENSE.find(([a, b]) => a.test(q.t) && !b.test(L)) || WANTS.find(([a, b]) => a.test(q.t) && !b.test(String(lesson.ans))); return miss ? String(miss[0]) : null; };
+
 const nums = (s) => (String(s).match(/\d+(?:\.\d+)?/g) || []).map(Number);
 const LABEL = /(?:^|\s)(?:لاقرب|ل اقرب|الصف|صف|تمرين|التمرين|سوال|السوال|سؤال|السؤال|مثال|فقره|صفحه|الصفحه|رقم) (?:جزء من )?\d+(?=\s|$)/g;
 const BEYOND = /(?:^|\s)(?:ال)?(?:لوغاريتم\S*|تكامل|كامل|اشتق\S*|مشتقه|نهايه الداله|مصفوف\S*|مركب(?:ه)? الجذور|تباديل|توافيق|مضروب العدد|القيمه المطلقه)(?=\s|$)|(?:^|\s)[xy] (?:سالب|موجب|عدد)|(?:^|\s)(?:لو|بشرط|حيث) (?:ان )?[xy] [^=]{0,3}(?:سالب|موجب)/;
 /**
  * Did the topic take in the WHOLE question? Every number he gave is in the worked lesson, and a root, a π, a ratio of an angle or a
- * bracket he said is there too. When something was left out, the answer would be to another question: not sure.
+ * bracket he said is there too, and so is every word that changes the meaning (SENSE). When something was left out, the answer would be to another question: not sure.
  */
 export function tookAll(q, params, lesson) {
-  if (BEYOND.test(q.t)) return false; const made = `${JSON.stringify(params)} ${lesson.example.q} ${lesson.title || ''}`;
+  if (BEYOND.test(q.t) || senseOf(q, lesson)) return false; const made = `${JSON.stringify(params)} ${lesson.example.q} ${lesson.title || ''}`;
   const have = new Set(nums(made)); for (const v of nums(soundFractions(q.t.replace(LABEL, ' ')).replace(/\^/g, ' '))) if (!have.has(v) && !(v === 90 && /قائم/.test(q.t)) && !(v === 10 && /\* 10 \d|\*10 /.test(q.t))) return false;
   const all = `${made} ${lesson.goal} ${lesson.ans} ${lesson.topicName}`; if (/sqrt|جذر/.test(q.t) && !/sqrt|√|جذر/.test(all) && !/sqrt|√|جذر/.test(JSON.stringify(lesson.example.steps))) return false;
   if (/(?:^|\s)pi(?=\s|$)/.test(q.t) && !/pi|π|دائر|قطاع|أسطوان|مخروط|كرة|قوس/.test(all)) return false;

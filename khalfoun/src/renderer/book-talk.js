@@ -42,6 +42,7 @@ export class BookTalk {
   /** While a lesson is on the card (or closed a moment ago). */
   control(text) {
     const lib = this.d.lessons; if (!lib.teaching) return false; const c = lessonControl(text); if (!c) return false;
+    if ((c.op === 'part' || c.op === 'next') && !lib.where().lesson) return false; // a lesson of the library, not of the books: it knows its own next
     this.turn += 1; this.d.note?.(`heard «${text}» → lesson ${c.op}${c.way ? ` ${c.way}` : ''}`);
     if (c.op === 'got') {
       const g = lib.got(); const next = g.parts > g.part ? 'قول «الجزء التالي» ونكمل.' : g.next ? `الدرس التالي: ${g.next.title}.` : '';
@@ -70,7 +71,11 @@ export class BookTalk {
   }
 
   /** «اشرح قانون الجيب», «درس المتباينات للتاسع بالرسم» */
-  name(text, { sure = false } = {}) { const n = lessonByName(text, { grade: this.grade(), sure }); if (!n) return false; this.open(n.key, { topic: n.topic, way: n.way }, text); return true; }
+  name(text, { sure = false, scene = null } = {}) {
+    const n = lessonByName(text, { grade: this.grade(), sure }); if (!n) return false;
+    if (scene === 'area' && n.topic === 'g9-area-shapes') return false; // «اشرح مساحة متوازي الأضلاع»: the scene that cuts and slides the shape he named
+    this.open(n.key, { topic: n.topic, way: n.way }, text); return true;
+  }
 
   /**
    * His own question on his own numbers. o.explain: only when he wants it explained · o.sure: said in class without his name ·
