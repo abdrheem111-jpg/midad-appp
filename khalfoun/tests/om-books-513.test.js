@@ -90,7 +90,7 @@ const table = (o = {}) => {
   const log = []; const live = { open: false, scene: null, show(s) { this.scene = s; this.open = true; return { ok: true }; }, close() { this.open = false; this.scene = null; } };
   const lessons = new LessonLibrary({ liveExplain: live, learn: { plan: (p) => log.push(['plan', p.way]), result: (p, ok) => log.push(['result', p.way, ok]), rank: async (k, P) => (o.rank ? o.rank(P) : P) } });
   const talk = new BookTalk({ lessons, bubble: (t) => log.push(['say', t]), choices: (L, pick) => log.push(['choices', L.length, pick]), period: () => o.grade ?? null, stops: () => o.stops?.() ?? 0 });
-  const hear = async (t) => { const a = parseCurriculumAsk(t); if (a && !a.grade) a.grade = talk.grade(); const r = talk.control(t) || (a?.grade && talk.address(a, t)) || talk.name(t) || talk.own(t, { bare: true }); await new Promise((d) => { setTimeout(d, 2); }); return r; };
+  const hear = async (t) => { const a = parseCurriculumAsk(t); if (a && !a.grade) a.grade = talk.grade(); const r = talk.control(t) || (a?.grade && talk.address(a, t)) || talk.name(t); await new Promise((d) => { setTimeout(d, 2); }); return r; };
   return { log, live, lessons, talk, hear, says: () => log.filter((x) => x[0] === 'say').at(-1)?.[1] };
 };
 
@@ -108,9 +108,7 @@ test('his classes\' own best way comes first; a slow or broken memory never hold
   const b = table({ rank: () => { throw new Error('gone'); } }); await b.hear('درس ٧-١ تاسع'); assert.equal(b.lessons.taught.key, 'om9-1-7-1');
 });
 
-test('an asked-for answer is said, an explanation keeps it for the end; «وقف» while a lesson is looked up opens nothing', async () => {
-  const c = table(); await c.hear('محيط دائرة قطرها ١٤'); assert.match(c.says(), /الجواب: ١٤π ≈ ٤٣٫٩٨/); assert.doesNotMatch(c.live.scene.beats[0].say, /٤٣/);
-  assert.equal(await c.hear('اشرح كيف نحلل س² + ٧س + ١٢'), true); assert.doesNotMatch(c.says(), /٣|٤/);
+test('«وقف» while a lesson is looked up opens nothing; the lessons of a unit are his to pick', async () => {
   let n = 0; const s = table({ stops: () => (n += 1) }); await s.hear('درس ٤-٢ تاسع'); assert.equal(s.live.open, false);
   const u = table(); await u.hear('وش دروس الوحدة الرابعة عاشر'); const ch = u.log.find((x) => x[0] === 'choices'); assert.equal(ch[1], 2); ch[2]('٤-٢ العلاقات بين الزوايا في الدائرة'); await new Promise((d) => { setTimeout(d, 2); }); assert.equal(u.lessons.taught.key, 'om10-1-4-2');
 });

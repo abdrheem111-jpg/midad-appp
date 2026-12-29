@@ -18,6 +18,7 @@ export class LessonLibrary {
    * @param {{liveExplain: object, parent?: HTMLElement, digits?: () => string, calm?: () => boolean,
    *   say?: (t: string, mood?: string) => void, note?: (t: string) => void,
    *   solve?: (task: string, expr: string) => Promise<object>,
+   *   mine?: (answer: string, way: string|null) => object,
    *   learn?: {plan?: Function, result?: Function, rank?: (key: string, plans: object[]) => Promise<object[]>}}} d
    *   learn: what worked with his classes (the memory of use), when the PC has it
    */
@@ -247,6 +248,7 @@ export class LessonLibrary {
       case 'open': return p.id ? this.openLesson(p.id) : this.openTopic(p.text || '', p.grade || null);
       case 'random': return this.random({ text: p.text || '', grade: p.grade || null });
       case 'lesson': return this.openKey(p.key, { topic: p.topic || null, way: p.way || null });
+      case 'mine': return this.d.mine ? this.d.mine(String(p.answer || ''), p.way || null) : { ok: false, error: 'ما عندي شرح جاهز لهالسؤال.' };
       case 'another': return this.another(p.way || null);
       case 'example': return this.example();
       case 'part': return this.part();

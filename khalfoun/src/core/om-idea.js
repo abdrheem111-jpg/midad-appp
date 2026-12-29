@@ -1,0 +1,149 @@
+// Khalfoun 5.13: which lesson of the grade 9 / 10 books is his question about, and the idea of that lesson in a
+// few words. Khalfoun does NOT answer a free question by himself (his rules misread some of them, and a wrong
+// answer in front of a class is worse than a slow one): the question goes to Claude, and this goes with it:
+//   «كم ميل المستقيم المار بالنقطتين (١، ٢) و(٣، ٨)؟» → الصف التاسع، الوحدة ٧، درس ٧-١ (رسم المستقيمات) · الفكرة …
+// Only when the lesson is sure; otherwise nothing goes, never a guess. Two witnesses are asked: the topic that can
+// read the whole question (core/om-teach.js), and an index of the words each lesson uses. Pure.
+
+import { OM_LESSONS, OM_UNITS, omLesson } from './curriculum-om-9-10.js';
+import { TEMPLATES, makeLesson, sayMaths } from './maths-lessons.js';
+import { OM_STORIES } from './om-stories.js';
+import { choosePlan, exampleOf, findLesson } from './om-teach.js';
+import { plainAsk } from './om-read.js';
+import { wayById } from './explain-ways.js';
+import { IDEA_WORDS } from './om-idea-words.js';
+
+const T = new Map(TEMPLATES.map((t) => [t.id, t]));
+
+// ------------------------------------------------------------------ the words of a question
+
+/** Words that say nothing about the lesson. */
+const STOP = new Set(('في من على علي الى الي عن مع هو هي هم هن كم وش ايش شو موه كل ما لا او ولا ثم اذا هذا هذي هذه هاذا اللي لو انا نحن ان بعد قبل عند عنده عندها عندنا له لها لهم لنا لي كان كانت يكون تكون يصير صار '
+  + 'قيمه اوجد احسب احسبي حل حلها جد اكتب كيف كيفيه ليش هل اي ايهم نبي ابي ابغي ابغا باغي يا سوال جواب عدد اعداد رقم ارقام واحد وحده واحده شي غير نفس يساوي تساوي قيم الحين فيه فيها منه منها عليه عليها كذا بس لين يعني طالب طلاب اشرح '
+  + 'شرح وضح خلفون مثال تمرين لما يوم حال مال حق طيب زين يلا ممكن هات عطني اعطني طلع جيب خبرني قول قولي ابسط صوره ثاني اول ثالث ناتج نتيجه المطلوب معطي').split(' '));
+const bare = (w) => { const b = w.replace(/^(?:وال|بال|فال|كال|لل|ال|و(?=.{4})|ب(?=.{4})|ل(?=.{4}))/, ''); return /^اولي/.test(b) ? 'اولي' : b.length < 4 ? b : b.replace(/(?:ات|ين|ون|ان|يه|ها|هم|ه|ي|ا)$/, ''); }; // (a prime is not «the first»; «جا» stays whole)
+/** The shapes of its maths: a square of the unknown, two equations, a list of numbers… */
+const SHAPES = [
+  ['x2', /[xy]\^2/], ['x3', /[xy]\^3/], ['a^x', /\d\^\(?-?[xن]/], ['^', /\^/], ['^-', /\^\(?-/], ['^/', /\^\(-?\d+\/\d/], ['eq', /[xy)\d]\s*=/], ['=0', /=\s*0(?!\.)/], ['<', /[<>]/], ['xy', /x.*y|y.*x/], ['y=', /y\s*=/], ['2=', /=.*=/],
+  ['sqrt', /sqrt/], ['pi', /(?:^|\s)pi/], ['%', /%/], ['a:b', /\d\s*:\s*\d/], ['pt', /\(-?[\d.]+;/], ['2pt', /\(-?[\d.]+;.*\(-?[\d.]+;/], ['a/b', /(?<![\^(\d])\d+\/\d+/], ['a(x)', /\d\s*\(-?\d*[xy]/], [')(', /\)\s*\(/], ['x/', /\)\s*\/|[xy]\s*\/|\/\s*[xy(]/],
+  ['list', /(?:-?[\d.]+\s*(?:,|و)\s*){3}/], ['x', /[xy]/], ['f(x)', /(?:^|[^ء-ي])[دهعقر]ـ?\s?\((?:x|-?\d+)\)/], ['*10^', /10\s*\^/], ['f^-1', /\^\s*\(?-1\)?\s*\(/],
+];
+const SUM = /^[\s\d.+\-*/()=^]+$/;
+/** What a sentence says about its lesson: stems of its words, and the shapes of its maths. */
+export function clues(text) {
+  const t = plainAsk(String(text)).replace(/ئ/g, 'ي').replace(/ؤ/g, 'و').replace(/(?:^|\s)(?:ال|بال|لل)?(?:جيب|جيوب) (?:ال)?تمام(?=\s|$)/g, ' جيبتمام ').replace(/(?:^|\s)(?:ال|بال|لل)جيب(?=\s|$)/g, ' جيبزاويه '); const out = new Set(); // («الجيب» the sine; «جيب لي» is another word)
+  for (const w of t.split(/[^ء-ي]+/)) { if (w.length < 2 || STOP.has(w)) continue; const b = bare(w); if (b.length > 1 && !STOP.has(b)) out.add(b); }
+  for (const [k, re] of SHAPES) if (re.test(t)) out.add(`#${k}`);
+  const maths = t.replace(/[^\d.+\-*/()=^\s]/g, ''); if (SUM.test(maths) && !/[xy]/.test(t) && /\d\s*[-+*/]\s*\(?\s*\d/.test(maths)) { out.add('#sum'); if ((maths.match(/\d\s*[-+*/]\s*\(?\s*(?=\d)/g) || []).length > 1) out.add('#sums'); }
+  return out;
+}
+
+// ------------------------------------------------------------------ the index
+
+const SHOWN = 4; // worked examples read per topic
+let docs = null; let df = null; let todo = null;
+function begin() { docs = []; df = new Map(); todo = OM_LESSONS.flatMap((l) => l.topics.map((id, i) => [l, id, i])); }
+function one([l, id, i]) {
+  const d = new Map(); const add = (s, w) => { for (const k of clues(s || '')) if ((d.get(k) || 0) < w) d.set(k, w); };
+  add(l.title, i ? 0.6 : 1); for (const n of l.names) add(n, i ? 0.6 : 1); add(IDEA_WORDS[l.key], 0.85); add(IDEA_WORDS[id], 1);
+  const t = T.get(id);
+  if (t) {
+    add(t.name, 1); for (const a of t.aliases || []) add(a, 1); add(OM_STORIES[id]?.[0], 0.2);
+    const P = t.params(); const n = Math.min(SHOWN, P.length); const seen = new Map();
+    for (let k = 0; k < n; k += 1) {
+      const L = makeLesson(t, P[Math.floor((k * P.length) / n)]); for (const w of clues(L.example.q)) seen.set(w, (seen.get(w) || 0) + 1 / n);
+      add(L.goal, 0.6); add(L.check.q, 0.6); add(L.example.steps.map((s) => s.why || '').join(' '), 0.35); add(L.slip?.why, 0.3);
+    }
+    for (const [w, f] of seen) { const v = 0.5 + 0.6 * f; if ((d.get(w) || 0) < v) d.set(w, v); }
+  }
+  docs.push({ key: l.key, grade: l.grade, topic: id, d });
+}
+/** Reads a few more lessons into the index (the page calls it while nothing happens, so the first question does not wait). @returns {boolean} is it whole? */
+export function warmIdeas(n = 4) {
+  if (!docs) begin(); for (const x of todo.splice(0, n)) one(x); if (todo.length) return false;
+  if (!df.size) for (const x of docs) for (const k of x.d.keys()) df.set(k, (df.get(k) || 0) + 1);
+  return true;
+}
+const idf = (k) => (df.has(k) ? Math.log((docs.length + 1) / (df.get(k) + 0.5)) : 0);
+
+/** Words (or a shape of the maths) that name one lesson when they stand together: [seen in the plain question, lesson]. */
+const SIGNS = [
+  [/(?:^|[^ء-ي])[دهعقر]ـ?\s?\((?:x|-?\d+)\)|∘/, 'om10-1-8-1'], [/متجه\S*(?: \S+)* = \(.*(?:\d[ء-ي] |[ء-ي] [+-] \d*[ء-ي])|\(-?\d+; -?\d+\).*اوجد (?:-?\d*[ء-ي] [+-] \d*[ء-ي]|\d[ء-ي])(?=\s|$)/, 'om10-2-14-3'],
+  [/(?:فيات|تكرار\S*|جدول تكراري).*(?:وسط|متوسط|وسيط|منوال)|(?:وسط|متوسط|وسيط|منوال).*(?:فيات|تكرار)/, 'om10-1-5-2'], [/تكرار\S* (?:ال)?تراكمي|(?:ال)?تراكمي/, 'om10-1-7-3'], [/كثافه (?:ال)?تكرار|مدرج تكراري/, 'om10-1-7-2'],
+  [/محيطي|قطعه (?:ال)?متبادله|رباعي دايري/, 'om10-1-4-2'], [/(?:تتناسب|يتناسب|تتغير|يتغير) (?:طردي|عكسي)\S* مع/, 'om10-1-6-1'], [/ارتباط|انتشار/, 'om10-1-7-1'], [/قطر (?:ال)?(?:مستطيل|مربع|شاشه)|مستطيل.*(?:طول )?قطره|مسنود|(?:سلم|حبل)(?!.*زاويه).*(?:جدار|عمود)/, 'om10-2-11-2'],
+  [/(?:^|\s)(?:جا|جتا|ظا)\s?\(?(?:9[1-9]|[1-3]\d\d)|(?:^|\s)(?:جا|جتا|ظا)\s?\(?\d*x.*=|بين 0 و 360/, 'om10-2-13-1'], [/ضلعين.*زاويه (?:ال)?(?:بينهم|بينهما|محصوره).*(?:مساح)/, 'om10-2-13-4'], [/(?:ضلعين|\d+ و \d+).*زاويه (?:ال)?(?:بينهم|بينهما|محصوره)(?!.*مساح)/, 'om10-2-13-3'],
+  [/زاويه (?:ال)?(?:ارتفاع|انخفاض)/, 'om10-2-11-6'], [/من (?:ال)?شمال|(?:شمال|جنوب)\S* (?:ال)?(?:شرق|غرب)|بوصله/, 'om10-2-11-5'], [/(?:اذا |لو )?(?:علم|عرفنا|نعرف)\S* ان|اخترنا واحد (?:من اللي )?يحب|بشرط/, 'om10-2-12-4'], [/بدون ارجاع|مع (?:ال)?ارجاع|ونرجعها|وما نرجعها|مرتين/, 'om10-2-12-2'],
+  [/تسارع|تباط/, 'om10-1-1-5'], [/متشابه\S*.*(?:حجم|مساح)|(?:حجم|مساح).*متشابه/, 'om9-2-12-3'], [/متشابه(?!.*(?:حجم|مساح|حد))/, 'om9-2-12-2'], [/(?:حد|حدين|حدود) (?:ال)?(?:اعلي|ادني|عليا|دنيا)/, 'om9-1-5-3'], [/(?:متناظر|متبادلتين|متحالف)/, 'om9-1-4-2'],
+  [/(?:زاويتين|زاويه).*(?:ثالثه|ثانيه).*مثلث|مثلث.*زاوي.*(?:ثالثه|ثانيه)(?!.*ضلع)/, 'om9-1-4-4'], [/قبل (?:ال)?(?:خصم|زياده|تخفيض|ضريبه)|كم كان\S* قبل|(?:ال)?سعر (?:ال)?اصلي/, 'om9-2-10-1'], [/(?:يخلص|يبني|يبنوا|يحتاج|ينجز|يكفي)\S*.*(?:عامل|عمال|ايام|يوم)|(?:عمال|عاملين|حنفي|مضخ|مكاين).*(?:يوم|ايام|ساع|دقي|دقاي)|(?:يوم|ايام|ساع|دقي|دقاي).*(?:عمال|عاملين|حنفي|مضخ|مكاين)/, 'om9-2-10-4'],
+];
+/** The lessons whose words these are, best first: [{key, topic, score, weight}] (score: how much of what he said the lesson speaks of; weight: how telling those words are). */
+export function rankLessons(text, grade = null) {
+  warmIdeas(Infinity); const q = [...clues(text)].map((k) => [k, idf(k)]); const all = q.reduce((s, [, w]) => s + w, 0); const best = new Map();
+  if (all) for (const x of docs) {
+    let weight = 0; let word = 0; for (const [k, w] of q) { const v = (x.d.get(k) || 0) * w; weight += v; if (k[0] !== '#') word += v; } if (!weight) continue;
+    const score = (weight / all) * (grade && x.grade !== grade ? 0.85 : 1); const o = best.get(x.key); if (!o || score > o.score) best.set(x.key, { key: x.key, topic: x.topic, score, weight, word });
+  }
+  const t = plainAsk(String(text)).replace(/ئ/g, 'ي').replace(/ؤ/g, 'و');
+  for (const [re, key] of SIGNS) if (re.test(t)) { const l = omLesson(key); const o = best.get(key) || { key, topic: l.topics[0], score: 0.2, weight: 0, word: 0 }; if (!o.sign) best.set(key, { ...o, score: o.score + (grade && l.grade !== grade ? 0.15 : 0.3), weight: o.weight + 4, word: o.word + 4, sign: true }); }
+  return [...best.values()].sort((a, b) => b.score - a.score);
+}
+
+// ------------------------------------------------------------------ the lesson, when it is sure
+
+const SURE = { agree: 0.6, score: 0.55, ahead: 0.12, weight: 6, word: 2 };
+/**
+ * The lesson a question belongs to, or null when it is not sure. A topic that read the whole question must also be (nearly)
+ * the best by its words; words alone must say most of the sentence, be telling (a shape of the maths is not enough), and be well ahead of every other lesson.
+ * @param {string} text
+ * @param {{grade?: number|null, read?: {key: string, topic: string}|null}} [o] read: the topic that could read it (askOwn, lessonByTalk)
+ * @returns {{key: string, topic: string}|null}
+ */
+export function sureLesson(text, { grade = null, read = null } = {}) {
+  const R = rankLessons(text, grade); const [a, b] = R;
+  if (read) return !a || (R.find((x) => x.key === read.key)?.score || 0) >= a.score * SURE.agree ? { key: read.key, topic: read.topic } : null;
+  if (!a || a.score < SURE.score || a.weight < SURE.weight || a.word < SURE.word || a.score - (b?.score || 0) < SURE.ahead) return null;
+  return { key: a.key, topic: a.topic };
+}
+
+// ------------------------------------------------------------------ the idea, in a few words
+
+const uniq = (L, n) => [...new Set(L.filter(Boolean))].slice(0, n);
+/** «نطرح 3 ← نقسم على 2» → «نطرح ← نقسم»: the steps without the numbers of our own example. */
+const steps = (l) => uniq(l.example.steps.map((s) => String(s.why || '').replace(/:.*$/, '').replace(/\s*(?:على|في)?\s*\(?-?[\d.]+[^ء-ي]*$/, '').trim()).filter((w) => w.length > 2 && !/^(?:السؤال|الجواب|المعطى|العبارة|المعادلة|العدد|الدالة|الكسر|النقطة)$/.test(w) && !/[\dx=]/.test(w)), 4).join(' ← ');
+const ideas = new Map();
+/**
+ * What a colleague would tell Claude about a lesson before the question: the idea, how the book does it, what pupils get
+ * wrong, and what Khalfoun has ready for it. Our own words, from the lesson's own examples; no answer to his question.
+ */
+export function ideaOf(key, topic = null) {
+  const L = omLesson(key); if (!L) return null; const id = topic && T.has(topic) ? topic : L.topics.find((x) => T.has(x)); if (!id) return null; const k = `${key} ${id}`; if (ideas.has(k)) return ideas.get(k);
+  const P = T.get(id).params(); const all = P.map((p, i) => (i < 8 ? makeLesson(T.get(id), p) : null)).filter(Boolean); const plan = choosePlan(key, { topic: id });
+  const out = {
+    key, topic: id, grade: L.grade, term: L.term, unit: L.unit, unitTitle: L.unitTitle, code: L.code, title: L.title, part: T.get(id).name,
+    idea: uniq(all.map((l) => l.goal), 3), how: uniq(all.map(steps), 6).sort((a, b) => b.length - a.length)[0] || '', slip: uniq(all.map((l) => l.slip?.why), 2),
+    way: plan?.way || null, wayName: wayById(plan?.way)?.ar || null, scene: plan?.scene || null, act: plan?.act || null, example: exampleOf(id, 0).title,
+  };
+  ideas.set(k, out); return out;
+}
+const TERMS = ['', 'الأول', 'الثاني'];
+/**
+ * The same in one line for Claude, with the question (it goes with every such question, so it is short).
+ * o.own: Khalfoun can show it on his numbers once Claude's answer agrees (maths_lesson op mine) · o.way: the strategy he named
+ */
+export function ideaNote(key, topic = null, { own = false, way = null } = {}) {
+  const i = ideaOf(key, topic); if (!i) return ''; const say = (s) => sayMaths(s, { digits: 'arabic' }); const w = wayById(way) || wayById(i.way); const part = omLesson(key).topics[0] === i.topic ? '' : ` part=${i.topic}`;
+  const line = (ideas, slips) => [`${i.grade === 9 ? 'التاسع' : 'العاشر'}، الفصل ${TERMS[i.term]}، درس ${i.code} «${i.title}»${i.part && i.part !== i.title ? ` (${i.part})` : ''}`, `الفكرة: ${i.idea.slice(0, ideas).map(say).join(' / ')}`,
+    i.how && `الطريقة: ${say(i.how)}`, slips && i.slip.length && `غلط الطلاب: ${i.slip.slice(0, slips).map(say).join(' / ')}`, w && `يناسبه الشرح ${w.ar} (${w.id})`, `الدرس الجاهز: maths_lesson op=open grade=${i.grade} lesson=${i.code}${part}`, own && 'وجاهز بأرقام سؤاله: maths_lesson op=mine'].filter(Boolean).join('. ');
+  return [[3, 2], [2, 1], [1, 1], [1, 0]].map(([a, b]) => line(a, b)).find((x, n) => x.length <= NOTE || n === 3).slice(0, NOTE + 60);
+}
+/** Longest line that goes with a question. */
+const NOTE = 460;
+
+/** «قانون الجيب» names a lesson, not a unit: the unit it is in. @returns {{unit: object, lesson: object}|null} */
+export function unitOfLesson(text, grade = null) { const f = findLesson(text, { grade }); return f ? { unit: OM_UNITS.find((u) => u.lessons.some((l) => l.key === f.lesson.key)), lesson: f.lesson } : null; }
+/** For Claude's `curriculum` tool: the idea of the lesson it asked about (or named in words) in a unit of the two books; {} for the others. */
+export function ideaIn(unit, lesson = null, text = '') {
+  const f = lesson?.key ? { lesson, topic: null } : text && unit?.lessons?.some((l) => l.key) ? findLesson(text, { grade: unit.grade }) : null; if (!f || !unit.lessons?.some((l) => l.key === f.lesson.key)) return {};
+  const i = ideaOf(f.lesson.key, f.topic); if (!i) return {}; const say = (s) => sayMaths(s, { digits: 'arabic' });
+  return { idea: { lesson: `${i.code} ${i.title}`, idea: i.idea.map(say), method: say(i.how), usualSlip: i.slip.map(say), way: i.way, ...(i.scene ? { scene: i.scene } : {}), ...(i.act ? { move: i.act } : {}), terms: omLesson(f.lesson.key).names } };
+}

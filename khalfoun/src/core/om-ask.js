@@ -7,6 +7,7 @@
 import { askOwn, choosePlan, findLesson } from './om-teach.js';
 import { wayFromWords, wantsAnotherWay } from './explain-ways.js';
 import { lessonByTalk } from './om-talk.js';
+import { sureLesson } from './om-idea.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 const prep = (s) => String(s || '').replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[؟?!،,.:]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:يا )?(?:خلفون|خلفان)\s+/, '').replace(/\s+يا (?:خلفون|خلفان)$/, '');
@@ -61,17 +62,36 @@ const MATHS = /[=<>]|(?:^|\s)(?:ال)?(?:يساوي|اكبر من|اصغر من|
 const PC = /(?:^|\s)(?:ال)?(?:وورد|بوربوينت|قوقل|جوجل|google|اكسل|مفكره|شاشه|يوتيوب|متصفح|ملف|موقع|رابط|بالاخضر|بالاحمر|بالازرق)(?=\s|$)|^(?:اكتب|خلاص|ابحث|افتح|سكر|شغل|الصق|انسخ|حدد|اعكس|دور|ازح|انقل|كبر|صغر)\S*(?:\s+\S+)*\s+(?:السبوره|سبوره|حول|لليمين|لليسار)(?=\s|$)|^(?:خلاص|ابحث|افتح|سكر|شغل|الصق|انسخ|اعكس|دور)\S*\s|\[\S+\]/;
 /** Talk about who answered or what we did, not a question to work out («منو اللي جاوب أمس على سؤال جذر ٧٢»). */
 const PAST = /(?:^|\s)(?:(?:(?:منو|مين) (?:هو )?(?:اللي |ال)?|من (?:هو )?اللي )(?:جاوب|حل|غاب|قال|سال|طلع|شارك|كتب)|جاوب|غاب|شارك|سوينا|اخذنا|شرحنا|حلينا|خلصنا)\S*(?=\s|$)/;
-/**
- * His own question on his own numbers, when a topic of the two books reads it.
- * o.explain: only when he asks for it to be explained (the quick engines take a bare sum) · o.sure: said in class without his name
- * · o.bare: surely said to Khalfoon (typed, or with his name), so «محيط دائرة قطرها ١٤» needs no «كم»
- * @returns {{op: 'own', topic, params, lesson, key, plan, answer, explain: boolean}|null}
- */
-export function ownQuestion(text, { grade = null, explain = false, sure = false, bare = false } = {}) {
+/** Is it a question to work out, or an order to explain one? (not an order for the PC, not talk about who answered) @returns {{t: string, way: string|null, ex: boolean}|null} */
+function asking(text, { explain = false, sure = false, bare = false } = {}) {
   const t = prep(text); if (!t || t.length > 240 || PAST.test(t)) return null; const way = waySaid(text); const ex = EXPLAIN.test(t) || Boolean(way);
   if (explain && !ex) return null; if (!ex && !ASKS.test(t) && !ORDER.test(t) && !(bare && MATHS.test(t))) return null; if (PC.test(/تتناسب|يتناسب|(?:مساحه|قياس|قطر|ابعاد|طول|عرض) (?:ال)?شاشه/.test(t) ? t.replace(/(?:ال)?شاشه/g, ' ') : t) || /(?:^|\s)اكتب\S*\s+(?:لي |لهم )?(?:ال)?(?:معادله|معادلات|عباره(?! جبريه)|تمرين|سؤال|عنوان)(?=\s|$)(?!\s+(?:ال)?(?:مستقيم|خط|مماس))/.test(t) || /(?:^|\s)(?:ال)?درس\s+(?:رقم\s+)?\d/.test(t) || /(?:^|\s)(?:ال)?(?:اسئله|اسيله|تمارين|فقرات|صفحات)\s+\d/.test(t) || /\n/.test(String(text).trim())) return null;
   if (sure && !/^(?:(?:ممكن|يلا|الحين|طيب)\s+)?(?:اشرح|وضح|حل|حلل|بسط|اوجد|احسب|ارسم|فك|عوض|قرب|وريهم|ورهم|وريني|حول|قسم|اكتب)/.test(t)) return null;
-  const r = askOwn(text, { grade: gradeSaid(t) || grade, way }); return r ? { op: 'own', explain: ex, ...r } : null;
+  return { t, way, ex };
+}
+/**
+ * His own question on his own numbers, when a topic of the two books reads it. What comes out is NOT said to him by itself: some
+ * sentences are read wrong (44 of 409 new ones, 5.13), so it only names the lesson (lessonOfAsk) and is shown when Claude's own answer agrees.
+ * o.explain: only when he asks for it to be explained · o.sure: said in class without his name
+ * · o.bare: surely said to Khalfoun (typed, or with his name), so «محيط دائرة قطرها ١٤» needs no «كم»
+ * @returns {{op: 'own', topic, params, lesson, key, plan, answer, explain: boolean}|null}
+ */
+export function ownQuestion(text, { grade = null, ...o } = {}) {
+  const a = asking(text, o); if (!a) return null;
+  const r = askOwn(text, { grade: gradeSaid(a.t) || grade, way: a.way }); return r ? { op: 'own', explain: a.ex, ...r } : null;
+}
+
+/**
+ * The lesson a free question (or «اشرح لهم ليش …») belongs to, for the line that goes to Claude with it (core/om-idea.js); null when it is
+ * not sure, or this hour's class is not grade 9 or 10. own: the same question worked out here, kept until Claude has its own answer.
+ * question: surely one to work out, not an order for the PC («اكتب الكسر ٦/٨ في أبسط صورة», but not «اكتب ٢س + ٣ = ١١»).
+ * @returns {{key: string, topic: string, way: string|null, own: object|null, question: boolean}|null}
+ */
+export function lessonOfAsk(text, { grade = null } = {}) {
+  const t = prep(text); const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; if (/^(?:افتح|شغل|سكر|طلع|جيب|حط|اكتب|خانه|ذكر\S*|علم(?:هم|ني) (?:ال)?(?:لام|حروف))(?=\s).*(?:(?:ال)?(?:اله|الاله) (?:ال)?حاسبه|خانه|عنوان|ملف|برنامج|شمسيه|ساعه \d)/.test(t)) return null; const g = said || grade;
+  const own = ownQuestion(text, { grade, bare: true }); const told = own || PAST.test(t) ? null : lessonByTalk(t.replace(GRADE_WORDS, ' ').replace(/\s+/g, ' ').trim(), { grade: g });
+  if (!own && !told && !asking(text, { bare: true })) return null;
+  const f = sureLesson(text, { grade: g, read: own || told }); return f ? { ...f, way: waySaid(text) || told?.way || null, own: own && own.key === f.key ? own : null, question: Boolean(own && own.key === f.key && asking(text) && !/^(?:ا)?رسم/.test(t)) } : null;
 }
 
 /** For the memory of use (main/learn): the way and the move that fit the lesson this sentence is about, or null when it is not sure. */

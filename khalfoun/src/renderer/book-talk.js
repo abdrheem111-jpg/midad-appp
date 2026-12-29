@@ -1,12 +1,13 @@
-// Khalfoun 5.13: talking about the grade 9 and 10 books, at once and without Claude:
+// Khalfoun 5.13: talking about the grade 9 and 10 books. The ready lessons at once and without Claude, his own questions with it:
 //   «درس ٤-٢ تاسع», «وش دروس الوحدة الرابعة عاشر», «اشرح قانون الجيب»  → that lesson, by the strategy that fits it
-//   «اشرح كيف نحلل س² + ٥س + ٦», «كم ميل المستقيم …»                     → his own question, worked out on his numbers
+//   «اشرح كيف نحلل س² + ٥س + ٦», «كم ميل المستقيم …»                     → Claude answers it, with the idea of its lesson
 //   while it is on the card: «ما فهموا», «بقصة», «فهموا», «مثال ثاني», «الجزء التالي», «الدرس التالي»
 // The page calls the four steps below from its road of what it heard (renderer/overlay.js); each says whether it took the sentence.
 
 import { addressOf, lookup } from '../core/curriculum-om.js';
-import { lessonByName, lessonControl, onlyAddress, ownQuestion, waySaid } from '../core/om-ask.js';
-import { sayMaths } from '../core/maths-lessons.js';
+import { lessonByName, lessonControl, lessonOfAsk, onlyAddress, waySaid } from '../core/om-ask.js';
+import { ideaNote, warmIdeas } from '../core/om-idea.js';
+import { sameAnswer } from '../core/om-same.js';
 import { omLesson } from '../core/curriculum-om-9-10.js';
 import { wayById } from '../core/explain-ways.js';
 
@@ -19,7 +20,9 @@ export class BookTalk {
    *   remember?: (kind: string, text: string) => void, note?: (t: string) => void, period?: () => number|null, stops?: () => number, digits?: () => string}} d
    *   lessons: renderer/lesson-library.js · period: the grade of the class he has now (his timetable) · stops: grows when he says «وقف»
    */
-  constructor(d) { this.d = d; this.turn = 0; }
+  constructor(d) { this.d = d; this.turn = 0; this.asked = null; }
+  /** Gets the lessons' words ready a few at a time while the PC is free, so his first question does not wait half a second for them. */
+  warm(later = (f) => setTimeout(f, 60)) { if (!warmIdeas(3)) later(() => this.warm(later)); }
 
   num(v) { return this.d.digits?.() === 'latin' ? String(v) : String(v).replace(/[0-9]/g, (c) => AR[c]); }
   /** The grade he means when he names none: this hour's class, else the lesson he had a moment ago. */
@@ -70,23 +73,43 @@ export class BookTalk {
     this.d.choices?.(L.map(([t]) => t), (label) => { const hit = L.find(([t]) => t === label); if (hit) this.open(hit[1], {}, said); });
   }
 
-  /** «اشرح قانون الجيب», «درس المتباينات للتاسع بالرسم» */
+  /** «اشرح قانون الجيب», «درس المتباينات للتاسع بالرسم»: by its name. One he only describes («اشرح لهم ليش نجمع الأسس») goes to Claude with its idea: a description can fit another lesson. */
   name(text, { sure = false, scene = null } = {}) {
     const n = lessonByName(text, { grade: this.grade(), sure }); if (!n) return false;
-    if (n.told && scene) return false; // a scene he named with his own words is shown as he said it
+    if (n.told) return false;
     if (scene === 'area' && n.topic === 'g9-area-shapes') return false; // «اشرح مساحة متوازي الأضلاع»: the scene that cuts and slides the shape he named
     this.open(n.key, { topic: n.topic, way: n.way }, text); return true;
   }
 
   /**
-   * His own question on his own numbers. o.explain: only when he wants it explained · o.sure: said in class without his name ·
-   * o.bare: surely said to Khalfoon. The answer is said only when he asked for it alone; an explanation keeps it for the end.
+   * His own question is Claude's to answer: a wrong answer said at once in front of the class is worse than one that takes a few seconds.
+   * What Khalfoun gives is the idea of its lesson, in one line that goes with the question; '' when the lesson is not sure.
    */
-  own(text, o = {}) {
-    const q = ownQuestion(text, { grade: this.grade(), ...o }); if (!q) return false; this.turn += 1;
-    const r = this.d.lessons.openOwn(q); if (!r?.ok) { this.d.note?.(`own question «${text}»: ${r?.error || 'not shown'}`); return false; }
-    this.d.note?.(`heard «${text}» → own question ${q.topic} by ${r.way}`);
-    if (q.explain) this.d.bubble(`يلا نشوفها ${r.way === 'example' ? 'ونكشف الغلط اللي يصير فيها' : wayById(r.way)?.ar || 'خطوة خطوة'} ✏️`, 'happy'); else this.d.bubble(`الجواب: ${sayMaths(q.answer, { digits: this.d.digits?.() })} ✅`, 'happy', true);
-    this.d.remember?.('topic', `سؤال: ${q.lesson.title}`); return true;
+  idea(text) {
+    this.asked = null; const f = this.lessonFor(text); if (!f) return '';
+    if (f.own) this.asked = { q: f.own, at: Date.now(), question: f.question };
+    this.d.note?.(`question «${text}» → claude, with the idea of ${f.key} ${f.topic}${f.own ? ' (worked out here too)' : ''}`);
+    return ideaNote(f.key, f.topic, { own: Boolean(f.own), way: f.way });
+  }
+
+  /** Was the sentence just looked at surely a question to work out? (then it is not tried as an order for the PC first) */
+  get isQuestion() { return Boolean(this.asked?.question); }
+  lessonFor(text) { try { return lessonOfAsk(text, { grade: this.grade() }); } catch { return null; } }
+  /** Claude is off or out of reach: his question is not answered by guesswork, the ready lesson it belongs to is offered. */
+  offer(text) {
+    const f = this.lessonFor(text); const L = f && omLesson(f.key); if (!L) return false; this.d.note?.(`question «${text}» without claude → offers ${f.key}`);
+    this.d.bubble(`سؤالك يحتاج Claude، وهو مب معنا الحين. عندي درسه جاهز: ${L.title}. أفتحه؟`, 'thinking', true);
+    this.d.choices?.([`افتح درس ${L.title}`], () => this.open(f.key, { topic: f.topic, way: f.way }, text)); return true;
+  }
+
+  /**
+   * Claude worked his question out and asks for Khalfoun's own explanation of it, on the class's numbers (the tool maths_lesson, op mine).
+   * It is shown only when both came to the same answer; Claude is never told ours, so that it looks at its own again.
+   */
+  mine(answer, way = null) {
+    const a = this.asked; if (!a || Date.now() - a.at > 4 * 60000) return { ok: false, error: 'ما عندي شرح جاهز بأرقام هالسؤال. اشرحها انت بـ steps أو live_explain.' };
+    if (!sameAnswer(answer, a.q.answer)) { this.d.note?.(`own question ${a.q.topic}: Claude said «${answer}», here «${a.q.answer}»: not shown`); return { ok: false, error: 'حلي ما يطابق جوابك، فما عرضت شي. تأكد من حلك بأداة math، وبعدها اشرحها انت بـ steps أو live_explain.' }; }
+    const q = a.q; this.turn += 1; const r = this.d.lessons.openOwn(way ? { ...q, plan: { ...q.plan, way } } : q); if (!r?.ok) return r;
+    this.d.note?.(`own question ${q.topic}: Claude agrees, shown by ${r.way}`); this.d.remember?.('topic', `سؤال: ${q.lesson.title}`); return r;
   }
 }

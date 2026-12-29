@@ -46,6 +46,7 @@ import { parentMessages, unitPlan, levelPrintout, afterLesson, RoutineBook, desc
 import { templateFields, fillTemplate } from '../office/template-fill.js';
 import { PhraseBank, PHRASE_KINDS, exitTicket, tallyVotes, fistToFive, lessonSurprise, waitTimeMs } from '../../core/spontaneous.js';
 import { lookup as curriculumLookup, findByText as curriculumFind, forClaude as curriculumForClaude, UNCERTAIN_TOPICS } from '../../core/curriculum-om.js';
+import { ideaIn, unitOfLesson } from '../../core/om-idea.js';
 import { FEELINGS, keysNeedConsent } from '../../core/claude-persona.js';
 import { SHAPES, COLORS, cleanPlan, KINDS } from '../../core/office-plan.js';
 import { colourValue, hexOf } from '../../core/colours.js';
@@ -1135,21 +1136,28 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
     },
     {
       name: 'maths_lesson',
-      description: `Khalfoun's library of ${allLessons().length} ready, interactive maths lessons for Omani school maths (grades 1–12), display only. Each lesson plays in the live card: an opening card, the little helpers act the idea out (protractor, Pythagoras squares, π unrolled, graphs, spinner and dice, bars and pie, growing patterns, transformations, stacking cubes, mango juice ratios, algebra tiles, Venn, matrices, the balance…), then a worked example line by line (its answers checked by the maths engine), then a check question with four choices and a pause for the class. Use it when the teacher asks for a LESSON («اشرح درس نظرية فيثاغورس»، «وريني دروس الصف السابع»، «درس عشوائي في الكسور»). op: search (returns matching lessons: id, grade, title; shows nothing), browse (opens the searchable panel at a grade/topic), open (by id; a lesson of the grade 9 or 10 book by grade and lesson code, with the strategy he named in way; or the first lesson of the topic in text), random (in text/grade), next (the next lesson of the same topic), close. text: topic words in Arabic («فيثاغورس»، «المتباينات»، «الكسور المتكافئة»); grade: 1–12. The teacher drives the playing lesson with «كمل، رجع، عيد، أسرع، وقف» like any live explanation. After opening, say one short sentence.`,
+      description: `Khalfoun's library of ${allLessons().length} ready, interactive maths lessons for Omani school maths (grades 1–12), display only. Each lesson plays in the live card: an opening card, the little helpers act the idea out (protractor, Pythagoras squares, π unrolled, graphs, spinner and dice, bars and pie, growing patterns, transformations, stacking cubes, mango juice ratios, algebra tiles, Venn, matrices, the balance…), then a worked example line by line (its answers checked by the maths engine), then a check question with four choices and a pause for the class. Use it when the teacher asks for a LESSON («اشرح درس نظرية فيثاغورس»، «وريني دروس الصف السابع»، «درس عشوائي في الكسور»). op: search (returns matching lessons: id, grade, title; shows nothing), browse (opens the searchable panel at a grade/topic), open (by id; a lesson of the grade 9 or 10 book by grade and lesson code, with the strategy he named in way; or the first lesson of the topic in text), mine (his OWN question, explained on his numbers with our drawing and moves: only when «درس الكتاب لسؤاله» says it is ready; solve it yourself first and give your answer, it is shown only if ours agrees), random (in text/grade), next (the next lesson of the same topic), close. text: topic words in Arabic («فيثاغورس»، «المتباينات»، «الكسور المتكافئة»); grade: 1–12. The teacher drives the playing lesson with «كمل، رجع، عيد، أسرع، وقف» like any live explanation. After opening, say one short sentence.`,
       schema: {
-        op: z.enum(['search', 'browse', 'open', 'random', 'next', 'close']),
+        op: z.enum(['search', 'browse', 'open', 'mine', 'random', 'next', 'close']),
+        answer: z.string().min(1).max(160).optional().describe('with op mine: YOUR final answer to his question, short («س = 3 أو س = -2», «24 و 36», «3/8»)'),
         text: z.string().max(80).optional(),
         grade: z.number().int().min(1).max(12).optional(),
         id: z.string().max(40).optional(),
         lesson: z.string().regex(/^\d{1,2}-\d{1,2}$/).optional().describe('with op open and grade 9 or 10: the lesson code of the Omani book, like "4-2"'),
+        part: z.string().regex(/^g\d{1,2}-[a-z0-9-]{2,30}$/).optional().describe('with lesson: the part of it named in «درس الكتاب لسؤاله»'),
         way: z.enum(['hands', 'story', 'act', 'picture', 'table', 'compare', 'steps', 'reverse', 'example', 'question']).optional().describe('grades 9 and 10: the strategy he asked for (default: the one that fits the lesson)'),
       },
       handler: async (p) => {
         if (p.op === 'open' && p.lesson) {
           const at = curriculumLookup({ grade: p.grade || null, unit: Number(p.lesson.split('-')[0]), lesson: p.lesson }).lesson;
           if (!at?.key) return fail('ما فيه درس بهالرقم في كتاب التاسع أو العاشر. تأكد من الصف ورقم الدرس بأداة curriculum.');
-          const r = await ctx.ui('lesson', { op: 'lesson', key: at.key, way: p.way });
+          const r = await ctx.ui('lesson', { op: 'lesson', key: at.key, way: p.way, topic: p.part });
           return r?.ok ? text(`بديت درس ${p.lesson} «${at.title}» للصف ${p.grade} (${r.way}): ${r.beats} خطوات، وكل خطوة تنقال مع رسمتها. لا تعيد الكلام.`) : fail(r?.error || 'ما قدرت أفتح الدرس.');
+        }
+        if (p.op === 'mine') {
+          if (!p.answer) return fail('حل السؤال أول، وبعدها عطني جوابك في answer.');
+          const r = await ctx.ui('lesson', { op: 'mine', answer: p.answer, way: p.way });
+          return r?.ok ? text(`جوابك طابق حلي، وبديت شرح سؤاله على أرقامه (${r.way}): ${r.beats} خطوات، وكل خطوة تنقال مع رسمتها. لا تعيد الكلام.`) : fail(r?.error || 'ما قدرت أعرضها. اشرحها انت بـ steps أو live_explain.');
         }
         if (p.op === 'search') {
           const list = searchLessons({ text: p.text || '', grade: p.grade || null, limit: 12 });
@@ -1607,7 +1615,7 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
     },
     {
       name: 'curriculum',
-      description: 'Where a lesson is in the Omani books (3.30 «فهرس المنهج»), read-only: by address (grade, track basic/advanced, term, unit number, lesson code like "5-2") or by words (a topic name). Returns the unit, its lesson codes and titles (our own words, no book text), which of Khalfoon\'s ready lessons and animations cover it, and whether it was verified. Use it before explaining a named unit or lesson, to stay within what the class has been taught and to use the book\'s own terms (e.g. المتتاليات والمتسلسلات). Only some grades are in the index; say so when a unit is not there instead of guessing its number.',
+      description: 'Where a lesson is in the Omani books (3.30 «فهرس المنهج»), read-only: by address (grade, track basic/advanced, term, unit number, lesson code like "5-2") or by words (a topic name). Returns the unit, its lesson codes and titles (our own words, no book text), which of Khalfoon\'s ready lessons and animations cover it, for a lesson of grades 9 and 10 its idea (the idea, the book\'s way, the usual slip, the strategy and move that fit), and whether it was verified. Use it before explaining a named unit or lesson, to stay within what the class has been taught and to use the book\'s own terms (e.g. المتتاليات والمتسلسلات). Only some grades are in the index; say so when a unit is not there instead of guessing its number.',
       schema: {
         text: z.string().max(80).optional(),
         grade: z.number().int().min(1).max(12).optional(),
@@ -1625,8 +1633,9 @@ Rules: few words on the board (2–6 per thing), one idea per beat, speech and p
           const r = curriculumLookup({ grade: a.grade || null, track: a.track || null, term: a.term || null, unit, lesson: a.lesson || null, subject: a.subject || 'maths' });
           units = r.unit ? [r.unit] : r.candidates; lesson = r.lesson;
         } else if (a.text) units = curriculumFind(a.text, { grade: a.grade || null, subject: a.subject || null }).slice(0, 3);
+        if (!units.length && a.text && a.subject !== 'science') { const f = unitOfLesson(a.text, a.grade || null); if (f) { units = [f.unit]; lesson = f.lesson; } }
         if (!units.length) return text('مو في الفهرس: الفهرس فيه لين الحين التاسع والعاشر (الفصلين)، الحادي عشر أساسي (الفصل الأول)، الثاني عشر أساسي (الفصل الثاني)، وحدات الصف الثامن، وعلوم الرابع والثامن. لا تخمن رقم الوحدة.');
-        const out = units.map((u) => ({ ...curriculumForClaude(u, units.length === 1 ? lesson : null), uncertainLessons: (u.topics || []).filter((t) => UNCERTAIN_TOPICS[t]) }));
+        const out = units.map((u) => ({ ...curriculumForClaude(u, units.length === 1 ? lesson : null), ...ideaIn(u, units.length === 1 ? lesson : null, a.text), uncertainLessons: (u.topics || []).filter((t) => UNCERTAIN_TOPICS[t]) }));
         return text(JSON.stringify(out.length === 1 ? out[0] : out));
       },
     },

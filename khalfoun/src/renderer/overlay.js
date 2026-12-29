@@ -1200,6 +1200,7 @@ const showcase = new ShowcasePlayer({
 const mathsLessons = new LessonLibrary({
   liveExplain, parent: document.body, digits: () => mathDigits(), calm: () => brain?.memory?.data?.fxEnabled === false,
   note: (t) => bridge.note?.(t), solve: (task, expr) => (bridge.math?.solve ? bridge.math.solve(task, expr) : Promise.resolve(null)),
+  mine: (answer, way) => bookTalk.mine(answer, way), // 5.13: his own question, once Claude's answer agrees with the one worked out here
   get learn() { return bridge.learn; }, // 5.13: which way worked with his classes (when this copy keeps that memory)
 });
 // 5.13 «يتعلم المنهج»: the grade 9 and 10 books by address, by name, and his own questions, at once
@@ -1918,12 +1919,10 @@ function hearNow(text, opts = {}) {
     if (bm.op === 'gallery') showBubble('هذي حركاتي وأنا أشتغل بيدي 💪', 'happy');
     return;
   }
-  // 5.13 a lesson of the two books by its name («اشرح قانون الجيب»), and his own question when he wants it explained
-  // («اشرح كيف نحلل س² + ٥س + ٦»); an equation he solves with his own hands keeps its way below
+  // 5.13 a lesson of the two books by its name («اشرح قانون الجيب»); his own question goes to Claude with the idea of its lesson (below)
   const unnamed = Boolean(opts.session && !opts.typed && !/خلفون|خلفان/.test(nt)); // in class, and not surely to him
   const byHand = parseLiveRequest(t);
   if (!mind?.question && bookTalk.name(t, { sure: unnamed, scene: byHand?.kind })) return;
-  if (!mind?.question && !byHand && bookTalk.own(t, { explain: true })) return;
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
   const lq = parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) });
   // a topic the library does not have goes on to the brain (it may be the teacher's own lesson)
@@ -2029,8 +2028,6 @@ function hearNow(text, opts = {}) {
   // «حل ٢س + ٣ = ١١» / «حلل س تربيع ناقص تسعة»: SymPy on this PC solves it step by step, no Claude needed
   const mc = !opts.noMath ? mathCommand(t) : null;
   if (mc && bridge.math) { localMath(mc, t, opts); return; }
-  // 5.13 his own question of the two books («كم ميل المستقيم …»، «قسم ٤٥ بنسبة ٢:٣»): worked out here on his numbers
-  if (!mind?.question && bookTalk.own(t, { sure: unnamed, bare: !unnamed })) { noteLatency('local', opts); return; }
   // 5.13: one step he is sure of («صغر النافذة», «اضغط على إدراج»): here, at once
   if (flyOrder(t, opts, g, false)) return;
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);
@@ -2060,8 +2057,10 @@ function hearNow(text, opts = {}) {
     if (!known || mind.question) {
       withMind = opts.quietIfUnknown ? t : '';
       if (!withMind) followUntil = Date.now() + 9000; else if (!(mind.question && yesNo(t))) cameOfIt = 'mind'; // (known to be for him when he answers it)
+      // 5.13: a question of the grade 9 / 10 books takes the idea of its lesson with it; one that is surely to be worked out is not tried as an order for the computer first
+      const book = mind.question ? '' : bookTalk.idea(t);
       // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
-      if (!mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
+      if (!(book && bookTalk.isQuestion) && !mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
       bridge.note?.(`heard «${t}» → claude`);
       // Claude will click and type on the screen: Khalfoun's window must let the mouse through,
       // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
@@ -2069,7 +2068,7 @@ function hearNow(text, opts = {}) {
       if (!ink.pen && !panelsOpen()) setInteractive(false);
       // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
       times?.mark('route');
-      const askOpts = { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0 };
+      const askOpts = { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, ...(book ? { book } : {}) };
       // 5.3: «نعم / لا» answers the question of the job that asked it (that job waits for it)
       if (mind.question && yesNo(t)) { mind.ask(t, askOpts); return; }
       // one job at a time: a correction (or a new order instead of answering his question) replaces
@@ -2117,6 +2116,8 @@ function localHear(t, opts = {}) {
     if (Date.now() - Math.max(mind.limitSaidAt || 0, mind.slowSaidAt || 0) < 6000) return;
     reply = { say: 'هذي أحتاج لها Claude، وما يرد علي الحين. جرّبها بعد شوي.', situation: 'mind_away', emotion: { emotion: 'sorry', intensity: 1 }, quiet: Boolean(opts.silent) };
   }
+  // 5.13: a question of the grade 9 / 10 books while Claude is away: its ready lesson is offered (no answer by guesswork)
+  if (/^(?:not_understood|mind_away)$/.test(reply?.situation || '') && !opts.silent && bookTalk.offer(t)) return;
   handle(reply);
 }
 
@@ -4165,6 +4166,7 @@ async function start() {
       if (['click', 'drag', 'scroll', 'move_mouse'].includes(name) && !ink.pen) setInteractive(false);
     },
   });
+  setTimeout(() => bookTalk.warm(), 12000); // 5.13: the words of the 115 lessons, long before his first question
   screenUi.start(); // 3.20: the screen state, «هذا» and the proactive gate
   if (bridge.mind) mind.refresh().then(() => renderMind());
   // he chose Claude and it is not ready (the login could not be checked at the start, it was fixed elsewhere): looked at again in a while

@@ -47,17 +47,17 @@ export function road(o = {}) {
   const view = (name) => new Proxy({ open: false }, { get: (t, k) => (k in t ? t[k] : (...a) => { say(`VIEW ${name}.${String(k)}(${a.length})`); return { ok: true, shape: [], points: [] }; }), set: (t, k, v) => { t[k] = v; return true; } });
   const memoryData = { ...defaultMemory(clock), onboarded: true, level: 3, mind: 'claude', classroom: { students: ['سالم', 'محمد', 'أحمد', 'خالد', 'علي'], points: {}, picked: [] }, orders: o.learned || [], ...(o.memory || {}) };
   const brain = new core.Brain({ memoryData, onMemoryChange: () => {}, clock: () => clock, rng: () => 0.3 });
-  const notes = []; const bubbles = []; const timers = [];
+  const notes = []; const bubbles = []; const timers = []; const asked = []; // asked: what went to Claude with each sentence
   const bridge = {
     platform: 'win32', note: (t) => notes.push(t), math: true, memory: null, screen: { present: true }, focus() {}, giveBack() {},
     pilot: { step: async (s) => { if (s.op !== 'land') say(`PC ${words(s)}`); return o.step ? o.step(s) : { ok: true }; }, begin() {}, stop() {}, done() {} },
     hands: { pressNamed: async (t) => { say(`PRESS «${t}»`); return { ok: true, name: '?' }; } },
   };
-  const mind = { on: true, busy: false, question: null, ask: async (t, opts) => { say(`CLAUDE «${t}»${opts?.deixis ? ` [${opts.deixis}]` : ''}`); return true; }, cancel() {}, hush() {} };
+  const mind = { on: true, busy: false, question: null, ask: async (t, opts) => { asked.push(opts || {}); say(`CLAUDE «${t}»${opts?.deixis ? ` [${opts.deixis}]` : ''}`); return true; }, cancel() {}, hush() {} };
   let pilotUi = null;
   const gate = new core.TurnGate({ now: () => clock, setTimer: () => 0, clearTimer: () => {}, onCancel: () => { pilotUi?.stop(); } });
   const W = {
-    did, notes, bubbles, brain, gate, mind, bridge,
+    did, notes, bubbles, asked, brain, gate, mind, bridge,
     hear: (t, opts) => scope.OUT.hear(t, opts),
     wait: (ms) => { clock += ms; },
     /** What his sentence did: every line of `did` it added; three seconds pass. */
@@ -82,7 +82,7 @@ export function road(o = {}) {
   W.pilotUi = pilotUi;
   // the grade 9 and 10 books for real (renderer/book-talk.js), on a card that only writes down what it was given
   const lessons = new LessonLibrary({ liveExplain: { open: false, scene: null, show(sc) { this.open = true; this.scene = sc; say(`BOOK ${sc.lessonId} by ${sc.way || '-'}`); return { ok: true }; }, close() { this.open = false; this.scene = null; } } });
-  const bookTalk = new BookTalk({ lessons, bubble: (t) => bubbles.push(t), choices: (l) => say(`CHOICES ${l.length}`), note: (t) => notes.push(t), period: () => o.grade ?? null, stops: () => gate.stops });
+  const bookTalk = new BookTalk({ lessons, bubble: (t) => bubbles.push(t), choices: (l) => say(`CHOICES ${l.length}`), note: (t) => notes.push(t), period: () => o.grade ?? null, stops: () => gate.stops }); W.bookTalk = bookTalk;
   const scope = {
     ...core, console, String, Number, Date: Clock, Math, Object, Array, Set, Map, Boolean, Promise, RegExp, JSON,
     setTimeout: (fn) => { fn(); return 0; }, clearTimeout: () => {},
