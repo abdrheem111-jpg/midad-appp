@@ -8,7 +8,7 @@ import { algebra, algText, algTerms, algValue, outerTerms } from './om-algebra.j
 export function om9f(add0, h) {
   const { range, dec, ev, fig, lines, mk, plug, polar, solid, bone, without, show } = h;
   const add = (t) => add0({ grade: 9, ...t });
-  const clock = (s) => { const H = Math.floor(s / 3600); const M = Math.floor((s % 3600) / 60); const S = Math.round(s % 60); return [H ? `${H} ساعة` : '', M ? `${M} دقيقة` : '', S ? `${S} ثانية` : ''].filter(Boolean).join(' و '); };
+  const clock = (s) => { const H = Math.floor(s / 3600); const M = Math.floor((s % 3600) / 60); const S = Math.round(s % 60); const w = (n, one, two, few) => (n === 1 ? one : n === 2 ? two : `${n} ${n <= 10 ? few : one}`); return [H ? w(H, 'ساعة', 'ساعتين', 'ساعات') : '', M ? w(M, 'دقيقة', 'دقيقتين', 'دقائق') : '', S ? w(S, 'ثانية', 'ثانيتين', 'ثواني') : ''].filter(Boolean).join(' و'); };
 
   // ==================================================== rates
   const U13 = 'المزيد من المعدلات';
@@ -65,7 +65,7 @@ export function om9f(add0, h) {
     },
   });
   add({
-    id: 'g9-wheel', unit: U16, name: 'لفات العجلة والحبل', aliases: ['كم لفه تلف العجله', 'لف حبل حول انبوب', 'لفات العجله'], ways: ['story', 'hands', 'steps'],
+    id: 'g9-wheel', knows: /اسطوان/, unit: U16, name: 'لفات العجلة والحبل', aliases: ['كم لفه تلف العجله', 'لف حبل حول انبوب', 'لفات العجله'], ways: ['story', 'hands', 'steps'],
     read: (q) => { if (!q.has(/لف|دور[هة]|دورات|دار/) || !q.has(/عجل|حبل|سلك|خيط|انبوب|اطار|دولاب|بكر/) || q.n.length !== 2 || q.has(/زاوي|درجه|°/)) return null; const r = q.after(/نصف قطر\S*|نصف القطر/); const d = r === null ? q.after(/قطره|قطرها|(?:ال)?قطر/) : 2 * r; if (!d) return null; const x = without(q, [r ?? d])[0]; const count = q.before(/مره|مرات|لفه|لفات|دوره|دورات/); return count === x ? { d, n: x, ...(r ? { r } : {}) } : null; },
     params: () => [[600, 18], [70, 10], [0.5, 100], [28, 5], [1.2, 50], [40, 25], [65, 8], [2, 30]].map(([d, n]) => ({ d, n })),
     build: ({ d, n, r }) => {

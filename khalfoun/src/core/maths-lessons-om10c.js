@@ -9,7 +9,7 @@ export function om10c(add0, h) {
   const AX = { x: 'س', y: 'ص' };
   const near = (v, k = 2) => (Math.abs(v * 10 ** k - Math.round(v * 10 ** k)) < 1e-7 ? dec(v, k) : `≈ ${dec(v, k)}`);
   const rad = (d) => (d * Math.PI) / 180; const degs = (r) => (r * 180) / Math.PI;
-  const fr = (a, b) => (b === 0 ? '0' : a === 0 ? '0' : show(a / b)); const raw = (a, b) => `${a}/${b}`;
+  const fr = h.fr; const raw = (a, b) => `${a}/${b}`;
 
   // ==================================================== 12 tree diagrams and Venn
   const U12 = 'الاحتمالات باستخدام مخطط الشجرة ومخطط فن';
@@ -61,7 +61,7 @@ export function om10c(add0, h) {
   const VASK = { or: ['واحد منهم على الأقل', (o) => o.A + o.B - o.both, (o) => `${o.A}+${o.B}-${o.both}`, ['a', 'both', 'b']], none: ['ولا واحد', (o) => o.n - (o.A + o.B - o.both), (o) => `${o.n}-(${o.A}+${o.B}-${o.both})`, ['none']], a: ['الأول بس', (o) => o.A - o.both, (o) => `${o.A}-${o.both}`, ['a']], both: ['الاثنين معاً', (o) => o.both, (o) => `${o.both}+0`, ['both']] };
   add({
     id: 'g10-venn-prob', unit: U12, name: 'حساب الاحتمال بمخطط فن', aliases: ['مخطط فن', 'احتمال الاتحاد', 'احتمال التقاطع', 'حساب الاحتمالات باستخدام مخطط فن'], ways: ['picture', 'hands', 'steps'],
-    read: (q) => { if (!q.has(/احتمال|فن(?=\s|$)|كم (?:طالب|شخص|واحد)/) || q.has(/شرطي|علما|بشرط|اذا كان ي|اذا كان ت/)) return null; const o = four(q); if (!o) return null; const t = q.t.slice(Math.max(q.t.lastIndexOf('احتمال'), q.t.lastIndexOf(' كم '), 0)); if (/(?:^|\s)(?:و)?(?:ما|لا|بدون|مو) .*(?:و|بس)|يحب\S* .*وما |وما ي/.test(t.replace(/^\s*احتمال/, ''))) return null; return { ...o, ...(!q.has(/احتمال/) ? { count: true } : {}), k: /(?:^|\s)(?:لا|ما|ولا)\s/.test(t) ? 'none' : /فقط|بس|وحده/.test(t) ? 'a' : /(?:^|\s)او\s|علي الاقل|احدهما/.test(t) ? 'or' : /كلا|معا|الاثنين|المادتين|اللغتين|الرياضتين|النوعين/.test(t) ? 'both' : 'or' }; },
+    read: (q) => { if (!q.has(/احتمال|فن(?=\s|$)|كم (?:طالب|شخص|واحد|[يت][ء-ي]{2,})/) || q.has(/شرطي|علما|بشرط|اذا كان ي|اذا كان ت/)) return null; const o = four(q); if (!o) return null; const t = q.t.slice(Math.max(q.t.lastIndexOf('احتمال'), q.t.lastIndexOf(' كم '), 0)); if (/(?:^|\s)(?:و)?(?:ما|لا|بدون|مو) .*(?:و|بس)|يحب\S* .*وما |وما ي/.test(t.replace(/^\s*احتمال/, ''))) return null; return { ...o, ...(!q.has(/احتمال/) ? { count: true } : {}), k: /(?:^|\s)(?:لا|ما|ولا)\s/.test(t) ? 'none' : /فقط|بس|وحده/.test(t) ? 'a' : /(?:^|\s)او\s|علي الاقل|احدهما/.test(t) ? 'or' : /كلا|معا|الاثنين|المادتين|اللغتين|الرياضتين|النوعين/.test(t) ? 'both' : 'or' }; },
     params: () => [[30, 18, 12, 5, 'or'], [40, 25, 20, 10, 'none'], [28, 15, 11, 4, 'a'], [50, 30, 24, 12, 'both'], [35, 20, 14, 6, 'none'], [24, 13, 10, 3, 'or'], [60, 36, 28, 16, 'a'], [32, 17, 15, 8, 'none'], [20, 12, 9, 4, 'or']].map(([n, A, B, both, k], i) => ({ n, A, B, both, k, w: i % 4 })),
     build: (o) => {
       const { n, A, B, both, k, w = 0, out, count } = o; const [name, f, e, hi] = VASK[k]; const x = f(o); const p = x / n; const N = SPORT[w]; const none = n - A - B + both;

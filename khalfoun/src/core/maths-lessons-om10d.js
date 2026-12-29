@@ -25,7 +25,7 @@ export function om10d(add0, h) {
   const pieOf = (q) => { const pct = q.has(/%/); const n = [...q.t.matchAll(/(\d+(?:\.\d+)?)/g)].map((m) => +m[1]); return n.length >= 3 && n.length <= 6 && n.every((v) => v > 0) ? { n, pct } : null; };
   add({
     id: 'g10-pie-all', unit: U2, name: 'نرسم القطاعات الدائرية كلها', aliases: ['رسم التمثيل بالقطاعات الدائريه', 'زوايا كل القطاعات'], ways: ['picture', 'steps', 'table'],
-    read: (q) => { if (!q.has(/قطاعات|تمثيل (?:ال)?دائري|مخطط دائري|رسم دائري/)) return null; const o = pieOf(q); if (!o) return null; const s = o.n.reduce((a, b) => a + b, 0); return o.pct && Math.abs(s - 100) > 0.5 ? null : { L: o.n, ...(o.pct ? { pct: true } : {}) }; },
+    read: (q) => { if (!q.has(/قطاعات|تمثيل (?:ال)?دائري|مخطط (?:ال)?دائري|رسم (?:ال)?دائري/)) return null; const o = pieOf(q); if (!o) return null; const s = o.n.reduce((a, b) => a + b, 0); return o.pct && Math.abs(s - 100) > 0.5 ? null : { L: o.n, ...(o.pct ? { pct: true } : {}) }; },
     params: () => [{ L: [36, 31, 19, 14], pct: true }, { L: [10, 6, 14] }, { L: [50, 25, 25], pct: true }, { L: [9, 12, 15] }, { L: [40, 30, 20, 10], pct: true }, { L: [8, 4, 12, 16] }, { L: [5, 7, 12] }],
     build: ({ L: P, pct }) => {
       const s = P.reduce((a, b) => a + b, 0); const A = P.map((v) => (v / s) * 360); let at = 0; const arcs = A.map((a, i) => { const r = { t: 'arc', p: [6, 4], r: 3.2, a0: at, a1: at + a, c: C[i], w: 4, fill: true }; at += a; return r; }); let b = 0; const tags = A.map((a, i) => { const m = b + a / 2; b += a; return { t: 'txt', p: polar(6, 4, 2.1, m), s: `${dec(a, 1)}°`, c: C[i], size: 20 }; });
@@ -64,7 +64,7 @@ export function om10d(add0, h) {
   });
   add({
     id: 'g10-cyclic-x', unit: U4, name: 'رباعي دائري بزوايا فيها س', aliases: ['رباعي دائري بالجبر'], ways: ['steps', 'picture', 'reverse'],
-    read: (q) => { if (!q.has(/رباعي/) || !q.has(/دائري|دائره/) || !q.has(/متقابل/)) return null; const m = [...q.t.matchAll(/(?<![\d.)])(\d*x(?:\s*[+-]\s*\d+)?|\(\s*\d*x\s*[+-]\s*\d+\s*\)|\d+(?=\s|°|$))/g)].map((z) => linearOf(z[1].trim())).filter(Boolean); if (m.length !== 2 || !(m[0].x || m[1].x) || m.some((l) => l.y)) return null; const k = m[0].x + m[1].x; const x = (180 - m[0].c - m[1].c) / k; return k && x > 0 && m.every((l) => l.x * x + l.c > 0) ? { p: [m[0].c, m[0].x], q: [m[1].c, m[1].x] } : null; },
+    read: (q) => { if (!q.has(/رباعي/) || !q.has(/دائري|دائره/) || !q.has(/متقابل/)) return null; const m = [...q.t.split(/ كم | اوجد | احسب /)[0].matchAll(/(?<![\d.)])(\d*x(?:\s*[+-]\s*\d+)?|\(\s*\d*x\s*[+-]\s*\d+\s*\)|\d+(?=\s|°|$))/g)].map((z) => linearOf(z[1].trim())).filter(Boolean); if (m.length !== 2 || !(m[0].x || m[1].x) || m.some((l) => l.y)) return null; const k = m[0].x + m[1].x; const x = (180 - m[0].c - m[1].c) / k; return k && x > 0 && m.every((l) => l.x * x + l.c > 0) ? { p: [m[0].c, m[0].x], q: [m[1].c, m[1].x] } : null; },
     params: () => [[[0, 1], [0, 4]], [[10, 2], [20, 3]], [[0, 2], [0, 3]], [[-15, 4], [45, 1]], [[70, 0], [10, 2]], [[5, 3], [35, 4]]].map(([p, q]) => ({ p, q })),
     build: ({ p, q }) => {
       const k = p[1] + q[1]; const c = p[0] + q[0]; const x = (180 - c) / k; const E = (l) => fmtPoly(l); const [A, B] = [p, q].map((l) => l[1] * x + l[0]); const R = [200, 300, 20, 110].map((d) => on(d, 3.2));
@@ -135,7 +135,7 @@ export function om10d(add0, h) {
   const pOf = (q) => { const m = /(\d+)\/(\d+)|(\d+(?:\.\d+)?)\s*%|(?<![\d.])(0\.\d+)/.exec(q.t); if (!m) return null; const s = m[1] ? `${m[1]}/${m[2]}` : m[3] ? `${m[3]}%` : m[4]; const v = m[1] ? m[1] / m[2] : m[3] ? m[3] / 100 : +m[4]; return v > 0 && v < 1 ? { s, v } : null; };
   add({
     id: 'g10-prob-not', unit: U10, name: 'احتمال ما يصير الحدث', aliases: ['الحدث المتمم', 'احتمال عدم وقوع الحدث المعلوم', 'المكمله'], ways: ['picture', 'compare', 'question'],
-    read: (q) => { const p = pOf(q); if (!p || !q.has(/احتمال/) || q.n.filter((v) => v).length > 3 || (q.t.match(/\d+\/\d+|%|0\.\d+/g) || []).length !== 1 || q.has(/ثم|مرتين|مستقل|متنافي|علما|او(?=\s)/)) return null; const tail = q.t.slice(q.t.lastIndexOf('احتمال')); const head = q.t.slice(0, q.t.lastIndexOf('احتمال')); if (/\d/.test(tail) || !/احتمال/.test(head)) return null; return NOT.test(` ${tail}`) !== NOT.test(` ${head.replace(/احتمال ما هو/, '')}`) ? { p: p.s } : null; },
+    read: (q) => { const p = pOf(q); if (!p || !q.has(/احتمال/) || q.n.filter((v) => v).length > 3 || (q.t.match(/\d+\/\d+|%|0\.\d+/g) || []).length !== 1 || q.has(/ثم|مرتين|مستقل|متنافي|علما|او(?=\s)/)) return null; const tail = q.t.slice(q.t.lastIndexOf('احتمال')); const head = q.t.slice(0, q.t.lastIndexOf('احتمال')); if (/\d/.test(tail) || !/احتمال/.test(head)) return null; return NOT.test(` ${tail}`) !== NOT.test(` ${head.replace(/احتمال ما هو/, '')}`) ? { p: p.s, ...(q.n.length ? { about: q.n } : {}) } : null; },
     params: () => ['5/12', '0.35', '5/18', '70%', '1/6', '0.08', '3/7', '45%'].map((p) => ({ p })),
     build: ({ p }) => {
       const pc = p.endsWith('%'); const v = pc ? parseFloat(p) / 100 : evalExpr(p); const [n, d] = p.includes('/') ? p.split('/').map(Number) : [null, null]; const a = d ? fr(d - n, d) : pc ? `${dec(100 - parseFloat(p))}%` : dec(1 - v, 4); const one = pc ? '100%' : '1'; const W = 10 * v;

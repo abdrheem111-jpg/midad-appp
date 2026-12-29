@@ -172,12 +172,20 @@ const READERS = TEMPLATES.filter((t) => t.read && t.lesson);
  * The teacher's own question, on his own numbers: the topic that reads it, the worked lesson and the way.
  * null when no topic is sure. @param {{grade?: number|null, way?: string|null}} [o]
  */
-export function askOwn(text, { grade = null, way = null } = {}) {
-  if (!text || String(text).length > 260) return null; let q; try { q = readAsk(text); } catch { return null; } if (!q.t || !/[\dxy]|احتمال|تطابق|متطابق|مماس|محيطيه|ارتباط|(?:^|\s)(?:ال)?بيانات|متمم|اتحاد/.test(q.t)) return null;
+/** The strings of a lesson that are read or said, with س turned back into ص (his question had only ص). */
+const SAID = new Set(['title', 'goal', 'ans', 'q', 'expr', 'why', 's', 'say', 'ask', 'answer', 'wrong', 'hook', 'stage', 'rows', 'table', 'cmp']);
+const inY = (v, k = null) => (typeof v === 'string' ? (SAID.has(k) ? v.replace(/x/g, 'y').replace(/(?<![ء-ي])س(?![ء-ي])/g, 'ص') : v) : Array.isArray(v) ? v.map((z) => inY(z, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([i, z]) => [i, i === 'verify' ? z : inY(z, i)])) : v);
+/** His question with ص alone («حل ص² - ١٣ص + ٤٢ = ٠») is the same question with س. */
+export function askOwn(text, o = {}) {
+  const r = readOwn(text, o); if (r || !/(?<![ء-ي])ص(?![ء-ي])/.test(String(text)) || /(?<![ء-ي])س(?![ء-ي])|ارسم|بياني|ميل|محور|جدول/.test(String(text))) return r;
+  const s = readOwn(String(text).replace(/(?<![ء-ي])ص(?![ء-ي])/g, 'س'), o); if (!s) return null; const lesson = inY(s.lesson); return { ...s, lesson, answer: lesson.ans };
+}
+function readOwn(text, { grade = null, way = null } = {}) {
+  if (!text || String(text).length > 260) return null; let q; try { q = readAsk(text); } catch { return null; } if (!q.t || !/[\dxy]|احتمال|تطابق|متطابق|مماس|محيطيه|ارتباط|بيانات|متمم|اتحاد|مضلع|زوايا/.test(q.t)) return null;
   const order = grade ? [...READERS.filter((t) => t.grade === grade), ...READERS.filter((t) => t.grade !== grade)] : READERS;
   for (const t of order) {
     let p = null; try { p = t.read(q); } catch { p = null; } if (!p) continue;
-    let lesson; try { lesson = makeLesson(t, p); if (/undefined|NaN|Infinity/.test(JSON.stringify(lesson)) || !tookAll(q, p, lesson)) continue; } catch { continue; }
+    let lesson; try { lesson = makeLesson(t, p); if (/undefined|NaN|Infinity/.test(JSON.stringify(lesson)) || !tookAll(q, p, lesson, t.knows)) continue; } catch { continue; }
     const w = way && waysOf(lesson).includes(way) ? way : waysOf(lesson)[0]; const key = t.lesson;
     return { topic: t.id, params: p, lesson, key, plan: planOf(lesson, w, key), answer: lesson.ans };
   }

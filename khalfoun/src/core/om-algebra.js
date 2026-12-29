@@ -61,8 +61,10 @@ export function algebra(expr) {
 const exp = (v, e) => { if (!e) return ''; if (e === 1) return v; const f = fracOf(e); return `${v}^${f.d > 1 || f.n < 0 ? `(${fText(f)})` : f.n}`; };
 const order = (P) => [...P].sort(([a], [b]) => { const [i, j] = pw(a); const [m, n] = pw(b); return m + n - (i + j) || m - i; });
 const one = (c, i, j, first) => { const a = { n: Math.abs(c.n), d: c.d }; const v = exp('x', i) + exp('y', j); const k = fText(a); const t = !v ? k : k === '1' ? v : a.d > 1 ? `(${k})${v}` : k + v; return first ? (c.n < 0 ? `-${t}` : t) : ` ${c.n < 0 ? '-' : '+'} ${t}`; };
+/** «-6y + 1» reads better as «1 - 6y». */
+const first = (L) => (L.length === 2 && L[0][1].n < 0 && L[1][1].n > 0 ? [L[1], L[0]] : L);
 /** The Map as the board writes it, highest power first. */
-export const algText = (P) => order(P).map(([k, c], n) => one(c, ...pw(k), n === 0)).join('') || '0';
+export const algText = (P) => first(order(P)).map(([k, c], n) => one(c, ...pw(k), n === 0)).join('') || '0';
 /** Its terms alone: [{c: number, i, j, text}], highest power first. */
 export const algTerms = (P) => order(P).map(([k, c]) => { const [i, j] = pw(k); return { c: c.n / c.d, i, j, text: one(c, i, j, true) }; });
 export const algKey = (P) => order(P).map(([k, c]) => `${k}:${fText(c)}`).join(' ');
@@ -74,6 +76,6 @@ export function outerTerms(expr) { const s = String(expr).trim(); const out = []
 /** The biggest thing in every term, taken out: {k, i, j, inside: Map, out: string}, or null when there is nothing. */
 export function commonOut(P) {
   const T = algTerms(P); if (T.length < 2 || !T.every((t) => Number.isInteger(t.c) && Number.isInteger(t.i) && Number.isInteger(t.j) && t.i >= 0 && t.j >= 0)) return null;
-  const k = T.reduce((a, t) => gcd(a, t.c), 0) * (T[0].c < 0 ? -1 : 1); const i = Math.min(...T.map((t) => t.i)); const j = Math.min(...T.map((t) => t.j)); if (Math.abs(k) === 1 && !i && !j) return null;
+  const k = T.reduce((a, t) => gcd(a, t.c), 0) * (T.every((t) => t.c < 0) ? -1 : 1); const i = Math.min(...T.map((t) => t.i)); const j = Math.min(...T.map((t) => t.j)); if (Math.abs(k) === 1 && !i && !j) return null;
   const inside = prod(P, new Map([[key(-i, -j), F(1, k)]])); return { k, i, j, inside, out: one(F(k), i, j, true) };
 }

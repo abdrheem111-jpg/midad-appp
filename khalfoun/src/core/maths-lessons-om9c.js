@@ -10,7 +10,7 @@ export function om9c(add0, h) {
   add({
     id: 'g9-percent-change', unit: U10, name: 'الزيادة والنقصان بنسبة مئوية', aliases: ['النسب المئويه', 'الزياده المئويه', 'النقصان المئوي', 'نسبه التغير', 'الخصم'], ways: ['story', 'picture', 'steps'],
     read: (q) => {
-      const was = q.before(/%/) === null && q.has(/نسب\S* (?:ال)?(?:مئويه )?(?:ل|ال)?ل?(?:زياده|نقصان|نقص|تغير|انخفاض|ارتفاع|خصم|تخفيض)/) && !q.has(/ربح|خساره/) ? without(q, [q.before(/(?:سنوات|سنين|سنه|شهور|اشهر|ايام)(?=\s|$)/)].filter((v) => v !== null)) : null; if (was?.length === 2) return { k: 'find', a: was[0], b: was[1] };
+      const was = q.before(/%/) === null && q.has(/نسب\S* (?:ال)?(?:مئويه )?(?:ل|ال)?ل?(?:زياده|نقصان|نقص|تغير|انخفاض|ارتفاع|خصم|تخفيض)/) && !q.has(/ربح|خساره/) ? without(q, [q.before(/(?:سنوات|سنين|سنه|شهور|اشهر|ايام)(?=\s|$)/)].filter((v) => v !== null)) : null; if (was?.length === 2) return { k: 'find', a: was[0], b: was[1], ...(q.n.length > 2 ? { over: without(q, was) } : {}) };
       if (q.has(/قبل|الاصلي|الاول|كان سعر|فائده|سنوات|سنه|عموله|مركب|سنين|كل (?:شهر|سنه|يوم)|قيمه (?:ال)?(?:خصم|زياده|تخفيض|ضريبه)|كم (?:ال)?(?:خصم|تخفيض|ضريبه)(?=\s|$)/)) return null; const p = q.before(/%/);
       if (p === null) return q.has(/نسبه (?:ال)?(?:زياده|نقصان|نقص|تغير|انخفاض|ارتفاع)|(?:زياده|نقصان|تغير|انخفاض) (?:ال)?مئوي/) && q.n.length === 2 ? { k: 'find', a: q.n[0], b: q.n[1] } : null;
       const a = without(q, [p])[0]; if (a === undefined || q.n.length !== 2) return null; const down = q.has(/خصم|تخفيض|نقص|انقص|انخفض|قلل|خفض|خساره/); return down || q.has(/زد|زياده|ارتفع|زاد|زود|اضف|ضريبه|ربح|اكبر/) ? { k: down ? 'down' : 'up', a, p } : null;
@@ -68,8 +68,8 @@ export function om9c(add0, h) {
     },
   });
   add({
-    id: 'g9-direct-prop', unit: U10, name: 'التناسب الطردي بالوحدة', aliases: ['التناسب', 'التناسب الطردي', 'طريقه الوحده', 'سعر الوحده'], ways: ['story', 'table', 'steps'],
-    read: (q) => { if (q.n.length !== 3 || q.has(/%|:|عكسي|عمال|عامل|حنفي|مضخ|سرعه|شبه|متشابه|تشابه|فائده|الي|نسبه|[xy]|حجم|مساح|محيط|زاوي|متتالي|عمر|مثلث|(?:^|\s)و[ء-ي]{3,}ين(?=\s|$)/)) return null; const [a, b, c] = q.n; if (q.has(/اضافي|ساعه ونص|ساعه ونصف|راتب|بلتر|قسط/)) return null; const w = pairUp(q); if (w) return w; return q.has(/طردي/) && !q.has(/[ء-ي]{2,}\s+\d+.*\d+\s+[ء-ي]{2,}/) ? { a, b, c } : null; },
+    id: 'g9-direct-prop', knows: /دقي|دقا|ثاني|ثواني/, unit: U10, name: 'التناسب الطردي بالوحدة', aliases: ['التناسب', 'التناسب الطردي', 'طريقه الوحده', 'سعر الوحده'], ways: ['story', 'table', 'steps'],
+    read: (q) => { if (q.n.length !== 3 || q.has(/%|:|عكسي|عمال|عامل|حنفي|مضخ|سرعه|شبه|متشابه|تشابه|فائده|الي|نسبه|[xy]|حجم|مساح|محيط|زاوي|متتالي|عمر|مثلث|(?:^|\s)و[ء-ي]{3,}ين(?=\s|$)/)) return null; const [a, b, c] = q.n; if (q.has(/مربع|مكعب|جذر|اضافي|ساعه ونص|ساعه ونصف|راتب|بلتر|قسط/)) return null; const w = pairUp(q); if (w) return w; return q.has(/طردي/) && !q.has(/[ء-ي]{2,}\s+\d+.*\d+\s+[ء-ي]{2,}/) ? { a, b, c } : null; },
     params: () => [[5, 2, 8], [3, 4.5, 10], [6, 9, 14], [4, 10, 7], [8, 12, 5], [10, 3, 25], [2, 7, 9], [12, 18, 20], [9, 13.5, 4], [15, 6, 40]].map(([a, b, c]) => ({ a, b, c })),
     build: ({ a, b, c, pre }) => {
       const u = b / a; const v = u * c;
@@ -167,12 +167,12 @@ export function om9c(add0, h) {
   const factorOf = (r) => { const d = denOf(r); const n = Math.round(r * d); return d === 1 && !n ? 'x' : lin(d, -n); };
   add({
     id: 'g9-solve-quad', unit: U11, name: 'حل المعادلة التربيعية بالتحليل', aliases: ['حل المعادلات التربيعيه', 'المعادله التربيعيه', 'المعادلات التربيعيه', 'الجذور', 'خاصيه الضرب الصفري'], ways: ['steps', 'picture', 'reverse'],
-    read: (q) => { if (q.has(/بيانيا|رسم|بالقانون|الصيغه|اكمال|مربع كامل|القانون العام|د\(/)) return null; const r = quadRun(q, true); if (!r || !r.c.every(Number.isInteger)) return null; const g = r.c.filter(Boolean).reduce((x, y) => gcd(x, y)) * Math.sign(r.c[2]); const c = r.c.slice(0, 3).map((v) => v / g || 0); const D = c[1] * c[1] - 4 * c[2] * c[0]; return D >= 0 && Number.isInteger(Math.sqrt(D)) ? { c, ...(g !== 1 || !/=\s*0$/.test(r.e) || /\(/.test(r.e) ? { src: r.e } : {}) } : null; },
+    read: (q) => { if (q.has(/بيانيا|رسم|بالقانون|الصيغه|اكمال|مربع كامل|القانون العام|د\(/)) return null; const cut = q.has(/يقطع|تقاطع|قطع/) && q.has(/محور (?:ال)?(?:سينات|x)(?=\s|$)|السينات/) ? q.runs.find((z) => /^y\s*=.*x\^2/.test(z)) : null; if (cut) { const c = polyOf(cut.split('=')[1].trim()); if (!c || c[3] || !c.every(Number.isInteger)) return null; const D0 = c[1] * c[1] - 4 * c[2] * c[0]; return D0 >= 0 && Number.isInteger(Math.sqrt(D0)) ? { c: c.slice(0, 3), src: `${fmtPoly(c.slice(0, 3))} = 0`, cut: true } : null; } const r = quadRun(q, true); if (!r || !r.c.every(Number.isInteger)) return null; const g = r.c.filter(Boolean).reduce((x, y) => gcd(x, y)) * Math.sign(r.c[2]); const c = r.c.slice(0, 3).map((v) => v / g || 0); const D = c[1] * c[1] - 4 * c[2] * c[0]; return D >= 0 && Number.isInteger(Math.sqrt(D)) ? { c, ...(g !== 1 || !/=\s*0$/.test(r.e) || /\(/.test(r.e) ? { src: r.e } : {}) } : null; },
     params: () => [[6, -5, 1], [12, 7, 1], [-10, -3, 1], [0, -6, 1], [-16, 0, 1], [9, -6, 1], [-3, 5, 2], [-24, 2, 1], [0, 8, 1], [4, -8, 3], [-25, 0, 4], [35, -12, 1]].map((c) => ({ c })),
-    build: ({ c, src }) => {
+    build: ({ c, src, cut }) => {
       const R = rootsOf(c); const e = `${fmtPoly(c)} = 0`; const [r1, r3] = R.length === 2 ? R : [R[0], R[0]]; const F = [factorOf(r1), factorOf(r3)].sort((a, b) => a.length - b.length).join(''); const Z = R.length === 1 ? `x = ${show(r1)}` : `x = ${show(r1)} أو x = ${show(r3)}`;
-      return mk({ T: `حل ${src || e}`, G: 'نحلل، وكل قوس نساويه بالصفر', S: parab('وين يقطع محور السينات؟', c, R.map((r) => [r, 0]), [{ say: 'المنحنى حق المعادلة', upto: 1 }, { ask: 'وين يلمس محور السينات؟ 🤔', say: `الجذور: ${R.map(show).join(' و ')}` }]),
-        q: src || e, s: [[src || e, 'المعادلة'], ...(src ? [[e, 'نرتبها ونخلي طرف صفر']] : []), [`${F} = 0`, 'نحلل'], [R.length === 1 ? `${factorOf(r1).replace(/[()]/g, '')} = 0` : `${factorOf(r1).replace(/[()]/g, '')} = 0 أو ${factorOf(r3).replace(/[()]/g, '')} = 0`, 'ضربهم صفر: واحد منهم صفر'], [Z, 'الحل']], v: { task: 'solve', expr: src || e, expect: R }, a: Z, back: [`${plug(fmtPoly(c), { x: r3 }).replace(/\*/g, ' × ')} = 0`, 'نعوض ونتأكد'],
+      return mk({ T: cut ? `وين يقطع y = ${fmtPoly(c)} محور السينات؟` : `حل ${src || e}`, G: 'نحلل، وكل قوس نساويه بالصفر', S: parab('وين يقطع محور السينات؟', c, R.map((r) => [r, 0]), [{ say: 'المنحنى حق المعادلة', upto: 1 }, { ask: 'وين يلمس محور السينات؟ 🤔', say: `الجذور: ${R.map(show).join(' و ')}` }]),
+        q: src || e, s: [[src || e, cut ? 'عند محور السينات ص = ٠' : 'المعادلة'], ...(src && !cut ? [[e, 'نرتبها ونخلي طرف صفر']] : []), [`${F} = 0`, 'نحلل'], [R.length === 1 ? `${factorOf(r1).replace(/[()]/g, '')} = 0` : `${factorOf(r1).replace(/[()]/g, '')} = 0 أو ${factorOf(r3).replace(/[()]/g, '')} = 0`, 'ضربهم صفر: واحد منهم صفر'], [Z, 'الحل']], v: { task: 'solve', expr: src || e, expect: R }, a: Z, back: [`${plug(fmtPoly(c), { x: r3 }).replace(/\*/g, ' × ')} = 0`, 'نعوض ونتأكد'],
         slip: [`x = ${show(-r1)}${R.length > 1 ? ` أو x = ${show(-r3)}` : ''}`, 'القوس نساويه بالصفر، فتنقلب الإشارة'], ck: ['كم مجموع الجذرين؟', `-(${c[1]})/${c[2]}`, -c[1] / c[2], [c[1] / c[2], c[0], r1 * r3 + 1]] });
     },
   });
@@ -197,7 +197,7 @@ export function om9c(add0, h) {
     read: (q) => {
       if (!q.has(/تطابق|متطابق/) || q.has(/متطابق (?:الضلعين|الاضلاع)|تماثل/)) return null; const n = q.n.filter((v) => v > 0);
       if (q.has(/وتر/)) return n.length === 2 && n[0] !== n[1] ? { k: 'rhs', a: Math.min(...n), c: Math.max(...n), b: Math.sqrt(Math.max(...n) ** 2 - Math.min(...n) ** 2) } : { k: 'rhs', a: 6, b: 8, c: 10 }; if (q.has(/ثلاث\S* زوايا|3 زوايا|زواياهم? متساوي/)) return { k: 'aaa', a: 50, b: 60, c: 70 };
-      if (q.has(/ثلاث\S* اضلاع|3 اضلاع/)) return { k: 'sss', a: 5, b: 6, c: 7 }; if (q.has(/زاويتين|زاويتان/)) return { k: 'asa', a: 40, b: 65, c: 8 }; return q.has(/ضلعين|ضلعان/) && q.has(/زاوي/) ? { k: 'sas', a: 5, b: 7, c: 50 } : null;
+      if (q.has(/ثلاث\S* اضلاع|3 اضلاع|اضلاع\S* (?:ال)?(?:ثلاث|3)/)) return { k: 'sss', a: 5, b: 6, c: 7 }; if (q.has(/زاويتين|زاويتان/)) return { k: 'asa', a: 40, b: 65, c: 8 }; return q.has(/ضلعين|ضلعان/) && q.has(/زاوي/) ? { k: 'sas', a: 5, b: 7, c: 50 } : null;
     },
     params: () => [['sss', 5, 6, 7], ['sas', 5, 7, 50], ['asa', 40, 65, 8], ['rhs', 6, 8, 10], ['aaa', 50, 60, 70], ['sss', 4, 8, 9], ['rhs', 5, 12, 13], ['asa', 30, 100, 6], ['sas', 9, 4, 80], ['rhs', 9, 12, 15]].map(([k, a, b, c]) => ({ k, a, b, c })),
     build: ({ k, a, b, c }) => {
@@ -222,8 +222,8 @@ export function om9c(add0, h) {
     },
   });
   add({
-    id: 'g9-similar-area-volume', unit: U12, name: 'التشابه والمساحة والحجم', aliases: ['نسبه المساحات', 'نسبه الحجوم', 'تطبيقات على التشابه', 'مساحه الاشكال المتشابهه', 'حجم المجسمات المتشابهه'], ways: ['picture', 'compare', 'steps'],
-    read: (q) => { if (!q.has(/متشابه|تشابه/) || !q.has(/مساح|حجم/)) return null; let r = ratioOf(q); if (!r && q.n.length === 3) { const at = q.after(/(?:ال)?مساح\S*(?: السطحيه)?|(?:ال)?حجم\S*/); const L = at === null ? [] : without(q, [at]); r = L.length === 2 && L[0] !== L[1] && !q.has(/زاوي|نسبه/) ? L : null; } if (!r || r.length !== 2) return null; const V = without(q, r)[0]; if (V === undefined) return null; const [s, b] = [Math.min(...r), Math.max(...r)]; const big = new RegExp(`(?:الكبير|الاكبر|الكبري)\\S*\\s*(?:=|هي|هو)?\\s*${V}`).test(q.t) || /كم (?:مساحه|حجم)\S* (?:ال\S+ )?(?:الصغير|الاصغر|الصغري)/.test(q.t); return { p: big ? b : s, q: big ? s : b, V, d: q.has(/حجم/) ? 3 : 2 }; },
+    id: 'g9-similar-area-volume', knows: /سطح|اسطوان|هرم|مخروط|منشور|كره|محيط/, unit: U12, name: 'التشابه والمساحة والحجم', aliases: ['نسبه المساحات', 'نسبه الحجوم', 'تطبيقات على التشابه', 'مساحه الاشكال المتشابهه', 'حجم المجسمات المتشابهه'], ways: ['picture', 'compare', 'steps'],
+    read: (q) => { if (!q.has(/متشابه|تشابه/) || !q.has(/مساح|حجم/)) return null; let r = ratioOf(q); if (!r && q.n.length === 3) { const at = q.after(/(?:ال)?مساح\S*(?: السطحيه)?|(?:ال)?حجم\S*/); const L = at === null ? [] : without(q, [at]); r = L.length === 2 && L[0] !== L[1] && !q.has(/زاوي|نسبه/) ? L : null; } if (!r || r.length !== 2) return null; const V = without(q, r)[0]; if (V === undefined) return null; const [s, b] = [Math.min(...r), Math.max(...r)]; const big = new RegExp(`(?:كبير|اكبر|كبري)\\S*\\s*(?:=|هي|هو)?\\s*${V}`).test(q.t) || /كم [^\d]*(?:صغير|اصغر|صغري)/.test(q.t); return { p: big ? b : s, q: big ? s : b, V, d: q.has(/حجم/) ? 3 : 2 }; },
     params: () => [[2, 3, 20, 2], [1, 2, 7, 3], [3, 5, 27, 2], [2, 3, 16, 3], [1, 4, 5, 2], [3, 2, 54, 3], [5, 2, 100, 2], [1, 3, 4, 3], [4, 5, 48, 2], [5, 3, 250, 3]].map(([p, q, V, d]) => ({ p, q, V, d })),
     build: ({ p, q, V, d }) => {
       const x = V * (q / p) ** d; const nm = d === 2 ? 'المساحة' : 'الحجم'; const M = Math.max(p, q); const s1 = 1 + (2.4 * p) / M; const s2 = 1 + (2.4 * q) / M;

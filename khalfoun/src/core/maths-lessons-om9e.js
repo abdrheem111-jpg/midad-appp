@@ -32,7 +32,7 @@ export function om9e(add0, h) {
   add({
     id: 'g9-factors-multiples', unit: 'أنواع الأعداد والعمليات عليها', name: 'عوامل العدد ومضاعفاته', aliases: ['عوامل العدد', 'مضاعفات العدد', 'العوامل والمضاعفات'], ways: ['hands', 'table', 'steps'],
     read: (q) => {
-      if (q.has(/[xy=]|مشترك|حلل|شجره|تحليل/)) return null; const [a, b] = q.n; if (q.n.length === 2 && q.has(/اولي/) && q.has(/بين|من .* (?:الي|ل|لين)/) && b > a && a >= 0 && b <= 120) return { k: 'between', n: a, m: b };
+      if (q.has(/[xy=]|مشترك|حلل|شجره|تحليل|احتمال|فرصه/)) return null; const [a, b] = q.n; if (q.n.length === 2 && q.has(/اولي/) && q.has(/بين|من .* (?:الي|ل|لين)/) && b > a && a >= 0 && b <= 120) return { k: 'between', n: a, m: b };
       if (q.n.length === 1 && q.has(/عوامل/) && !q.has(/اولي/) && Number.isInteger(a) && a > 1 && a <= 400) return { k: 'factors', n: a };
       if (q.has(/مضاعف/) && !q.has(/اكبر من|اصغر من|بين/)) { const c = q.before(/مضاعفات/); if (q.n.length === 1 && Number.isInteger(a) && a > 0) return { k: 'multiples', n: a, m: 5 }; if (q.n.length === 2 && c === a && c <= 12) return { k: 'multiples', n: b, m: a }; }
       if (q.n.length === 2 && q.has(/(?:يقبل|تقبل|ينقسم|مضاعف)/) && q.has(/اصغر عدد|اول عدد/) && q.has(/اكبر من|بعد|فوق/)) { const by = q.after(/القسمه علي|ينقسم علي|مضاعفات (?:ال)?(?:عدد)?|مضاعف ل\S*/); const over = q.after(/اكبر من|بعد|فوق/); return by && over !== null && over !== by && over / by < 1e6 ? { k: 'next', n: by, m: over } : null; }

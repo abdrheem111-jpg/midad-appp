@@ -10,12 +10,13 @@ const NUM = String.raw`-?\d+(?:\.\d+)?`;
 
 /** Letters made comparable, signs and digits made plain, the unknowns س and ص made x and y. */
 export function plainAsk(text) {
-  let t = light(text).replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[؟?!؛]/g, ' ').replace(/ئ/g, 'ئ')
+  let t = light(text).replace(/⁻¹/g, '^-1').replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[؟?!؛]/g, ' ').replace(/ئ/g, 'ئ')
     .replace(/[−–—⁻]/g, '-').replace(/[×✕·]/g, '*').replace(/÷/g, ' / ').replace(/π/g, ' pi ').replace(/⁰/g, '^0').replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4').replace(/⁵/g, '^5')
     .replace(/½/g, ' 1/2').replace(/¼/g, ' 1/4').replace(/¾/g, ' 3/4').replace(/√/g, ' sqrt ').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/٪/g, '%').replace(/٫/g, '.').replace(/٬/g, '').replace(/[:]/g, ' : ');
   t = t.replace(/\(\s*(-?\d+(?:\.\d+)?)\s*[,،]\s*(-?\d+(?:\.\d+)?)\s*\)/g, ' ($1; $2) '); // a point
   t = t.replace(/(\d),(\d{3})(?!\d)/g, (m, a, b) => (/^0/.test(a) ? `${a}.${b}` : `${a}${b}`)).replace(/(\d),(\d)/g, '$1.$2').replace(/[,،]/g, ' , ');
   t = t.replace(/(?:^|\s)(?:ب|في )?(?:ال)?(?:ميه|مئه|مايه|مائه|ميت)(?=\s|$)/g, (m) => (/ب|في/.test(m) || /ال/.test(m) ? ' % ' : m));
+  if (/احتمال|سحب|كيس|صندوق/.test(t)) t = t.replace(/(\d+|الثنتين|الاثنين|الاثنتين|كلهن|كلهم|كره|كرات|حبات) صفر(?=\s|$)/g, '$1 صفراء').replace(/(?:^|\s)صفر(?= و ?\d| و ?\S+ (?:حمر|خضر|زرق))/g, ' صفراء'); // four yellow ones, not four and a zero
   // numbers said as words
   const w = t.split(/\s+/).filter(Boolean); const out = [];
   for (let i = 0; i < w.length;) { const n = /^\d/.test(w[i]) ? null : numberOf(w, i); if (n && !(w[i] === 'واحد' && /^(?:من|طالب)$/.test(w[i + 1] || ''))) { out.push(String(n[0])); i += n[1]; } else {
@@ -35,6 +36,7 @@ export function plainAsk(text) {
   un('س', 'x'); un('ص', 'y');
   if (/[xy]/.test(t) && !/احتمال/.test(t)) for (const [re, sym] of [[/\s(?:اكبر|اكثر) من (?:او )?(?:يساوي|=)\s/g, ' >= '], [/\s(?:اصغر|اقل) من (?:او )?(?:يساوي|=)\s/g, ' <= '], [/\s(?:اكبر|اكثر) من\s(?=-?[\dxy(])/g, ' > '], [/\s(?:اصغر|اقل) من\s(?=-?[\dxy(])/g, ' < ']]) t = t.replace(re, sym);
   t = t.replace(/(\d+(?:\.\d+)?)\s*(?:\* )?(?:في )?قوس (-?\d*\s*[xy]\s*[+-]\s*\d+)(?: (?:سكر|قفل|اقفل|نهايه) (?:ال)?قوس)?(?=\s*(?:=|<|>|$))/g, '$1($2)').replace(/(?:^|\s)((?:\d+)?[xy]\s*[+-]\s*\d+)\s+(?:الكل|كله|كلها)\s*(?:\^\s*2|تربيع)/g, ' ($1)^2');
+  t = t.replace(/(\d+\s*x(?:\s*\^\s*\d+)?) (?=y(?:\s*\^\s*\d+)?(?:\s|$|\)))/g, '$1');
   t = t.replace(/(\d)\s+(?=[xy](?![a-z]))/g, '$1').replace(/(\d\/\d\))\s+(?=[xy](?![a-z]))/g, '$1').replace(/([xy])\s*\^\s*/g, '$1^').replace(/([xy])(\d)(?=\s*(?:[-+=)<>]|$|\s))/g, '$1^$2').replace(/\)\s*\^\s*/g, ')^').replace(/\s+/g, ' ');
   return t.trim();
 }
@@ -108,17 +110,17 @@ const SENSE = [
 const WANTS = [[/(?:كم|ما|وش|اوجد|احسب|طلع) (?:هي )?(?:ال)?(?:نسبه (?:ال)?مئويه|نسبه (?:ال)?(?:زياده|نقصان|خصم|ربح|خساره|تخفيض|تغير))|كم بالميه|كم نسبت/, /%|:/], [/(?:كم|ما|اوجد|احسب|طلع) (?:قياس )?(?:ال)?زاويه(?=\s|$)(?! (?:اللي )?(?:في|عددها))/, /°|درجة|قائم/]];
 /** Every string of the worked lesson that says what it is about (not its warnings and stories). */
 const spoken = (l) => `${l.title || ''} ${l.goal || ''} ${l.topicName || ''} ${l.ans || ''} ${l.example.q} ${l.example.steps.map((s) => `${s.expr} ${s.why || ''}`).join(' ')} ${l.back ? `${l.back.expr} ${l.back.why}` : ''}`;
-export const senseOf = (q, lesson) => { const L = spoken(lesson); const miss = SENSE.find(([a, b]) => a.test(q.t) && !b.test(L)) || WANTS.find(([a, b]) => a.test(q.t) && !b.test(String(lesson.ans))); return miss ? String(miss[0]) : null; };
+export const senseOf = (q, lesson, knows = null) => { const L = spoken(lesson); const miss = SENSE.find(([a, b]) => { const m = a.exec(q.t); return m && !b.test(L) && !knows?.test(m[0]); }) || WANTS.find(([a, b]) => a.test(q.t) && !b.test(String(lesson.ans))); return miss ? String(miss[0]) : null; };
 
 const nums = (s) => (String(s).match(/\d+(?:\.\d+)?/g) || []).map(Number);
 const LABEL = /(?:^|\s)(?:لاقرب|ل اقرب|الصف|صف|تمرين|التمرين|سوال|السوال|سؤال|السؤال|مثال|فقره|صفحه|الصفحه|رقم) (?:جزء من )?\d+(?=\s|$)/g;
-const BEYOND = /(?:^|\s)(?:ال)?(?:لوغاريتم\S*|تكامل|كامل|اشتق\S*|مشتقه|نهايه الداله|مصفوف\S*|مركب(?:ه)? الجذور|تباديل|توافيق|مضروب العدد|القيمه المطلقه)(?=\s|$)|(?:^|\s)[xy] (?:سالب|موجب|عدد)|(?:^|\s)(?:لو|بشرط|حيث) (?:ان )?[xy] [^=]{0,3}(?:سالب|موجب)/;
+const BEYOND = /(?:^|\s)(?:ال)?(?:لوغاريتم\S*|تكامل|كامل (?:الداله|المقدار|[\dx])|اشتق\S*|مشتقه|نهايه الداله|مصفوف\S*|مركب(?:ه)? الجذور|تباديل|توافيق|مضروب العدد|القيمه المطلقه)(?=\s|$)|(?:^|\s)[xy] (?:سالب|موجب|عدد)|(?:^|\s)(?:لو|بشرط|حيث) (?:ان )?[xy] [^=]{0,3}(?:سالب|موجب)/;
 /**
  * Did the topic take in the WHOLE question? Every number he gave is in the worked lesson, and a root, a π, a ratio of an angle or a
- * bracket he said is there too, and so is every word that changes the meaning (SENSE). When something was left out, the answer would be to another question: not sure.
+ * bracket he said is there too, and so is every word that changes the meaning (SENSE; a topic's own `knows` names the ones it took in without saying them). When something was left out, the answer would be to another question: not sure.
  */
-export function tookAll(q, params, lesson) {
-  if (BEYOND.test(q.t) || senseOf(q, lesson)) return false; const made = `${JSON.stringify(params)} ${lesson.example.q} ${lesson.title || ''}`;
+export function tookAll(q, params, lesson, knows = null) {
+  if (BEYOND.test(q.t) || senseOf(q, lesson, knows)) return false; const made = `${JSON.stringify(params)} ${lesson.example.q} ${lesson.title || ''}`;
   const have = new Set(nums(made)); for (const v of nums(soundFractions(q.t.replace(LABEL, ' ')).replace(/\^/g, ' '))) if (!have.has(v) && !(v === 90 && /قائم/.test(q.t)) && !(v === 10 && /\* 10 \d|\*10 /.test(q.t))) return false;
   const all = `${made} ${lesson.goal} ${lesson.ans} ${lesson.topicName}`; if (/sqrt|جذر/.test(q.t) && !/sqrt|√|جذر/.test(all) && !/sqrt|√|جذر/.test(JSON.stringify(lesson.example.steps))) return false;
   if (/(?:^|\s)pi(?=\s|$)/.test(q.t) && !/pi|π|دائر|قطاع|أسطوان|مخروط|كرة|قوس/.test(all)) return false;
