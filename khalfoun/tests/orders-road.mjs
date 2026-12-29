@@ -1,4 +1,4 @@
-// The whole road of an order, for the tests: his sentence goes through the page's OWN hearNow, flyOrder,
+// The whole road of an order, for the tests: his sentence goes through the page's OWN hearNow, askMind, flyOrder,
 // localPress and localHear (their text is read from src/renderer/overlay.js when the test runs, never copied
 // by hand) with the real reader, pilot-ui, TurnGate and Brain. Only the page's views and the PC are stand-ins
 // that write down what would be done. A test of the reader alone misses what the page does before it: that is
@@ -101,7 +101,7 @@ export function road(o = {}) {
   Object.assign(scope.liveExplain, { open: false, solves: () => true }); scope.showcase.running = false; scope.planeView.spec = null; scope.OUT = {};
   // a name of the page this file does not know is an error said plainly, never silently passed over
   const S = new Proxy(scope, { has: (t, k) => typeof k === 'string' && k !== 'undefined' && (k in t || !(k in globalThis)), get: (t, k) => { if (k === Symbol.unscopables) return undefined; if (!(k in t)) throw new Error(`overlay.js uses «${String(k)}» on the road of an order: give tests/orders-road.mjs a stand-in for it`); return t[k]; }, set: (t, k, v) => { t[k] = v; return true; } });
-  new Function('S', `with (S) { ${PILOT_ON}\n${['flyOrder', 'localPress', 'hearNow', 'localHear'].map(cut).join('\n')}\nfunction hear(text, opts = {}) { return hearNow(text, opts); }\nOUT.hear = hear; }`)(S); // eslint-disable-line no-new-func
+  new Function('S', `with (S) { ${PILOT_ON}\n${['flyOrder', 'localPress', 'hearNow', 'askMind', 'localHear'].map(cut).join('\n')}\nfunction hear(text, opts = {}) { return hearNow(text, opts); }\nOUT.hear = hear; }`)(S); // eslint-disable-line no-new-func
   return W;
 }
 

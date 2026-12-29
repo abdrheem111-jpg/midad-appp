@@ -5,7 +5,7 @@
 // The page calls the four steps below from its road of what it heard (renderer/overlay.js); each says whether it took the sentence.
 
 import { addressOf, lookup } from '../core/curriculum-om.js';
-import { lessonByName, lessonControl, lessonOfAsk, onlyAddress, waySaid } from '../core/om-ask.js';
+import { lessonByName, lessonControl, lessonOfAsk, mathsAsk, onlyAddress, waySaid } from '../core/om-ask.js';
 import { ideaNote, warmIdeas } from '../core/om-idea.js';
 import { sameAnswer } from '../core/om-same.js';
 import { omLesson } from '../core/curriculum-om-9-10.js';
@@ -87,17 +87,19 @@ export class BookTalk {
    */
   idea(text) {
     this.asked = null; const f = this.lessonFor(text); if (!f) return '';
-    if (f.own) this.asked = { q: f.own, at: Date.now(), question: f.question };
+    if (f.own) this.asked = { q: f.own, at: Date.now() };
     this.d.note?.(`question «${text}» → claude, with the idea of ${f.key} ${f.topic}${f.own ? ' (worked out here too)' : ''}`);
     return ideaNote(f.key, f.topic, { own: Boolean(f.own), way: f.way });
   }
 
-  /** Was the sentence just looked at surely a question to work out? (then it is not tried as an order for the PC first) */
-  get isQuestion() { return Boolean(this.asked?.question); }
+  /** Surely a question to work out? Then no older order of the page may take it (core/om-ask.js mathsAsk). */
+  asks(text, o = {}) { try { return mathsAsk(text, { grade: this.grade(), ...o }); } catch { return false; } }
   lessonFor(text) { try { return lessonOfAsk(text, { grade: this.grade() }); } catch { return null; } }
   /** Claude is off or out of reach: his question is not answered by guesswork, the ready lesson it belongs to is offered. */
   offer(text) {
-    const f = this.lessonFor(text); const L = f && omLesson(f.key); if (!L) return false; this.d.note?.(`question «${text}» without claude → offers ${f.key}`);
+    const f = this.lessonFor(text); const L = f && omLesson(f.key);
+    if (!L) { if (!this.asks(text)) return false; this.d.bubble('هذا السؤال يحتاج Claude، وهو مب معنا الحين. جربه بعد شوي.', 'sorry'); return true; }
+    this.d.note?.(`question «${text}» without claude → offers ${f.key}`);
     this.d.bubble(`سؤالك يحتاج Claude، وهو مب معنا الحين. عندي درسه جاهز: ${L.title}. أفتحه؟`, 'thinking', true);
     this.d.choices?.([`افتح درس ${L.title}`], () => this.open(f.key, { topic: f.topic, way: f.way }, text)); return true;
   }

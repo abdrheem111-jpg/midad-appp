@@ -1923,6 +1923,13 @@ function hearNow(text, opts = {}) {
   const unnamed = Boolean(opts.session && !opts.typed && !/خلفون|خلفان/.test(nt)); // in class, and not surely to him
   const byHand = parseLiveRequest(t);
   if (!mind?.question && bookTalk.name(t, { sure: unnamed, scene: byHand?.kind })) return;
+  // A question to work out is Claude's (or the maths engine's, below): what follows would type «اكتب ٧٥٫٢ بالصيغة العلمية» into his
+  // document, take «… بسرعة ٥٠ كم في الساعة، كم ساعة تاخذ؟» for the clock, and draw the whole cone when a piece of it was cut away
+  if (!mind?.question && !byHand && !(bridge.math && !opts.noMath && mathCommand(t)) && bookTalk.asks(t, { sure: unnamed })) {
+    if (mind?.on && !opts.local) { askMind(t, { ...opts, maths: true }, g); return; }
+    if (!opts.quietIfUnknown && !opts.silent && Date.now() - Math.max(mind?.limitSaidAt || 0, mind?.slowSaidAt || 0) >= 6000) bookTalk.offer(t); // (his Claude is off or away: no guess in its place)
+    return;
+  }
   // 3.18 the lesson library: «وريني دروس الصف السابع»، «اشرح درس نظرية فيثاغورس»، «درس عشوائي في الكسور»، «الدرس التالي»
   const lq = parseLessonRequest(t, { lessonOpen: liveExplain.open && Boolean(liveExplain.scene?.lessonId) });
   // a topic the library does not have goes on to the brain (it may be the teacher's own lesson)
@@ -2055,35 +2062,40 @@ function hearNow(text, opts = {}) {
     }
     if (known && !mind.question) noteLatency('local', opts);
     if (!known || mind.question) {
-      withMind = opts.quietIfUnknown ? t : '';
-      if (!withMind) followUntil = Date.now() + 9000; else if (!(mind.question && yesNo(t))) cameOfIt = 'mind'; // (known to be for him when he answers it)
-      // 5.13: a question of the grade 9 / 10 books takes the idea of its lesson with it; one that is surely to be worked out is not tried as an order for the computer first
-      const book = mind.question ? '' : bookTalk.idea(t);
-      // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
-      if (!(book && bookTalk.isQuestion) && !mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
-      bridge.note?.(`heard «${t}» → claude`);
-      // Claude will click and type on the screen: Khalfoun's window must let the mouse through,
-      // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
-      if (!els.command.hidden) closeCommand({ forceGiveBack: true });
-      if (!ink.pen && !panelsOpen()) setInteractive(false);
-      // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
-      times?.mark('route');
-      const askOpts = { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, ...(book ? { book } : {}) };
-      // 5.3: «نعم / لا» answers the question of the job that asked it (that job waits for it)
-      if (mind.question && yesNo(t)) { mind.ask(t, askOpts); return; }
-      // one job at a time: a correction (or a new order instead of answering his question) replaces
-      // the job being done; anything else waits for it
-      const supersede = g.kind === 'correction' || Boolean(mind.question);
-      const key = g.key;
-      // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
-      screenUi.withDeixis(t, gate.guard((deixis) => {
-        const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true, ...(mind.explained ? { quietIfUnknown: true } : {}) }); }), { key, supersede });
-        if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
-      }), { endedAt: opts.t0 });
+      askMind(t, opts, g);
       return;
     }
   }
   localHear(t, opts);
+}
+
+/** His sentence goes to Claude (what is known here was done before this). g: the turn it belongs to (gate.read). */
+function askMind(t, opts, g) {
+  withMind = opts.quietIfUnknown ? t : '';
+  if (!withMind) followUntil = Date.now() + 9000; else if (!(mind.question && yesNo(t))) cameOfIt = 'mind'; // (known to be for him when he answers it)
+  // 5.13: a question of the grade 9 / 10 books takes the idea of its lesson with it; one that is surely to be worked out is not tried as an order for the computer first
+  const book = mind.question ? '' : bookTalk.idea(t);
+  // 5.18: an order for the computer in words not known here: the quick plan first, the full mind if it is not that
+  if (!opts.maths && !mind.question && !opts.noPress && !opts.routineStep && pilotUi && pilotOn() && pilotUi.quick(t, opts, { key: g.key, supersede: g.kind === 'correction' })) return;
+  bridge.note?.(`heard «${t}» → claude`);
+  // Claude will click and type on the screen: Khalfoun's window must let the mouse through,
+  // and the keyboard goes back to the program the teacher was in (Word, a PDF…).
+  if (!els.command.hidden) closeCommand({ forceGiveBack: true });
+  if (!ink.pen && !panelsOpen()) setInteractive(false);
+  // 3.20 «هذا / هني / السؤال الثاني» resolved on the PC first (or one two-choice question)
+  times?.mark('route');
+  const askOpts = { via: opts.typed ? 'typed' : 'voice', session: Boolean(opts.session), silent: Boolean(opts.silent), t0: opts.t0, ...(book ? { book } : {}) };
+  // 5.3: «نعم / لا» answers the question of the job that asked it (that job waits for it)
+  if (mind.question && yesNo(t)) { mind.ask(t, askOpts); return; }
+  // one job at a time: a correction (or a new order instead of answering his question) replaces
+  // the job being done; anything else waits for it
+  const supersede = g.kind === 'correction' || Boolean(mind.question);
+  const key = g.key;
+  // 5.3: «وقف» said while «هذا» is being looked up stops the command too (gate.guard: the epoch moved on)
+  screenUi.withDeixis(t, gate.guard((deixis) => {
+    const r = gate.begin(`mind «${t.slice(0, 40)}»`, (id) => mind.ask(t, { ...askOpts, deixis: [opts.hint, deixis].filter(Boolean).join(' ') || null }).then((took) => { if (!took && gate.live(id)) hear(t, { ...opts, local: true, ...(mind.explained ? { quietIfUnknown: true } : {}) }); }), { key, supersede });
+    if (r.act !== 'run') bridge.note?.(`heard «${t}» → job ${r.id} ${r.act === 'queue' ? 'waits its turn' : 'replaces the one being done'}`);
+  }), { endedAt: opts.t0 });
 }
 
 /** «همسة» from the phone: never aloud, and his answer goes back to the phone (the bubble is on the class screen). */

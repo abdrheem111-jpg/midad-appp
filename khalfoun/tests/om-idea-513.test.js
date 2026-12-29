@@ -30,7 +30,7 @@ test('when the lesson is not sure nothing goes with the question', () => {
   for (const t of ['كيف حالك اليوم', 'افتح الوورد واكتب قانون الجيب', 'منو جاوب أمس على سؤال جذر ٧٢', 'كم الساعة الحين', 'اختار طالب', 'عاصمة عمان وش هي', 'كم عمر الأرض', 'اشرح لهم دورة الماء', 'أعرب ذهب الطالب إلى المدرسة']) assert.equal(lessonOfAsk(t, { grade: 9 }), null, t);
   assert.equal(lessonOfAsk('كم ميل المستقيم المار بالنقطتين (١، ٢) و(٣، ٨)؟', { grade: 8 }), null, 'the class of this hour is another grade'); assert.equal(sureLesson('مرحبا', { grade: 9 }), null);
   // a topic that read the sentence, but whose words belong to another lesson, is not believed (this one was answered «3» before: workers and days)
-  assert.equal(sureLesson('عاملين يبنون الجدار في ٦ أيام، كم يوم يحتاج ٣ عمال؟', { grade: 10, read: { key: 'om9-1-1-2', topic: 'g9-hcf-lcm' } }), null);
+  assert.notEqual(sureLesson('عاملين يبنون الجدار في ٦ أيام، كم يوم يحتاج ٣ عمال؟', { grade: 10, read: { key: 'om9-1-1-2', topic: 'g9-hcf-lcm' } })?.key, 'om9-1-1-2');
   assert.ok(rankLessons('قانون الجيب', 10)[0].key.startsWith('om10-2-13'));
 });
 
@@ -47,6 +47,11 @@ test('on the page: a free question is never answered or shown by himself, named 
     const w = road({ grade: 9 }); const did = await w.say(t, opts); const C = did.filter((x) => x.startsWith('CLAUDE')); assert.equal(C.length, 1, `${t}: ${did.join(' > ')}`); assert.ok(!did.some((x) => /^(?:BOOK|PLAN|MATH)/.test(x)), did.join(' > ')); assert.ok(!w.bubbles.some((b) => /الجواب/.test(b)), t);
   }
   const w = road({ grade: 9 }); await w.say(FREE[0]); assert.match(w.asked.at(-1).book, /درس 7-1/); assert.match(w.asked.at(-1).book, /op=mine/); await w.say('كيف حالك اليوم يا خلفون'); assert.equal(w.asked.at(-1).book, undefined);
+});
+
+test('on the page: no older order takes a question to work out (typing, the clock, the solids card)', async () => {
+  for (const t of ['اكتب ٧٥٫٢ في الصيغة العلمية', 'اكتب كل عوامل العدد ١٢', 'قرب ٢٣٦٩٦ لأقرب ألف', 'الرحلة تاخذ ٤ ساعات بسرعة ٥٠ كم في الساعة، كم ساعة تاخذ بسرعة ٨٠؟', 'مخروط نصف قطر قاعدته ١٠ قصينا من فوقه مخروط نصف قطره ٤ وارتفاعه ٦، كم حجم الباقي؟']) { const w = road({ grade: 9 }); const did = await w.say(t); assert.ok(did[0]?.startsWith('CLAUDE'), `${t}: ${did.join(' > ')}`); }
+  for (const [t, want] of [['اكتب درس اليوم الكسور', /^PC type/], ['كم الساعة', /^BRAIN time/], ['افتح الحاسبة', /^PC (?:open|focus)/], ['عطني الحاسبة', /^PC/]]) { const w = road({ grade: 9 }); const did = await w.say(t); assert.match(did[0] || '', want, `${t}: ${did.join(' > ')}`); }
 });
 
 test('on the page: the ready lessons open at once as before', async () => {

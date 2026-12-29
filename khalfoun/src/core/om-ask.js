@@ -62,10 +62,12 @@ const MATHS = /[=<>]|(?:^|\s)(?:ال)?(?:يساوي|اكبر من|اصغر من|
 const PC = /(?:^|\s)(?:ال)?(?:وورد|بوربوينت|قوقل|جوجل|google|اكسل|مفكره|شاشه|يوتيوب|متصفح|ملف|موقع|رابط|بالاخضر|بالاحمر|بالازرق)(?=\s|$)|^(?:اكتب|خلاص|ابحث|افتح|سكر|شغل|الصق|انسخ|حدد|اعكس|دور|ازح|انقل|كبر|صغر)\S*(?:\s+\S+)*\s+(?:السبوره|سبوره|حول|لليمين|لليسار)(?=\s|$)|^(?:خلاص|ابحث|افتح|سكر|شغل|الصق|انسخ|اعكس|دور)\S*\s|\[\S+\]/;
 /** Talk about who answered or what we did, not a question to work out («منو اللي جاوب أمس على سؤال جذر ٧٢»). */
 const PAST = /(?:^|\s)(?:(?:(?:منو|مين) (?:هو )?(?:اللي |ال)?|من (?:هو )?اللي )(?:جاوب|حل|غاب|قال|سال|طلع|شارك|كتب)|جاوب|غاب|شارك|سوينا|اخذنا|شرحنا|حلينا|خلصنا)\S*(?=\s|$)/;
+/** Words of a program, a file or the screen (the size of a screen is maths). */
+const forPC = (t) => PC.test(/تتناسب|يتناسب|(?:مساحه|قياس|قطر|ابعاد|طول|عرض) (?:ال)?شاشه/.test(t) ? t.replace(/(?:ال)?شاشه/g, ' ') : t);
 /** Is it a question to work out, or an order to explain one? (not an order for the PC, not talk about who answered) @returns {{t: string, way: string|null, ex: boolean}|null} */
 function asking(text, { explain = false, sure = false, bare = false } = {}) {
   const t = prep(text); if (!t || t.length > 240 || PAST.test(t)) return null; const way = waySaid(text); const ex = EXPLAIN.test(t) || Boolean(way);
-  if (explain && !ex) return null; if (!ex && !ASKS.test(t) && !ORDER.test(t) && !(bare && MATHS.test(t))) return null; if (PC.test(/تتناسب|يتناسب|(?:مساحه|قياس|قطر|ابعاد|طول|عرض) (?:ال)?شاشه/.test(t) ? t.replace(/(?:ال)?شاشه/g, ' ') : t) || /(?:^|\s)اكتب\S*\s+(?:لي |لهم )?(?:ال)?(?:معادله|معادلات|عباره(?! جبريه)|تمرين|سؤال|عنوان)(?=\s|$)(?!\s+(?:ال)?(?:مستقيم|خط|مماس))/.test(t) || /(?:^|\s)(?:ال)?درس\s+(?:رقم\s+)?\d/.test(t) || /(?:^|\s)(?:ال)?(?:اسئله|اسيله|تمارين|فقرات|صفحات)\s+\d/.test(t) || /\n/.test(String(text).trim())) return null;
+  if (explain && !ex) return null; if (!ex && !ASKS.test(t) && !ORDER.test(t) && !(bare && MATHS.test(t))) return null; if (forPC(t) || /(?:^|\s)اكتب\S*\s+(?:لي |لهم )?(?:ال)?(?:معادله|معادلات|عباره(?! جبريه)|تمرين|سؤال|عنوان)(?=\s|$)(?!\s+(?:ال)?(?:مستقيم|خط|مماس))/.test(t) || /(?:^|\s)(?:ال)?درس\s+(?:رقم\s+)?\d/.test(t) || /(?:^|\s)(?:ال)?(?:اسئله|اسيله|تمارين|فقرات|صفحات)\s+\d/.test(t) || /\n/.test(String(text).trim())) return null;
   if (sure && !/^(?:(?:ممكن|يلا|الحين|طيب)\s+)?(?:اشرح|وضح|حل|حلل|بسط|اوجد|احسب|ارسم|فك|عوض|قرب|وريهم|ورهم|وريني|حول|قسم|اكتب)/.test(t)) return null;
   return { t, way, ex };
 }
@@ -81,17 +83,33 @@ export function ownQuestion(text, { grade = null, ...o } = {}) {
   const r = askOwn(text, { grade: gradeSaid(a.t) || grade, way: a.way }); return r ? { op: 'own', explain: a.ex, ...r } : null;
 }
 
+/** «اكتب ٧٥٫٢ بالصيغة العلمية», «قرب ٢٣٦٩٦ لأقرب ألف»: an order whose words are a form to work out, not text to type or a button to press. */
+const FORM = /^(?:(?:ممكن|يلا|الحين|طيب|زين|نبي|ابيك|ابي|ابغي|لو سمحت)\s+)*(?:(?:اكتب|خل|حول|عبر|رتب|كمل|حط)\S*\s.*(?:(?:ب|في |علي )(?:ال)?(?:صيغه|صوره|شكل|دلاله)|(?:^|\s)ك(?:كسر|عدد|ناتج|نسبه)(?=\s|$)|(?:ال)?عوامل|مضاعفات|(?:ال)?اوليه|(?:ال)?حد (?:ال)?(?:عام|نوني)|حدود|عباره جبريه|من (?:ال)?(?:اصغر|اكبر)|تصير صحيحه)|قرب\S*\s.*(?:لاقرب|منزل|معنوي)|قدر\s+(?:ناتج\s+)?(?:ميل\s|-?\d))/;
+/** Other jobs whose sentence can hold the word of a lesson. */
+const JOB = /(?:رقم|عدد|طالب|اسم|سؤال|سوال) عشوايي|عشوائي (?:من|بين)|(?:رقم|طالب|اسم) عشوائي|^(?:(?:افتح|شغل|سكر|اقفل|ذكر\S*|ابحث|دور|شيك|ارسل|احفظ|انسخ|الصق|اطبع|حدد|ظلل (?:ال)?(?:سطر|كلمه)|خانه|سجل|صور)(?=\s)|(?:سو|سوي|جهز|صمم|حضر|حضري)\S* (?:لي |لهم )?(?:ال)?(?:مسابقه|كويز|اختبار|ورقه|عرض|تحضير|درجات|تقرير|جدول (?:ال)?حصص))|(?:^|\s)(?:ال|لل|بال)?(?:حاسبه|خانه|عنوان|ملف|برنامج|حركه (?:ال)?نص|شمسيه|https?|screen_text|موقت|غياب|حضور|فريق|حصه|تلفون|جوال (?!ب|سعر)|اسامي|اسماء)(?=\s|$|:)/;
+const plain = (t) => t.replace(GRADE_WORDS, ' ').replace(/\s+/g, ' ').trim();
 /**
  * The lesson a free question (or «اشرح لهم ليش …») belongs to, for the line that goes to Claude with it (core/om-idea.js); null when it is
  * not sure, or this hour's class is not grade 9 or 10. own: the same question worked out here, kept until Claude has its own answer.
- * question: surely one to work out, not an order for the PC («اكتب الكسر ٦/٨ في أبسط صورة», but not «اكتب ٢س + ٣ = ١١»).
- * @returns {{key: string, topic: string, way: string|null, own: object|null, question: boolean}|null}
+ * @returns {{key: string, topic: string, way: string|null, own: object|null}|null}
  */
 export function lessonOfAsk(text, { grade = null } = {}) {
-  const t = prep(text); const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; if (/^(?:افتح|شغل|سكر|طلع|جيب|حط|اكتب|خانه|ذكر\S*|علم(?:هم|ني) (?:ال)?(?:لام|حروف))(?=\s).*(?:(?:ال)?(?:اله|الاله) (?:ال)?حاسبه|خانه|عنوان|ملف|برنامج|شمسيه|ساعه \d)/.test(t)) return null; const g = said || grade;
-  const own = ownQuestion(text, { grade, bare: true }); const told = own || PAST.test(t) ? null : lessonByTalk(t.replace(GRADE_WORDS, ' ').replace(/\s+/g, ' ').trim(), { grade: g });
-  if (!own && !told && !asking(text, { bare: true })) return null;
-  const f = sureLesson(text, { grade: g, read: own || told }); return f ? { ...f, way: waySaid(text) || told?.way || null, own: own && own.key === f.key ? own : null, question: Boolean(own && own.key === f.key && asking(text) && !/^(?:ا)?رسم/.test(t)) } : null;
+  const t = prep(text); if (!t || t.length > 300 || PAST.test(t) || forPC(t) || (JOB.test(t) && !FORM.test(t)) || /(?:^|\s)(?:ال)?درس (?:رقم )?(?:ال)?(?:\d|اول|ثاني|ثالث|رابع|خامس|سادس|سابع|واحد|اثنين|ثلاث|اربع|خمس|سته|سبع)/.test(t)) return null;
+  const said = gradeSaid(t); if (!said && grade && grade !== 9 && grade !== 10) return null; const g = said || grade;
+  const own = ownQuestion(text, { grade, bare: true }); const told = own ? null : lessonByTalk(plain(t), { grade: g });
+  const q = asking(text, { bare: true }) || (FORM.test(t) && { ex: false }); // (a sentence that asks nothing needs more to go by, and one word is not enough to ask about)
+  const f = sureLesson(text, { grade: g, read: own || (told && { ...told, told: true }), weight: q ? 0 : 8, words: q?.ex || /\d|(?:^|\s)[سص](?=\s|$)|[=<>^]/.test(t) ? 1 : 2 }); return f ? { ...f, way: waySaid(text) || told?.way || null, own: own && own.key === f.key ? own : null } : null;
+}
+
+/**
+ * Surely a question of maths to work out (or a lesson he wants explained in his words), so it is Claude's, before the older orders of
+ * the page can take it: «اكتب ٧٥٫٢ بالصيغة العلمية» is not text to type, «… بسرعة ٥٠ كم في الساعة، كم ساعة تاخذ؟» is not «كم الساعة».
+ */
+export function mathsAsk(text, { grade = null, sure = false } = {}) {
+  const t = prep(text); if (!t || PAST.test(t) || JOB.test(t) && !FORM.test(t) || forPC(t) || /^(?:ا)?رسم\S* (?!.*(?:تربيع|\^|²|³|=|يساوي))/.test(t)) return false;
+  const form = FORM.test(t) && /[\dسص]/.test(t); const q = asking(text, { sure }); if (!form && !(q && (q.ex || /[\d=<>]/.test(t) || MATHS.test(t)))) return false; if (sure && !q) return false;
+  const n = (t.match(/\d+(?:\.\d+)?/g) || []).length; const w = t.split(' ').length; if (form || (!q.ex && ((n > 1 && w > 6) || (n && w > 10)))) return true; // (a story with its numbers and a question)
+  return Boolean(lessonOfAsk(text, { grade }));
 }
 
 /** For the memory of use (main/learn): the way and the move that fit the lesson this sentence is about, or null when it is not sure. */

@@ -11,7 +11,7 @@ import { OM_STORIES } from './om-stories.js';
 import { choosePlan, exampleOf, findLesson } from './om-teach.js';
 import { plainAsk } from './om-read.js';
 import { wayById } from './explain-ways.js';
-import { IDEA_WORDS } from './om-idea-words.js';
+import { IDEA_ASKED, IDEA_WORDS } from './om-idea-words.js';
 
 const T = new Map(TEMPLATES.map((t) => [t.id, t]));
 
@@ -41,11 +41,14 @@ export function clues(text) {
 // ------------------------------------------------------------------ the index
 
 const SHOWN = 4; // worked examples read per topic
-let docs = null; let df = null; let todo = null;
-function begin() { docs = []; df = new Map(); todo = OM_LESSONS.flatMap((l) => l.topics.map((id, i) => [l, id, i])); }
+const BAG = 0.5; // the lesson's own words, against how close the question is to one we know
+const OTHER = 0.8; // a lesson of the other grade
+let docs = null; let df = null; let todo = null; let asked = null; // asked: our sample questions, each as its own clues
+function begin() { docs = []; df = new Map(); asked = []; todo = OM_LESSONS.flatMap((l) => l.topics.map((id, i) => [l, id, i])); }
 function one([l, id, i]) {
   const d = new Map(); const add = (s, w) => { for (const k of clues(s || '')) if ((d.get(k) || 0) < w) d.set(k, w); };
   add(l.title, i ? 0.6 : 1); for (const n of l.names) add(n, i ? 0.6 : 1); add(IDEA_WORDS[l.key], 0.85); add(IDEA_WORDS[id], 1);
+  for (const q of i ? [] : (IDEA_ASKED[l.key] || '').split('|')) { const c = clues(q); if (c.size) asked.push({ key: l.key, grade: l.grade, topic: id, c }); for (const k of c) if ((d.get(k) || 0) < 0.7) d.set(k, 0.7); }
   const t = T.get(id);
   if (t) {
     add(t.name, 1); for (const a of t.aliases || []) add(a, 1); add(OM_STORIES[id]?.[0], 0.2);
@@ -61,10 +64,10 @@ function one([l, id, i]) {
 /** Reads a few more lessons into the index (the page calls it while nothing happens, so the first question does not wait). @returns {boolean} is it whole? */
 export function warmIdeas(n = 4) {
   if (!docs) begin(); for (const x of todo.splice(0, n)) one(x); if (todo.length) return false;
-  if (!df.size) for (const x of docs) for (const k of x.d.keys()) df.set(k, (df.get(k) || 0) + 1);
+  if (!df.size) { const in_ = new Map(); for (const x of docs) for (const k of x.d.keys()) { if (!in_.has(k)) in_.set(k, new Set()); in_.get(k).add(x.key); } for (const [k, v] of in_) df.set(k, v.size); for (const a of asked) a.norm = Math.sqrt([...a.c].reduce((t, k) => t + idf(k) ** 2, 0)) || 1; }
   return true;
 }
-const idf = (k) => (df.has(k) ? Math.log((docs.length + 1) / (df.get(k) + 0.5)) : 0);
+const idf = (k) => (df.has(k) ? Math.log((OM_LESSONS.length + 1) / (df.get(k) + 0.5)) : 0);
 
 /** Words (or a shape of the maths) that name one lesson when they stand together: [seen in the plain question, lesson]. */
 const SIGNS = [
@@ -79,29 +82,39 @@ const SIGNS = [
 /** The lessons whose words these are, best first: [{key, topic, score, weight}] (score: how much of what he said the lesson speaks of; weight: how telling those words are). */
 export function rankLessons(text, grade = null) {
   warmIdeas(Infinity); const q = [...clues(text)].map((k) => [k, idf(k)]); const all = q.reduce((s, [, w]) => s + w, 0); const best = new Map();
-  if (all) for (const x of docs) {
-    let weight = 0; let word = 0; for (const [k, w] of q) { const v = (x.d.get(k) || 0) * w; weight += v; if (k[0] !== '#') word += v; } if (!weight) continue;
-    const score = (weight / all) * (grade && x.grade !== grade ? 0.85 : 1); const o = best.get(x.key); if (!o || score > o.score) best.set(x.key, { key: x.key, topic: x.topic, score, weight, word });
+  if (all) {
+    for (const x of docs) {
+      let weight = 0; let word = 0; let said = 0; for (const [k, w] of q) { const v = (x.d.get(k) || 0) * w; weight += v; if (k[0] !== '#') { word += v; if (v > 0.5) said += 1; } } if (!weight) continue;
+      const score = BAG * (weight / all) * (grade && x.grade !== grade ? OTHER : 1); const o = best.get(x.key); if (!o || score > o.score) best.set(x.key, { key: x.key, topic: x.topic, score, weight, word, said });
+    }
+    // how close it is to a question we know of that lesson (the two closest ones count)
+    const norm = Math.sqrt(q.reduce((s, [, w]) => s + w * w, 0)); const W = new Map(q); const near = new Map();
+    for (const a of asked) { let v = 0; for (const k of a.c) if (W.has(k)) v += W.get(k) ** 2; if (!v) continue; v /= norm * a.norm; const n = near.get(a.key) || [0, 0]; if (v > n[0]) near.set(a.key, [v, n[0]]); else if (v > n[1]) near.set(a.key, [n[0], v]); }
+    for (const [key, [a, b]] of near) { const o = best.get(key); if (o) o.score += (1 - BAG) * (0.75 * a + 0.25 * b) * (grade && omLesson(key).grade !== grade ? OTHER : 1); }
   }
   const t = plainAsk(String(text)).replace(/ئ/g, 'ي').replace(/ؤ/g, 'و');
-  for (const [re, key] of SIGNS) if (re.test(t)) { const l = omLesson(key); const o = best.get(key) || { key, topic: l.topics[0], score: 0.2, weight: 0, word: 0 }; if (!o.sign) best.set(key, { ...o, score: o.score + (grade && l.grade !== grade ? 0.15 : 0.3), weight: o.weight + 4, word: o.word + 4, sign: true }); }
+  for (const [re, key] of SIGNS) if (re.test(t)) { const l = omLesson(key); const o = best.get(key) || { key, topic: l.topics[0], score: 0.2, weight: 0, word: 0, said: 0 }; if (!o.sign) best.set(key, { ...o, score: o.score + (grade && l.grade !== grade ? 0.15 : 0.3), weight: o.weight + 4, word: o.word + 4, said: o.said + 1, sign: true }); }
   return [...best.values()].sort((a, b) => b.score - a.score);
 }
 
 // ------------------------------------------------------------------ the lesson, when it is sure
 
-const SURE = { agree: 0.6, score: 0.55, ahead: 0.12, weight: 6, word: 2 };
+const SURE = { agree: 0.97, told: 0.6, score: 0.4, weight: 4, word: 1.5, ahead: 0.8, against: 0.6 };
+/** Of the telling words of a sentence without numbers, the part the two books know («التفاعل بين الحمض والقاعدة» is chemistry). */
+function known(text) { const W = [...clues(text)]; if (W.some((k) => k[0] === '#') || /\d/.test(plainAsk(String(text)))) return 1; return W.length ? W.filter((k) => df.has(k)).length / W.length : 0; }
 /**
- * The lesson a question belongs to, or null when it is not sure. A topic that read the whole question must also be (nearly)
- * the best by its words; words alone must say most of the sentence, be telling (a shape of the maths is not enough), and be well ahead of every other lesson.
+ * The lesson a question belongs to, or null when it is not sure. A topic that read the whole question must also be the best by its
+ * words (a topic can read the numbers of another lesson's question); by words alone the best lesson must be well ahead of the second,
+ * with real words of it in the sentence (a shape of the maths is not enough).
  * @param {string} text
- * @param {{grade?: number|null, read?: {key: string, topic: string}|null}} [o] read: the topic that could read it (askOwn, lessonByTalk)
+ * @param {{grade?: number|null, read?: {key: string, topic: string, told?: boolean}|null, weight?: number, words?: number}} [o] read: the topic that could read it
+ *   (askOwn), or the idea its words describe (lessonByTalk: told) · weight, words: how much must be said when the sentence is less than a question
  * @returns {{key: string, topic: string}|null}
  */
-export function sureLesson(text, { grade = null, read = null } = {}) {
-  const R = rankLessons(text, grade); const [a, b] = R;
-  if (read) return !a || (R.find((x) => x.key === read.key)?.score || 0) >= a.score * SURE.agree ? { key: read.key, topic: read.topic } : null;
-  if (!a || a.score < SURE.score || a.weight < SURE.weight || a.word < SURE.word || a.score - (b?.score || 0) < SURE.ahead) return null;
+export function sureLesson(text, { grade = null, read = null, weight = 0, words = 1 } = {}) {
+  const R = rankLessons(text, grade); const [a, b] = R; if (!a) return read ? { key: read.key, topic: read.topic } : null; const k = known(text);
+  if (read && k >= (read.told ? 0.75 : 0.6) && (R.find((x) => x.key === read.key)?.score || 0) >= a.score * (read.told ? SURE.told : SURE.agree)) return { key: read.key, topic: read.topic };
+  if (a.score * k < SURE.score || a.weight < Math.max(weight, SURE.weight) || a.said < words || a.word < SURE.word || (b?.score || 0) > a.score * (read ? SURE.against : SURE.ahead)) return null;
   return { key: a.key, topic: a.topic };
 }
 
