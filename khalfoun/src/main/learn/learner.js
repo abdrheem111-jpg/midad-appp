@@ -98,7 +98,7 @@ export function createLearner(d) {
   }
   function howMuch() {
     const s = totals();
-    if (!s.known && !s.shows) return '[calm] بعدني في البداية. كل سؤال تسألني عنه في الحصة أحفظ جوابه، والمرة الجاية أرد بروحي.';
+    if (!s.known && !s.shows) return `[calm] بعدني في البداية معك.${s.self >= 3 ? ` رديت بروحي ${ar(s.self)} مرات من اللي جيت أعرفه.` : ''} كل سؤال جديد تسألني عنه أحفظ جوابه، والمرة الجاية أرد بروحي.`;
     const parts = [`[proud] تعلمت ${ar(s.known)} جواب${s.shows ? ` و${ar(s.shows)} شرح مرسوم` : ''}.`];
     if (s.self) parts.push(`رديت بروحي ${ar(s.self)} مرة${s.claude ? ` من ${ar(s.self + s.claude)}` : ''}.`);
     if (s.self >= 5 && s.claude >= 5 && s.claudeMs - s.selfMs > 400) parts.push(`ردي منها أسرع بحوالي ${ar((Math.round((s.claudeMs - s.selfMs) / 100) / 10).toFixed(1).replace(/\.0$/, '')).replace('.', '٫')} ثانية.`);
