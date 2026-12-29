@@ -59,7 +59,7 @@ export const RIGHT_WAYS = [
   { id: 'zero-power', on: ['powzero'], way: 'table', step: live('pattern', { mode: 'geo', a: 1, r: 2, n: 5 }), act: 'arrive_roll_the_zeros', also: ['number', 'power'] },
   { id: 'fraction-power', on: ['fractionpower|power', 'root|fractionpower|fraction'], way: 'reverse', act: 'write_marker', also: ['power', 'fraction', 'root', 'number'] },
   { id: 'negative-power', on: ['negativepower'], way: 'table', step: live('pattern', { mode: 'geo', a: 1, r: 2, n: 5 }), act: 'write_marker', also: ['power', 'fraction', 'root'] },
-  { id: 'square-number', on: ['squared'], way: 'picture', step: live('pattern', { mode: 'square', c: 0, n: 5 }), act: 'write_marker', also: ['number', 'cube'], no: ['power', 'root', 'plus', 'area', 'circle', 'halfdiameter', 'triangle', 'rightangle', 'side', 'unit'] },
+  { id: 'square-number', on: ['squared', 'number'], way: 'picture', step: live('pattern', { mode: 'square', c: 0, n: 5 }), act: 'write_marker', also: ['number', 'cube'], no: ['power', 'root', 'plus', 'area', 'circle', 'halfdiameter', 'triangle', 'rightangle', 'side', 'unit'] },
   { id: 'power', on: ['power|powpower|squared|cubed'], way: 'steps', act: 'write_marker', also: ['times', 'base', 'number', 'plus', 'over', 'cube', 'squared'], no: ['area', 'circle', 'halfdiameter', 'triangle', 'rightangle', 'side', 'unit'] },
   { id: 'divide-by-zero', on: ['by:zero'], way: 'story', act: 'split_deal_dates', also: ['over', 'number', 'undefined'] },
   { id: 'neg-times-neg', on: ['negtimesneg|negative', 'negtimesneg|positive|times'], way: 'table', step: live('pattern', { mode: 'arith', a: -6, d: 3, n: 5 }), act: 'turn_then_backstep', also: ['times', 'positive', 'negative', 'sign'] },
@@ -109,7 +109,7 @@ export const RIGHT_WAYS = [
   { id: 'pi', on: ['pi'], way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel', also: ['circle', 'circumference', 'diameter', 'irrational', 'infinite', 'number', 'decimal', 'endless'], no: ['area'] },
   { id: 'circle-area', on: ['circle|halfdiameter|pi|diameter', 'area'], way: 'picture', step: live('circle', { r: 3, mode: 'area' }), act: 'roll_out_the_wheel', also: ['pi', 'halfdiameter', 'squared', 'diameter', 'rectangle', 'circle'], read: 'circle' },
   { id: 'circle-round', on: ['circumference'], way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'roll_out_the_wheel', also: ['circle', 'diameter', 'halfdiameter', 'pi', 'length'], read: 'circle' },
-  { id: 'circle-parts', on: ['circle|halfdiameter|diameter|chord'], way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'write_marker', also: ['circle', 'halfdiameter', 'diameter', 'chord', 'point'] },
+  { id: 'circle-parts', on: ['halfdiameter|diameter|chord'], way: 'picture', step: live('circle', { r: 3, mode: 'circumference' }), act: 'write_marker', also: ['circle', 'halfdiameter', 'diameter', 'chord', 'point'] },
   // solids, areas
   { id: 'solid', on: ['cylinder|cone|sphere|pyramid|prism'], way: 'picture', step: { name: 'solid_3d', input: { op: 'show', solid: 'cylinder' } }, act: 'lean_the_board_stack', also: ['volume', 'surface', 'lateral', 'height', 'halfdiameter', 'area', 'base', 'cylinder', 'cone'], read: 'solid' },
   { id: 'volume', on: ['volume|cuboid|prism|cylinder|cone|pyramid|sphere'], way: 'hands', step: live('volume', { l: 4, w: 3, h: 2 }), act: 'lean_the_board_stack', also: ['area', 'height', 'cube', 'cylinder', 'cone', 'prism', 'pyramid', 'surface', 'cuboid', 'base'] },
@@ -240,7 +240,7 @@ function withHisNumbers(r, text, m, own) {
   if (own) {
     if (r.read === 'ray') { const k = /^س (<=|>=|<|>) (- )?(\d+)$/.exec(own.expr); return k ? live('graph', { mode: 'ray', at: Number(`${k[2] ? '-' : ''}${k[3]}`), op: k[1] }) : null; }
     if (r.read === 'line') { const l = readLine(own.words); return l && l.m.d <= 4 && Math.abs(l.m.v) <= 5 && Number.isInteger(l.c.v) && Math.abs(l.c.v) <= 8 ? live('graph', { mode: 'line', m: l.m.v, c: l.c.v }) : null; }
-    if (r.read === 'equation') { const e = own.expr.replace(/\s+/g, '').replace(/س/g, 'x'); return /^[-+\dx().*/]+=[-+\dx().*/]+$/.test(e) && /^[^x]*x[^x]*=?[^x]*x?[^x]*$/.test(e) ? { name: 'live_explain', input: { kind: 'equation', equation: e } } : null; }
+    if (r.read === 'equation') { const e = own.expr.replace(/\s+/g, '').replace(/س/g, 'x'); return /^[-+\dx().*/]+=[-+\dx().*/]+$/.test(e) && /^[^x]*x[^x]*=?[^x]*x?[^x]*$/.test(e) ? { name: 'live_explain', input: { kind: /ميزان/.test(said) ? 'balance' : 'equation', equation: e } } : null; }
     return null;
   }
   if (r.read === 'solid') { const kind = ['cylinder', 'cone', 'sphere', 'pyramid', 'prism'].find((x) => m.ideas.includes(x)); return { name: 'solid_3d', input: { op: 'show', solid: { pyramid: 'square_pyramid', prism: 'triangular_prism' }[kind] || kind, ...(m.ideas.includes('surface') || m.ideas.includes('lateral') ? { animate: 'unfold' } : {}) } }; }
@@ -284,7 +284,7 @@ export function rightWay(text, { rank = null, lessonWay = null } = {}) {
   const extra = r ? ownIdeas(m.ideas).filter((x) => !r.on.some((alt) => alt.split('|').includes(x)) && !r.also.includes(x)) : ['?'];
   const odd = m.rest.filter((x) => !SHOW_WORDS.has(x) && !(r?.rest || []).includes(x));
   const same = !asked || way === r?.way || way === 'picture' || way === 'steps';
-  return { id: r?.id || kind, way, step, act: (lessonWay?.act || r?.act) ?? null, fits: !extra.length, sure: Boolean(wish && step && !extra.length && !odd.length && same && !known?.other), wish: Boolean(wish), kind, ...(known ? { learned: true } : {}) };
+  return { id: r?.id || kind, way, step, act: (lessonWay?.act || r?.act) ?? null, fits: !extra.length, sure: Boolean(wish && step && !extra.length && !odd.length && same && !known?.other && !(/^[^|]*diff/.test(m.key) && r?.way !== 'compare')), wish: Boolean(wish), kind, ...(known ? { learned: true } : {}) };
 }
 
 /** The pick as one line for the mind. */

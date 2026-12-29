@@ -162,14 +162,19 @@ export class AnswerMemory {
 
   /** What he learned first, then what came with him. */
   reindex() { this.byKey = new Map(); for (const e of [...this.entries, ...(this.bank || [])]) if (!e.gone) for (const k of e.keys) if (!this.byKey.has(k)) this.byKey.set(k, e); }
-  /** What answers a question that came with other talk around it (its loose key, core/question-key.js): one answer only, or none. */
+  /**
+   * What answers a question that came with other talk around it (its loose key, core/question-key.js): one
+   * answer only, or none. A word he did not know in the question he learned has to be in this one too:
+   * «كيف ننطق المقام» never answers «ايش هو المقام».
+   */
   byTalk(m) {
     if (!m?.loose || m.show) return null;
-    this.looseOf ??= new Map(); const read = (t) => { if (!this.looseOf.has(t)) this.looseOf.set(t, askedFor(t)?.loose || ''); return this.looseOf.get(t); };
-    const hits = new Set();
-    for (const e of this.entries) if (!e.gone && !e.plan && [e.q, ...(e.ways || [])].some((q) => q && read(q) === m.loose)) hits.add(e);
-    if (hits.size) return hits.size === 1 ? [...hits][0] : null;
-    return this.bankTalk?.get(m.loose) || null;
+    this.looseOf ??= new Map(); const read = (t) => { if (!this.looseOf.has(t)) { const k = askedFor(t); this.looseOf.set(t, { l: k?.loose || '', u: k?.unknown || [] }); } return this.looseOf.get(t); };
+    const said = new Set(m.rest); const one = (list) => { const fit = list.filter(([, u]) => u.every((x) => said.has(x))); const most = Math.max(...fit.map(([, u]) => u.length)); const top = new Set(fit.filter(([, u]) => u.length === most).map(([e]) => e)); return top.size === 1 ? [...top][0] : null; };
+    const hits = [];
+    for (const e of this.entries) if (!e.gone && !e.plan) for (const q of [e.q, ...(e.ways || [])]) { const k = q ? read(q) : null; if (k && k.l === m.loose) hits.push([e, k.u]); }
+    if (hits.length) return one(hits);
+    const known = this.bankTalk?.get(m.loose); return known ? one(known) : null;
   }
   toJSON() { return { v: ANSWERS_VERSION, entries: this.entries }; }
   live() { return this.entries.filter((e) => !e.gone); }
@@ -274,7 +279,7 @@ export class AnswerMemory {
   forget(id) {
     const at = this.now();
     const b = (this.bank || []).find((e) => e.id === id); // one that came with him: gone from here on, too
-    if (b) { this.bank = this.bank.filter((e) => e !== b); for (const [k, e] of this.bankTalk || []) if (e === b) this.bankTalk.delete(k); this.entries.push({ id, at, t: at, gone: at, keys: b.keys }); this.reindex(); return true; }
+    if (b) { this.bank = this.bank.filter((e) => e !== b); for (const [k, l] of this.bankTalk || []) this.bankTalk.set(k, l.filter(([e]) => e !== b)); this.entries.push({ id, at, t: at, gone: at, keys: b.keys }); this.reindex(); return true; }
     const i = this.entries.findIndex((e) => e.id === id && !e.gone); if (i < 0) return false;
     this.entries[i] = { id, at: this.entries[i].at, t: at, gone: at, keys: this.entries[i].keys }; this.reindex();
     return true;
@@ -307,9 +312,9 @@ export class AnswerMemory {
       e.bank = true; this.bank = [...(this.bank || []), e]; for (const k of keys) this.byKey.set(k, e); n += 1;
       // the same question with other talk around it, and asked in the other ways this answer serves (b.asks)
       this.bankTalk ??= new Map();
-      for (const { loose: l } of read) {
+      for (const { loose: l, unknown: u } of read) {
         if (!l) continue;
-        for (const how of [l.slice(0, l.indexOf('|')), ...(b.asks || [])]) { const k = how + l.slice(l.indexOf('|')); this.bankTalk.set(k, this.bankTalk.has(k) && this.bankTalk.get(k) !== e ? null : e); }
+        for (const how of [l.slice(0, l.indexOf('|')), ...(b.asks || [])]) { const k = how + l.slice(l.indexOf('|')); if (!this.bankTalk.has(k)) this.bankTalk.set(k, []); this.bankTalk.get(k).push([e, u]); }
       }
     }
     return n;

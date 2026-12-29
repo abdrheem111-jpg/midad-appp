@@ -31,3 +31,10 @@ test('reading them all at his start never holds the program: other work gets its
   assert.equal(r?.kind, 'answer');
   assert.ok(turns >= LESSON_ANSWERS.length / 8, `${turns} turns for others`);
 });
+
+test('a word the known question had and this one has not keeps them apart, and a statement is not a question', () => {
+  const m = new AnswerMemory({}, { now: () => 1e12 }); m.addBank(LESSON_ANSWERS); const id = (t) => m.find(t).entry?.id ?? null;
+  for (const t of ['وش هو المقام', 'ايش يعني المقام', 'عرف المقام', 'ما فيها مجهول', 'ما له قيمة حقيقية', 'شرحنا الميل']) assert.equal(id(t), null, t);
+  assert.equal(id('كيف ننطق المقام'), 'brationalise'); assert.equal(id('خلفون طالب يسأل كيف ننطق المقام'), 'brationalise');
+  m.teach('كيف نقشر المثلث', 'بهالطريقة'); assert.equal(m.find('كيف المثلث').entry, null);
+});

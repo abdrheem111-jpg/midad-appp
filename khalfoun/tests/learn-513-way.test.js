@@ -80,6 +80,7 @@ test('his own numbers and shapes in what he wants to see', () => {
   assert.deepEqual(step('خلفون كبر لهم المثلث بمعامل 3 من نقطة الأصل وورهم الصورة')?.data.t, { kind: 'dilate', k: 3 });
   assert.deepEqual(step('خلفون ورهم متتالية تتضاعف 3 و 6 و 12 و 24 في جدول')?.data, { mode: 'geo', a: 3, r: 2, n: 5 });
   assert.deepEqual(step('سو لهم جدول للمتتالية 5 و 8 و 11')?.data, { mode: 'arith', a: 5, d: 3, n: 5 });
+  assert.equal(step('اشرح لهم حل 2س زائد 3 يساوي 11 بالميزان')?.kind, 'balance'); assert.equal(step('اشرح لهم حل 2س زائد 3 يساوي 11')?.kind, 'equation');
   assert.equal(step('ورهم متتالية 3 و 6 و 11 في جدول'), null); // (neither adds nor multiplies)
   assert.deepEqual(step('خلفون لف لهم المنشور الثلاثي وافتحه عشان يشوفوا الشبكة مالته'), { op: 'show', solid: 'triangular_prism', animate: 'unfold' });
   assert.equal(step('خلفون ورهم القطاع كأنه شريحة بيتزا وكيف الزاوية من 360 تعطينا طول القوس')?.data.mode ?? 'arc', 'arc');
@@ -88,4 +89,8 @@ test('his own numbers and shapes in what he wants to see', () => {
 test('his own word is the way, and which tool to use when is seen side by side', () => {
   for (const [t, way] of [['خلفون خبرهم قصة عن واحد من نزوى يحسب بعد الشمس', 'story'], ['خلفون قارن لهم بين طريقتين في تبسيط جذر 48', 'compare'], ['خلفون باغي طالبين يطلعوا قدام ويمثلوا مستقيمين متعامدين', 'act'], ['متى نستخدم القانون العام', 'compare'], ['ايش يعني عدد غير نسبي', 'compare'], ['كيف نرجع السعر الأصلي بعد الخصم', 'reverse']]) assert.equal(rightWay(t)?.way, way, t);
   assert.equal(rightWay('متى نستخدم القانون العام').step, null);
+});
+test('what they did, a plain shape to draw, and posts to show start no scene by themselves', () => {
+  for (const t of ['شرحنا الكسور', 'شرحنا الزوايا', 'ارسم مربع', 'ارسم دائرة', 'اعرض المنشورات', 'اشرح لهم الفرق بين المعادلة والمتباينة']) assert.notEqual(rightWay(t)?.sure, true, t);
+  assert.equal(rightWay('اشرح لهم الفرق بين المحيط والمساحة')?.sure, true);
 });

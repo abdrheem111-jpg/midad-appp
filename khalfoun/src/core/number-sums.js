@@ -149,7 +149,7 @@ function factors(t) {
 
 const PC = '(?:بالميه|في الميه|بالمئه|في المئه|%)';
 function percent(t) {
-  let m = new RegExp(`^(?:(?:ال)?نسبه(?: (?:ال)?ميويه)? )(?:ل)?${N} (?:من|الي) ${N}$|^${N} من ${N} (?:نسبه(?: ميويه)?|${PC})$`).exec(t);
+  let m = new RegExp(`^(?:(?:ال)?نسبه(?: (?:ال)?ميويه)? )(?:ل)?${N} من ${N}$|^${N} من ${N} (?:نسبه(?: ميويه)?|${PC})$`).exec(t);
   if (m) { const a = Q.of(m[1] || m[3]); const b = Q.of(m[2] || m[4]); if (b.v <= 0) return null; const v = a.div(b).mul(q(100)); return out('percent', `${near(v.v)}%`, `${Number.isInteger(v.v * 100) ? '' : 'تقريباً '}${near(v.v)} بالمية: نقسم ${a} على ${b} ونضرب في مية.`, [`${a}/${b} × 100`, `= ${near(v.v)}%`]); }
   m = new RegExp(`^(?:\\S+ ){0,3}?(زاد|ارتفع|طلع|كبر|نقص|نزل|انخفض|قل|صغر|تغير)ت? (?:(?:ال)?سعر\\S* |(?:ال)?عدد\\S* )?من ${N}${RIYAL} (?:الي|ل|لين|حتي) ?${N}${RIYAL} (?:(?:ايش|كم) )?(?:ال)?نسبه(?: (?:ال)?(?:ميويه|زياده|نقص|نقصان|تغير|خصم|التخفيض|ميويه للزياده|ميويه للتغير))*$`).exec(t);
   if (m) { const a = Q.of(m[2]); const b = Q.of(m[3]); if (a.v <= 0 || b.v < 0 || a.v === b.v) return null; const v = b.sub(a).div(a).mul(q(100)); const up = v.v > 0; return out('percent', `${near(Math.abs(v.v))}%`, `${up ? 'زيادة' : 'نقص'} ${near(Math.abs(v.v))} بالمية: الفرق ${near(Math.abs(b.v - a.v))} على الأصل ${a}.`, [`(${b} - ${a})/${a} × 100`, `= ${near(v.v)}%`]); }

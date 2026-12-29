@@ -49,7 +49,7 @@ const ASKS = [
   ['effect', /(?:^| )(?:ايش|وش|ويش|شو|ماذا) (?:راح |ب)?(?:[يتن])?(?:صير|حصل|حدث|تغير|سوي)\S*(?= |$)/],
   ['who', /(?:^| )(?:من|منو|مين) (?:هو|هي|اكتشف|اخترع)(?= )/],
   ['which', /(?:^| )(?:اي|اييهم|ايهم|انهو|انهي)(?= )/],
-  ['what', /(?:^| )(?:ايش|وش|ويش|شو|شنو|ماذا|ما(?= (?:هو|هي|معني|المقصود|تعريف))|^ ?ما|يعني ايش|يعني وش|يعني شو)(?: (?:هو|هي|هذا|هذي|يعني|المقصود ب?|المقصود|معني|معنيه|معناه|معناها|تعريف))*(?= |$)|(?:^| )(?:عرف|عرفي|معني|تعريف|المقصود)(?= |$)/],
+  ['what', /(?:^| )(?:ايش|وش|ويش|شو|شنو|ماذا|ما(?= (?:هو|هي|معني|المقصود|تعريف))|^ ?ما(?= (?:ال\S+|(?:قانون|مساح|حجم|محيط|ميل|ناتج|مجموع|علاق|فرق|اسم|عدد|وحده|صيغ|معادل|مفهوم|طريق|خواص|انواع)\S*)(?: |$))|يعني ايش|يعني وش|يعني شو)(?: (?:هو|هي|هذا|هذي|يعني|المقصود ب?|المقصود|معني|معنيه|معناه|معناها|تعريف))*(?= |$)|(?:^| )(?:عرف|عرفي|معني|تعريف|المقصود)(?= |$)/],
   ['whether', /(?:^| )(?:هل|ينفع|نقدر|يصير|اقدر|ممكن|لازم|يجوز|يضبط|دايما|صح ان|معقول)(?= |$)|(?:^| )ولا(?= )|(?:^| )(?:اكيد)(?= |$)/],
 ];
 /** «ارسم …», «اشرح لهم …», «وضح …», «مثل …»: he wants to see it, not to hear a sentence. */
@@ -132,7 +132,7 @@ const IDEAS = [
   ['diameter', 'قطر\\S*'],
   ['circle', 'دايره\\S*|دواير'],
   ['pi', 'باي|ط(?= )|ط$|pi|(?:3|٣) (?:فاصله|و) (?:14|١٤)'],
-  ['cylinder', 'اسطوان\\S*'], ['cone', 'مخروط\\S*'], ['sphere', 'كر(?:ه|ات)|كروي'], ['pyramid', 'هرم\\S*|اهرام'], ['prism', 'منشور\\S*'],
+  ['cylinder', 'اسطوان\\S*'], ['cone', 'مخروط\\S*'], ['sphere', 'كر(?:ه|ات)|كروي'], ['pyramid', 'هرم\\S*|اهرام'], ['prism', 'منشور(?:ه|ين|ي)?'],
   ['cuboid', 'متوازي (?:ال)?مستطيلات'], ['cube', 'مكعب\\S*'], ['solid', 'مجسم\\S*'],
   ['parallelogram', 'متوازي (?:ال)?اضلاع'], ['trapezium', 'شبه (?:ال)?منحرف'], ['rhombus', 'معين\\S*'], ['rectangle', 'مستطيل\\S*'], ['polygon', 'مضلع\\S*'],
   ['equalsides', 'متساوي (?:ال)?(?:اضلاع|ساقين)'],
@@ -243,7 +243,7 @@ export function meaningOf(text, { wish = false } = {}) {
   let t = ` ${mend(plainOmani(raw))} `.replace(/ (?:متى) /g, ' متي ').replace(/^ (?:(?:طيب|زين|اوكي|تمام|يلا|عيل|شباب|يا شباب|يالله|لحظه|اسمع|شوف|بكلام (?:بسيط|سهل|واضح)|باختصار|ببساطه) )+/, ' ').trim();
   t = shortOf(t);
   if (!wish && ORDER.test(t)) return null;
-  const wanted = wish ? WISH.exec(t) : null;
+  const wanted = wish && !/^(?:شرحنا|رسمنا|وضحنا|عرضنا|مثلنا|حركنا)(?= )/.test(t) ? WISH.exec(t) : null; // («شرحنا الكسور» is what they did)
   if (wanted) t = t.slice(wanted[0].length).replace(WISH_MORE, ' ').replace(/\s+/g, ' ').trim();
   else if (wish) return null;
   if (!wanted) t = t.replace(SOMEONE, '');
@@ -319,7 +319,7 @@ export function meaningOf(text, { wish = false } = {}) {
   const defines = asks[0] === 'what' && !rest.length && !nums.length && ideas.length === 1 && own.length === 1 && / (?:معني|معناه|معناها|تعريف|عرف|عرفي|المقصود|يعني (?:ايش|وش|شو)|(?:ايش|وش|شو) يعني) /.test(` ${t} `) && !/ (?:هذا|هذي|هذه|ذا|ذي|هذاك|هذيك|هال\S+) /.test(` ${t} `);
   const strong = defines || SURE.some((k) => k.every((x) => ideas.includes(x) || rest.includes(x) || x === `?${asks[0]}`)) || own.some((x) => !WEAK.has(x.replace(/^by:/, ''))) || own.length + rest.filter((x) => x !== '!').length >= 3 && own.length >= 1;
   const key = `${[...asks].sort().join('+')}|${[...ideas].sort().join(',')}|${[...rest].sort().join(',')}|${nums.join(' ')}`;
-  return { key, loose: looseOf(asks, ideas, rest, nums, talk), ask: asks[0], ideas, rest, nums, strong, text: t };
+  return { key, loose: looseOf(asks, ideas, rest, nums, talk), unknown: rest.filter((x) => talk.includes(x)), ask: asks[0], ideas, rest, nums, strong, text: t };
 }
 
 /** Ideas that another idea beside them already says, and those that say nothing of their own. */
