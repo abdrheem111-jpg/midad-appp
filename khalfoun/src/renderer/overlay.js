@@ -97,6 +97,10 @@ import { seriousReason, seriousCommand } from '../core/serious-guard.js';
 import { colorsCommand } from '../core/safe-colors.js';
 import { useSafeColors } from './maths-painters.js';
 import { mathCommand } from '../core/spoken-math.js';
+import { knownSum } from '../core/known-sums.js'; // 5.13
+import { rightWay } from '../core/right-way.js';
+import { classSaid } from '../core/class-said.js'; // 5.13
+import { isKnowledgeAsk } from '../core/question-key.js'; // 5.13
 import { presentCommand } from '../core/present.js';
 import { mathDeck } from '../core/math-deck.js';
 import { cleanSketch, mathText } from '../core/math-sketch.js';
@@ -1058,6 +1062,7 @@ const roomLoop = createRoomEarLoop({
     const serious = Boolean(seriousNow());
     roomLoop.policy.setSerious(serious);
     bridge.note?.(`room ear: ${a.do}`);
+    if (a.do === 'laugh') bridge.learn?.laugh?.(true); else if (a.do === 'less_humor') bridge.learn?.laugh?.(false); // 5.13: what makes this class laugh is remembered
     if (a.do === 'laugh' && !serious) setTimeout(() => { sounds.effect('giggle'); character.setEmotion({ emotion: 'happy', intensity: 2 }); }, a.delayMs);
     else if (a.do === 'protect' || a.do === 'settle') { showBubble(a.say, 'calm'); if (voiceOut.enabled && !voiceOut.speaking) voiceOut.speak(a.say); }
     else if (a.do === 'bow' && !voiceOut.speaking) animator.play('bow');
@@ -1791,6 +1796,9 @@ function hearNow(text, opts = {}) {
     const fixed = applyDictionary(t, dict);
     if (fixed !== t) { bridge.note?.(`dictionary: «${t}» → «${fixed}»`); hear(fixed, { ...opts, dictDone: true }); return; }
   }
+  // 5.13: «عطهم دقيقتين», «قسمهم ثنائيات», «اختر واحد»: the class order he already does at once, in looser words (his own dictionary comes first)
+  const loose = !opts.dictDone && !mind?.question && (!opts.session || opts.typed || /خلفون|خلفان/.test(nt)) ? classSaid(t) : null;
+  if (loose) { bridge.note?.(`heard «${t}» → «${loose}»`); hear(loose, { ...opts, dictDone: true }); return; }
   // routines: «سجل روتين ابدأ الحصة» … «خلاص الروتين», then «ابدأ الحصة»
   const rc = routineCommand(t, brain.memory.data.voiceRoutines || {});
   if (rc?.op === 'start') { const shown = t.replace(/^.*?روتين\s+/, '').trim() || rc.name; recording = { name: shown, steps: [], at: Date.now() }; showBubble(`أسجّل روتين «${shown}». قل الخطوات وحدة وحدة (وأنفذها معك)، وقل «خلاص الروتين» لما تخلص.`, 'happy', true); return; }
@@ -1925,7 +1933,9 @@ function hearNow(text, opts = {}) {
   if (!mind?.question && bookTalk.name(t, { sure: unnamed, scene: byHand?.kind })) return;
   // A question to work out is Claude's (or the maths engine's, below): what follows would type «اكتب ٧٥٫٢ بالصيغة العلمية» into his
   // document, take «… بسرعة ٥٠ كم في الساعة، كم ساعة تاخذ؟» for the clock, and draw the whole cone when a piece of it was cut away
-  if (!mind?.question && !byHand && !(bridge.math && !opts.noMath && mathCommand(t)) && bookTalk.asks(t, { sure: unnamed })) {
+  const mc = !opts.noMath ? mathCommand(t) : null;
+  const byEngine = Boolean(mc && bridge.math && !(mc.bare && opts.session && !opts.typed)); // (an equation alone, in class without his name: his talk to the pupils)
+  if (!mind?.question && !byHand && !byEngine && bookTalk.asks(t, { sure: unnamed })) {
     if (!opts.local && mind?.on) { askMind(t, { ...opts, maths: true }, g); return; }
     if (!opts.quietIfUnknown && !opts.silent && Date.now() - Math.max(mind?.limitSaidAt || 0, mind?.slowSaidAt || 0) >= 6000) bookTalk.offer(t); // (his Claude is off or away: no guess in its place)
     return;
@@ -2033,10 +2043,11 @@ function hearNow(text, opts = {}) {
   }
   if (/^(صدر |جهز |سو |طلع )?(تقرير المشاركه|التقرير الاسبوعي|تقرير الاسبوع)( في اكسل)?$/.test(nt)) { exportWeeklyReport(); return; }
   // «حل ٢س + ٣ = ١١» / «حلل س تربيع ناقص تسعة»: SymPy on this PC solves it step by step, no Claude needed
-  const mc = !opts.noMath ? mathCommand(t) : null;
-  if (mc && bridge.math) { localMath(mc, t, opts); return; }
+  if (byEngine) { localMath(mc, t, opts); return; }
+  // 5.13: a sum in words, a question about maths or «كم مرة طلع السبورة» is no order for the computer («اكتب معادلة مستقيم ميله ٢…» was typed, «كم مرة طلع» scrolled the page)
+  const asks = Boolean(mind?.on) && (Boolean(knownSum(t)) || isKnowledgeAsk(t) || Boolean(rightWay(t)?.sure) || /(?:^| )كم مره(?= |$)/.test(nt));
   // 5.13: one step he is sure of («صغر النافذة», «اضغط على إدراج»): here, at once
-  if (flyOrder(t, opts, g, false)) return;
+  if (!asks && flyOrder(t, opts, g, false)) return;
   // «اقرا الشريحه», «ظلل السطر الثاني», «حط سهم على المعادلة»: the screen's own text, here (no Claude);
   // «اشرح الشريحه» goes to Claude when it is on (it reads the slide itself)
   const pres = presentCommand(t);
@@ -2062,7 +2073,7 @@ function hearNow(text, opts = {}) {
     }
     if (known && !mind.question) noteLatency('local', opts);
     if (!known || mind.question) {
-      askMind(t, opts, g);
+      askMind(t, asks ? { ...opts, maths: true } : opts, g); // (asks: a question or a sum, never an order for the computer)
       return;
     }
   }
@@ -4123,6 +4134,12 @@ async function start() {
     },
   });
 
+  // 5.13: the orders he taught on his other PC, through his OneDrive (each step is checked again before it is done)
+  bridge.learn?.orders?.().then((theirs) => {
+    const own = brain.memory.data.orders || []; const have = new Set(own.map((o) => o.key));
+    const more = (Array.isArray(theirs) ? theirs : []).filter((o) => typeof o?.key === 'string' && Array.isArray(o.parts) && Array.isArray(o.steps) && !have.has(o.key));
+    if (more.length) brain.memory.set({ orders: [...more, ...own].slice(-200) });
+  }).catch(() => {});
   voiceOut.setEnabled(!!brain.memory.data.speak);
   setBubbleHidden(brain.memory.data.bubbleOff === true, { persist: false, via: 'start' }); // 5.8: kept across restarts
   character.use(avatarWanted(brain.memory.data));

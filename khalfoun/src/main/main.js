@@ -15,7 +15,7 @@ import { readFile, readdir, mkdtemp, writeFile, mkdir, stat, rm, rename } from '
 import { watch as watchFolder, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join, extname, normalize, relative, sep, basename } from 'node:path';
-import { tmpdir, cpus, setPriority, constants as osConstants } from 'node:os';
+import { tmpdir, cpus, hostname, setPriority, constants as osConstants } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JsonStore } from './storage.js';
 import { createPlatform } from './actions/platform.js';
@@ -113,6 +113,11 @@ import { mindContext } from '../core/mind-context.js';
 import { summaryPrompt } from '../core/lesson-summary.js';
 import { DAY_NAMES, classTime } from '../core/schedule.js';
 import { createStudy } from './study/study.js';
+import { createHash } from 'node:crypto';
+import { normalize as plainArabic } from '../core/arabic.js';
+import { createLearner } from './learn/learner.js'; // 5.13 «يتعلم من استعمالك»
+import { createCloudCopy, oneDriveFolder } from './learn/cloud-copy.js';
+import { LESSON_ANSWERS } from '../core/lesson-answers.js';
 import { parseStudyCommand } from '../core/study-pack.js';
 import { voiceChunks } from '../core/voice-text.js';
 import { teacherMath } from '../core/teacher-math.js';
@@ -2997,6 +3002,7 @@ async function start() {
     fetchFn: (url, init) => net.fetch(url, init),
     // 5.9: the lesson studied before class (its prepared lines, and a short line for every turn)
     study: () => studyFacade,
+    learner: () => learner, // 5.13: what he does without the mind, and what joins it
     ...(SMOKE && process.env.KHALFOUN_CLAUDE_EXE ? { exePath: process.env.KHALFOUN_CLAUDE_EXE } : (() => {
       // Claude's program already downloaded by Khalfoun 2 is used as it is (no second download)
       const own = claudeExePath(app.getPath('userData')); const old = claudeExePath(v2Dir(app.getPath('userData')));
@@ -3005,6 +3011,7 @@ async function start() {
   });
   setupStudy();
   registerStudyIpc();
+  setupLearner(stores);
   setupIpc(stores, executor);
   createWindow();
   // The Claude mind starts in the background (its program, the screen reader) so the first
@@ -3045,7 +3052,7 @@ if (!app.requestSingleInstanceLock()) {
     e.preventDefault();
     const go = () => { if (!saved) { saved = true; app.quit(); } };
     setTimeout(go, 1500);
-    lastPageSave().then(() => Promise.all([memoryDb?.flush(), settingsStore?.queue])).then(go, go);
+    lastPageSave().then(() => Promise.all([memoryDb?.flush(), settingsStore?.queue, learner?.stop()])).then(go, go);
   });
   app.on('will-quit', () => {
     mathEngine.close();
@@ -3063,6 +3070,38 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
 }
 
+
+// ---------------------------------------------------------------- 5.13 «يتعلم من استعمالك»
+
+let learner = null;
+/** The learner, its file, and its copy in his own OneDrive (nothing of his pupils is in either). */
+function setupLearner(stores) {
+  const userData = app.getPath('userData');
+  const dev = createHash('sha256').update(`${hostname()}\u0000${userData}`).digest('hex').slice(0, 8); // this PC, without saying which
+  /** The orders he taught (core/learned-orders.js), without any that names a pupil. */
+  const orders = async () => {
+    const m = await stores.memory.read(); const names = (m?.classroom?.students || []).map((n) => plainArabic(String(n)).split(' ')[0]).filter((n) => n.length > 1);
+    return (Array.isArray(m?.orders) ? m.orders : []).filter((o) => { const words = new Set(plainArabic(JSON.stringify(o)).split(/[^\u0621-\u064a]+/)); return !names.some((n) => words.has(n)); });
+  };
+  learner = createLearner({
+    store: new JsonStore(userData, 'khalfoon-learned.json', {}, { log: (...a) => diag.write(...a), failed: notSaved }),
+    oneShot: (system, prompt, o) => mind?.oneShot(system, prompt, o) ?? Promise.resolve(null),
+    math: mathEngine, dev, orders, bank: LESSON_ANSWERS,
+    ...(SMOKE ? {} : { cloud: createCloudCopy({ folder: () => (process.platform === 'win32' ? oneDriveFolder() : { dir: null, why: 'none' }), dev, log: (...a) => diag.write(...a) }) }),
+    busy: () => Date.now() - voiceBusyAt < 60000,
+    log: (...a) => diag.write(...a),
+  });
+  if (!SMOKE) { learner.start(); setInterval(() => { learner.pull().catch(() => {}); }, 20 * 60000).unref?.(); } else learner.load().catch(() => {});
+  const plan = (p) => (p && typeof p === 'object' ? { lesson: String(p.lesson || '').slice(0, 40), way: String(p.way || '').slice(0, 20) } : null);
+  ipcMain.handle('learn:list', async (event) => (fromApp(event) ? { items: (await learner.load(), learner.list()), totals: learner.totals(), cloud: learner.cloud() } : null));
+  ipcMain.handle('learn:forget', (event, id) => (fromApp(event) ? learner.forget(String(id || '').slice(0, 60)) : false));
+  ipcMain.handle('learn:approve', (event, id) => (fromApp(event) ? learner.approve(String(id || '').slice(0, 60)) : false));
+  ipcMain.handle('learn:orders', async (event) => (fromApp(event) ? (await learner.others()).slice(-400) : []));
+  ipcMain.on('learn:laugh', (event, ok) => { if (fromApp(event)) learner.laughed(ok === true); });
+  ipcMain.on('learn:plan', (event, p) => { if (fromApp(event)) learner.plan(plan(p)); });
+  ipcMain.handle('learn:rank', async (event, key, ways) => (fromApp(event) && Array.isArray(ways) ? (await learner.load(), learner.rank(String(key || '').slice(0, 40), ways.slice(0, 20).map((way) => ({ way: String(way).slice(0, 20) })))[0]?.way ?? null) : null));
+  ipcMain.on('learn:result', (event, p, ok) => { if (fromApp(event)) learner.result(plan(p), ok); });
+}
 
 // ---------------------------------------------------------------- 5.9 «خلفون يذاكر الدرس قبل الحصة»
 
