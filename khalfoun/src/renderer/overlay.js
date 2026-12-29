@@ -1926,7 +1926,7 @@ function hearNow(text, opts = {}) {
   // A question to work out is Claude's (or the maths engine's, below): what follows would type «اكتب ٧٥٫٢ بالصيغة العلمية» into his
   // document, take «… بسرعة ٥٠ كم في الساعة، كم ساعة تاخذ؟» for the clock, and draw the whole cone when a piece of it was cut away
   if (!mind?.question && !byHand && !(bridge.math && !opts.noMath && mathCommand(t)) && bookTalk.asks(t, { sure: unnamed })) {
-    if (mind?.on && !opts.local) { askMind(t, { ...opts, maths: true }, g); return; }
+    if (!opts.local && mind?.on) { askMind(t, { ...opts, maths: true }, g); return; }
     if (!opts.quietIfUnknown && !opts.silent && Date.now() - Math.max(mind?.limitSaidAt || 0, mind?.slowSaidAt || 0) >= 6000) bookTalk.offer(t); // (his Claude is off or away: no guess in its place)
     return;
   }
