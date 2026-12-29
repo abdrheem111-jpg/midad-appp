@@ -129,6 +129,8 @@ export function keepable({ text, reply, names = [], steps = [], picture = false 
   const real = steps.filter((s) => !TOLD_ONLY(s));
   if (steps.some((s) => s.ok === false)) return { ok: false, why: 'a step failed' };
   if (real.some((s) => !SHOW_TOOLS.has(s.name))) return { ok: false, why: 'tools' };
+  // a lesson shown on the numbers of one question (op mine), a random one or «the next one» is not the same show another day
+  if (real.some((s) => s.name === 'maths_lesson' && !['open', 'search', 'browse'].includes(s.input?.op))) return { ok: false, why: 'of this moment' };
   const plan = real.some((s) => REAL_SHOW.has(s.name)) ? real.map((s) => ({ name: s.name, input: s.input || {} })) : [];
   if (plan.some((s) => s.input?.on_book || s.input?.near) || JSON.stringify(plan).length > LIMITS.planBytes) return { ok: false, why: 'tied to the page' };
   if (asked.show && !plan.length) return { ok: false, why: 'nothing was shown' };

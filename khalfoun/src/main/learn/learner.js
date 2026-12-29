@@ -41,7 +41,7 @@ const TIMES = ['مرة وحدة', 'مرتين', 'مرات', 'مرة'];
 /**
  * @param {{store: {read: () => Promise<object>, write: (d: object) => Promise<any>}, oneShot?: (system: string, prompt: string, o?: object) => Promise<string|null>,
  *   math?: {solve: (task: string, expr: string) => Promise<any>}, busy?: () => boolean, cloud?: {push: (data: object) => void, pull: () => Promise<object[]>, state?: () => object},
- *   bank?: object[], lessonWay?: (text: string, grade: number|null) => object|null, orders?: () => Promise<object[]>|object[], log?: Function, now?: () => number, dev?: string}} d
+ *   bank?: object[], orders?: () => Promise<object[]>|object[], log?: Function, now?: () => number, dev?: string}} d
  */
 export function createLearner(d) {
   const log = d.log || (() => {}); const now = d.now || Date.now;
@@ -142,7 +142,7 @@ export function createLearner(d) {
     if (hi) { save(); return { say: style.own(hi.say), kind: 'talk', done: () => told.push(`«${t.slice(0, 60)}» → «${plain(hi.say)}»`) }; }
     // «ارسمها لهم» right after an answer: the scene that fits that question, at once
     if (DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000) {
-      const about = asked.text; const w = rightWay(about, { rank: ways, lessonWay: d.lessonWay?.(about, gradeOf(ctx)) || null });
+      const about = asked.text; const w = rightWay(about, { rank: ways });
       if (w?.step && (w.fits || w.learned)) return { say: '', kind: 'show', plan: [w.step], done: () => { shown = { text: about, way: w.way, at: now() }; asked = { text: about, at: now() }; told.push(`عرضت رسم «${strip(about).slice(0, 80)}» (${w.step.name} ${w.step.input.kind || w.step.input.template || ''})`); } };
     }
     // a sum he knows how to do
@@ -160,7 +160,7 @@ export function createLearner(d) {
     }
     // a wish he is sure of («ارسم لهم س أصغر من ٣ على خط الأعداد»): the scene starts now, with his numbers
     if (!PROGRAM.test(t) && (f.why === 'new' || f.why === 'not a question of its own' && !HERE.test(t))) {
-      const w = rightWay(text, { rank: ways, lessonWay: d.lessonWay?.(text, gradeOf(ctx)) || null });
+      const w = rightWay(text, { rank: ways });
       if (w?.sure) return { say: '', kind: 'show', plan: [w.step], done: () => { shown = { text, way: w.way, at: now() }; told.push(`عرضت بنفسي «${t.slice(0, 80)}» (${w.step.name} ${w.step.input.kind || w.step.input.template || ''})`); } };
     }
     return null;
@@ -172,9 +172,10 @@ export function createLearner(d) {
     const out = [];
     if (told.length) { out.push(`[جاوبت بنفسي قبل شوي، لا تعيده: ${told.slice(-3).join(' | ')}]`); told = []; }
     if (fixing) { out.push(`[${fixing}]`); fixing = ''; }
-    const w = PROGRAM.test(strip(text)) ? null : rightWay(text, { rank: ways, lessonWay: d.lessonWay?.(text, gradeOf(ctx)) || null });
-    // (the idea of its book lesson goes with the question and says which way fits: one voice, unless his classes taught him another way)
-    const line = ctx.book && w && !w.learned && !w.wish ? '' : wayLine(w); if (line) out.push(line);
+    // (the idea of its book lesson goes with the question and names the way that fits it: one voice, unless his classes taught him another)
+    const book = /\(([a-z]+)\)\. الدرس الجاهز/.exec(ctx.book || '')?.[1];
+    const w = PROGRAM.test(strip(text)) ? null : rightWay(text, { rank: ways, lessonWay: book ? { way: book } : null });
+    const line = wayLine(w); if (line) out.push(line);
     const chat = Boolean(smallTalk(text)) || /(?:نكت|مزح|ضحك|سولف|سالفه|هههه)/.test(normalize(text)) || (!w && !isKnowledgeAsk(text) && !/^(?:افتح|سكر|حط|شغل|كبر|صغر|اكتب|احفظ|اطبع|انقل|امسح)/.test(strip(text)));
     const s = style.line({ playful: chat && ctx.serious !== true }); if (s) out.push(s);
     return out.join('\n');

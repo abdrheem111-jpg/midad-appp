@@ -7,7 +7,7 @@
 
 import { normalize } from './arabic.js';
 import { meaningOf, wishOf, ownIdeas, plainOmani } from './question-key.js';
-import { spokenToMath } from './spoken-math.js';
+import { spokenToMath, withDigits } from './spoken-math.js';
 import { readLine } from './known-sums.js';
 import { quadIn } from './more-sums.js';
 import { WAYS, wayById, wayFromWords } from './explain-ways.js';
@@ -120,7 +120,8 @@ export const RIGHT_WAYS = [
   { id: 'chance-range', on: ['probability', 'zero|negative|number|percent|fraction|theoretical|experimental'], way: 'picture', step: live('chance', { mode: 'spinner', parts: [3, 1], target: 0 }), act: 'write_marker', also: ['number', 'zero', 'negative', 'theoretical', 'experimental', 'percent', 'fraction', 'integer'] },
   { id: 'chance', on: ['probability|samplespace|event|complement'], way: 'hands', step: live('chance', { mode: 'spinner', parts: [3, 1], target: 0 }), act: 'write_marker', also: ['event', 'samplespace', 'complement'] },
   { id: 'mean', on: ['mean|median|mode|range|iqr|quartile|outlier|standarddev'], way: 'hands', step: live('meanbeam', { values: [2, 4, 9] }), act: 'compare_level_cup', also: ['mean', 'median', 'mode', 'range', 'data', 'outlier', 'number', 'order'] },
-  { id: 'charts', on: ['boxplot|histogram|frequency'], way: 'picture', step: live('chart', { mode: 'bar', values: [4, 7, 3, 6] }), act: 'write_marker', also: ['data', 'range', 'median', 'quartile'] },
+  { id: 'boxes', on: ['boxplot|histogram'], way: 'picture', step: null, act: 'write_marker', also: ['data', 'range', 'median', 'quartile', 'frequency'] }, // (plain bars are neither of the two: the mind or the lesson draws them)
+  { id: 'charts', on: ['frequency'], way: 'picture', step: live('chart', { mode: 'bar', values: [4, 7, 3, 6] }), act: 'write_marker', also: ['data', 'range', 'median', 'quartile'] },
   // sequences, sets, matrices, functions of later grades
   { id: 'nth-term', on: ['nthterm|arithseq'], way: 'table', step: live('pattern', { mode: 'arith', a: 3, d: 4, n: 5 }), act: 'slip_count_the_posts', also: ['sequence', 'arithseq', 'minus', 'times', 'number', 'term'], no: ['geoseq'] },
   { id: 'geo-term', on: ['geoseq'], way: 'table', step: live('pattern', { mode: 'geo', a: 3, r: 2, n: 5 }), act: 'write_marker', also: ['sequence', 'nthterm', 'term'], no: ['arithseq'] },
@@ -256,6 +257,24 @@ function withHisNumbers(r, text, m, own) {
 export const kindOf = (m) => `${String(m.ask).replace(/^show:.*/, 'show')}|${[...m.ideas].sort().join(',')}`;
 
 /**
+ * What a rule's drawing does NOT show, though its idea is in the words: an enlargement is not «تطابق», a square of side 5 is not a
+ * cube root, two lines are not a line and a curve. Drawn at once in front of the class it would be the wrong picture; these go to
+ * the mind with the way only.
+ */
+const NOT_THIS = {
+  similar: /تطابق|متطابق|مساح|حجم/, root: /تكعيب/, area: /متوازي|معين|شبه|سطح|جانبي|مركب|مظلل|مساحه معلوم|مساحته/, slope: /منحن|عمودي|متعامد/, 'slope-zero': /عمودي|متعامد/, 'line-draw': /منحن/, 'line-form': /عمودي|متعامد/,
+  system: /منحن|تربيع|دايره/, 'system-graph': /منحن|تربيع|دايره/, 'system-substitution': /منحن|تربيع|دايره/, expand: /قوسين|القوسين|مربع كامل|تربيع/, factor: /مشترك|مربعين|تكعيب/, prime: /مضاعف|قاسم|مشترك|بيانات/,
+  fraction: /قسم|ضرب|طرح|عشري/, 'fraction-add': /قسم|ضرب|طرح/, variable: /بيانات|متغيرين/, mean: /وسيط|منوال|مدي|ربيع|متطرف|شاذ|انحراف/, chance: /حدثين|فضاء|مشروط|مستقل|متتابع|بدون ارجاع/, 'negative-add': /طرح|ضرب|قسم/,
+  vector: /جمع|طرح|طول|مقدار|بين نقط/, matrix: /جمع|طرح|محدد|معكوس|نظير/, transform: /تماثل/, arc: /محيط/, solid: /مبتور|مقطوع|مركب/, trig: /قانون|جيوب/, 'quad-formula': /عدد (?:ال)?حلول/, 'parabola-root': /عدد (?:ال)?حلول/,
+};
+/** A number he said that the drawing would leave out («مقسمه ثمان قطع» on a quarter): not his drawing. */
+function leavesOut(text, step) {
+  if (!step || step.input?.kind === 'pattern') return false;
+  const shown = new Set(JSON.stringify(step.input).match(/\d+(?:\.\d+)?/g) || []); if (step.input?.kind === 'circle' && step.input.data?.deg) shown.add(String(360 / step.input.data.deg));
+  return (withDigits(text).match(/(?<![\d.])\d+(?:\.\d+)?/g) || []).some((n) => !shown.has(n));
+}
+
+/**
  * The way, the scene and the move for what he asks.
  * @param {string} text
  * @param {{rank?: WayMemory, lessonWay?: {way?: string, scene?: object, act?: string}|null}} [o] lessonWay: what the grade 9–10 lessons say for it (core/om-teach.js), when they know the lesson
@@ -265,7 +284,8 @@ export function rightWay(text, { rank = null, lessonWay = null } = {}) {
   const seen = seenScene(text);
   if (seen) {
     const kind = `seen|${seen.id}:${seen.way}`; const known = rank?.best(kind, seen.way) || null; const way = hisWord(text) || known?.way || seen.way;
-    return { id: seen.id, way, step: seen.step, act: seen.act, fits: true, sure: !known?.other, wish: true, kind, ...(known ? { learned: true } : {}) };
+    const less = leavesOut(text, seen.step); // (the mind draws it with his numbers)
+    return { id: seen.id, way, step: less ? null : seen.step, act: seen.act, fits: true, sure: !known?.other && !less, wish: true, kind, ...(known ? { learned: true } : {}) };
   }
   const own = exprIn(text); const said = own ? `${own.rest} ${own.idea}` : text;
   const w = meaningOf(said, { wish: true }); const wish = w?.ideas.length ? w : null;
@@ -279,7 +299,8 @@ export function rightWay(text, { rank = null, lessonWay = null } = {}) {
   if (!r && !known && !lessonWay?.way) return named;
   // (which tool to use when, and where life needs it: a drawing of the thing itself does not show that)
   const bare = m.ask === 'use' || (m.ask === 'when' && m.ideas.some((x) => METHOD.test(x) && x !== 'pythagoras'));
-  const step = r?.step && !(bare && !m.ideas.includes('discriminant')) ? withHisNumbers(r, text, m, own) : null;
+  const other = Boolean(r && NOT_THIS[r.id]?.test(normalize(text)));
+  const step = r?.step && !other && !(bare && !m.ideas.includes('discriminant')) ? withHisNumbers(r, text, m, own) : null;
   const way = asked || known?.way || (lessonWay?.way && wayById(lessonWay.way) ? lessonWay.way : null) || byAsk(m) || r?.way || 'picture';
   const extra = r ? ownIdeas(m.ideas).filter((x) => !r.on.some((alt) => alt.split('|').includes(x)) && !r.also.includes(x)) : ['?'];
   const odd = m.rest.filter((x) => !SHOW_WORDS.has(x) && !(r?.rest || []).includes(x));
