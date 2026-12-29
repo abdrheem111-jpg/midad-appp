@@ -71,6 +71,10 @@ const idf = (k) => (df.has(k) ? Math.log((OM_LESSONS.length + 1) / (df.get(k) + 
 
 /** Words (or a shape of the maths) that name one lesson when they stand together: [seen in the plain question, lesson]. */
 const SIGNS = [
+  [/%.*(?:كم|بكم) (?:كان|كانوا|كانت)(?=\s|$)|(?:كم|بكم) (?:كان|كانوا|كانت)(?=\s|$).*%|%.*(?:كم|بكم) (?:سعره |ثمنه )?قبل/, 'om9-2-10-1'], [/^(?!.*(?:مقياس|خريطه|نموذج|متشابه|مثلث|تقسم|متجه)).*\d\s*:\s*\d/, 'om9-2-10-2'],
+  [/(?:^|\s)(?:عامل|عوامل|قاسم|مضاعف|مضاعفات) (?:ل|لل|ال)?\s?\d|كل \d+ .*كل \d+ .*(?:مع بعض|يلتق|يتقابل|نفس (?:ال)?وقت)|(?:مضاعف|عامل) مشترك/, 'om9-1-1-2'], [/(?:^|\s)(?:انعكاس|اعكس|انسحاب|(?:حرك|دور|ازح|زح|نزيح|ندور|دورنا\S*|كبر|صوره) (?:ال)?(?:نقطه|مثلث|شكل))/, 'om9-1-8-3'],
+  [/كثاف\S*(?! (?:ال)?تكرار)/, 'om9-2-13-2'], [/(?:ال)?نقطه (?:ال)?تحول|رسم تخطيطي|راس (?:ال)?(?:منحني|قطع)/, 'om10-2-9-4'], [/بسط (?:-?\d*[ء-ي](?:\^\d)? [+-] )+-?\d*[ء-ي](?:\^\d)?(?=\s|$)|بسط .*\d[ء-ي] [+-] \d*[ء-ي](?=\s|$)/, 'om9-1-3-3'], [/بسط \d*[ء-ي](?:\^\d)? [*\/] \d*[ء-ي]/, 'om9-1-3-5'],
+  [/احتمال.*(?:ثنتين|الاثنين|كلهن|كلهم|ثلاثتهن|علي (?:ال)?اقل|وحده بس|واحد بس|ولا وحده)|(?:ثنتين|سحبتين|كرتين|من كل كيس).*احتمال/, 'om10-2-12-2'], [/(?:معادله|بالشكل|بصوره|علي شكل|اكمال).*\([^)]*\)\s?\^\s?2|اكمال (?:ال)?مربع/, 'om10-2-9-1'], [/\(\s?-?\d+ ?(?:±|زائد او ناقص) ?sqrt|(?:ال)?قانون (?:ال)?عام|(?:ال)?مميز/, 'om10-2-9-2'],
   [/(?:^|[^ء-ي])[دهعقر]ـ?\s?\((?:x|-?\d+)\)|∘/, 'om10-1-8-1'], [/متجه\S*(?: \S+)* = \(.*(?:\d[ء-ي] |[ء-ي] [+-] \d*[ء-ي])|\(-?\d+; -?\d+\).*اوجد (?:-?\d*[ء-ي] [+-] \d*[ء-ي]|\d[ء-ي])(?=\s|$)/, 'om10-2-14-3'],
   [/(?:فيات|تكرار\S*|جدول تكراري).*(?:وسط|متوسط|وسيط|منوال)|(?:وسط|متوسط|وسيط|منوال).*(?:فيات|تكرار)/, 'om10-1-5-2'], [/تكرار\S* (?:ال)?تراكمي|(?:ال)?تراكمي/, 'om10-1-7-3'], [/كثافه (?:ال)?تكرار|مدرج تكراري/, 'om10-1-7-2'],
   [/محيطي|قطعه (?:ال)?متبادله|رباعي دايري/, 'om10-1-4-2'], [/(?:تتناسب|يتناسب|تتغير|يتغير) (?:طردي|عكسي)\S* مع/, 'om10-1-6-1'], [/ارتباط|انتشار/, 'om10-1-7-1'], [/قطر (?:ال)?(?:مستطيل|مربع|شاشه)|مستطيل.*(?:طول )?قطره|مسنود|(?:سلم|حبل)(?!.*زاويه).*(?:جدار|عمود)/, 'om10-2-11-2'],
@@ -99,7 +103,7 @@ export function rankLessons(text, grade = null) {
 
 // ------------------------------------------------------------------ the lesson, when it is sure
 
-const SURE = { agree: 0.97, told: 0.6, score: 0.4, weight: 4, word: 1.5, ahead: 0.8, against: 0.6 };
+const SURE = { agree: 0.97, told: 0.8, score: 0.4, weight: 4, word: 1.5, ahead: 0.76, against: 0.6, least: 0.3 };
 /** Of the telling words of a sentence without numbers, the part the two books know («التفاعل بين الحمض والقاعدة» is chemistry). */
 function known(text) { const W = [...clues(text)]; if (W.some((k) => k[0] === '#') || /\d/.test(plainAsk(String(text)))) return 1; return W.length ? W.filter((k) => df.has(k)).length / W.length : 0; }
 /**
@@ -113,7 +117,8 @@ function known(text) { const W = [...clues(text)]; if (W.some((k) => k[0] === '#
  */
 export function sureLesson(text, { grade = null, read = null, weight = 0, words = 1 } = {}) {
   const R = rankLessons(text, grade); const [a, b] = R; if (!a) return read ? { key: read.key, topic: read.topic } : null; const k = known(text);
-  if (read && k >= (read.told ? 0.75 : 0.6) && (R.find((x) => x.key === read.key)?.score || 0) >= a.score * (read.told ? SURE.told : SURE.agree)) return { key: read.key, topic: read.topic };
+  const own = R.find((x) => x.key === read?.key)?.score || 0;
+  if (read && k >= (read.told ? 0.75 : 0.6) && own >= SURE.least && own >= a.score * (read.told ? SURE.told : SURE.agree)) return { key: read.key, topic: read.topic };
   if (a.score * k < SURE.score || a.weight < Math.max(weight, SURE.weight) || a.said < words || a.word < SURE.word || (b?.score || 0) > a.score * (read ? SURE.against : SURE.ahead)) return null;
   return { key: a.key, topic: a.topic };
 }
