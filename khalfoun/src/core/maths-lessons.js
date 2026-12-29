@@ -25,6 +25,7 @@ import { om10a } from './maths-lessons-om10a.js';
 import { om10b } from './maths-lessons-om10b.js';
 import { om10c } from './maths-lessons-om10c.js';
 import { om10d } from './maths-lessons-om10d.js';
+import { om10e } from './maths-lessons-om10e.js';
 
 const AR = '٠١٢٣٤٥٦٧٨٩';
 export const GRADE_NAMES = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
@@ -963,7 +964,7 @@ add({
 });
 
 // ---------- 5.13: Oman's grades 9 and 10, lesson by lesson (one file per half year)
-for (const file of [om9a, om9b, om9c, om9d, om9e, om9f, om10a, om10b, om10c, om10d]) file(add, KIT);
+for (const file of [om9a, om9b, om9c, om9d, om9e, om9f, om10a, om10b, om10c, om10d, om10e]) file(add, KIT);
 // the Omani books say which grade and unit a topic is in (seven older topics stood in the wrong grade)
 for (const t of T) { const l = lessonOfTopic(t.id); if (l) { t.grade = l.grade; t.unit = l.unitTitle; t.lesson = l.key; delete t.uncertain; } }
 

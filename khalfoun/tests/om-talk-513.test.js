@@ -39,3 +39,19 @@ test('what is another job, or has its own numbers, or two ideas, opens no lesson
 test('a scene he describes himself is shown as he says it, not the lesson', () => {
   const talk = new BookTalk({ lessons: { teaching: false, where: () => ({}), openKey: () => ({ ok: true }) }, bubble() {}, period: () => null }); assert.equal(talk.name('ارسم لهم شجرة الاحتمالات', { scene: 'tree' }), false);
 });
+
+const SHORT = [
+  ['احسب 2 أس 6', 'g9-power', '64'], ['احسب سالب 3 أس 3', 'g9-power', '-27'], ['بسط 2 جذر 12 زائد جذر 3', 'g9-root-simple', '5√(3)'], ['كم الجذر التكعيبي حال 64', 'g9-powers-roots', '4'], ['س تربيع ناقص 4س زائد 1 يساوي صفر عطنا الحل بالجذور', 'g10-formula-exact', 'x = 2 ± √(3)'],
+  ['كم مميز المعادلة س تربيع زائد 3س زائد 5 يساوي صفر', 'g10-disc', '-11'], ['كم عدد حلول س تربيع ناقص 6س زائد 9 يساوي صفر', 'g10-disc', 'حل واحد'], ['احسب ب تربيع ناقص 4أج إذا أ يساوي 2 وب يساوي 5 وج يساوي 1', 'g10-disc', '17'], ['عوض د سالب 2 في الدالة س تربيع زائد 3', 'g10-function-value', '7'],
+  ['آلة تضرب في 4 وتطرح 3 دخلنا 6 كم يطلع', 'g10-machine', '21'], ['مكينة تجمع 5 وتضرب في 2 طلع 18 كم دخل', 'g10-machine', '4'], ['مثلث أضلاعه 5 و 6 و 8 والمشابه له أصغر ضلع فيه 10 كم باقي الأضلاع', 'g9-similar-sides', '12 و 16'], ['شجرة ظلها 9 متر وعصا طولها 2 متر ظلها متر ونص كم طول الشجرة', 'g9-similar', 'x = 12'],
+  ['ميل مستقيم 3 على 4 كم ميل العمودي عليه', 'g9-parallel-perp', '-4/3'], ['معامل التشابه 2 ومساحة الصغير 7 كم مساحة الكبير', 'g9-similar-area-volume', '28'], ['المقابل 5 والوتر 13 كم الساين', 'g10-trig-ratio', '5/13'], ['المقابل 6 والوتر 10 كم الكوساين', 'g10-trig-ratio', '4/5'], ['كم جيب تمام 60', 'g10-trig-ratio', '1/2'], ['ظا 45 كم', 'g10-trig-ratio', '1'],
+  ['علبة نصف قطرها 5 وارتفاعها 10 كم حجمها', 'g9-volume', '≈ 785.4'], ['هرم قاعدته مربعة ضلعها 5 وارتفاعه 9 كم حجمه', 'g9-cone-sphere', '75'], ['القيمة 3 تكررت 4 مرات والقيمة 5 تكررت 6 مرات كم المتوسط', 'g10-freq-mean', '4.2'], ['الربيع الأدنى 14 والربيع الأعلى 31 كم المدى الربيعي', 'g10-iqr', '17'],
+  ['طيارة ارتفاعها 500 متر وزاوية ارتفاعها 30 كم بعدها المباشر عني', 'g10-sight-line', '1000 م'],
+];
+test('the short questions a class asks beside the exercises', () => {
+  const off = SHORT.map(([s, topic, ans]) => { const r = ownQuestion(s, { grade: 10, bare: true }); return r && r.topic === topic && r.answer === ans ? null : `${s} → ${r ? `${r.topic} = ${r.answer}` : 'none'}`; }).filter(Boolean); assert.deepEqual(off, []);
+  for (const s of ['كم صفر أس صفر', 'احسب سالب 2 أس 4', 'ايش مجال الدالة جذر س ناقص 4']) assert.equal(ownQuestion(s, { grade: 10, bare: true }), null, s); // no value, two readings, not in the lessons
+});
+test('a scene of his own beside the idea is left to Claude, however well the idea is known', () => {
+  for (const s of ['وضح لهم كيف نستخدم المعادلة التربيعية في مسألة كرة مرمية لفوق وارسم مسارها', 'ارسم لهم مخطط سهمي لعلاقة تكون دالة وعلاقة ثانية ما تكون', 'ورهم كيف يتغير المتوسط لو دخل معلم عمره كبير بين الطلاب', 'بين لهم كيف نرسم المستقيم العمودي على مماس الدائرة']) assert.equal(lessonByName(s, { grade: 9 })?.told, undefined, s);
+});
