@@ -100,7 +100,7 @@ export function readAsk(text) {
   const num = (m, i) => (m ? Number(m[i]) : null);
   return {
     t, n, points, runs: mathRuns(t.replace(/;/g, ' , ')), has: (re) => re.test(t),
-    after: (re) => num(new RegExp(String.raw`(?:${re.source})[^\d-]{0,28}(${NUM})`).exec(t), t.match(new RegExp(String.raw`(?:${re.source})[^\d-]{0,28}(${NUM})`))?.length - 1),
+    after: (re) => { const m = new RegExp(String.raw`(?:${re.source})[^\d^-]{0,28}(${NUM})`).exec(t); return num(m, m?.length - 1); }, // (a power is not «the number after»: «نق تربيع»)
     before: (re) => num(new RegExp(String.raw`(${NUM})\s*(?:${re.source})`).exec(t), 1),
   };
 }
