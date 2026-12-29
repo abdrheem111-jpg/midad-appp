@@ -992,6 +992,9 @@ export function makeLesson(t, p, id = `${t.id}-my`) {
   };
 }
 
+/** How many there are, without building them: the program asks at its start (some 0.3 s of work, and 20 MB, saved). */
+export const lessonCount = () => T.reduce((n, t) => n + t.params().length, 0);
+
 let cache = null;
 /**
  * Every lesson, built once. Each: {id, grade, gradeName, unit, topic, topicName, title, goal, scene, example,

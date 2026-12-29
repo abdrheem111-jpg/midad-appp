@@ -22,6 +22,8 @@ import { wantsAnotherWay } from '../../core/explain-ways.js';
 export const QUIET_MS = 3 * 60 * 1000;
 const REVIEW_MIN = 3;
 const HOUR = 3600 * 1000;
+/** The answers that came with him are read this long after his start, when the page is up. */
+const BANK_WAIT_MS = 6000;
 /** A second look that failed is not tried again before this. */
 const REVIEW_REST = HOUR;
 const NAMED = /(?:^|[\s،,])(?:يا\s*)?(?:خلفون|خلفان)(?=$|[\s،,.!؟?])/;
@@ -46,20 +48,24 @@ const TIMES = ['مرة وحدة', 'مرتين', 'مرات', 'مرة'];
 export function createLearner(d) {
   const log = d.log || (() => {}); const now = d.now || Date.now;
   let answers = new AnswerMemory({}, { now }); let ways = new WayMemory({}, { now }); let style = new HisWay({}, { now }); let talk = new SmallTalk();
-  let stats = { days: {} }; let ready = null; let bank = null; let timer = null; let lastWord = 0; let reviewing = false; let restUntil = 0; let on = true; let othersOrders = [];
+  let stats = { days: {} }; let ready = null; let bank = null; let bankLater = null; let timer = null; let lastWord = 0; let reviewing = false; let restUntil = 0; let on = true; let othersOrders = [];
   let told = []; // what he answered by himself since Claude's last turn
   let shown = null; // {text, way, at}: the last way of explaining, for «فهموا / ما فهموا»
   let asked = null; // {text, at}: the question answered just now, for «ارسمها لهم»
   let fixing = ''; // «غلط» just now: what was wrong, for Claude
 
+  /** The answers that came with him, a few at a time: reading some hundreds of questions in one go held the whole program for half a second. */
+  function readBank() {
+    clearTimeout(bankLater); const mine = answers;
+    bank ??= (async () => { for (let i = 0; i < (d.bank?.length || 0); i += 4) { mine.addBank(d.bank.slice(i, i + 4)); await new Promise((r) => { setImmediate(r); }); } })();
+    return bank;
+  }
   function load() {
     ready ??= Promise.resolve(d.store.read()).catch(() => ({})).then(async (x) => {
       const data = x || {};
       answers = new AnswerMemory(data.answers, { now, dev: d.dev }); ways = new WayMemory(data.ways, { now }); style = new HisWay(data.style, { now }); talk = new SmallTalk(data.talk);
       stats = { days: { ...(data.stats?.days || {}) } }; on = data.on !== false;
-      const mine = answers;
-      // (a few at a time: reading some hundreds of questions in one go held the whole program for half a second at its start)
-      if (d.bank?.length) bank = (async () => { for (let i = 0; i < d.bank.length; i += 4) { mine.addBank(d.bank.slice(i, i + 4)); await new Promise((r) => { setImmediate(r); }); } })();
+      bankLater = setTimeout(readBank, BANK_WAIT_MS); bankLater.unref?.(); // (the page opens first; a question before that reads it at once)
       await pull().catch(() => 0);
       log('learned', `${answers.live().length} answers, ${ways.size()} ways, ${Object.keys(style.words).length} words of his`);
     });
@@ -119,7 +125,7 @@ export function createLearner(d) {
    * @returns {Promise<{say: string, kind: 'answer'|'show'|'sum'|'talk'|'command', plan?: object[], lead?: string, done?: () => void}|null>}
    */
   async function answer(text, ctx = {}, { playful = true, name = '' } = {}) {
-    await load(); await bank;
+    await load(); await readBank();
     const names = ctx.students || [];
     lastWord = now(); style.hear(text, { names });
     const t = strip(text);
@@ -186,7 +192,7 @@ export function createLearner(d) {
    * @param {{text: string, reply: string, steps?: object[], ctx?: object, picture?: boolean, ms?: number, lead?: string}} o reply: with its tags
    */
   async function learn({ text, reply, steps = [], ctx = {}, picture = false, ms, lead = '' }) {
-    await load(); await bank;
+    await load(); await readBank();
     const names = ctx.students || [];
     count('claude', ms); style.said(reply, { names });
     if (!on) { save(); return null; }

@@ -4,7 +4,7 @@
 // its worked answers are sent to the maths engine (SymPy); once it agrees, the chalkboard shows
 // «✔ تحقق منه محرك الرياضيات». Display only: nothing here runs anything on the PC.
 
-import { allLessons, curriculum, searchLessons, randomLesson, lessonById, lessonScene, GRADE_NAMES, findTopics, sayMaths } from '../core/maths-lessons.js';
+import { allLessons, lessonCount, curriculum, searchLessons, randomLesson, lessonById, lessonScene, GRADE_NAMES, findTopics, sayMaths } from '../core/maths-lessons.js';
 import { buildScene } from '../core/live-scenes.js';
 import { engineAgrees, engineRequest } from '../core/maths-verify.js';
 import { OM_LESSONS, omLesson, lessonOfTopic } from '../core/curriculum-om-9-10.js';
@@ -82,7 +82,7 @@ export class LessonLibrary {
   render() {
     if (!this.root) return;
     if (this.search.value !== this.query) this.search.value = this.query;
-    this.countEl.textContent = `${this.num(allLessons().length)} درس`;
+    this.countEl.textContent = `${this.num(lessonCount())} درس`;
     // grades
     this.gradesEl.textContent = '';
     const chip = (label, g) => { const b = el('button', `ll-grade fx-ui${this.grade === g ? ' on' : ''}`, label); b.type = 'button'; b.addEventListener('click', () => { this.grade = g; this.topic = null; this.render(); }); this.gradesEl.append(b); };
