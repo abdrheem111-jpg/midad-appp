@@ -47,6 +47,14 @@ const IDEA = {
   'g10-trig-obtuse': ({ A }) => (A < 180 ? arms(180 - A, A) : null),
   'g10-bearing': ({ b }) => (b < 180 && b > 4 ? arms(b) : null),
   'g10-vector-arith': ({ u, v, m, n }) => (m === 1 && n === 1 ? walk(u[0], v[0]) : null),
+  'g9-wheel': () => ({ id: 'roll_out_the_wheel' }),
+  'g9-part-circle': ({ k }) => (k === 'P' ? { id: 'roll_out_the_wheel' } : null),
+  'g9-unit-rate': ({ v, t }) => (v > t ? two(t, v) : null),
+  'g9-temperature': ({ a, b }) => walk(a, b),
+  'g10-cyclic-x': ({ p, q }) => { const x = (180 - p[0] - q[0]) / (p[1] + q[1]); return arms(p[1] * x + p[0], q[1] * x + q[0]); },
+  'g10-circle-right': () => arms(90),
+  'g10-elevation-eye': ({ A }) => arms(A, 90),
+  'g10-trig-quadrant': ({ A }) => (A === 90 ? arms(90) : null),
 };
 /** Topic → the living move that shows the usual mistake, with a question where that mistake is made. */
 const SLIP = {

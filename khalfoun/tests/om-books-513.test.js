@@ -53,7 +53,7 @@ test('the way: the teacher\'s word first, then what fits, then another rung, and
 // what a teacher says → the topic that must take it, and the answer (worked out by hand, not by the code)
 const SAID = [
   ['كم ناقص سبعة زائد ثلاثة', 'g9-directed', '-4'], ['كم ٤ - ٩', 'g9-directed', '-5'], ['اكتب ٤٥٠٠٠ بالصيغة العلمية', 'g9-standard-form', '4.5 × 10^4'], ['قرب ٣٫٤٧٦ لمنزلتين عشريتين', 'g9-rounding', '3.48'],
-  ['كم ١/٢ ÷ ١/٤', 'g9-fraction-ops', '2'], ['احسب ٢ ١/٢ + ١ ١/٤', 'g9-fraction-ops', '15/4'], ['كم ٢٠٪ من ٦٠', 'g9-percent-of', '12'], ['كم المضاعف المشترك الأصغر لـ ٦ و ٨', 'g9-hcf-lcm', '24'],
+  ['كم ١/٢ ÷ ١/٤', 'g9-fraction-ops', '2'], ['احسب ٢ ١/٢ + ١ ١/٤', 'g9-fraction-ops', '15/4'], ['احسب ٢/٣ × ١/٢ ÷ ١/٤ + ٧', 'g9-fraction-chain', '25/3'], ['كم ٢٠٪ من ٦٠', 'g9-percent-of', '12'], ['كم المضاعف المشترك الأصغر لـ ٦ و ٨', 'g9-hcf-lcm', '24'],
   ['حل س − ١ ١/٢ = ٣', 'g9-linear-eq', 'x = 9/2'], ['حل ٥س − ٣ = ٢س + ٩', 'g9-linear-eq', 'x = 4'], ['حل ٢ في قوس س زائد ٣ يساوي ١٦', 'g9-linear-eq', 'x = 5'], ['حل س زائد ٤ أكبر من ٩', 'g9-inequalities', 'x > 5'], ['حل سالب ٢ س أصغر من ٨', 'g9-inequalities', 'x > -4'],
   ['احسب الميل بين النقطتين ٢ و ٣ و ٥ و ٩', 'g9-gradient', '2'], ['حلل س² + ٥س + ٦', 'g9-factor-quad', '(x + 2)(x + 3)'], ['حلل س تربيع ناقص ٤٩', 'g9-diff-squares', '(x - 7)(x + 7)'], ['قسم ٤٥ بنسبة ٢:٣', 'g9-share-ratio', null],
   ['محيط دائرة قطرها ١٤', 'g9-circle-area', '14π ≈ 43.98'], ['دائرة محيطها ٤٤ كم نصف قطرها', 'g9-circle-area', '≈ 7'], ['مثلث قائم ضلعينه ٦ و ٨ كم الوتر', 'g10-pyth', '10'], ['بطاقات من ١ إلى ٢٠ كم احتمال مضاعف ٥', 'g10-prob', '1/5'],
@@ -64,7 +64,7 @@ test('his own question: the right topic and the right answer, on his numbers', (
 });
 
 test('a question he did not take in whole is not answered (another tool, or Claude, takes it)', () => {
-  for (const t of ['حل جذر س ضرب ٢ يساوي ٨', 'حل ٢س زائد ٣ يساوي ١١ لو س سالب', '٣ أقلام ودفترين بريال و ٢ قلم ودفترين بـ ٨٠٠ بيسة كم سعر القلم', 'احسب ٢/٣ × ١/٢ ÷ ١/٤ + ٧', 'احسب تكامل س² + ٣', 'كم لوغاريتم ١٠٠', 'كيف نقرب لأقرب عشرة', 'عندي ثلاث أطوال كيف أعرف المثلث قائم']) assert.equal(ownQuestion(t, { bare: true }), null, t);
+  for (const t of ['حل جذر س ضرب ٢ يساوي ٨', 'حل ٢س زائد ٣ يساوي ١١ لو س سالب', '٣ أقلام ودفترين بريال و ٢ قلم ودفترين بـ ٨٠٠ بيسة كم سعر القلم', 'احسب تكامل س² + ٣', 'كم لوغاريتم ١٠٠', 'كيف نقرب لأقرب عشرة', 'عندي ثلاث أطوال كيف أعرف المثلث قائم']) assert.equal(ownQuestion(t, { bare: true }), null, t);
 });
 
 test('orders and talk are never taken for a question or a lesson', () => {
