@@ -8,6 +8,8 @@ import { evalExpr } from './maths-verify.js';
 const AR = '٠١٢٣٤٥٦٧٨٩';
 const NUM = String.raw`-?\d+(?:\.\d+)?`;
 
+/** «الحد السادس» → 6. */
+const ORDINAL = [null, 'اول', 'ثاني', 'ثالث', 'رابع', 'خامس', 'سادس', 'سابع', 'ثامن', 'تاسع', 'عاشر', 'حادي عشر', 'ثاني عشر', 'ثالث عشر', 'رابع عشر', 'خامس عشر', 'سادس عشر', 'سابع عشر', 'ثامن عشر', 'تاسع عشر', 'عشرين|عشرون', ...Array(4).fill(null), 'خامس والعشرين', ...Array(4).fill(null), 'ثلاثين|ثلاثون', ...Array(9).fill(null), 'اربعين|اربعون', ...Array(9).fill(null), 'خمسين|خمسون', ...Array(49).fill(null), 'ميه|مئه|مايه'];
 /** Letters made comparable, signs and digits made plain, the unknowns س and ص made x and y. */
 export function plainAsk(text) {
   let t = light(text).replace(/⁻¹/g, '^-1').replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[؟?!؛]/g, ' ').replace(/ئ/g, 'ئ')
@@ -17,9 +19,10 @@ export function plainAsk(text) {
   t = t.replace(/(\d),(\d{3})(?!\d)/g, (m, a, b) => (/^0/.test(a) ? `${a}.${b}` : `${a}${b}`)).replace(/(\d),(\d)/g, '$1.$2').replace(/[,،]/g, ' , ');
   t = t.replace(/(?:^|\s)(?:ب|في )?(?:ال)?(?:ميه|مئه|مايه|مائه|ميت)(?=\s|$)/g, (m) => (/ب|في/.test(m) || /ال/.test(m) ? ' % ' : m));
   if (/احتمال|سحب|كيس|صندوق/.test(t)) t = t.replace(/(\d+|الثنتين|الاثنين|الاثنتين|كلهن|كلهم|كره|كرات|حبات) صفر(?=\s|$)/g, '$1 صفراء').replace(/(?:^|\s)صفر(?= و ?\d| و ?\S+ (?:حمر|خضر|زرق))/g, ' صفراء'); // four yellow ones, not four and a zero
+  t = t.replace(/(^|\s)وجذر(?=\s)/g, '$1و جذر').replace(/(^|\s)(ال)?حد (?:ال)([ء-ي]+(?: عشر)?)(?=\s|$)/g, (m, a, b, w) => { const k = ORDINAL.findIndex((o) => o && new RegExp(`^(?:${o})$`).test(w)); return k > 0 ? `${a}الحد ${k}` : m; }); // «الحد السادس», «الحد العشرين»
   // numbers said as words
   const w = t.split(/\s+/).filter(Boolean); const out = [];
-  for (let i = 0; i < w.length;) { const n = /^\d/.test(w[i]) ? null : numberOf(w, i); if (n && !(w[i] === 'واحد' && /^(?:من|طالب)$/.test(w[i + 1] || ''))) { out.push(String(n[0])); i += n[1]; } else {
+  for (let i = 0; i < w.length;) { const n = /^\d/.test(w[i]) ? null : numberOf(w, i); if (n && !(w[i] === 'واحد' && (/^(?:من|طالب|ما|ثاني|يحب|يلعب|غير)$/.test(w[i + 1] || '') || /^(?:كل|ولا|وواحد|اي)$/.test(w[i - 1] || '')))) { out.push(String(n[0])); i += n[1]; } else {
     const both = /^و./.test(w[i]) ? numberOf([w[i].slice(1), ...w.slice(i + 1)], 0) : null; // «خمسين وستين»: two numbers
     if (both && !/^\d/.test(w[i].slice(1))) { out.push('و', String(both[0])); i += both[1]; } else { out.push(w[i]); i += 1; }
   } }
@@ -27,15 +30,20 @@ export function plainAsk(text) {
   t = t.replace(/(^\s*|\s(?:كم|احسب|يساوي|حل|في|ضرب|قوس|\()\s)ناقص\s+(?=\d)/g, '$1-');
   for (const [re, sym] of [[/\s(?:زائد|زايد)\s/g, ' + '], [/\s(?:ناقص)\s/g, ' - '], [/\s(?:مضروب في|ضرب)\s/g, ' * '], [/\s(?:تقسيم|مقسوم على|مقسوم علي)\s/g, ' / '], [/\s(?:تربيع)(?=\s)/g, '^2'], [/\s(?:تكعيب)(?=\s)/g, '^3'], [/\s(?:يساوي|تساوي)\s/g, ' = '], [/\sسالب\s+(?=[\dسص])/g, ' -'], [/\s(?:اس|للقوه)\s+(?=-?\d|\()/g, '^'], [/\sالجذر التربيعي (?:ل|لل|للعدد |للرقم )\s*(?=\d)/g, ' sqrt '], [/\sجذر\s+(?=\d)/g, ' sqrt ']]) t = t.replace(re, sym).replace(re, sym);
   t = t.replace(/(?<=[\dسص)]) علي (?=[\dسص(])/g, ' / ');
+  t = t.replace(/(\d) اس (سالب |-)?(?:(نص|نصف|ثلث|ثلثين|ربع)|(?:ثلاث|ثلاثه|3) (?:ا)?(رباع))(?=\s)/g, (m, d, s, w, q) => `${d}^(${s ? '-' : ''}${q ? '3/4' : { نص: '1/2', نصف: '1/2', ثلث: '1/3', ثلثين: '2/3', ربع: '1/4' }[w]})`); // «٢٧ أس ثلثين»
+  t = t.replace(/(\^-?\d+) في (?=-?\d)/g, '$1 * ').replace(/(\d) في (?=10 ?\^)/g, '$1 * '); // «٢ أس ٣ في ٢ أس ٤», «٣ في ١٠ أس ٥»
   // half, a third… of the unknown («نص س»), or a slope said as a fraction («الميل ثلثين»)
   t = t.replace(/\s(?:ثلاث|ثلاثه|3) (?:ا)?رباع\s/g, ' 3/4 ').replace(/\sثلثين\s/g, ' 2/3 ').replace(/\s(نص|نصف|ثلث|ربع)(?= (?:س|ص|سين|صاد)\s)/g, (m, w) => ` (${{ نص: '1/2', نصف: '1/2', ثلث: '1/3', ربع: '1/4' }[w]})`)
     .replace(/((?:ال)?ميل(?:ه|ها)?(?: (?:هو|يساوي|=))?) (نص|نصف|ثلث|ربع)(?=\s)/g, (m, a, w) => `${a} ${{ نص: '1/2', نصف: '1/2', ثلث: '1/3', ربع: '1/4' }[w]}`);
   t = t.replace(/\s(?:ال)?سين(?=\s)/g, ' س').replace(/\sصاد(?=\s)/g, ' ص');
+  t = t.replace(/\sو([سص])(?=\s|$)/g, ' و $1'); // «٢س + ص = ٧ وس + ص = ٥»: the «و» joins two equations
   // س and ص standing as unknowns (not inside a word)
   const L = 'ء-ي'; const un = (ar, la) => { t = t.replace(new RegExp(`(?<![${L}])${ar}(?![${L}])`, 'g'), la); };
   un('س', 'x'); un('ص', 'y');
   if (/[xy]/.test(t) && !/احتمال/.test(t)) for (const [re, sym] of [[/\s(?:اكبر|اكثر) من (?:او )?(?:يساوي|=)\s/g, ' >= '], [/\s(?:اصغر|اقل) من (?:او )?(?:يساوي|=)\s/g, ' <= '], [/\s(?:اكبر|اكثر) من\s(?=-?[\dxy(])/g, ' > '], [/\s(?:اصغر|اقل) من\s(?=-?[\dxy(])/g, ' < ']]) t = t.replace(re, sym);
   t = t.replace(/(\d+(?:\.\d+)?)\s*(?:\* )?(?:في )?قوس (-?\d*\s*[xy]\s*[+-]\s*\d+)(?: (?:سكر|قفل|اقفل|نهايه) (?:ال)?قوس)?(?=\s*(?:=|<|>|$))/g, '$1($2)').replace(/(?:^|\s)((?:\d+)?[xy]\s*[+-]\s*\d+)\s+(?:الكل|كله|كلها)\s*(?:\^\s*2|تربيع)/g, ' ($1)^2');
+  t = t.replace(/(\d+(?:\.\d+)?) في (-?\d*[xy]\s*[+-]\s*\d+)( .*?) (?:و)?(?:ال)?قوس فيه \2(?=\s|$)/, '$1($2)$3'); // «٤ في س ناقص ١ يساوي ٢٠ القوس فيه س ناقص ١»
+  t = t.replace(/(?<=^|\s)(د|هـ|ه|ع|ق|ر) ([xy]) =/g, '$1($2) ='); t = t.replace(/(?<=(?:كم|جيب|هات|طلع|احسب|اوجد|قيمه|حسب|لي|لهم|هي|هو|و) )(د|هـ|ه|ع|ق|ر) (?:ال)?(-?\d+(?:\.\d+)?)(?=\s|$)/g, (m, f, v) => (new RegExp(`(?:^|\\s)${f}\\([xy]\\)`).test(t) ? `${f}(${v})` : m)); // «د س تساوي ٣س ناقص ٤ كم د ٥»
   t = t.replace(/(\d+\s*x(?:\s*\^\s*\d+)?) (?=y(?:\s*\^\s*\d+)?(?:\s|$|\)))/g, '$1');
   t = t.replace(/(\d)\s+(?=[xy](?![a-z]))/g, '$1').replace(/(\d\/\d\))\s+(?=[xy](?![a-z]))/g, '$1').replace(/([xy])\s*\^\s*/g, '$1^').replace(/([xy])(\d)(?=\s*(?:[-+=)<>]|$|\s))/g, '$1^$2').replace(/\)\s*\^\s*/g, ')^').replace(/\s+/g, ' ');
   return t.trim();
@@ -81,7 +89,8 @@ export function readAsk(text) {
   // points as they are said: «النقطتين ٢ و٣ و٥ و٩», «النقطة ١ و٥»
   if (!/; /.test(t) && /نقط|ميل|مسافه|منتصف|مستقيم/.test(t)) {
     const N = `(${NUM})`; t = t.replace(new RegExp(`${N} و ?${N} و ?${N} و ?${N}(?![\\d.])`), '($1; $2) و ($3; $4)');
-    if (!/; /.test(t)) t = t.replace(new RegExp(`((?:ال|بال|لل)?نقطه) ${N} و ?${N}(?![\\d.])`), '$1 ($2; $3)');
+    if (!/; /.test(t)) t = t.replace(new RegExp(`((?:وال|ال|بال|لل|و)?نقطه) ${N} و ?${N}(?![\\d.])`, 'g'), '$1 ($2; $3)');
+    if (!/; /.test(t)) t = t.replace(new RegExp(`بين ${N} و ?${N} (?:و|وبين|و بين) ?${N} و ?${N}(?![\\d.])`), 'بين ($1; $2) و ($3; $4)');
   }
   const points = [...t.matchAll(new RegExp(String.raw`\((${NUM}); (${NUM})\)`, 'g'))].map((m) => [Number(m[1]), Number(m[2])]);
   const n = [...t.replace(/\^\s*\(?-?\d+(?:\/\d+)?\)?/g, ' ').matchAll(new RegExp(String.raw`(?<![\d.a-z])${NUM}`, 'g'))].map((m) => Number(m[0]));
@@ -107,7 +116,7 @@ const SENSE = [
   [/اسطوان/, /أسطوان/], [/مخروط/, /مخروط/], [/كره(?=\s|$)(?! (?:قدم|القدم|سله|السله|طائره|اليد))|(?:^|\s)(?:ل|ال)?كره(?= (?:قطر|نصف|نق))/, /كرة|كرات|لون|احتمال/], [/هرم/, /هرم/], [/منشور/, /منشور/], [/شبه (?:ال)?منحرف/, /شبه/], [/متوازي (?:ال)?اضلاع/, /متوازي/], [/رباعي/, /رباعي|360|180/], [/مركزي/, /مركزي/], [/(?:^|\s)(?:ال)?وتر(?=\s|$)/, /وتر|جا|فيثاغورث/],
 ];
 /** What the answer must look like for what he asks: a percentage, an angle. */
-const WANTS = [[/(?:كم|ما|وش|اوجد|احسب|طلع) (?:هي )?(?:ال)?(?:نسبه (?:ال)?مئويه|نسبه (?:ال)?(?:زياده|نقصان|خصم|ربح|خساره|تخفيض|تغير))|كم بالميه|كم نسبت/, /%|:/], [/(?:كم|ما|اوجد|احسب|طلع) (?:قياس )?(?:ال)?زاويه(?=\s|$)(?! (?:اللي )?(?:في|عددها))/, /°|درجة|قائم/]];
+const WANTS = [[/(?:كم|ما|وش|اوجد|احسب|طلع) (?:هي )?(?:ال)?(?:نسبه (?:ال)?مئويه|نسبه (?:ال)?(?:زياده|نقصان|خصم|ربح|خساره|تخفيض|تغير))|كم بالميه|كم نسبت/, /%|:/], [/(?:عدد|كسر|شكل|صوره) (?:ال)?عشري/, /\d\.\d|^-?\d+$/], [/(?:كم|ما|اوجد|احسب|طلع) (?:قياس )?(?:ال)?زاويه(?=\s|$)(?! (?:اللي )?(?:في|عددها))/, /°|درجة|قائم/]];
 /** Every string of the worked lesson that says what it is about (not its warnings and stories). */
 const spoken = (l) => `${l.title || ''} ${l.goal || ''} ${l.topicName || ''} ${l.ans || ''} ${l.example.q} ${l.example.steps.map((s) => `${s.expr} ${s.why || ''}`).join(' ')} ${l.back ? `${l.back.expr} ${l.back.why}` : ''}`;
 export const senseOf = (q, lesson, knows = null) => { const L = spoken(lesson); const miss = SENSE.find(([a, b]) => { const m = a.exec(q.t); return m && !b.test(L) && !knows?.test(m[0]); }) || WANTS.find(([a, b]) => a.test(q.t) && !b.test(String(lesson.ans))); return miss ? String(miss[0]) : null; };

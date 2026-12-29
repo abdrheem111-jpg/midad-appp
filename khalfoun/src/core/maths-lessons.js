@@ -840,11 +840,17 @@ add({
 });
 add({
   id: 'g10-geometric', grade: 10, unit: 'المتتابعات', name: 'المتتابعات الهندسية', aliases: ['المتتابعه الهندسيه', 'المتتاليه الهندسيه', 'الاساس'],
+  read: (q) => {
+    if (!q.has(/متتالي|متتابع|(?:^|\s)(?:ال)?حد(?=\s|$)|الحدود/) || q.has(/عام|نوني|مجموع/)) return null; const k = /الحد (?:رقم |ال)?(\d+)/.exec(q.t); if (!k || +k[1] < 2 || +k[1] > 12) return null; const n = +k[1];
+    const m = /-?\d+(?:\s*(?:,|و)\s*-?\d+){2,}/.exec(q.t.replace(k[0], ' ')); if (m) { const L = m[0].split(/,|و/).map(Number); const r = L[1] / L[0]; return Number.isInteger(r) && r > 1 && L.every((v, i) => !i || v === L[i - 1] * r) ? { a: L[0], r, n, L } : null; }
+    const a = q.after(/(?:حدها )?(?:ال)?اول(?:ها)?/); const r = q.after(/(?:ال)?(?:نسبه|اساس)\S*|تضرب في|نضرب في|تتضاعف في/); return q.has(/هندسي/) && a > 0 && r > 1 && Number.isInteger(a) && Number.isInteger(r) ? { a, r, n } : null;
+  },
   params: () => { const o = []; for (const a of [1, 2, 3, 5]) for (const r of [2, 3, 4]) for (const n of [5, 6]) o.push({ a, r, n }); return spread(o, 22); },
   build: ({ a, r, n }) => {
     const tn = termOf({ mode: 'geo', a, r }, n);
     return {
       title: `${a}، ${a * r}، ${a * r * r}، … الحد رقم ${n}`, goal: 'نضرب في الأساس كل مرة',
+      ans: String(tn),
       scene: { kind: 'pattern', data: { mode: 'geo', a, r, n } },
       example: { q: `T(${n}) = ${a} × ${r}^(${n} - 1)`, steps: [{ expr: `T(n) = ${a} × ${r}^(n - 1)`, why: `الأساس ${r}` }, { expr: `T(${n}) = ${a} × ${r}^${n - 1}`, why: 'نعوّض' }, { expr: `T(${n}) = ${tn}`, why: 'الحد' }], verify: { task: 'evaluate', expr: `${a}*${r}^(${n} - 1)`, expect: tn } },
       check: { q: 'كم مجموع أول ٣ حدود؟', verify: { task: 'evaluate', expr: `${a} + ${a * r} + ${a * r * r}`, expect: a + a * r + a * r * r }, answer: String(a + a * r + a * r * r), wrong: [a * r * r, 3 * a * r, a + a * r] },
