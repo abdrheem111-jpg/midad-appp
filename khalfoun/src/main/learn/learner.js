@@ -71,7 +71,7 @@ export function createLearner(d) {
     if (timer) { clearTimeout(timer); timer = null; }
     const all = data();
     await d.store.write({ ...all, stats, on });
-    d.cloud?.push?.({ ...all, orders: await Promise.resolve(d.orders?.()).catch(() => []) || [] });
+    d.cloud?.push?.({ ...all, answers: answers.toCloud(), orders: await Promise.resolve(d.orders?.()).catch(() => []) || [] });
   }
   /** What his other PC learned joins this one's. */
   async function pull() {
@@ -130,10 +130,11 @@ export function createLearner(d) {
     if (saysKeep(text)) { const e = answers.approve(); if (e) { save(); return { say: '[proud] حفظته، وبقوله كذا كل مرة.', kind: 'command' }; } }
     if (FORGET_IT.test(t)) { const w = answers.wrong() || null; if (w) { save(); return { say: '[calm] نسيته. المرة الجاية أفكر فيه من جديد.', kind: 'command' }; } }
     const teach = parseTeach(text);
-    if (teach) { const e = answers.teach(teach.q, teach.a); if (e) { save(); return { say: '[proud] تمام، حفظتها بكلامك.', kind: 'command' }; } }
+    if (teach) { const e = answers.teach(teach.q, teach.a, { names }); if (e) { save(); return { say: '[proud] تمام، حفظتها بكلامك.', kind: 'command' }; } }
     if (!forHim(text, ctx)) return null;
     // small talk: like a person, at once
-    const hi = talk.answer(text, { at: now(), name: name || 'أستاذ', playful: playful && ctx.serious !== true && style.jokesWelcome() });
+    const own = answers.taught(text); // (his own words for these very words come first)
+    const hi = own ? null : talk.answer(text, { at: now(), name: name || 'أستاذ', playful: playful && ctx.serious !== true && style.jokesWelcome() });
     if (hi) { save(); return { say: style.own(hi.say), kind: 'talk', done: () => told.push(`«${t.slice(0, 60)}» → «${plain(hi.say)}»`) }; }
     // «ارسمها لهم» right after an answer: the scene that fits that question, at once
     if (DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000) {
@@ -141,7 +142,7 @@ export function createLearner(d) {
       if (w?.step && (w.fits || w.learned)) return { say: '', kind: 'show', plan: [w.step], done: () => { shown = { text: about, way: w.way, at: now() }; asked = { text: about, at: now() }; told.push(`عرضت رسم «${strip(about).slice(0, 80)}» (${w.step.name} ${w.step.input.kind || w.step.input.template || ''})`); } };
     }
     // a sum he knows how to do
-    const sum = knownSum(text);
+    const sum = own ? null : knownSum(text);
     if (sum) return { say: `[proud] ${sum.say}`, kind: 'sum', plan: [sum.show || { name: 'body_math', input: { move: 'point', lines: sum.lines.slice(-5) } }], soft: true, done: () => told.push(`حسبت بروحي «${t.slice(0, 60)}»: ${sum.answer}`) };
     // a question he learned
     const f = answers.find(text, { grade: gradeOf(ctx) });
@@ -197,8 +198,8 @@ export function createLearner(d) {
 
   /** The quick plan is only for orders: a question, a wish, a sum or small talk goes straight on. */
   function skipsPlan(text) {
-    const t = strip(text); if (PROGRAM.test(t)) return false;
-    return Boolean(DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000 || smallTalk(text) || isKnowledgeAsk(text) || knownSum(text) || (mathCommand(text) && !mathCommand(text).bare) || (wishOf(text) && askedFor(text)) || (!HERE.test(t) && rightWay(text, { rank: ways })?.sure) || HOW_MUCH.test(t) || parseTeach(text) || saysKeep(text) || /^(?:قول|قل)(?: (?:لهم|لنا|لي))? نكته/.test(t));
+    const t = strip(text); if (parseTeach(text) || answers.taught(text)) return true; if (PROGRAM.test(t)) return false;
+    return Boolean(DRAW_IT.test(t) && asked && now() - asked.at < 4 * 60000 || smallTalk(text) || isKnowledgeAsk(text) || knownSum(text) || (mathCommand(text) && !mathCommand(text).bare) || (wishOf(text) && askedFor(text)) || (!HERE.test(t) && rightWay(text, { rank: ways })?.sure) || HOW_MUCH.test(t) || saysKeep(text) || /^(?:قول|قل)(?: (?:لهم|لنا|لي))? نكته/.test(t));
   }
 
   /** The new answers read again in a quiet minute, in one small request. @returns {Promise<object|null>} */

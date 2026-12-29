@@ -38,3 +38,8 @@ test('a word the known question had and this one has not keeps them apart, and a
   assert.equal(id('كيف ننطق المقام'), 'brationalise'); assert.equal(id('خلفون طالب يسأل كيف ننطق المقام'), 'brationalise');
   m.teach('كيف نقشر المثلث', 'بهالطريقة'); assert.equal(m.find('كيف المثلث').entry, null);
 });
+test('his own words over an answer that came with him are his in every way of asking it, and are saved', () => {
+  const m = new AnswerMemory({}, { now: () => 1e12 }); m.addBank(LESSON_ANSWERS); m.teach('ليش ما نقسم على صفر', 'جرب اقسم كيكة على ولا واحد');
+  const later = new AnswerMemory(JSON.parse(JSON.stringify(m.toJSON())), { now: () => 1e12 + 9e8 }); later.addBank(LESSON_ANSWERS);
+  for (const q of ['ليش ما نقسم على صفر', 'واحد من الشباب يسأل ليش ما نقسم على صفر', 'ليش القسمة على صفر ما تجوز']) assert.equal(later.find(q).say, 'جرب اقسم كيكة على ولا واحد', q);
+});

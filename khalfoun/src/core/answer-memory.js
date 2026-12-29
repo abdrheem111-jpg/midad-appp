@@ -62,6 +62,19 @@ export function askedFor(text) {
   return m;
 }
 
+/**
+ * A question he taught an answer to that is no maths («من صممك», «شعار الصف»): its own words, with only the
+ * ways of calling him and of asking taken off. Two words at least.
+ */
+export function taughtKey(text) {
+  const t = ` ${normalize(String(text || '')).replace(/[؟?!.،,:«»"]/g, ' ')} `.replace(/\s+/g, ' ')
+    .replace(/ (?:يا )?خلفون(?= )/g, ' ').replace(/ (?:لو سمحت|من فضلك)(?= )/g, ' ')
+    .replace(/^ (?:(?:ال)?(?:طالب|طلاب|شباب|عيال)|واحد|احد|حد) (?:يسال|يسالك|يسالوا|يسالون|سال|سالني|سالوني)(?:ك|وك|ني)?(?= )/, '')
+    .replace(/ (?:ايش|وش|ويش|شو|اش|شنو|موه|ما هو|ما هي)(?= )/g, ' وش').replace(/ (?:منو|مين)(?= )/g, ' من').replace(/ (?:هو|هي|هم|اللي|الي)(?= )/g, '').trim();
+  const w = t.split(' ').filter(Boolean); return w.length > 1 && w.length < 15 ? `t|${w.join(' ')}` : '';
+}
+const CUT_SHORT = /(?:^| )(?:لان|لانه|ان|انه|يعني|عشان|هو|هي|و|في|من|علي)$/;
+
 const isNumber = (x) => /^\d+(?:\.\d+)?$/.test(x || '');
 /** «٣ × ٤ + ٢» as a number, or null when it is not a plain sum. */
 function sumOf(tokens) {
@@ -141,12 +154,13 @@ function cleanEntry(e) {
   if (!e || typeof e !== 'object' || !e.id) return null;
   const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
   const base = { id: clip(e.id, 40), at: num(e.at), t: num(e.t, num(e.at)) };
-  if (e.gone) return { ...base, gone: num(e.gone, 1), keys: (e.keys || []).map((k) => clip(k, 400)).slice(0, LIMITS.ways) };
+  const here = e.here ? { here: true } : {}; // (stays on this PC: toCloud)
+  if (e.gone) return { ...base, ...here, gone: num(e.gone, 1), keys: (e.keys || []).map((k) => clip(k, 400)).slice(0, LIMITS.ways) };
   const keys = [...new Set((Array.isArray(e.keys) ? e.keys : []).map((k) => clip(k, 400)).filter(Boolean))].slice(0, LIMITS.ways);
   const says = (Array.isArray(e.says) ? e.says : []).map((s) => sayOf(s, 'claude')).filter((s) => s.t || e.plan?.length).slice(0, LIMITS.says);
   const plan = Array.isArray(e.plan) ? e.plan.filter((s) => SHOW_TOOLS.has(s?.name) && s.input && typeof s.input === 'object').map((s) => ({ name: s.name, input: s.input })) : [];
   if (!keys.length || (!says.length && !plan.length)) return null;
-  return { ...base, q: clip(e.q, 220), keys, ways: (Array.isArray(e.ways) ? e.ways : []).map((x) => clip(x, 220)).filter(Boolean).slice(0, LIMITS.ways), says, ...(plan.length ? { plan } : {}),
+  return { ...base, ...here, q: clip(e.q, 220), keys, ways: (Array.isArray(e.ways) ? e.ways : []).map((x) => clip(x, 220)).filter(Boolean).slice(0, LIMITS.ways), says, ...(plan.length ? { plan } : {}),
     band: ['a', 'b', 'c'].includes(e.band) ? e.band : '', state: ['fresh', 'checked', 'held'].includes(e.state) ? e.state : 'fresh', by: clip(e.by || 'claude', 12), uses: num(e.uses), asked: Math.max(1, num(e.asked, 1)), last: num(e.last), ...(e.way ? { way: clip(e.way, 20) } : {}), ...(e.lead ? { lead: clip(e.lead, 300) } : {}), ...(num(e.reviewed) ? { reviewed: num(e.reviewed) } : {}), ...(e.pinned === true ? { pinned: true } : {}) };
 }
 
@@ -177,6 +191,10 @@ export class AnswerMemory {
     const known = this.bankTalk?.get(m.loose); return known ? one(known) : null;
   }
   toJSON() { return { v: ANSWERS_VERSION, entries: this.entries }; }
+  /** What may leave this PC: not what he taught him outside maths, and nothing with a pupil's name in it. */
+  toCloud() { return { v: ANSWERS_VERSION, entries: this.entries.filter((e) => !e.here) }; }
+  /** The answer he taught to these very words, or null. */
+  taught(text) { const k = taughtKey(text); const e = k ? this.byKey.get(k) : null; return e && !e.gone ? e : null; }
   live() { return this.entries.filter((e) => !e.gone); }
   get(id) { return this.entries.find((e) => e.id === id && !e.gone) || (this.bank || []).find((e) => e.id === id) || null; }
 
@@ -189,6 +207,8 @@ export class AnswerMemory {
    * @returns {{entry: object, say: string, plan: object[], why?: undefined}|{entry: null, why: string, near?: object}}
    */
   find(text, { grade = '' } = {}) {
+    const own = this.taught(text);
+    if (own) { own.asked += 1; return { entry: own, asked: { key: own.keys[0] }, ...this.pick(own) }; }
     const m = askedFor(text);
     if (!m) return { entry: null, why: 'not a question of its own' };
     if (HERE.test(normalize(m.text || text))) return { entry: null, why: 'about the screen' };
@@ -198,13 +218,13 @@ export class AnswerMemory {
     if (e.state === 'held') return { entry: null, why: 'waits for its check', asked: m, known: e };
     if (!fits(e.band, bandOf(grade))) return { entry: null, why: 'another stage', asked: m };
     const at = this.now();
-    if (this.lastSaid?.id === e.id && at - this.lastSaid.at < AGAIN_MS) return { entry: null, why: 'again', asked: m, known: e };
+    if (e.by !== 'teacher' && this.lastSaid?.id === e.id && at - this.lastSaid.at < AGAIN_MS) return { entry: null, why: 'again', asked: m, known: e };
     if (!e.pinned && e.by !== 'bank' && at - e.at > RENEW_MS) return { entry: null, why: 'old', asked: m, known: e };
     return { entry: e, asked: m, ...this.pick(e) };
   }
 
   /** Whether find() would answer, without counting anything (for the roads before Claude's). */
-  knows(text, { grade = '' } = {}) { const m = askedFor(text); const e = m && (this.byKey.get(m.key) || this.byTalk(m)); return Boolean(e && e.state !== 'held' && fits(e.band, bandOf(grade))); }
+  knows(text, { grade = '' } = {}) { if (this.taught(text)) return true; const m = askedFor(text); const e = m && (this.byKey.get(m.key) || this.byTalk(m)); return Boolean(e && e.state !== 'held' && fits(e.band, bandOf(grade))); }
 
   /** The words he says this time: the ones said least, never the same twice in a row. */
   pick(e) {
@@ -281,7 +301,7 @@ export class AnswerMemory {
     const b = (this.bank || []).find((e) => e.id === id); // one that came with him: gone from here on, too
     if (b) { this.bank = this.bank.filter((e) => e !== b); for (const [k, l] of this.bankTalk || []) this.bankTalk.set(k, l.filter(([e]) => e !== b)); this.entries.push({ id, at, t: at, gone: at, keys: b.keys }); this.reindex(); return true; }
     const i = this.entries.findIndex((e) => e.id === id && !e.gone); if (i < 0) return false;
-    this.entries[i] = { id, at: this.entries[i].at, t: at, gone: at, keys: this.entries[i].keys }; this.reindex();
+    this.entries[i] = { id, at: this.entries[i].at, t: at, gone: at, keys: this.entries[i].keys, ...(this.entries[i].here ? { here: true } : {}) }; this.reindex();
     return true;
   }
 
@@ -290,12 +310,15 @@ export class AnswerMemory {
   clear() { const at = this.now(); this.entries = this.live().map((e) => ({ id: e.id, at: e.at, t: at, gone: at, keys: e.keys })); this.reindex(); this.lastSaid = null; this.lastKept = null; }
 
   /** «إذا سألوك ليش ما نقسم على صفر قول …»: his own answer, in his words. */
-  teach(question, answer) {
-    const m = askedFor(question) || askedFor(`خلفون ${question}`); const t = clip(answer, 600);
-    if (!m || words(t).length < 2) return null;
-    const at = this.now(); const old = this.byKey.get(m.key);
-    if (old) { Object.assign(old, { says: [{ t, by: 'teacher', n: 0 }], by: 'teacher', state: 'checked', pinned: true, at, t: at }); delete old.plan; return old; }
-    const e = cleanEntry({ id: this.idOf(m.key), at, t: at, q: m.text, keys: [m.key], says: [{ t, by: 'teacher' }], state: 'checked', by: 'teacher', pinned: true });
+  teach(question, answer, { names = [] } = {}) {
+    const about = String(question || '').trim().replace(/^عن\s+/, 'ايش '); const t = clip(answer, 600); const said = ` ${normalize(`${question} ${t}`)} `;
+    const m = askedFor(about) || askedFor(`خلفون ${about}`); const key = m?.key || taughtKey(about);
+    if (!key || !t || CUT_SHORT.test(normalize(t))) return null;
+    const pupil = names.some((n) => { const f = normalize(String(n)).split(' ')[0]; return f.length > 1 && new RegExp(` (?:[ولبيك]|ال|لل)?${f} `).test(said); });
+    const here = !m || pupil ? { here: true } : {};
+    const at = this.now(); const old = this.byKey.get(key);
+    if (old && !old.bank) { Object.assign(old, { says: [{ t, by: 'teacher', n: 0 }], by: 'teacher', state: 'checked', pinned: true, at, t: at, ...here }); delete old.plan; return old; }
+    const e = cleanEntry({ ...here, id: this.idOf(key), at, t: at, q: m?.text || clip(question, 220), keys: [key, ...(old?.keys || [])], says: [{ t, by: 'teacher' }], state: 'checked', by: 'teacher', pinned: true });
     this.entries = [...this.entries.filter((x) => x.id !== e.id), e]; this.reindex();
     return e;
   }
@@ -437,7 +460,7 @@ export function saysKeep(text) {
 }
 /** «إذا سألوك ليش ما نقسم على صفر قول: لأن …» → {q, a} */
 export function parseTeach(text) {
-  const m = /^\s*(?:(?:يا\s+)?خلفون[\s،,]+)?(?:إذا|اذا|لو|لما|يوم)\s+(?:أحد\s+|احد\s+|حد\s+|واحد\s+|طالب\s+)?(?:سألوك|سالوك|سألك|سالك|سألتك|سالتك|يسألوك|يسالوك|يسألك|يسالك)(?:\s+(?:أحد|احد|حد|واحد|طالب))?\s+(.+?)[\s،,]+(?:قول|قل|جاوب|جاوبهم|جاوبه|رد|رد عليهم|قول لهم|قل لهم|قوله|قول له)\s*[:،,]?\s+(.{4,500})$/u.exec(String(text || '').trim());
+  const m = /^\s*(?:(?:يا\s+)?خلفون[\s،,]+)?(?:إذا|اذا|لو|لما|يوم)\s+(?:أحد\s+|احد\s+|حد\s+|واحد\s+|طالب\s+)?(?:(?:سألوك|سالوك|سألك|سالك|سألتك|سالتك|يسألوك|يسالوك|يسألك|يسالك)(?:\s+(?:أحد|احد|حد|واحد|طالب))?|(?:قلت|قلنا|قال|قالوا)\s+لك)\s+(.+?)[\s،,]+(?:قول|قل|جاوب|رد)(?:هم|ه|ها)?(?:\s+(?:لهم|له|لها|لي|عليهم|عليه|عليها))?\s*[:،,]?\s+(.{2,500})$/u.exec(String(text || '').trim());
   return m ? { q: m[1].trim(), a: m[2].trim() } : null;
 }
 export { hasNumber };

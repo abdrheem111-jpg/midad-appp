@@ -92,3 +92,22 @@ test('talk around a question he learned changes nothing; a word that may change 
   assert.equal(m.find('ليش أي عدد أس صفر ما يساوي صفر').entry, null); assert.equal(m.find('متى العدد أس صفر يكون غير معرف').entry, null);
   m.keep({ text: 'ايش هو المتوسط', reply: 'نجمع ونقسم على العدد.' }); assert.equal(m.find('ايش هو المتوسط المتحرك').entry, null); assert.equal(m.find('ايش أصل كلمة المتوسط').entry, null);
 });
+
+test('he teaches an answer in any words, maths or not, and gets exactly his words back', () => {
+  const c = clock();
+  for (const [teach, say, ...asks] of [
+    ['إذا سألتك عن سر الأسس قل الأس يعد كم مرة نضرب', 'الأس يعد كم مرة نضرب', 'وش سر الأسس', 'ايش سر الاسس خلفون'],
+    ['خلفون إذا سألوك من صممك قول: الأستاذ شاهر', 'الأستاذ شاهر', 'من صممك', 'خلفون من اللي صممك', 'طالب يسأل من صممك'],
+    ['إذا سألك طالب ليش ندرس الجبر قل له عشان ما يغلبك المجهول', 'عشان ما يغلبك المجهول', 'ليش ندرس الجبر'],
+    ['إذا سألتك عن الصفر قل: عدد زوجي وله هيبته', 'عدد زوجي وله هيبته', 'ايش هو الصفر'],
+    ['لو سألوك من أحسن معلم رد عليهم: شاهر', 'شاهر', 'خلفون من أحسن معلم'],
+    ['إذا قلت لك شعار الصف قول رياضيات بلا خوف', 'رياضيات بلا خوف', 'شعار الصف'],
+  ]) { const m = new AnswerMemory({}, c); const t = parseTeach(teach); assert.ok(t, teach); assert.ok(m.teach(t.q, t.a), teach); for (const q of asks) { const f = m.find(q); assert.equal(f.say, say, q); m.used(f.entry, f.say, q); } assert.equal(m.find('من صمم البرنامج هذا').entry, null); }
+  const m = new AnswerMemory({}, c); const cut = parseTeach('إذا سألوك من صممك قول لأن'); assert.ok(!cut || !m.teach(cut.q, cut.a), 'a sentence cut in the middle is not learned');
+});
+test('what he taught him outside maths, or with a pupil in it, stays on this PC', () => {
+  const m = new AnswerMemory({}, clock()); m.teach('من أشطر واحد', 'مازن طبعاً'); m.teach('ليش ما نقسم على صفر', 'اسأل سالم، أمس شرحها', { names: ['سالم الحارثي'] }); m.teach('ليش سالب في سالب موجب', 'عكس العكس يرجعك');
+  assert.equal(m.toJSON().entries.length, 3); assert.deepEqual(m.toCloud().entries.map((e) => e.says[0].t), ['عكس العكس يرجعك']);
+  const again = new AnswerMemory(JSON.parse(JSON.stringify(m.toJSON()))); assert.equal(again.toCloud().entries.length, 1); for (const e of again.live()) again.forget(e.id);
+  assert.ok(!/اشطر|مازن|سالم/.test(JSON.stringify(again.toCloud())));
+});
